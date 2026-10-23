@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { mondayOf } from '../../components/WeekPicker';
+import { useI18n } from '../../i18n';
 import { shiftDays } from './constants';
 
 /** Most weeks one period may span — a school year. One week is a dated grid; more is one typical week. */
@@ -44,6 +45,7 @@ export function PeriodPicker({ start, end, weekend, today, onChange }: {
   today: string;
   onChange: (start: string, end: string) => void;
 }) {
+  const { t } = useI18n();
   const [draftStart, setDraftStart] = useState(start);
   const [draftEnd, setDraftEnd] = useState(end);
   // The arrows / "Cette semaine" / the parent change the period: the drafts follow.
@@ -53,9 +55,9 @@ export function PeriodPicker({ start, end, weekend, today, onChange }: {
   const error = !complete
     ? null
     : draftEnd < draftStart
-      ? 'La date de fin doit être après la date de début.'
+      ? t('The end date must be after the start date.')
       : weeksOfPeriod(draftStart, draftEnd).length >= MAX_PERIOD_WEEKS && shiftDays(draftStart, MAX_PERIOD_WEEKS * 7 - 1) < draftEnd
-        ? `La période ne peut pas dépasser ${MAX_PERIOD_WEEKS} semaines.`
+        ? t('The period cannot exceed {count} weeks.', { count: MAX_PERIOD_WEEKS })
         : null;
   const valid = complete && !error;
 
@@ -82,28 +84,28 @@ export function PeriodPicker({ start, end, weekend, today, onChange }: {
 
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <button type="button" className={arrow} onClick={() => shift(-1)} aria-label="Période précédente" title="Période précédente">
+      <button type="button" className={arrow} onClick={() => shift(-1)} aria-label={t('Previous period')} title={t('Previous period')}>
         <ChevronLeft size={18} />
       </button>
       <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">
-        Date début
+        {t('Start date')}
         <input type="date" className={fieldClass(!!error)} value={draftStart} onChange={(e) => setDraftStart(e.target.value)} onBlur={commit} onKeyDown={onKey} />
       </label>
       <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">
-        Date fin
+        {t('End date')}
         <input type="date" className={fieldClass(!!error)} value={draftEnd} onChange={(e) => setDraftEnd(e.target.value)} onBlur={commit} onKeyDown={onKey} />
       </label>
-      <button type="button" className={arrow} onClick={() => shift(1)} aria-label="Période suivante" title="Période suivante">
+      <button type="button" className={arrow} onClick={() => shift(1)} aria-label={t('Next period')} title={t('Next period')}>
         <ChevronRight size={18} />
       </button>
       <button type="button" className="btn-secondary h-10" disabled={onThisWeek} onClick={() => onChange(thisStart, thisEnd)}>
-        Cette semaine
+        {t('This week')}
       </button>
       {error ? (
         <span className="pb-2.5 text-xs font-medium text-red-600 dark:text-red-400" role="alert">{error}</span>
       ) : (
         <span className="pb-2.5 text-xs text-surface-500">
-          {weeks} semaine{weeks > 1 ? 's' : ''}{weeks > 1 ? ' · affichées en semaine type' : ''}
+          {weeks > 1 ? t('{count} weeks · shown as a typical week', { count: weeks }) : t('{count} week', { count: weeks })}
         </span>
       )}
     </div>

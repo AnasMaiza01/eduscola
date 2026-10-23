@@ -14,7 +14,13 @@ import { Modal, ConfirmModal } from '../../../components/ui/Modal';
 import { InputField, Field } from '../../../components/ui/Field';
 import { StudentPicker } from '../../../components/StudentPicker';
 import { Badge } from '../../../components/ui/Badge';
-import { money, formatDate } from '../../../utils/format';
+import { useI18n } from '../../../i18n';
+import { formatDate as formatDateIn } from '../../../i18n/runtime';
+import { money } from '../../../utils/format';
+
+
+/** `10 Jan 2026` — the shared formatter's layout, in the interface language. */
+const formatDate = (value: string | null | undefined) => formatDateIn(value, { day: '2-digit', month: 'short', year: 'numeric' }) || '—';
 
 /**
  * Local calendar day, not `toISOString()`. The UTC form put "today" an hour
@@ -30,6 +36,7 @@ const today = () => {
 export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
+  const { t, plural } = useI18n();
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const paged = usePaged(plans, 10);
   const [loading, setLoading] = useState(true);
@@ -71,7 +78,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
 
   const addButton = mayWrite ? (
     <button className="btn-primary" onClick={() => setShowCreate(true)}>
-      <Plus size={16} /> New Fiche
+      <Plus size={16} /> {t('New payment sheet')}
     </button>
   ) : null;
 
@@ -85,8 +92,8 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
         addButton && <div className="flex justify-end">{addButton}</div>
       ) : (
         <PageHeader
-          title="Installment Plans"
-          subtitle="Split a balance into scheduled instalments and track what has been settled."
+          title={t('Installment Plans')}
+          subtitle={t('Split a balance into scheduled instalments and track what has been settled.')}
           actions={addButton}
         />
       )}
@@ -101,12 +108,12 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
         <div className="card p-0">
           <EmptyState
             icon={<Wallet size={26} strokeWidth={1.5} />}
-            title="No installment plans yet"
-            description="Create a plan to split a tuition balance into scheduled payments."
+            title={t('No installment plans yet')}
+            description={t('Create a plan to split a tuition balance into scheduled payments.')}
             action={
               mayWrite ? (
                 <button className="btn-primary" onClick={() => setShowCreate(true)}>
-                  <Plus size={16} /> New Fiche
+                  <Plus size={16} /> {t('New payment sheet')}
                 </button>
               ) : undefined
             }
@@ -124,12 +131,15 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
                   <div className="min-w-0">
                     <h2 className="text-base font-semibold tracking-tight">{plan.label}</h2>
                     <p className="mt-0.5 text-sm text-surface-500">
-                      {money(plan.totalAmount)} · {plan.installmentCount} installment{plan.installmentCount > 1 ? 's' : ''} · {paidCount} paid · {plan.installments.length - paidCount} remaining
+                      {money(plan.totalAmount)}
+                      {' · '}{plural(plan.installmentCount, { one: '{count} installment', other: '{count} installments' })}
+                      {' · '}{plural(paidCount, { one: 'singular::{count} paid', other: '{count} paid' })}
+                      {' · '}{plural(plan.installments.length - paidCount, { one: 'singular::{count} remaining', other: '{count} remaining' })}
                     </p>
                     {plan.tuitionNetAmount != null && plan.scholarshipPercent ? (
                       <p className="mt-0.5 text-xs text-surface-400">
-                        Tuition {money(plan.tuitionAmount ?? 0)} → {money(plan.tuitionNetAmount)} after {plan.scholarshipPercent}% scholarship
-                        {plan.enrolmentAmount ? ` · Enrolment ${money(plan.enrolmentAmount)}` : ''}
+                        {t('Tuition {amount} → {net} after {percent}% scholarship', { amount: money(plan.tuitionAmount ?? 0), net: money(plan.tuitionNetAmount), percent: plan.scholarshipPercent })}
+                        {plan.enrolmentAmount ? ` · ${t('Enrolment {amount}', { amount: money(plan.enrolmentAmount) })}` : ''}
                       </p>
                     ) : null}
                     {plan.description && <p className="mt-1 text-xs text-surface-400">{plan.description}</p>}
@@ -137,8 +147,8 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
                   {mayWrite && (
                     <button
                       className="btn-icon text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
-                      title="Delete plan"
-                      aria-label={`Delete plan: ${plan.label}`}
+                      title={t('Delete plan')}
+                      aria-label={t('Delete plan: {label}', { label: plan.label })}
                       onClick={() => setDeleting(plan)}
                     >
                       <Trash2 size={16} />
@@ -152,11 +162,11 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
                   aria-valuenow={progress}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label={`${plan.label} — ${progress}% paid`}
+                  aria-label={t('{label} — {percent}% paid', { label: plan.label, percent: progress })}
                 >
                   <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${Math.min(progress, 100)}%` }} />
                 </div>
-                <p className="mt-1 text-xs text-surface-400">{progress}% paid · {money(totalPaid)} of {money(plan.totalAmount)}</p>
+                <p className="mt-1 text-xs text-surface-400">{t('{percent}% paid · {paid} of {total}', { percent: progress, paid: money(totalPaid), total: money(plan.totalAmount) })}</p>
 
                 <ul className="mt-4 space-y-2">
                   {plan.installments.map((inst) => {
@@ -185,8 +195,8 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
                           <div className="min-w-0">
                             <p className="font-medium tabular-nums">{money(inst.amount)}</p>
                             <p className="text-xs text-surface-400">
-                              Due {formatDate(inst.dueDate)}
-                              {inst.paidAt ? ` · Paid ${formatDate(inst.paidAt)}` : ''}
+                              {t('Due {date}', { date: formatDate(inst.dueDate) })}
+                              {inst.paidAt ? ` · ${t('Paid {date}', { date: formatDate(inst.paidAt) })}` : ''}
                             </p>
                             {inst.notes && <p className="text-xs text-surface-400">{inst.notes}</p>}
                           </div>
@@ -196,14 +206,14 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
                               paid/overdue — both colour-only, and the icons carry
                               no accessible name. The badge states it in words. */}
                           <Badge tone={inst.paidAt ? 'success' : overdue ? 'danger' : 'neutral'}>
-                            {inst.paidAt ? 'Paid' : overdue ? 'Overdue' : 'Upcoming'}
+                            {inst.paidAt ? t('Paid') : overdue ? t('Overdue') : t('Upcoming')}
                           </Badge>
                           {!inst.paidAt && mayWrite && (
                             <button
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                               onClick={() => setPayingInst(inst)}
                             >
-                              <CheckCircle2 size={14} aria-hidden="true" /> Mark Paid
+                              <CheckCircle2 size={14} aria-hidden="true" /> {t('Mark Paid')}
                             </button>
                           )}
                         </div>
@@ -228,24 +238,24 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
 
       {deleting && (
         <ConfirmModal
-          title="Delete plan?"
-          description={`"${deleting.label}" and all its installments will be permanently removed.`}
-          confirmLabel="Delete"
+          title={t('Delete plan?')}
+          description={t('"{label}" and all its installments will be permanently removed.', { label: deleting.label })}
+          confirmLabel={t('Delete')}
           busy={busy}
           onClose={() => setDeleting(null)}
-          onConfirm={() => run(() => apiDeletePlan(deleting.id), 'Plan deleted', () => setDeleting(null))}
+          onConfirm={() => run(() => apiDeletePlan(deleting.id), t('Plan deleted'), () => setDeleting(null))}
         />
       )}
 
       {payingInst && (
         <ConfirmModal
-          title="Mark installment as paid?"
-          description={`${money(payingInst.amount)} due ${formatDate(payingInst.dueDate)} will be recorded as paid.`}
-          confirmLabel="Mark paid"
+          title={t('Mark installment as paid?')}
+          description={t('{amount} due {date} will be recorded as paid.', { amount: money(payingInst.amount), date: formatDate(payingInst.dueDate) })}
+          confirmLabel={t('Mark paid')}
           destructive={false}
           busy={busy}
           onClose={() => setPayingInst(null)}
-          onConfirm={() => run(() => apiMarkInstallmentPaid(payingInst.id), 'Installment marked as paid', () => setPayingInst(null))}
+          onConfirm={() => run(() => apiMarkInstallmentPaid(payingInst.id), t('Installment marked as paid'), () => setPayingInst(null))}
         />
       )}
     </Wrapper>
@@ -262,6 +272,7 @@ function CreatePlanModal({
   // "Fiche de paiement Étudiant" (feedback #490): pick the student, price the
   // sheet from the fee catalogue of THEIR filière, apply the scholarship %,
   // then split what is left across 1–20 instalments.
+  const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [templates, setTemplates] = useState<FeeTemplate[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -322,18 +333,19 @@ function CreatePlanModal({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const next: typeof fieldErrors = {};
-    if (!student) next.student = 'Select a student.';
-    if (!enrolment && !tuition) next.fee = 'Select or enter an enrolment fee or a tuition fee.';
-    if ((enrolmentCustom && customEnrolment.trim() !== '' && parseAmount(customEnrolment) == null) || (tuitionCustom && customTuition.trim() !== '' && parseAmount(customTuition) == null)) next.fee = 'Amounts must be zero or more.';
+    if (!student) next.student = t('Select a student.');
+    if (!enrolment && !tuition) next.fee = t('Select or enter an enrolment fee or a tuition fee.');
+    if ((enrolmentCustom && customEnrolment.trim() !== '' && parseAmount(customEnrolment) == null) || (tuitionCustom && customTuition.trim() !== '' && parseAmount(customTuition) == null)) next.fee = t('Amounts must be zero or more.');
     const rawPct = parseFloat(scholarshipPercent);
-    if (scholarshipPercent !== '' && (isNaN(rawPct) || rawPct < 0 || rawPct > 100)) next.scholarship = 'Enter a percentage between 0 and 100.';
-    if (!count || count < 1 || count > 20) next.installmentCount = 'Between 1 and 20 installments.';
+    if (scholarshipPercent !== '' && (isNaN(rawPct) || rawPct < 0 || rawPct > 100)) next.scholarship = t('Enter a percentage between 0 and 100.');
+    if (!count || count < 1 || count > 20) next.installmentCount = t('Between 1 and 20 installments.');
     setFieldErrors(next);
     if (Object.keys(next).length || !student) return;
     setSaving(true);
     setErr(null);
     try {
       await apiCreatePlan({
+        // i18n-ignore: the stored plan label, printed on the school's documents — not interface text
         label: `Fiche de paiement — ${student.name}`,
         installmentCount: count,
         startDate,
@@ -345,7 +357,7 @@ function CreatePlanModal({
         tuitionAmount: tuition?.amount,
         scholarshipPercent: pct,
       });
-      toast('Payment sheet created');
+      toast(t('Payment sheet created'));
       onSaved();
     } catch (e) {
       setErr((e as Error).message);
@@ -358,14 +370,14 @@ function CreatePlanModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Student payment sheet"
-      description="Fees come from the student's filière, or enter them manually. The total is split evenly across the instalments, starting on the date below."
+      title={t('Student payment sheet')}
+      description={t("Fees come from the student's filière, or enter them manually. The total is split evenly across the instalments, starting on the date below.")}
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {saving ? 'Creating…' : 'Create sheet'}
+            {saving ? t('Creating…') : t('Create sheet')}
           </button>
         </>
       }
@@ -378,7 +390,7 @@ function CreatePlanModal({
         </div>
 
         <FeeChoice
-          label="Enrolment fee"
+          label={t('Enrolment fee')}
           custom={enrolmentCustom}
           onCustom={setEnrolmentCustom}
           options={enrolmentOptions}
@@ -387,10 +399,10 @@ function CreatePlanModal({
           amount={customEnrolment}
           onAmount={setCustomEnrolment}
           disabled={!student}
-          emptyHint={student && enrolmentOptions.length === 0 ? 'No enrolment fee defined for this filière.' : undefined}
+          emptyHint={student && enrolmentOptions.length === 0 ? t('No enrolment fee defined for this filière.') : undefined}
         />
         <FeeChoice
-          label="Tuition fee"
+          label={t('Tuition fee')}
           custom={tuitionCustom}
           onCustom={setTuitionCustom}
           options={tuitionOptions}
@@ -399,14 +411,14 @@ function CreatePlanModal({
           amount={customTuition}
           onAmount={setCustomTuition}
           disabled={!student}
-          emptyHint={student && tuitionOptions.length === 0 ? 'No tuition fee defined for this filière.' : undefined}
+          emptyHint={student && tuitionOptions.length === 0 ? t('No tuition fee defined for this filière.') : undefined}
         />
         {fieldErrors.fee && <p className="-mt-2 text-xs text-red-600">{fieldErrors.fee}</p>}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <InputField
-            label="Scholarship applied"
-            hint="In %"
+            label={t('Scholarship applied')}
+            hint={t('In %')}
             type="number"
             min="0"
             max="100"
@@ -416,8 +428,8 @@ function CreatePlanModal({
             error={fieldErrors.scholarship}
           />
           <InputField
-            label="Installments"
-            hint={perInstallment ? `${perInstallment} each` : 'Between 1 and 20'}
+            label={t('Installments')}
+            hint={perInstallment ? t('{amount} each', { amount: perInstallment }) : t('Between 1 and 20')}
             required
             type="number"
             min="1"
@@ -430,26 +442,26 @@ function CreatePlanModal({
 
         {(enrolment || tuition) && (
           <dl className="space-y-1 rounded-lg border border-surface-200 p-3 text-sm dark:border-surface-700">
-            {enrolment && <div className="flex justify-between"><dt>Enrolment fee</dt><dd className="tabular-nums">{money(enrolment.amount)}</dd></div>}
-            {tuition && <div className="flex justify-between"><dt>Tuition fee</dt><dd className="tabular-nums">{money(tuition.amount)}</dd></div>}
+            {enrolment && <div className="flex justify-between"><dt>{t('Enrolment fee')}</dt><dd className="tabular-nums">{money(enrolment.amount)}</dd></div>}
+            {tuition && <div className="flex justify-between"><dt>{t('Tuition fee')}</dt><dd className="tabular-nums">{money(tuition.amount)}</dd></div>}
             {tuition && pct > 0 && (
               <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
-                <dt>Tuition after {pct}% scholarship</dt><dd className="tabular-nums">{money(tuitionNet)}</dd>
+                <dt>{t('Tuition after {percent}% scholarship', { percent: pct })}</dt><dd className="tabular-nums">{money(tuitionNet)}</dd>
               </div>
             )}
             <div className="flex justify-between border-t border-surface-200 pt-1 font-semibold dark:border-surface-700">
-              <dt>Total to pay</dt><dd className="tabular-nums">{money(total)}</dd>
+              <dt>{t('Total to pay')}</dt><dd className="tabular-nums">{money(total)}</dd>
             </div>
           </dl>
         )}
 
         <InputField
-          label="Start date"
+          label={t('Start date')}
           type="date"
           value={startDate}
           onChange={(e) => setStartDate(e.target.value)}
         />
-        <Field label="Description">
+        <Field label={t('Description')}>
           {(a11y) => (
             <textarea
               {...a11y}
@@ -457,7 +469,7 @@ function CreatePlanModal({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional notes…"
+              placeholder={t('Optional notes…')}
             />
           )}
         </Field>
@@ -481,6 +493,7 @@ function FeeChoice({
   disabled: boolean;
   emptyHint?: string;
 }) {
+  const { t } = useI18n();
   const group = `fee-mode-${label}`;
   const picked = options.find((t) => t.id === templateId);
   return (
@@ -488,16 +501,16 @@ function FeeChoice({
       <div role="radiogroup" aria-label={label} className="flex items-center gap-4 text-sm">
         <span className="font-medium text-surface-700 dark:text-surface-300">{label}</span>
         <label className="flex items-center gap-1.5">
-          <input type="radio" name={group} checked={!custom} onChange={() => onCustom(false)} /> Standard
+          <input type="radio" name={group} checked={!custom} onChange={() => onCustom(false)} /> {t('Standard')}
         </label>
         <label className="flex items-center gap-1.5">
-          <input type="radio" name={group} checked={custom} onChange={() => onCustom(true)} /> Customized
+          <input type="radio" name={group} checked={custom} onChange={() => onCustom(true)} /> {t('Customized')}
         </label>
       </div>
       {custom ? (
         <InputField
           label={<span className="sr-only">{label}</span>}
-          hint="In DT"
+          hint={t('In DT')}
           type="number"
           min="0"
           step="0.01"
@@ -510,7 +523,7 @@ function FeeChoice({
         <Field label={<span className="sr-only">{label}</span>} hint={picked ? money(picked.amount) : emptyHint}>
           {(a11y) => (
             <select {...a11y} className="field" value={templateId} disabled={disabled} onChange={(e) => onTemplate(e.target.value)}>
-              <option value="">— None —</option>
+              <option value="">{t('— None —')}</option>
               {options.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           )}

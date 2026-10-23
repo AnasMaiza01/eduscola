@@ -26,7 +26,7 @@ function daysAgo(n: number): string {
 }
 
 export function RollCallsOverview() {
-  const { t, lang } = useI18n();
+  const { t, plural, formatDate } = useI18n();
   const { academicYearId } = useAcademicYear();
   const [from, setFrom] = useState(() => daysAgo(6));
   const [to, setTo] = useState(() => iso(new Date()));
@@ -103,8 +103,7 @@ export function RollCallsOverview() {
     return { calls: all.filter((s) => s.records.length > 0).length, absences, students: students.size };
   }, [sessions]);
 
-  const dayLabel = (d: string) =>
-    new Date(`${d}T12:00:00`).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dayLabel = (d: string) => formatDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
   const toggle = (id: string) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
@@ -160,7 +159,7 @@ export function RollCallsOverview() {
           <section key={day} className="card overflow-clip p-0">
             <h3 className="flex items-center gap-2 border-b border-surface-200 bg-surface-50 px-4 py-2.5 text-sm font-semibold capitalize dark:border-surface-800 dark:bg-surface-800/50">
               <CalendarDays size={15} className="text-surface-400" /> {dayLabel(day)}
-              <span className="ml-auto text-xs font-medium normal-case text-surface-500">{list.length} {t(list.length === 1 ? 'roll call' : 'roll calls')}</span>
+              <span className="ml-auto text-xs font-medium normal-case text-surface-500">{plural(list.length, { one: '{count} roll call', other: '{count} roll calls' })}</span>
             </h3>
             <ul className="divide-y divide-surface-100 dark:divide-surface-800">
               {list.map((r) => {
@@ -179,11 +178,11 @@ export function RollCallsOverview() {
                       </button>
                       <span className="w-24 shrink-0 pt-0.5 text-sm font-semibold tabular-nums">{r.time ?? '—'}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium" data-no-translate>{r.s.className ?? `#${r.s.classId}`}</p>
+                        <p className="font-medium" translate="no">{r.s.className ?? `#${r.s.classId}`}</p>
                         <p className="text-xs text-surface-500">
-                          <span data-no-translate>{r.subject ?? t('No subject')}</span>
+                          <span translate="no">{r.subject ?? t('course::No subject')}</span>
                           {' · '}
-                          <span data-no-translate>{r.teacher ?? t('Teacher not recorded')}</span>
+                          <span translate="no">{r.teacher ?? t('Teacher not recorded')}</span>
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2 text-xs font-semibold">
@@ -192,10 +191,10 @@ export function RollCallsOverview() {
                         ) : (
                           <>
                             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                              {t('Present')} : {r.s.presentCount}
+                              {t('Present: {n}', { n: r.s.presentCount })}
                             </span>
                             <span className={`rounded-full px-2.5 py-1 ${r.absent.length ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300' : 'bg-surface-100 text-surface-500 dark:bg-surface-800'}`}>
-                              {t('Absent')} : {r.absent.length}
+                              {t('Absent: {n}', { n: r.absent.length })}
                             </span>
                           </>
                         )}
@@ -211,7 +210,7 @@ export function RollCallsOverview() {
                             to={`/dashboard/students/${a.studentId}`}
                             className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100 dark:bg-red-500/10 dark:text-red-300"
                             title={a.justified ? t('Justified') : t('Not justified')}
-                            data-no-translate
+                            translate="no"
                           >
                             <UserX size={12} /> {a.studentName ?? `#${a.studentId}`}
                             {a.justified && <span className="text-[10px] font-semibold uppercase opacity-70">· {t('justified')}</span>}
@@ -225,7 +224,7 @@ export function RollCallsOverview() {
                           .sort((a, b) => (a.studentName ?? '').localeCompare(b.studentName ?? '', 'fr'))
                           .map((rec) => (
                             <li key={rec.studentId} className="flex items-center justify-between gap-2 border-b border-surface-100 py-1 dark:border-surface-800">
-                              <span className="truncate" data-no-translate>{rec.studentName ?? `#${rec.studentId}`}</span>
+                              <span className="truncate" translate="no">{rec.studentName ?? `#${rec.studentId}`}</span>
                               <span className={`text-xs font-semibold ${rec.status === 'absent' ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                                 {rec.status === 'absent' ? t('Absent') : t('Present')}
                               </span>

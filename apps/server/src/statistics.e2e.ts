@@ -56,18 +56,34 @@ const banner = (t: string) => console.log('\n' + '─'.repeat(72) + `\n▶ ${t}\
 const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
 
 /**
- * The SPA's Statistics catalogue (apps/web/src/i18n/statistics.ts), compiled
- * and evaluated here — the same trick offers-parity uses, so the web strings
- * are checked without a browser test runner. The file must stay import-free.
+ * The SPA's Statistics wording: the French catalogue (apps/web/src/i18n/locales/fr/statistics.ts,
+ * keyed by the English text) compiled and evaluated here — the same trick offers-parity uses, so
+ * the web strings are checked without a browser test runner. Locale files stay import-free.
  */
 const WEB = path.join(__dirname, '../../web/src');
-function loadStatisticsText(): Record<string, { en: string; fr: string }> {
-  const source = fs.readFileSync(path.join(WEB, 'i18n/statistics.ts'), 'utf8');
-  if (/^\s*import\s/m.test(source)) throw new Error('apps/web/src/i18n/statistics.ts must stay import-free');
+function loadCatalogue(ns: string): Record<string, string> {
+  const source = fs.readFileSync(path.join(WEB, `i18n/locales/fr/${ns}.ts`), 'utf8');
+  if (/^\s*import\s/m.test(source)) throw new Error(`apps/web/src/i18n/locales/fr/${ns}.ts must stay import-free`);
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText;
   const exported: Record<string, unknown> = {};
   new Function('exports', js)(exported);
-  return exported.STATISTICS_TEXT as Record<string, { en: string; fr: string }>;
+  return exported.default as Record<string, string>;
+}
+/** The French the dashboard can read: every app-bundle namespace plus common (see i18n/locales/fr/app.ts). */
+function loadAppFrench(): Record<string, string> {
+  const dir = path.join(WEB, 'i18n/locales/fr');
+  const out: Record<string, string> = {};
+  for (const f of fs.readdirSync(dir)) {
+    const ns = f.replace(/\.ts$/, '');
+    if (['app', 'site', 'marketing', 'auth', 'landing'].includes(ns)) continue;
+    Object.assign(out, loadCatalogue(ns));
+  }
+  return out;
+}
+/** `const NAME: Record<string, TranslationKey> = { code: msg('Key'), … }` in StatisticsPage.tsx → code → key. */
+function pageTable(source: string, name: string): Record<string, string> {
+  const body = new RegExp(`const ${name}[^=]*=\\s*\\{([\\s\\S]*?)\\n\\};`).exec(source)?.[1] ?? '';
+  return Object.fromEntries([...body.matchAll(/(\w+):\s*msg\('((?:[^'\\]|\\.)*)'\)/g)].map((m) => [m[1], m[2].replace(/\\'/g, "'")]));
 }
 const placeholders = (str: string) => [...str.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
@@ -253,15 +269,23 @@ async function main(): Promise<void> {
 
   try {
     banner('0. EN/FR catalogue + SPA contract mirror');
-    const text = loadStatisticsText();
-    const entries = Object.entries(text);
-    check(`every one of the ${entries.length} strings has a non-empty en AND fr`, entries.length > 50 && entries.every(([, v]) => v.en.trim() !== '' && v.fr.trim() !== ''));
-    const mismatched = entries.filter(([, v]) => placeholders(v.en) !== placeholders(v.fr)).map(([k]) => k);
-    check(`en and fr use the same {placeholders} (mismatch: ${mismatched.join(', ') || 'none'})`, mismatched.length === 0);
-    const missingReasons = METRIC_REASONS.filter((r) => !(`reason_${r}` in text));
+    const stats = loadCatalogue('statistics');
+    const entries = Object.entries(stats);
+    check(`every one of the ${entries.length} strings has non-empty French`, entries.length > 50 && entries.every(([k, v]) => k.trim() !== '' && v.trim() !== ''));
+    const source = (k: string) => k.replace(/^[a-zA-Z][a-zA-Z0-9_-]*::/, '');
+    const mismatched = entries.filter(([k, v]) => placeholders(source(k)) !== placeholders(v)).map(([k]) => k);
+    check(`English keys and French use the same {placeholders} (mismatch: ${mismatched.join(', ') || 'none'})`, mismatched.length === 0);
+    const page = fs.readFileSync(path.join(WEB, 'pages/StatisticsPage.tsx'), 'utf8');
+    const french = loadAppFrench();
+    const reasons = pageTable(page, 'REASON_TEXT');
+    const genders = pageTable(page, 'GENDER_TEXT');
+    const fees = pageTable(page, 'FEE_TEXT');
+    const untranslated = [...Object.values(reasons), ...Object.values(genders), ...Object.values(fees)].filter((k) => !(k in french));
+    check(`every reason / gender / fee label has French (missing: ${untranslated.join(', ') || 'none'})`, untranslated.length === 0);
+    const missingReasons = METRIC_REASONS.filter((r) => !(r in reasons));
     check(`every MetricReason has wording (missing: ${missingReasons.join(', ') || 'none'})`, missingReasons.length === 0);
-    check('every gender key has wording', GENDER_KEYS.every((k) => `gender_${k}` in text));
-    const missingFees = PAYMENT_FEE_TYPES.filter((f) => !(`fee_${f}` in text));
+    check('every gender key has wording', GENDER_KEYS.every((k) => k in genders));
+    const missingFees = PAYMENT_FEE_TYPES.filter((f) => !(f in fees));
     check(`every payment fee type has wording (missing: ${missingFees.join(', ') || 'none'})`, missingFees.length === 0);
     const api = fs.readFileSync(path.join(WEB, 'api.ts'), 'utf8');
     const mirrored = /export type StatisticsMetricReason =([^;]+);/.exec(api)?.[1] ?? '';

@@ -16,7 +16,7 @@ import {
   TeacherSession,
 } from '../api';
 import { useSubscription } from '../subscription';
-import { useI18n } from '../i18n';
+import { useI18n, msg, type TranslationKey } from '../i18n';
 import { ImpersonateButton } from '../components/ImpersonateButton';
 import { EntityPicker, PickerOption } from '../components/EntityPicker';
 import { splitFullName, sameWords } from '../utils/fullName';
@@ -41,34 +41,42 @@ import { ProfileHeader, HeaderFact, ProfileTabs, InitialsAvatar, SectionTitle as
  */
 
 type Tab = 'info' | 'timetable' | 'courses' | 'hours';
-const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
-  { id: 'info', label: 'Informations', icon: Info },
-  { id: 'timetable', label: 'Emploi du temps', icon: CalendarDays },
-  { id: 'courses', label: 'Matières', icon: BookMarked },
-  { id: 'hours', label: 'Heures', icon: Clock },
+const TABS: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> = [
+  { id: 'info', label: msg('Information'), icon: Info },
+  { id: 'timetable', label: msg('Timetable'), icon: CalendarDays },
+  { id: 'courses', label: msg('Subjects'), icon: BookMarked },
+  { id: 'hours', label: msg('Hours'), icon: Clock },
 ];
 
 const SECTION_ICON: Record<string, LucideIcon> = { Identity: User, Contact, Teaching: BookOpen };
-const CONTRACT_LABEL: Record<string, string> = { permanent: 'Permanent', vacataire: 'Vacataire', contractuel: 'Contractuel' };
+const CONTRACT_LABEL: Record<string, TranslationKey> = { permanent: msg('Permanent'), vacataire: msg('Part-time'), contractuel: msg('Fixed-term') };
+/** A form field whose label is interface text (translated where it is rendered). */
+type LabelledField = FieldDef & { label: TranslationKey };
+
+const SESSION_STATUS_LABEL: Record<string, TranslationKey> = {
+  planned: msg('sessionStatus::Planned'), 'in-progress': msg('In progress'), completed: msg('sessionStatus::Completed'), cancelled: msg('Cancelled'),
+};
+const DAY_LABEL: TranslationKey[] = [msg('Monday'), msg('Tuesday'), msg('Wednesday'), msg('Thursday'), msg('Friday'), msg('Saturday'), msg('Sunday')];
 
 const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'];
 const TEACHER_TITLES = ['M.', 'Mme', 'Dr.', 'Prof.'];
 
 function BackLink() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   return (
     <button
       onClick={() => navigate('/dashboard/pedagogiques?tab=teachers')}
       className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
     >
-      <ArrowLeft size={15} /> Back to teachers
+      <ArrowLeft size={15} /> {t('Back to teachers')}
     </button>
   );
 }
 
 export function TeacherDetailPage() {
   const { id = '' } = useParams();
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('teachers');
   const { academicYearId } = useAcademicYear();
@@ -162,38 +170,38 @@ export function TeacherDetailPage() {
   }, [tab, id, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const optionsFor = (key: string): Array<{ value: string; label: string }> => {
-    if (key === 'title') return TEACHER_TITLES.map((t) => ({ value: t, label: t }));
-    if (key === 'type') return TEACHER_TYPES.map((v) => ({ value: v, label: CONTRACT_LABEL[v] ?? v }));
+    if (key === 'title') return TEACHER_TITLES.map((x) => ({ value: x, label: x }));
+    if (key === 'type') return TEACHER_TYPES.map((v) => ({ value: v, label: CONTRACT_LABEL[v] ? t(CONTRACT_LABEL[v]) : v }));
     return [];
   };
 
-  const SECTIONS: Array<{ title: string; fields: FieldDef[] }> = [
+  const SECTIONS: Array<{ title: TranslationKey; fields: LabelledField[] }> = [
     {
-      title: 'Identity',
+      title: msg('Identity'),
       // Prénom beside Nom, then Titre beside Actif (feedback #430) — the old
       // order split the name across two rows with "Actif" next to "Nom".
       fields: [
-        { key: 'first_name', label: 'First name' },
-        { key: 'last_name', label: 'Last name' },
-        { key: 'title', label: 'Title', kind: 'select', options: optionsFor('title') },
-        { key: 'is_active', label: 'Active', kind: 'bool' },
+        { key: 'first_name', label: msg('First name') },
+        { key: 'last_name', label: msg('Last name') },
+        { key: 'title', label: msg('teacher::Title'), kind: 'select', options: optionsFor('title') },
+        { key: 'is_active', label: msg('Active'), kind: 'bool' },
       ],
     },
     {
-      title: 'Contact',
+      title: msg('Contact'),
       fields: [
-        { key: 'email', label: 'Email', kind: 'email' },
-        { key: 'email_pro', label: 'Professional email', kind: 'email' },
-        { key: 'phone', label: 'Phone', kind: 'tel' },
+        { key: 'email', label: msg('Email'), kind: 'email' },
+        { key: 'email_pro', label: msg('Professional email'), kind: 'email' },
+        { key: 'phone', label: msg('Phone'), kind: 'tel' },
       ],
     },
     {
-      title: 'Teaching',
+      title: msg('Teaching'),
       fields: [
-        { key: 'subject', label: 'Subject' },
-        { key: 'specialization', label: 'Specialisation' },
-        { key: 'qualification', label: 'Qualification' },
-        { key: 'type', label: 'Contract type', kind: 'select', options: optionsFor('type') },
+        { key: 'subject', label: msg('teacher::Subject') },
+        { key: 'specialization', label: msg('Specialisation') },
+        { key: 'qualification', label: msg('Qualification') },
+        { key: 'type', label: msg('Contract type'), kind: 'select', options: optionsFor('type') },
       ],
     },
   ];
@@ -300,12 +308,12 @@ export function TeacherDetailPage() {
   }
 
   /** What a stored value looks like in read mode ('' means "no value → hide"). */
-  function display(f: FieldDef, t: TeacherDetail): string {
+  function display(f: FieldDef, rec: TeacherDetail): string {
     // Subjects include the assigned ones even when none was typed (#454).
     if (f.key === 'subject') return effectiveSubjects.join(SUBJECT_SEP);
-    const v = getVal(t, f.key);
+    const v = getVal(rec, f.key);
     if (v == null || v === '') return '';
-    if (f.kind === 'bool') return v ? 'Yes' : 'No';
+    if (f.kind === 'bool') return v ? t('Yes') : t('No');
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'select') return optionsFor(f.key).find((o) => o.value.toLowerCase() === String(v).trim().toLowerCase())?.label ?? String(v);
     return String(v);
@@ -313,7 +321,7 @@ export function TeacherDetailPage() {
 
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
   if (error && !teacher) {
     return (
@@ -349,11 +357,11 @@ export function TeacherDetailPage() {
                       : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300')
                   }
                 >
-                  {teacher.is_active === false ? 'Inactive' : 'Active'}
+                  {teacher.is_active === false ? t('Inactive') : t('Active')}
                 </span>
                 {teacher.type && (
                   <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                    {CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type}
+                    {CONTRACT_LABEL[teacher.type.toLowerCase()] ? t(CONTRACT_LABEL[teacher.type.toLowerCase()]) : teacher.type}
                   </span>
                 )}
           </>
@@ -383,7 +391,7 @@ export function TeacherDetailPage() {
                 </button>
                 <button key="save" type="submit" form="teacher-edit-form" className="btn-primary" disabled={saving}>
                   {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-                  {saving ? 'Saving…' : 'Save changes'}
+                  {saving ? t('Saving…') : t('Save changes')}
                 </button>
               </>
             ) : (
@@ -391,7 +399,7 @@ export function TeacherDetailPage() {
                 <ImpersonateButton email={teacher.email} kind="teacher" recordId={teacher.id} />
                 {mayWrite && (
                   <button key="edit" type="button" className="btn-primary" onClick={startEdit}>
-                    <Pencil size={15} className="mr-1.5" /> Edit teacher
+                    <Pencil size={15} className="mr-1.5" /> {t('Edit teacher')}
                   </button>
                 )}
               </>
@@ -400,10 +408,10 @@ export function TeacherDetailPage() {
         }
         facts={
           <>
-          <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type : ''} />
-          <HeaderFact icon={BookMarked} label="Subjects" value={effectiveSubjects.length ? String(effectiveSubjects.length) : ''} />
-          <HeaderFact icon={Users} label="Classes" value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
-          <HeaderFact icon={GraduationCap} label="Qualification" value={teacher.qualification ?? ''} />
+          <HeaderFact icon={Briefcase} label={t('Contract type')} value={teacher.type ? (CONTRACT_LABEL[teacher.type.toLowerCase()] ? t(CONTRACT_LABEL[teacher.type.toLowerCase()]) : teacher.type) : ''} />
+          <HeaderFact icon={BookMarked} label={t('Subjects')} value={effectiveSubjects.length ? String(effectiveSubjects.length) : ''} />
+          <HeaderFact icon={Users} label={t('Classes')} value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
+          <HeaderFact icon={GraduationCap} label={t('Qualification')} value={teacher.qualification ?? ''} />
           </>
         }
       />
@@ -413,7 +421,7 @@ export function TeacherDetailPage() {
       )}
 
       {!editing && (
-        <ProfileTabs tabs={TABS} active={tab} onChange={setTab} />
+        <ProfileTabs tabs={TABS.map((tb) => ({ ...tb, label: t(tb.label) }))} active={tab} onChange={setTab} />
       )}
 
       {editing ? (
@@ -424,7 +432,7 @@ export function TeacherDetailPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 {section.fields.map((f) => (
                   <div key={f.key}>
-                    <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{f.label}</label>
+                    <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t(f.label)}</label>
                     {f.key === 'subject' ? (
                       <SubjectMultiSelect
                         value={form[f.key] ?? ''}
@@ -461,11 +469,11 @@ export function TeacherDetailPage() {
               onClick={() => { setEditing(false); setError(null); }}
               disabled={saving}
             >
-              <X size={15} className="mr-1.5 inline" /> Cancel
+              <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
             </button>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? t('Saving…') : t('Save changes')}
             </button>
           </div>
         </form>
@@ -480,7 +488,7 @@ export function TeacherDetailPage() {
                 <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                   {filled.map((f) => (
                     <div key={f.key} className={f.key === 'subject' ? 'sm:col-span-2' : undefined}>
-                      <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(f.label)}</dt>
                       <dd className="mt-1 break-words text-sm text-surface-800 dark:text-surface-200">
                         {f.key === 'subject' ? (
                           <span className="flex flex-wrap gap-1.5">
@@ -505,11 +513,11 @@ export function TeacherDetailPage() {
               is actually assigned. The old per-class teacher field is empty on a
               cohort tenant, which is why this card used to always say "none". */}
           <div className="card space-y-3">
-            <SectionTitle title="Classes taught" />
+            <SectionTitle title={msg('Classes taught')} />
             {affectations === null ? (
-              <p className="flex items-center gap-2 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> Loading…</p>
+              <p className="flex items-center gap-2 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</p>
             ) : affectations.length === 0 ? (
-              <p className="text-sm text-surface-500">No class is assigned to this teacher yet — assignments are made in Pédagogiques → Affectation.</p>
+              <p className="text-sm text-surface-500">{t('No class is assigned to this teacher yet — assignments are made in Pédagogiques → Assignments.')}</p>
             ) : (
               <ul className="divide-y divide-surface-100 dark:divide-surface-800">
                 {[...affectations]
@@ -533,7 +541,7 @@ export function TeacherDetailPage() {
       ) : tab === 'courses' ? (
         <CoursesTab teacherId={teacher.id} teacherName={teacher.name} courses={courses} />
       ) : (
-        <HoursTab teacherId={teacher.id} teacherName={teacher.name} hours={hours} />
+        <HoursTab teacherId={teacher.id} teacherName={teacher.name} hours={hours} formatHours={(h) => formatNumber(h, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} />
       )}
     </div>
   );
@@ -541,33 +549,33 @@ export function TeacherDetailPage() {
 
 /** This week's séances for the teacher, day by day (Planning is the source). */
 function TimetableTab({ timetable, teacherName }: { timetable: PlanningWeek | null; teacherName: string }) {
+  const { t, plural, formatDate } = useI18n();
   if (!timetable) {
     return (
       <div className="card flex items-center justify-center gap-2 py-12 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading timetable…
+        <Loader2 size={18} className="animate-spin" /> {t('Loading timetable…')}
       </div>
     );
   }
   const total = timetable.days.reduce((n, d) => n + d.occurrences.length, 0);
-  const DAY = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-  const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const dm = (iso: string) => formatDate(iso.slice(0, 10), { day: '2-digit', month: '2-digit' });
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-surface-500">
         <CalendarDays size={15} className="text-surface-400" />
         <span>{teacherName} — {dm(timetable.weekStart)} – {dm(timetable.weekEnd)}</span>
-        <span className="ml-auto">{total} séance{total > 1 ? 's' : ''}</span>
+        <span className="ml-auto">{plural(total, { one: '{count} session', other: '{count} sessions' })}</span>
       </div>
       {total === 0 ? (
         <div className="card py-10 text-center text-sm text-surface-500">
-          No session this week. Sessions are planned in Planning → Séances.
+          {t('No session this week. Sessions are planned in Planning → Sessions.')}
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
           {timetable.days.map((d) => (
             <div key={d.date} className="card p-3">
               <h3 className="mb-2 flex items-baseline justify-between text-xs font-semibold uppercase tracking-wide text-surface-500">
-                {DAY[d.dayOfWeek - 1]} <span className="font-normal normal-case text-surface-400">{dm(d.date)}</span>
+                {DAY_LABEL[d.dayOfWeek - 1] ? t(DAY_LABEL[d.dayOfWeek - 1]) : null} <span className="font-normal normal-case text-surface-400">{dm(d.date)}</span>
               </h3>
               {d.holiday ? (
                 <p className="text-xs text-amber-700 dark:text-amber-300">{d.holiday.title}</p>
@@ -612,23 +620,24 @@ function CoursesTab({
   teacherName: string;
   courses: Course[] | null;
 }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   if (!courses) {
     return (
       <div className="card flex items-center justify-center gap-2 py-12 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading courses…
+        <Loader2 size={18} className="animate-spin" /> {t('Loading courses…')}
       </div>
     );
   }
-  const mine = courses.filter((c) => (c.teachers ?? []).some((t) => String(t.id) === String(teacherId)));
+  const mine = courses.filter((c) => (c.teachers ?? []).some((x) => String(x.id) === String(teacherId)));
   return (
     <div className="card space-y-3">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-        Courses taught by {teacherName}
+        {t('Courses taught by {name}', { name: teacherName })}
       </h2>
       {mine.length === 0 ? (
         <p className="text-sm text-surface-500">
-          No courses are assigned to this teacher. Assign one from a course's page.
+          {t("No courses are assigned to this teacher. Assign one from a course's page.")}
         </p>
       ) : (
         <ul className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -642,7 +651,7 @@ function CoursesTab({
                   <BookMarked size={14} className="text-surface-400" /> {c.name}
                 </span>
                 <span className="text-xs text-surface-500">
-                  {c.code} · {c.credits} credit(s){c.program_id ? '' : ''}
+                  {c.code} · {t('{credits} credit(s)', { credits: c.credits ?? '' })}{c.program_id ? '' : ''}
                 </span>
               </button>
             </li>
@@ -658,15 +667,18 @@ function HoursTab({
   teacherId,
   teacherName,
   hours,
+  formatHours,
 }: {
   teacherId: string;
   teacherName: string;
   hours: { summary: { totalHours: number; sessionCount: number } | null; sessions: TeacherSession[] | null };
+  formatHours: (h: number) => string;
 }) {
+  const { t } = useI18n();
   if (!hours.summary || !hours.sessions) {
     return (
       <div className="card flex items-center justify-center gap-2 py-12 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading hours…
+        <Loader2 size={18} className="animate-spin" /> {t('Loading hours…')}
       </div>
     );
   }
@@ -686,8 +698,8 @@ function HoursTab({
             <Clock size={18} />
           </span>
           <div>
-            <div className="text-2xl font-bold">{hours.summary.totalHours.toFixed(2)}</div>
-            <div className="text-xs text-surface-500">Clocked hours</div>
+            <div className="text-2xl font-bold">{formatHours(hours.summary.totalHours)}</div>
+            <div className="text-xs text-surface-500">{t('Clocked hours')}</div>
           </div>
         </div>
         <div className="card flex items-center gap-3">
@@ -696,17 +708,17 @@ function HoursTab({
           </span>
           <div>
             <div className="text-2xl font-bold">{hours.summary.sessionCount}</div>
-            <div className="text-xs text-surface-500">Completed sessions</div>
+            <div className="text-xs text-surface-500">{t('Completed sessions')}</div>
           </div>
         </div>
       </div>
 
       <div className="card space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-          Recent sessions — {teacherName}
+          {t('Recent sessions — {name}', { name: teacherName })}
         </h2>
         {hours.sessions.length === 0 ? (
-          <p className="text-sm text-surface-500">No teaching sessions recorded yet.</p>
+          <p className="text-sm text-surface-500">{t('No teaching sessions recorded yet.')}</p>
         ) : (
           <ul className="divide-y divide-surface-100 dark:divide-surface-800">
             {hours.sessions.map((s) => (
@@ -717,12 +729,12 @@ function HoursTab({
                     {s.className ? ` · ${s.className}` : ''}
                   </div>
                   <div className="text-xs text-surface-500">
-                    {s.plannedStart && s.plannedEnd ? `${s.plannedStart}–${s.plannedEnd}` : 'No planned time'}
+                    {s.plannedStart && s.plannedEnd ? `${s.plannedStart}–${s.plannedEnd}` : t('No planned time')}
                     {s.actualHours != null ? ` · ${s.actualHours} h` : ''}
                   </div>
                 </div>
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusStyle(s.status)}`}>
-                  {s.status}
+                  {SESSION_STATUS_LABEL[s.status] ? t(SESSION_STATUS_LABEL[s.status]) : s.status}
                 </span>
               </li>
             ))}
@@ -758,7 +770,7 @@ function SubjectMultiSelect({
   suggestions: string[];
   onChange: (v: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const chosen = splitSubjects(value);
   const remaining = options.filter((o) => !chosen.includes(o.id));
   const suggested = suggestions.filter((s) => !chosen.includes(s)).slice(0, 8);
@@ -778,7 +790,7 @@ function SubjectMultiSelect({
                 {s}
                 <button
                   type="button"
-                  aria-label={`${t('Remove')} ${s}`}
+                  aria-label={t('Remove {name}', { name: s })}
                   className="grid h-4 w-4 place-items-center rounded-full hover:bg-brand-200 hover:text-red-600 dark:hover:bg-brand-500/30"
                   onClick={() => commit(chosen.filter((c) => c !== s))}
                 >
@@ -817,19 +829,20 @@ function SubjectMultiSelect({
         </div>
       )}
       <p className="text-xs text-surface-400">
-        {chosen.length === 0 ? '' : `${chosen.length} ${t(chosen.length === 1 ? 'subject selected' : 'subjects selected')}`}
+        {chosen.length === 0 ? '' : plural(chosen.length, { one: '{count} subject selected', other: '{count} subjects selected' })}
       </p>
     </div>
   );
 }
 
 function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; onChange: (v: string) => void }) {
+  const { t } = useI18n();
   if (def.kind === 'bool') {
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">—</option>
-        <option value="true">Yes</option>
-        <option value="false">No</option>
+        <option value="true">{t('Yes')}</option>
+        <option value="false">{t('No')}</option>
       </select>
     );
   }
@@ -837,8 +850,8 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
     const known = (def.options ?? []).some((o) => o.value === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">None</option>
-        {!known && value !== '' && <option value={value}>#{value} (unknown)</option>}
+        <option value="">{t('None')}</option>
+        {!known && value !== '' && <option value={value}>{t('#{value} (unknown)', { value })}</option>}
         {(def.options ?? []).map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
@@ -856,6 +869,7 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
   );
 }
 
-function SectionTitle({ title }: { title: string }) {
-  return <ProfileSectionTitle title={title} icon={SECTION_ICON[title] ?? Info} />;
+function SectionTitle({ title }: { title: TranslationKey }) {
+  const { t } = useI18n();
+  return <ProfileSectionTitle title={t(title)} icon={SECTION_ICON[title] ?? Info} />;
 }

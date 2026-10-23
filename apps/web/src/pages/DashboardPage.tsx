@@ -23,13 +23,11 @@ import {
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type Lang, type TranslationKey } from '../i18n';
+import { formatDate } from '../i18n/runtime';
 import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
 import { money } from '../utils/format';
-
-/** BCP-47 locale for date/time formatting, following the app language. */
-const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
 
 /** Amounts are tracked in Tunisian dinar (matches PaymentsPage/TeacherPaymentsPage). */
 
@@ -41,31 +39,31 @@ const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
  * unread-messages count), so it works for Starter tenants too.
  */
 
-function greetingKey(hour: number): string {
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
+/** The greeting for the hour, with the person's name when there is one. */
+function greetingKey(hour: number, named: boolean): TranslationKey {
+  if (hour < 12) return named ? msg('Good morning, {name}') : msg('Good morning');
+  if (hour < 18) return named ? msg('Good afternoon, {name}') : msg('Good afternoon');
+  return named ? msg('Good evening, {name}') : msg('Good evening');
 }
 
 /** Live greeting + clock — updates every second, purely client-side. */
 function GreetingClock({ name, school }: { name: string | null; school: string | undefined }) {
-  const { t, lang } = useI18n();
+  const { t, rich, formatDate } = useI18n();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
-  const locale = localeFor(lang);
-  const time = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const date = now.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const time = formatDate(now, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const date = formatDate(now, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   return (
     <div className="card flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">
-          {t(greetingKey(now.getHours()))}{name ? `, ${name}` : ''} 👋
+          {t(greetingKey(now.getHours(), !!name), { name: name ?? '' })} 👋
         </h1>
         <p className="mt-1 text-sm text-surface-500">
-          {t('You are signed in to')} <span className="font-medium text-surface-700 dark:text-surface-300">{school ?? '—'}</span>.
+          {rich('You are signed in to <b>{school}</b>.', { b: (c) => <span className="font-medium text-surface-700 dark:text-surface-300">{c}</span>, school: school ?? '—' })}
         </p>
       </div>
       <div className="text-left sm:text-right">
@@ -92,17 +90,21 @@ function StatTile({ icon, label, value, tone, onClick, loading }: { icon: React.
   );
 }
 
+/** Two-letter weekday headings of the month grid, Monday first. */
+const WEEKDAY_INITIALS: TranslationKey[] = [
+  msg('weekday::Mo'), msg('weekday::Tu'), msg('weekday::We'), msg('weekday::Th'), msg('weekday::Fr'), msg('weekday::Sa'), msg('weekday::Su'),
+];
+
 /** Read-only month grid with today highlighted; navigable, with a link to the full calendar. */
 function MiniCalendar() {
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, formatDate } = useI18n();
   const today = useMemo(() => new Date(), []);
   const [view, setView] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
 
   const year = view.getFullYear();
   const month = view.getMonth();
-  const monthLabel = view.toLocaleDateString(localeFor(lang), { month: 'long', year: 'numeric' });
-  const weekdays = lang === 'fr' ? ['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  const monthLabel = formatDate(view, { month: 'long', year: 'numeric' });
   // Monday-first weekday index of the 1st, and the number of days in the month.
   const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -130,8 +132,8 @@ function MiniCalendar() {
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-xs">
-        {weekdays.map((d) => (
-          <div key={d} className="py-1 font-medium text-surface-400">{d}</div>
+        {WEEKDAY_INITIALS.map((d) => (
+          <div key={d} className="py-1 font-medium text-surface-400">{t(d)}</div>
         ))}
         {cells.map((d, i) => (
           <div key={i} className="py-0.5">
@@ -163,10 +165,10 @@ function UsageWidget() {
   // Manager runs the institution but does not manage the plan.
   if (user?.role !== 'Admin') return null;
   if (!subscription || !usage) return null;
-  const rows: Array<{ label: string; used: number; max: number | null }> = [
-    { label: 'Students', used: usage.studentCount, max: usage.maxStudents },
-    { label: 'Teachers', used: usage.teacherCount, max: usage.maxTeachers },
-    { label: 'Classes', used: usage.classCount, max: usage.maxClasses },
+  const rows: Array<{ label: TranslationKey; used: number; max: number | null }> = [
+    { label: msg('Students'), used: usage.studentCount, max: usage.maxStudents },
+    { label: msg('Teachers'), used: usage.teacherCount, max: usage.maxTeachers },
+    { label: msg('Classes'), used: usage.classCount, max: usage.maxClasses },
   ];
   return (
     <div className="card">
@@ -201,16 +203,16 @@ function QuickActions() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const { hasFeature } = useSubscription();
-  const actions: Array<{ label: string; icon: React.ReactNode; to: string; show?: boolean }> = [
-    { label: 'Students', icon: <Users size={18} />, to: '/dashboard/students' },
-    { label: 'Teachers', icon: <BookOpen size={18} />, to: '/dashboard/pedagogiques?tab=teachers' },
-    { label: 'Academics', icon: <BookMarked size={18} />, to: '/dashboard/academics' },
-    { label: 'Classes', icon: <CalendarDays size={18} />, to: '/dashboard/scolarite?tab=classes' },
-    { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades', show: hasFeature('grades') },
-    { label: 'Planning', icon: <CalendarClock size={18} />, to: '/dashboard/planning', show: hasFeature('timetabling') },
-    { label: 'Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
-    { label: 'Payments', icon: <Wallet size={18} />, to: '/dashboard/payments', show: hasFeature('student-payments') },
-    { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+  const actions: Array<{ label: TranslationKey; icon: React.ReactNode; to: string; show?: boolean }> = [
+    { label: msg('Students'), icon: <Users size={18} />, to: '/dashboard/students' },
+    { label: msg('Teachers'), icon: <BookOpen size={18} />, to: '/dashboard/pedagogiques?tab=teachers' },
+    { label: msg('Academics'), icon: <BookMarked size={18} />, to: '/dashboard/academics' },
+    { label: msg('Classes'), icon: <CalendarDays size={18} />, to: '/dashboard/scolarite?tab=classes' },
+    { label: msg('Grades'), icon: <ClipboardList size={18} />, to: '/dashboard/grades', show: hasFeature('grades') },
+    { label: msg('Planning'), icon: <CalendarClock size={18} />, to: '/dashboard/planning', show: hasFeature('timetabling') },
+    { label: msg('Documents'), icon: <FileSignature size={18} />, to: '/dashboard/documents' },
+    { label: msg('Payments'), icon: <Wallet size={18} />, to: '/dashboard/payments', show: hasFeature('student-payments') },
+    { label: msg('Messages'), icon: <Mail size={18} />, to: '/dashboard/messages' },
   ].filter((a) => a.show !== false);
 
   return (
@@ -236,16 +238,16 @@ function QuickActions() {
 // Admin-only widgets: University Calendar, Student Statistics, Exam Convocations
 // ---------------------------------------------------------------------------
 
-const UPCOMING_KIND_META: Record<DashboardUpcomingEvent['kind'], { label: string; dot: string; chip: string }> = {
-  event: { label: 'Event', dot: 'bg-sky-500', chip: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300' },
-  exam: { label: 'Exam', dot: 'bg-violet-500', chip: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
-  announcement: { label: 'Announcement', dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
+const UPCOMING_KIND_META: Record<DashboardUpcomingEvent['kind'], { label: TranslationKey; dot: string; chip: string }> = {
+  event: { label: msg('Event'), dot: 'bg-sky-500', chip: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300' },
+  exam: { label: msg('Exam'), dot: 'bg-violet-500', chip: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
+  announcement: { label: msg('Announcement'), dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
 };
 
 /** Merged events/exams/announcements list — color-coded by kind, with a link to the full calendar. */
 function CalendarWidget({ events, loading }: { events: DashboardUpcomingEvent[] | null; loading: boolean }) {
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, formatDate } = useI18n();
   return (
     <div className="card">
       <div className="mb-3 flex items-center justify-between">
@@ -268,7 +270,7 @@ function CalendarWidget({ events, loading }: { events: DashboardUpcomingEvent[] 
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{e.title}</p>
                   <p className="truncate text-xs text-surface-400">
-                    {new Date(e.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}
+                    {formatDate(e.date, { month: 'short', day: 'numeric' })}
                     {e.time ? ` · ${e.time}` : ''}
                     {e.meta ? ` · ${e.meta}` : ''}
                   </p>
@@ -293,23 +295,30 @@ function ChartFallback({ height }: { height: number }) {
   return <div className="card grid place-items-center" style={{ height }}><Loader2 size={20} className="animate-spin text-surface-400" /></div>;
 }
 
-const CONVOCATION_TARGET_LABELS: Record<ConvocationTarget, string> = {
-  'all-students': 'All students',
-  class: 'A specific class',
-  'all-teachers': 'All teachers',
-  'all-staff': 'Administrative staff',
+const CONVOCATION_TARGET_LABELS: Record<ConvocationTarget, TranslationKey> = {
+  'all-students': msg('All students'),
+  class: msg('A specific class'),
+  'all-teachers': msg('All teachers'),
+  'all-staff': msg('Administrative staff'),
 };
 
 /** Confirm-then-send dialog: pick a target group, edit the pre-filled subject/message, confirm, send. */
 function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; academicYearId?: string; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const toast = useToast();
   const [target, setTarget] = useState<ConvocationTarget>('class');
   const [classId, setClassId] = useState(exam.classId);
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [subject, setSubject] = useState(`Exam convocation — ${exam.name}`);
-  const [message, setMessage] = useState(
-    [`Exam: ${exam.name}`, `Date: ${exam.date}`, `Time: ${exam.startTime}–${exam.endTime}`, exam.className ? `Class: ${exam.className}` : null, exam.room ? `Room: ${exam.room}` : null]
+  // The pre-filled subject and message are written in the interface language; the admin edits them before sending.
+  const [subject, setSubject] = useState(() => t('Exam convocation — {exam}', { exam: exam.name }));
+  const [message, setMessage] = useState(() =>
+    [
+      t('Exam: {exam}', { exam: exam.name }),
+      t('Date: {date}', { date: exam.date }),
+      t('Time: {start}–{end}', { start: exam.startTime, end: exam.endTime }),
+      exam.className ? t('Class: {class}', { class: exam.className }) : null,
+      exam.room ? t('Room: {room}', { room: exam.room }) : null,
+    ]
       .filter((line): line is string => Boolean(line))
       .join('\n'),
   );
@@ -351,14 +360,14 @@ function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; 
       >
         <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-700">
           <div className="flex items-center gap-2 font-semibold"><Send size={18} /> {t('Send exam convocation')}</div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
 
         {result ? (
           <div className="flex flex-col items-center gap-3 p-8 text-center">
             <CheckCircle2 size={40} className="text-emerald-500" />
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('Sent to')} {result.sent} / {result.recipientCount} {t('recipients')}.{result.failed > 0 ? ` ${result.failed} ${t('failed')}.` : ''}
+              {t('Sent to {sent} / {total} recipients.', { sent: result.sent, total: result.recipientCount })}{result.failed > 0 ? ` ${t('{n} failed.', { n: result.failed })}` : ''}
             </p>
             <button onClick={onClose} className="btn-primary mt-2 justify-center px-6">{t('Done')}</button>
           </div>
@@ -390,7 +399,7 @@ function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; 
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
             {confirming ? (
               <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                {t('This will email')} <strong>{t(CONVOCATION_TARGET_LABELS[target])}</strong>. {t('Continue?')}
+                {rich('This will email <strong>{target}</strong>.', { strong: (c) => <strong>{c}</strong>, target: t(CONVOCATION_TARGET_LABELS[target]) })} {t('Continue?')}
                 <div className="mt-3 flex justify-end gap-2">
                   <button className="rounded-lg px-3 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setConfirming(false)} disabled={sending}>{t('Cancel')}</button>
                   <button className="btn-primary" onClick={send} disabled={sending}>
@@ -418,7 +427,7 @@ function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; 
 function ExamConvocations() {
   const { academicYearId } = useAcademicYear();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [exams, setExams] = useState<Exam[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<Exam | null>(null);
@@ -478,7 +487,7 @@ function ExamConvocations() {
               {exams.map((e) => (
                 <tr key={e.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-3 py-2 font-medium">{e.name}</td>
-                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{new Date(e.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</td>
+                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{formatDate(e.date, { month: 'short', day: 'numeric' })}</td>
                   <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.startTime}–{e.endTime}</td>
                   <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.room ?? e.roomName ?? '—'}</td>
                   <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.className ?? '—'}</td>
@@ -628,7 +637,7 @@ function RoleDashboardShell({
 }: {
   tiles: React.ReactNode;
   strip?: React.ReactNode;
-  actions: Array<{ label: string; icon: React.ReactNode; to: string }>;
+  actions: Array<{ label: TranslationKey; icon: React.ReactNode; to: string }>;
 }) {
   const { user } = useAuth();
   const { t } = useI18n();
@@ -690,11 +699,12 @@ function useScopedValue<T>(load: () => Promise<T>, deps: unknown[] = []): T | nu
  */
 function UpcomingStrip({ title, items }: { title: string; items: Array<{ icon: React.ReactNode; text: string; meta: string; to?: string }> }) {
   const navigate = useNavigate();
+  const { t } = useI18n();
   return (
     <div className="card">
       <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{title}</p>
       {items.length === 0 ? (
-        <p className="text-sm text-surface-400">Nothing upcoming.</p>
+        <p className="text-sm text-surface-400">{t('Nothing upcoming.')}</p>
       ) : (
         <ul className="divide-y divide-surface-100 dark:divide-surface-800">
           {items.map((it, i) => (
@@ -718,8 +728,8 @@ function UpcomingStrip({ title, items }: { title: string; items: Array<{ icon: R
   );
 }
 
-function formatDay(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+function formatDay(iso: string, lang: Lang): string {
+  return formatDate(iso, { month: 'short', day: 'numeric' }, lang);
 }
 
 const capitalise = (str: string) => str.charAt(0).toUpperCase() + str.slice(1);
@@ -729,15 +739,15 @@ const capitalise = (str: string) => str.charAt(0).toUpperCase() + str.slice(1);
  * (Monday = 0 … Sunday = 6). Built from a real Monday (2024-01-01) so the names come from Intl
  * rather than a hand-kept list; the index is never shown.
  */
-function weekdayName(dayOfWeek: number, lang: string): string {
+function weekdayName(dayOfWeek: number, lang: Lang): string {
   if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) return '—';
-  return capitalise(new Date(2024, 0, 1 + dayOfWeek).toLocaleDateString(localeFor(lang), { weekday: 'long' }));
+  return capitalise(formatDate(new Date(2024, 0, 1 + dayOfWeek), { weekday: 'long' }, lang));
 }
 
 /** "Lundi 19 oct." for a dated item — the weekday name leads, then the date. */
-function formatDayNamed(iso: string, lang: string): string {
+function formatDayNamed(iso: string, lang: Lang): string {
   const d = new Date(iso);
-  return `${capitalise(d.toLocaleDateString(localeFor(lang), { weekday: 'long' }))} ${d.toLocaleDateString(localeFor(lang), { day: 'numeric', month: 'short' })}`;
+  return `${capitalise(formatDate(d, { weekday: 'long' }, lang))} ${formatDate(d, { day: 'numeric', month: 'short' }, lang)}`;
 }
 
 /**
@@ -747,7 +757,7 @@ function formatDayNamed(iso: string, lang: string): string {
  * access to (payments, cash, students, internships) — no new backend surface.
  */
 function ManagerDashboard() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const paymentSummary = useScopedValue(() => apiPaymentSummary());
   const expenseSummary = useScopedValue(() => apiExpenseSummary());
@@ -763,10 +773,10 @@ function ManagerDashboard() {
       .map((s) => ({
         icon: <Users size={16} />,
         text: s.name,
-        meta: formatDay(s.created_at),
+        meta: formatDay(s.created_at, lang),
         to: `/dashboard/students/${s.id}`,
       }));
-  }, [recentStudents]);
+  }, [recentStudents, lang]);
 
   // "Pending validations" = internships not yet validated (total − validated);
   // InternshipStats has no dedicated field for it.
@@ -785,12 +795,12 @@ function ManagerDashboard() {
       }
       strip={<UpcomingStrip title={t('Recent enrolments')} items={recentEnrolments} />}
       actions={[
-        { label: 'Students', icon: <Users size={18} />, to: '/dashboard/scolarite' },
-        { label: 'Payments', icon: <Wallet size={18} />, to: '/dashboard/payments' },
-        { label: 'Expenses', icon: <CreditCard size={18} />, to: '/dashboard/caisse/expenses' },
-        { label: 'Admissions', icon: <UserPlus size={18} />, to: '/dashboard/applicants' },
-        { label: 'Internships', icon: <Briefcase size={18} />, to: '/dashboard/internships' },
-        { label: 'Parents', icon: <Heart size={18} />, to: '/dashboard/scolarite?tab=parents' },
+        { label: msg('Students'), icon: <Users size={18} />, to: '/dashboard/scolarite' },
+        { label: msg('Payments'), icon: <Wallet size={18} />, to: '/dashboard/payments' },
+        { label: msg('Expenses'), icon: <CreditCard size={18} />, to: '/dashboard/caisse/expenses' },
+        { label: msg('Admissions'), icon: <UserPlus size={18} />, to: '/dashboard/applicants' },
+        { label: msg('Internships'), icon: <Briefcase size={18} />, to: '/dashboard/internships' },
+        { label: msg('Parents'), icon: <Heart size={18} />, to: '/dashboard/scolarite?tab=parents' },
       ]}
     />
   );
@@ -823,18 +833,18 @@ function TeacherDashboard() {
   const strip = useMemo(() => {
     const today = (summary?.todaySessions ?? []).map((s) => ({
       icon: <CalendarCheck size={16} />,
-      text: s.courseName ?? s.className ?? `Session #${s.id}`,
-      meta: `${formatDayNamed(s.date, lang)} · ${s.presentCount}/${s.presentCount + s.absentCount} present`,
+      text: s.courseName ?? s.className ?? t('Session #{id}', { id: s.id }),
+      meta: `${formatDayNamed(s.date, lang)} · ${t('{present}/{total} present', { present: s.presentCount, total: s.presentCount + s.absentCount })}`,
       to: '/dashboard/roll-call' as string | undefined,
     }));
     const slots = (summary?.upcomingSlots ?? []).map((s) => ({
       icon: <CalendarClock size={16} />,
-      text: s.courseName ?? s.className ?? `Slot #${s.id}`,
+      text: s.courseName ?? s.className ?? t('Slot #{id}', { id: s.id }),
       meta: `${s.specificDate ? formatDayNamed(s.specificDate, lang) : weekdayName(s.dayOfWeek, lang)} · ${s.startTime}–${s.endTime}`,
       to: '/dashboard/timetable' as string | undefined,
     }));
     return [...today, ...slots];
-  }, [summary, lang]);
+  }, [summary, lang, t]);
 
   return (
     <RoleDashboardShell
@@ -849,12 +859,12 @@ function TeacherDashboard() {
       }
       strip={<UpcomingStrip title={t('Today & coming up')} items={strip} />}
       actions={[
-        { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/students' },
-        { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
-        { label: 'Roll call', icon: <CalendarCheck size={18} />, to: '/dashboard/roll-call' },
-        { label: 'Exams', icon: <FileSpreadsheet size={18} />, to: '/dashboard/exams' },
-        { label: 'Timetable', icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
-        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+        { label: msg('My Classes'), icon: <GraduationCap size={18} />, to: '/dashboard/students' },
+        { label: msg('Grades'), icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
+        { label: msg('Roll call'), icon: <CalendarCheck size={18} />, to: '/dashboard/roll-call' },
+        { label: msg('Exams'), icon: <FileSpreadsheet size={18} />, to: '/dashboard/exams' },
+        { label: msg('Timetable'), icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
+        { label: msg('Messages'), icon: <Mail size={18} />, to: '/dashboard/messages' },
       ]}
     />
   );
@@ -868,32 +878,31 @@ function TeacherDashboard() {
  * student actually uses day to day.
  */
 function StudentHeader({ name, classLabel, school }: { name: string | null; classLabel: string | null; school: string | undefined }) {
-  const { t, lang } = useI18n();
+  const { t, rich, formatDate } = useI18n();
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
-  const locale = localeFor(lang);
-  const time = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-  const date = now.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const links: Array<{ label: string; icon: React.ReactNode; to: string }> = [
-    { label: 'My Courses', icon: <BookMarked size={16} />, to: '/dashboard/academics' },
-    { label: 'My Schedule', icon: <CalendarClock size={16} />, to: '/dashboard/timetable' },
-    { label: 'My Grades', icon: <ClipboardList size={16} />, to: '/dashboard/grades' },
-    { label: 'My Payments', icon: <Wallet size={16} />, to: '/dashboard/payments' },
-    { label: 'Messages', icon: <Mail size={16} />, to: '/dashboard/messages' },
+  const time = formatDate(now, { hour: '2-digit', minute: '2-digit' });
+  const date = formatDate(now, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const links: Array<{ label: TranslationKey; icon: React.ReactNode; to: string }> = [
+    { label: msg('My Courses'), icon: <BookMarked size={16} />, to: '/dashboard/academics' },
+    { label: msg('My Schedule'), icon: <CalendarClock size={16} />, to: '/dashboard/timetable' },
+    { label: msg('My Grades'), icon: <ClipboardList size={16} />, to: '/dashboard/grades' },
+    { label: msg('My Payments'), icon: <Wallet size={16} />, to: '/dashboard/payments' },
+    { label: msg('Messages'), icon: <Mail size={16} />, to: '/dashboard/messages' },
   ];
   return (
     <div className="card">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">
-            {t(greetingKey(now.getHours()))}{name ? `, ${name}` : ''} 👋
+            {t(greetingKey(now.getHours(), !!name), { name: name ?? '' })} 👋
           </h1>
           <p className="mt-1 truncate text-sm text-surface-500">
-            {classLabel ?? <>{t('You are signed in to')} <span className="font-medium text-surface-700 dark:text-surface-300">{school ?? '—'}</span>.</>}
+            {classLabel ?? rich('You are signed in to <b>{school}</b>.', { b: (c) => <span className="font-medium text-surface-700 dark:text-surface-300">{c}</span>, school: school ?? '—' })}
           </p>
         </div>
         <div className="shrink-0 text-left sm:text-right">
@@ -960,7 +969,7 @@ function TodayScheduleWidget() {
 
 /** Last 5 grades, most recent first, with the running weighted average as a subtitle. */
 function RecentGradesWidget({ grades }: { grades: Grade[] | null }) {
-  const { t, lang } = useI18n();
+  const { t, rich, formatDate } = useI18n();
   const navigate = useNavigate();
   const recent = useMemo(() => (grades ? [...grades].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5) : null), [grades]);
   const average = grades ? weightedAverage(grades) : null;
@@ -973,7 +982,7 @@ function RecentGradesWidget({ grades }: { grades: Grade[] | null }) {
         <button onClick={() => navigate('/dashboard/grades')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
       </div>
       {average !== null && (
-        <p className="mb-3 text-xs text-surface-500">{t('Overall average')}: <span className="font-semibold text-surface-700 dark:text-surface-300">{average.toFixed(2)}/20</span></p>
+        <p className="mb-3 text-xs text-surface-500">{rich('Overall average: <b>{average}/20</b>', { b: (c) => <span className="font-semibold text-surface-700 dark:text-surface-300">{c}</span>, average: average.toFixed(2) })}</p>
       )}
       {recent === null ? (
         <div className="space-y-2.5">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
@@ -985,7 +994,7 @@ function RecentGradesWidget({ grades }: { grades: Grade[] | null }) {
             <li key={g.id} className="flex items-center gap-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{g.course_name ?? t('Grade')}</p>
-                <p className="truncate text-xs text-surface-400">{new Date(g.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}</p>
+                <p className="truncate text-xs text-surface-400">{formatDate(g.date, { month: 'short', day: 'numeric' })}</p>
               </div>
               <span className="shrink-0 rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">{g.value}/20</span>
             </li>
@@ -998,7 +1007,7 @@ function RecentGradesWidget({ grades }: { grades: Grade[] | null }) {
 
 /** Last 5 absence-marked attendance sessions, most recent first. */
 function RecentAbsencesWidget({ sessions }: { sessions: AttendanceSession[] | null }) {
-  const { t, lang } = useI18n();
+  const { t, formatDate } = useI18n();
   const navigate = useNavigate();
   const absences = useMemo(() => {
     if (!sessions) return null;
@@ -1026,7 +1035,7 @@ function RecentAbsencesWidget({ sessions }: { sessions: AttendanceSession[] | nu
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400"><CalendarOff size={16} /></span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{s.courseName ?? s.className ?? t('Class')}</p>
-                <p className="truncate text-xs text-surface-400">{new Date(s.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}</p>
+                <p className="truncate text-xs text-surface-400">{formatDate(s.date, { month: 'short', day: 'numeric' })}</p>
               </div>
             </li>
           ))}
@@ -1113,7 +1122,7 @@ function StudentDashboard() {
 }
 
 function ParentDashboard() {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const navigate = useNavigate();
   const children = useScopedValue(() => apiParentPortalChildren().then((r) => r.children));
   // Aggregated summary: per-child progress (grades count, attendance, fees).
@@ -1130,20 +1139,20 @@ function ParentDashboard() {
         icon: <Heart size={16} />,
         text: c.name,
         meta: [
-          c.gradesCount ? `${c.gradesCount} grade(s)` : null,
-          c.attendanceRate != null ? `${c.attendanceRate}% attendance` : null,
-          c.pendingPaymentsCount ? `${c.pendingPaymentsCount} pending payment(s)` : null,
-        ].filter((x): x is string => Boolean(x)).join(' · ') || 'No records yet',
+          c.gradesCount ? plural(c.gradesCount, { one: '{count} grade', other: '{count} grades' }) : null,
+          c.attendanceRate != null ? t('{rate}% attendance', { rate: c.attendanceRate }) : null,
+          c.pendingPaymentsCount ? plural(c.pendingPaymentsCount, { one: '{count} pending payment', other: '{count} pending payments' }) : null,
+        ].filter((x): x is string => Boolean(x)).join(' · ') || t('No records yet'),
         to: '/dashboard/grades' as string | undefined,
       }));
     }
     return (children ?? []).map((c) => ({
       icon: <Heart size={16} />,
-      text: c.name ?? 'Child',
-      meta: 'No records yet',
+      text: c.name ?? t('Child'),
+      meta: t('No records yet'),
       to: '/dashboard/grades' as string | undefined,
     }));
-  }, [summary, children]);
+  }, [summary, children, t, plural]);
 
   return (
     <RoleDashboardShell
@@ -1157,10 +1166,10 @@ function ParentDashboard() {
       }
       strip={<UpcomingStrip title={t('My children')} items={strip} />}
       actions={[
-        { label: "My Children's Grades", icon: <Heart size={18} />, to: '/dashboard/grades' },
-        { label: "My Children's Documents", icon: <FileSignature size={18} />, to: '/dashboard/documents' },
-        { label: "My Children's Payments", icon: <Wallet size={18} />, to: '/dashboard/payments' },
-        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+        { label: msg("My Children's Grades"), icon: <Heart size={18} />, to: '/dashboard/grades' },
+        { label: msg("My Children's Documents"), icon: <FileSignature size={18} />, to: '/dashboard/documents' },
+        { label: msg("My Children's Payments"), icon: <Wallet size={18} />, to: '/dashboard/payments' },
+        { label: msg('Messages'), icon: <Mail size={18} />, to: '/dashboard/messages' },
       ]}
     />
   );

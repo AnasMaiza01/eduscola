@@ -20,6 +20,7 @@ import {
 } from '../../api';
 import { useAcademicYear } from '../../academic-year';
 import { useStaffWrite } from '../../hooks/useStaffWrite';
+import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
@@ -47,6 +48,7 @@ export function SeancesTab() {
   const { academicYearId, selected: selectedYear, loaded: yearsLoaded } = useAcademicYear();
   const canWrite = useStaffWrite('timetabling');
   const toast = useToast();
+  const { t, plural, rich } = useI18n();
 
   const [period, setPeriod] = useState<[string, string]>(() => weekPeriod(todayIso(), false));
   const [periodStart, periodEnd] = period;
@@ -80,10 +82,10 @@ export function SeancesTab() {
       apiListTeachers({ academicYearId }).catch(() => [] as Teacher[]),
       apiListClasses(academicYearId).catch(() => [] as ClassItem[]),
       apiListRooms().catch(() => [] as Room[]),
-    ]).then(([c, t, cl, r]) => {
+    ]).then(([c, tc, cl, r]) => {
       if (cancelled) return;
       setCourses(c);
-      setTeachers(t);
+      setTeachers(tc);
       setClasses(cl);
       setRooms(r);
     });
@@ -164,7 +166,7 @@ export function SeancesTab() {
     setBusy(true);
     try {
       await apiDeleteSeance(deleting.id);
-      toast('Séance supprimée.');
+      toast(t('Session deleted.'));
       setDeleting(null);
       await reload();
     } catch (e) {
@@ -177,7 +179,7 @@ export function SeancesTab() {
   async function cancelOccurrence(seanceId: string, date: string) {
     try {
       await apiCancelSeanceOccurrence(seanceId, date);
-      toast(`Séance du ${longDate(date)} annulée.`);
+      toast(t('Session of {date} cancelled.', { date: longDate(date) }));
       await reload();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -187,7 +189,7 @@ export function SeancesTab() {
   async function restoreOccurrence(seanceId: string, date: string) {
     try {
       await apiRestoreSeanceOccurrence(seanceId, date);
-      toast(`Séance du ${longDate(date)} rétablie.`);
+      toast(t('Session of {date} restored.', { date: longDate(date) }));
       await reload();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -199,9 +201,9 @@ export function SeancesTab() {
   if (yearsLoaded && !academicYearId) {
     return (
       <div className="card p-6 text-center">
-        <p className="font-medium">Aucune année académique</p>
+        <p className="font-medium">{t('No academic year')}</p>
         <p className="mt-1 text-sm text-surface-500">
-          Créez une année académique dans l'onglet « Calendrier » avant de planifier des séances.
+          {t('Create an academic year in the “Calendar” tab before planning sessions.')}
         </p>
       </div>
     );
@@ -212,11 +214,11 @@ export function SeancesTab() {
       {/* ------------------------------------------------------- filters --- */}
       <div className="card space-y-3 p-4">
         <div className={`grid items-end gap-3 ${canWrite ? 'sm:grid-cols-[1fr_1fr_auto]' : 'sm:grid-cols-2'}`}>
-          <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} placeholder="Toutes les classes" emptyText="Aucune classe" />
-          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder="Toutes les matières" emptyText={classeId ? (classSubjects === null ? 'Chargement…' : 'Aucune matière pour cette classe') : 'Aucune matière'} />
+          <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={setClasseId} placeholder={t('All classes')} emptyText={t('No classes')} />
+          <EntityPicker label={t('Course')} options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder={t('All subjects')} emptyText={classeId ? (classSubjects === null ? t('Loading…') : t('No subjects for this class')) : t('No subjects')} />
           {canWrite && (
             <button type="button" className="btn-primary h-[42px] whitespace-nowrap" onClick={() => setEditing({ seance: null, defaults: filterDefaults })}>
-              <CalendarPlus size={16} /> Nouvelle séance
+              <CalendarPlus size={16} /> {t('New session')}
             </button>
           )}
         </div>
@@ -237,13 +239,13 @@ export function SeancesTab() {
                   if (period[0] === weekPeriod(period[0], !on)[0] && period[1] === weekPeriod(period[0], !on)[1]) setPeriod(weekPeriod(period[0], on));
                 }}
               />
-              Week-end
+              {t('Weekend')}
             </label>
             <span className="text-sm text-surface-500">
-              {total} séance{total > 1 ? 's' : ''}
+              {plural(total, { one: '{count} session', other: '{count} sessions' })}
               {selectedYear ? ` · ${selectedYear.name}` : ''}
             </span>
-            <button type="button" className="btn-icon" onClick={() => void reload()} aria-label="Rafraîchir" title="Rafraîchir">
+            <button type="button" className="btn-icon" onClick={() => void reload()} aria-label={t('Refresh')} title={t('Refresh')}>
               <RefreshCw size={15} />
             </button>
           </div>
@@ -264,7 +266,11 @@ export function SeancesTab() {
       ) : typical ? (
         <div className="space-y-3">
           <p className="text-sm text-surface-600 dark:text-surface-400">
-            <span className="font-semibold">Semaine type</span> · du {longDate(periodStart)} au {longDate(periodEnd)}. Les séances en orange ne couvrent qu'une partie de cette période — survolez-les pour voir laquelle.
+            {rich('<b>Typical week</b> · from {from} to {to}. Sessions in orange cover only part of this period — hover over them to see which.', {
+              b: (c) => <span className="font-semibold">{c}</span>,
+              from: longDate(periodStart),
+              to: longDate(periodEnd),
+            })}
           </p>
           <div className="overflow-x-auto">
             <div
@@ -277,7 +283,7 @@ export function SeancesTab() {
                 return (
                   <div key={label} className="flex flex-col">
                     <div className="mb-2 border-b border-surface-200 pb-1.5 dark:border-surface-800">
-                      <p className="text-sm font-semibold">{label}</p>
+                      <p className="text-sm font-semibold">{t(label)}</p>
                     </div>
                     <div className="flex-1 space-y-2">
                       {list.map((x) => (
@@ -310,7 +316,7 @@ export function SeancesTab() {
                         />
                       ))}
                       {list.length === 0 && (
-                        <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">Aucune séance</p>
+                        <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">{t('No session')}</p>
                       )}
                       {canWrite && (
                         <button
@@ -318,7 +324,7 @@ export function SeancesTab() {
                           onClick={() => setEditing({ seance: null, defaults: { ...filterDefaults, dayOfWeek } })}
                           className="w-full rounded-lg border border-dashed border-surface-300 py-2 text-xs text-surface-500 transition hover:border-brand-400 hover:text-brand-600 dark:border-surface-700 dark:hover:border-brand-500"
                         >
-                          + Ajouter
+                          + {t('Add')}
                         </button>
                       )}
                     </div>
@@ -330,7 +336,7 @@ export function SeancesTab() {
         </div>
       ) : weeks ? (
         <div className="space-y-6">
-          {weeks.length === 0 && <p className="card p-6 text-center text-sm text-surface-500">Aucune journée dans cette période.</p>}
+          {weeks.length === 0 && <p className="card p-6 text-center text-sm text-surface-500">{t('No day in this period.')}</p>}
           {weeks.map((week) => (
         <div key={week.weekStart} className="overflow-x-auto">
           <div
@@ -340,7 +346,7 @@ export function SeancesTab() {
             {week.days.map((day) => (
               <div key={day.date} className="flex flex-col">
                 <div className="mb-2 border-b border-surface-200 pb-1.5 dark:border-surface-800">
-                  <p className="text-sm font-semibold">{DAY_LABELS[day.dayOfWeek - 1]}</p>
+                  <p className="text-sm font-semibold">{t(DAY_LABELS[day.dayOfWeek - 1])}</p>
                   <p className="text-xs text-surface-500">{shortDate(day.date)}</p>
                 </div>
 
@@ -348,7 +354,7 @@ export function SeancesTab() {
                   <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50 p-3 text-center text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
                     <PartyPopper size={16} className="mx-auto mb-1 text-amber-600 dark:text-amber-400" />
                     <p className="font-medium text-amber-800 dark:text-amber-200">{day.holiday.title}</p>
-                    <p className="mt-0.5 text-amber-700 dark:text-amber-300">Aucun cours</p>
+                    <p className="mt-0.5 text-amber-700 dark:text-amber-300">{t('No lessons')}</p>
                   </div>
                 ) : (
                   <div className="flex-1 space-y-2">
@@ -388,7 +394,7 @@ export function SeancesTab() {
                     ))}
 
                     {day.occurrences.length === 0 && (
-                      <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">Aucune séance</p>
+                      <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">{t('No session')}</p>
                     )}
 
                     {canWrite && (
@@ -397,7 +403,7 @@ export function SeancesTab() {
                         onClick={() => setEditing({ seance: null, defaults: { ...filterDefaults, dayOfWeek: day.dayOfWeek } })}
                         className="w-full rounded-lg border border-dashed border-surface-300 py-2 text-xs text-surface-500 transition hover:border-brand-400 hover:text-brand-600 dark:border-surface-700 dark:hover:border-brand-500"
                       >
-                        + Ajouter
+                        + {t('Add')}
                       </button>
                     )}
 
@@ -428,10 +434,15 @@ export function SeancesTab() {
 
       {deleting && (
         <ConfirmModal
-          title="Supprimer cette séance ?"
-          description={`« ${deleting.matiereName ?? 'Séance'} » — ${DAY_LABELS[deleting.dayOfWeek - 1]} ${deleting.startTime}–${deleting.endTime}. Toutes les occurrences de cette séance disparaîtront du planning.`}
-          confirmLabel="Supprimer"
-          cancelLabel="Annuler"
+          title={t('Delete this session?')}
+          description={t('“{subject}” — {day} {start}–{end}. Every occurrence of this session will disappear from the planning.', {
+            subject: deleting.matiereName ?? t('Session'),
+            day: t(DAY_LABELS[deleting.dayOfWeek - 1]),
+            start: deleting.startTime,
+            end: deleting.endTime,
+          })}
+          confirmLabel={t('Delete')}
+          cancelLabel={t('Cancel')}
           busy={busy}
           onConfirm={() => void confirmDelete()}
           onClose={() => setDeleting(null)}

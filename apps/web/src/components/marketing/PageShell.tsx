@@ -4,6 +4,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { MarketingLayout } from '../MarketingLayout';
 import { Seo } from '../Seo';
 import { BreadcrumbStructuredData } from '../StructuredData';
+import { useI18n } from '../../i18n';
 
 /**
  * Shared furniture for the public content pages required by cahier des charges
@@ -15,10 +16,9 @@ import { BreadcrumbStructuredData } from '../StructuredData';
  * call-to-action §7 asks for on every page. So the skeleton lives here once and
  * each page supplies only its content.
  *
- * Copy is ENGLISH throughout, like the rest of the marketing site: autotranslate
- * treats the DOM as English and restores it verbatim when switching back from
- * French, so a French literal would make English unreachable. The two legal
- * pages are the deliberate exception (see LegalNoticePage.tsx).
+ * Every text prop arrives ALREADY translated: the page passes `t('…')`, these
+ * components never translate a prop. The legal pages are the deliberate
+ * exception (French literals, see LegalNoticePage.tsx).
  */
 
 export function MarketingPage({
@@ -66,28 +66,26 @@ export function MarketingPage({
 }
 
 /** The demonstration call §7 requires at the foot of each page. */
-export function ClosingCta({
-  title = 'See it against your own institution',
-  body = 'A demonstration is prepared around the modules you actually need: tell us about your establishment and we will build the session on that.',
-}: {
-  title?: string;
-  body?: string;
-}) {
+export function ClosingCta({ title, body }: { title?: string; body?: string }) {
+  const { t } = useI18n();
   return (
     <div className="border-t border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900/50">
       <div className="mx-auto max-w-3xl px-4 py-14 text-center">
-        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-surface-500 dark:text-surface-400">{body}</p>
+        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{title ?? t('See it against your own institution')}</h2>
+        <p className="mx-auto mt-3 max-w-xl text-surface-500 dark:text-surface-400">
+          {body ??
+            t('A demonstration is prepared around the modules you actually need: tell us about your establishment and we will build the session on that.')}
+        </p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
           <Link to="/demo" className="btn-primary justify-center">
-            Request a demonstration
-            <ArrowRight size={16} className="ml-1.5" />
+            {t('Request a demonstration')}
+            <ArrowRight size={16} className="ms-1.5" />
           </Link>
           <Link
             to="/contact"
             className="inline-flex items-center justify-center rounded-lg border border-surface-300 px-5 py-2.5 text-sm font-medium transition hover:bg-white dark:border-surface-700 dark:hover:bg-surface-800"
           >
-            Ask a question
+            {t('Ask a question')}
           </Link>
         </div>
       </div>

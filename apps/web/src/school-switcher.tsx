@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch, SchoolMembership, SessionUser } from './api';
 import { useI18n } from './i18n';
+import { roleLabel } from './utils/moduleLabels';
 
 /**
  * Header school switcher — one account, several schools.
@@ -91,15 +92,19 @@ export function SchoolSwitcher({ school }: { school: string }) {
             : 'border-accent-200 bg-accent-50 text-accent-700 dark:border-accent-500/30 dark:bg-accent-500/10 dark:text-accent-300'
         }`}
       >
-        {memberships.map((m) => (
-          <option key={m.tenantId} value={m.tenantId} disabled={!m.available}>
-            {/* A suspended or deleted school stays visible but cannot be entered —
-                saying so beats an option that silently refuses. */}
-            {m.name}
-            {m.role ? ` — ${m.role}` : ''}
-            {m.available ? '' : ` (${t('unavailable')})`}
-          </option>
-        ))}
+        {memberships.map((m) => {
+          // A built-in role reads in the interface language; a school's own role name as stored.
+          const roleKey = roleLabel(m.role);
+          return (
+            <option key={m.tenantId} value={m.tenantId} disabled={!m.available}>
+              {/* A suspended or deleted school stays visible but cannot be entered —
+                  saying so beats an option that silently refuses. */}
+              {m.name}
+              {m.role ? ` — ${roleKey ? t(roleKey) : m.role}` : ''}
+              {m.available ? '' : ` (${t('unavailable')})`}
+            </option>
+          );
+        })}
       </select>
     </span>
   );

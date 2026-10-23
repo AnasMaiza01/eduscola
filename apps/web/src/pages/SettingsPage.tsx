@@ -5,6 +5,8 @@ import { useBranding } from '../branding';
 import { extractLogoPalette, LogoPalette } from '../logoTheme';
 import { useToast } from '../toast';
 import { MfaCard } from '../components/MfaCard';
+import { useI18n, msg, type TranslationKey } from '../i18n';
+import { translate } from '../i18n/runtime';
 
 /**
  * Branding settings — Admin-only. Lets an org admin upload a logo (shown in the
@@ -22,11 +24,49 @@ const FAVICON_MAX = 512_000; // ~375 KB
 const BACKGROUND_MAX = 2_000_000; // ~1.5 MB
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
+type ImageKind = 'logo' | 'background' | 'favicon';
+const NOT_AN_IMAGE: Record<ImageKind, TranslationKey> = {
+  logo: msg('The logo must be an image file.'),
+  background: msg('The background must be an image file.'),
+  favicon: msg('The favicon must be an image file.'),
+};
+const TOO_LARGE: Record<ImageKind, TranslationKey> = {
+  logo: msg('That logo is too large. Please pick a smaller file.'),
+  background: msg('That background is too large. Please pick a smaller file.'),
+  favicon: msg('That favicon is too large. Please pick a smaller file.'),
+};
+const BAD_HEX: Record<'primary' | 'secondary', TranslationKey> = {
+  primary: msg('The primary colour must be a hex value like #4F46E5.'),
+  secondary: msg('The secondary colour must be a hex value like #4F46E5.'),
+};
+
+/**
+ * The theme catalogue is fixed in code (@eduscola/contracts theme.ts) and the API echoes it, so
+ * its names/descriptions are translated by theme id here; an id not listed shows as sent.
+ */
+const THEME_TEXT: Record<string, { name: TranslationKey; description: TranslationKey }> = {
+  eduscola: { name: msg('theme::Default'), description: msg('The standard EduScola look, with blue buttons.') },
+  default: { name: msg('theme::Current theme'), description: msg('Your own colours: set in Brand colours below, or taken from your logo.') },
+  ocean: { name: msg('theme::Ocean'), description: msg('Calm, professional blues inspired by the sea.') },
+  forest: { name: msg('theme::Forest'), description: msg('Fresh, natural greens for a grounded feel.') },
+  sunset: { name: msg('theme::Sunset'), description: msg('Warm oranges and amber — energetic and welcoming.') },
+  midnight: { name: msg('theme::Midnight'), description: msg('A dark theme in deep indigo and violet for low-light comfort.') },
+  premium: { name: msg('theme::Premium Dark'), description: msg('A refined dark theme finished with warm gold accents.') },
+  elegant: { name: msg('theme::Elegant'), description: msg('Minimalist and understated, in soft mauve and taupe.') },
+  vibrant: { name: msg('theme::Vibrant'), description: msg('Bold and expressive — electric magenta over deep space with cyan.') },
+};
+/** Subscription tiers a locked theme can require. */
+const TIER_LABEL: Record<string, TranslationKey> = {
+  starter: msg('tier::Starter'),
+  professional: msg('tier::Professional'),
+  enterprise: msg('tier::Enterprise'),
+};
+
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read that file'));
+    reader.onerror = () => reject(new Error(translate('Could not read that file')));
     reader.readAsDataURL(file);
   });
 }
@@ -37,6 +77,7 @@ type Staged = string | null | undefined;
 export function SettingsPage() {
   const { branding, setBranding } = useBranding();
   const toast = useToast();
+  const { t, rich } = useI18n();
   const [logo, setLogo] = useState<Staged>(undefined);
   const [favicon, setFavicon] = useState<Staged>(undefined);
   const [background, setBackground] = useState<Staged>(undefined);
@@ -89,7 +130,7 @@ export function SettingsPage() {
   async function onPick(
     e: ChangeEvent<HTMLInputElement>,
     max: number,
-    label: string,
+    kind: ImageKind,
     set: (v: Staged) => void,
   ) {
     setError(null);
@@ -98,13 +139,13 @@ export function SettingsPage() {
     e.target.value = ''; // allow re-picking the same file later
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError(`The ${label} must be an image file.`);
+      setError(t(NOT_AN_IMAGE[kind]));
       return;
     }
     try {
       const dataUrl = await readAsDataUrl(file);
       if (dataUrl.length > max) {
-        setError(`That ${label} is too large. Please pick a smaller file.`);
+        setError(t(TOO_LARGE[kind]));
         return;
       }
       set(dataUrl);
@@ -133,7 +174,7 @@ export function SettingsPage() {
       // than a 400 from the contract.
       for (const [label, value] of [['primary', primary], ['secondary', secondary]] as const) {
         if (value !== undefined && !HEX_RE.test(value)) {
-          setError(`The ${label} colour must be a hex value like #4F46E5.`);
+          setError(t(BAD_HEX[label]));
           setSaving(false);
           return;
         }
@@ -161,7 +202,7 @@ export function SettingsPage() {
       setSecondary(undefined);
       setShowOnDocuments(undefined);
       setSaved(true);
-      toast('Branding saved');
+      toast(t('Branding saved'));
     } catch (err) {
       setError((err as Error).message);
       toast((err as Error).message, 'error');
@@ -173,9 +214,13 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Settings')}</h1>
         <p className="mt-1 text-surface-500">
-          Brand the platform for <span className="font-medium text-surface-700 dark:text-surface-300">{branding?.name ?? 'your organization'}</span>. Uploads apply to everyone in your organization.
+          {rich('Brand the platform for <b>{name}</b>.', {
+            b: (c) => <span className="font-medium text-surface-700 dark:text-surface-300">{c}</span>,
+            name: branding?.name ? <span translate="no">{branding.name}</span> : t('your organization'),
+          })}{' '}
+          {t('Uploads apply to everyone in your organization.')}
         </p>
       </div>
 
@@ -191,33 +236,33 @@ export function SettingsPage() {
       {/* Logo */}
       <section className="card space-y-4">
         <div>
-          <h2 className="text-lg font-semibold">Platform logo</h2>
+          <h2 className="text-lg font-semibold">{t('Platform logo')}</h2>
           <p className="text-sm text-surface-500">
-            Shown in the sidebar in place of the eduscola wordmark. PNG or SVG with transparency works best.
+            {t('Shown in the sidebar in place of the eduscola wordmark.')} {t('PNG or SVG with transparency works best.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-5">
           <div className="grid h-16 w-40 place-items-center overflow-hidden rounded-lg border border-dashed border-surface-300 bg-surface-50 px-3 dark:border-surface-700 dark:bg-surface-800">
             {currentLogo ? (
-              <img src={currentLogo} alt="Logo preview" className="max-h-12 max-w-full object-contain" />
+              <img src={currentLogo} alt={t('Logo preview')} className="max-h-12 max-w-full object-contain" />
             ) : (
               <div className="flex items-center gap-2 text-surface-400">
                 <GraduationCap size={20} />
-                <span className="text-sm font-semibold">eduscola</span>
+                <span className="text-sm font-semibold" translate="no">eduscola</span>
               </div>
             )}
           </div>
           <div className="flex items-center gap-2">
             <input ref={logoInput} type="file" accept="image/*" className="hidden" onChange={(e) => onPick(e, LOGO_MAX, 'logo', setLogo)} />
             <button className="btn-primary" onClick={() => logoInput.current?.click()}>
-              <Upload size={16} className="mr-1.5" /> Upload logo
+              <Upload size={16} className="mr-1.5" /> {t('Upload logo')}
             </button>
             {currentLogo && (
               <button
                 className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
                 onClick={() => setLogo(null)}
               >
-                <Trash2 size={16} /> Remove
+                <Trash2 size={16} /> {t('Remove')}
               </button>
             )}
           </div>
@@ -231,10 +276,10 @@ export function SettingsPage() {
               onChange={(e) => setShowOnDocuments(e.target.checked)}
             />
             <span>
-              <span className="font-medium">Show logo on generated documents</span>
+              <span className="font-medium">{t('Show logo on generated documents')}</span>
               <span className="block text-surface-500">
-                Include this logo on attestations, receipts and other generated PDFs. Turn this off if your
-                own uploaded document templates already have a letterhead.
+                {t('Include this logo on attestations, receipts and other generated PDFs.')}{' '}
+                {t('Turn this off if your own uploaded document templates already have a letterhead.')}
               </span>
             </span>
           </label>
@@ -244,23 +289,25 @@ export function SettingsPage() {
       {/* Brand colours */}
       <section className="card space-y-4">
         <div>
-          <h2 className="text-lg font-semibold">Brand colours</h2>
+          <h2 className="text-lg font-semibold">{t('Brand colours')}</h2>
           <p className="text-sm text-surface-500">
-            Used for buttons, links and highlights across the platform, and on your sign-in page. Every
-            shade is derived from these two, so pick the solid mid-tone of your brand rather than a pale tint.
+            {t('Used for buttons, links and highlights across the platform, and on your sign-in page.')}{' '}
+            {t('Every shade is derived from these two, so pick the solid mid-tone of your brand rather than a pale tint.')}
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <ColorField
-            label="Primary"
-            hint="Buttons, links, active navigation."
+            label={t('Primary')}
+            colorLabel={t('Primary colour')}
+            hint={t('Buttons, links, active navigation.')}
             value={currentPrimary}
             onChange={setPrimary}
             onReset={() => setPrimary(DEFAULT_PRIMARY_COLOR)}
           />
           <ColorField
-            label="Secondary"
-            hint="Accents and gradients."
+            label={t('Secondary')}
+            colorLabel={t('Secondary colour')}
+            hint={t('Accents and gradients.')}
             value={currentSecondary}
             onChange={setSecondary}
             onReset={() => setSecondary(DEFAULT_SECONDARY_COLOR)}
@@ -270,12 +317,12 @@ export function SettingsPage() {
             rest of the app uses, so they re-theme only once the change is saved
             and applied — which is exactly the point of the preview. */}
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-700">
-          <span className="text-xs font-medium uppercase tracking-wide text-surface-400">Preview</span>
+          <span className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Preview')}</span>
           <span className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: currentPrimary }}>
-            Primary button
+            {t('Primary button')}
           </span>
           <span className="text-sm font-medium" style={{ color: currentPrimary }}>
-            A link
+            {t('A link')}
           </span>
           <span
             className="h-8 w-24 rounded-lg"
@@ -287,16 +334,17 @@ export function SettingsPage() {
       {/* Sign-in background */}
       <section className="card space-y-4">
         <div>
-          <h2 className="text-lg font-semibold">Sign-in background</h2>
+          <h2 className="text-lg font-semibold">{t('Sign-in background')}</h2>
           <p className="text-sm text-surface-500">
-            Shown behind the panel on your sign-in page. A wide, dark-ish photo works best — a
-            gradient scrim is laid over it so the text stays readable. Keep it under ~1.5 MB.
+            {t('Shown behind the panel on your sign-in page.')}{' '}
+            {t('A wide, dark-ish photo works best — a gradient scrim is laid over it so the text stays readable.')}{' '}
+            {t('Keep it under ~1.5 MB.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-5">
           <div className="grid h-20 w-36 place-items-center overflow-hidden rounded-lg border border-dashed border-surface-300 bg-surface-50 dark:border-surface-700 dark:bg-surface-800">
             {currentBackground ? (
-              <img src={currentBackground} alt="Background preview" className="h-full w-full object-cover" />
+              <img src={currentBackground} alt={t('Background preview')} className="h-full w-full object-cover" />
             ) : (
               <ImageIcon size={20} className="text-surface-400" />
             )}
@@ -310,14 +358,14 @@ export function SettingsPage() {
               onChange={(e) => onPick(e, BACKGROUND_MAX, 'background', setBackground)}
             />
             <button className="btn-primary" onClick={() => backgroundInput.current?.click()}>
-              <Upload size={16} className="mr-1.5" /> Upload background
+              <Upload size={16} className="mr-1.5" /> {t('Upload background')}
             </button>
             {currentBackground && (
               <button
                 className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
                 onClick={() => setBackground(null)}
               >
-                <Trash2 size={16} /> Remove
+                <Trash2 size={16} /> {t('Remove')}
               </button>
             )}
           </div>
@@ -327,15 +375,18 @@ export function SettingsPage() {
       {/* Favicon */}
       <section className="card space-y-4">
         <div>
-          <h2 className="text-lg font-semibold">Browser tab icon (favicon)</h2>
+          <h2 className="text-lg font-semibold">{t('Browser tab icon (favicon)')}</h2>
           <p className="text-sm text-surface-500">
-            The little icon in the browser tab. A square <code className="rounded bg-surface-100 px-1 dark:bg-surface-800">.ico</code> or PNG (32×32 or 64×64) is ideal.
+            {t('The little icon in the browser tab.')}{' '}
+            {rich('A square <code>.ico</code> or PNG (32×32 or 64×64) is ideal.', {
+              code: (c) => <code className="rounded bg-surface-100 px-1 dark:bg-surface-800">{c}</code>,
+            })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-5">
           <div className="grid h-16 w-16 place-items-center overflow-hidden rounded-lg border border-dashed border-surface-300 bg-surface-50 dark:border-surface-700 dark:bg-surface-800">
             {currentFavicon ? (
-              <img src={currentFavicon} alt="Favicon preview" className="h-8 w-8 object-contain" />
+              <img src={currentFavicon} alt={t('Favicon preview')} className="h-8 w-8 object-contain" />
             ) : (
               <ImageIcon size={20} className="text-surface-400" />
             )}
@@ -349,14 +400,14 @@ export function SettingsPage() {
               onChange={(e) => onPick(e, FAVICON_MAX, 'favicon', setFavicon)}
             />
             <button className="btn-primary" onClick={() => faviconInput.current?.click()}>
-              <Upload size={16} className="mr-1.5" /> Upload favicon
+              <Upload size={16} className="mr-1.5" /> {t('Upload favicon')}
             </button>
             {currentFavicon && (
               <button
                 className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
                 onClick={() => setFavicon(null)}
               >
-                <Trash2 size={16} /> Remove
+                <Trash2 size={16} /> {t('Remove')}
               </button>
             )}
           </div>
@@ -367,19 +418,19 @@ export function SettingsPage() {
       <div className="flex items-center gap-3">
         <button className="btn-primary" onClick={save} disabled={!dirty || saving}>
           {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Check size={16} className="mr-1.5" />}
-          Save changes
+          {t('Save changes')}
         </button>
         {dirty && !saving && (
           <button
             className="rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
             onClick={reset}
           >
-            Discard
+            {t('Discard')}
           </button>
         )}
         {saved && !dirty && (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-            <Check size={16} /> Saved
+            <Check size={16} /> {t('Saved')}
           </span>
         )}
       </div>
@@ -399,6 +450,7 @@ export function SettingsPage() {
 function StudentNameOrderCard() {
   const { branding, setBranding } = useBranding();
   const toast = useToast();
+  const { t } = useI18n();
   const [saving, setSaving] = useState(false);
   const order = branding?.studentNameOrder ?? 'last';
   async function choose(next: 'first' | 'last') {
@@ -406,7 +458,7 @@ function StudentNameOrderCard() {
     setSaving(true);
     try {
       setBranding(await apiUpdateBranding({ studentNameOrder: next }));
-      toast('Student name order saved');
+      toast(t('Student name order saved'));
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -416,19 +468,19 @@ function StudentNameOrderCard() {
   return (
     <section className="card space-y-3">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><ArrowDownAZ size={18} /> Student names</h2>
-        <p className="text-sm text-surface-500">How student lists such as Saisie des notes and the printed grade sheet are ordered.</p>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><ArrowDownAZ size={18} /> {t('Student names')}</h2>
+        <p className="text-sm text-surface-500">{t('How student lists such as Grade entry and the printed grade sheet are ordered.')}</p>
       </div>
-      <div className="flex flex-col gap-2" role="radiogroup" aria-label="Student name order">
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('Student name order')}>
         {([
-          { value: 'last', label: 'By last name', hint: 'Written “Nom Prénom”' },
-          { value: 'first', label: 'By first name', hint: 'Written as entered' },
+          { value: 'last', label: msg('By last name'), hint: msg('Written “Last name First name”') },
+          { value: 'first', label: msg('By first name'), hint: msg('Written as entered') },
         ] as const).map((o) => (
           <label key={o.value} className="flex cursor-pointer items-start gap-2.5 text-sm">
             <input type="radio" name="student-name-order" className="mt-0.5 accent-brand-600" checked={order === o.value} disabled={saving} onChange={() => void choose(o.value)} />
             <span>
-              <span className="font-medium">{o.label}</span>
-              <span className="block text-surface-500">{o.hint}</span>
+              <span className="font-medium">{t(o.label)}</span>
+              <span className="block text-surface-500">{t(o.hint)}</span>
             </span>
           </label>
         ))}
@@ -447,6 +499,7 @@ function StudentNameOrderCard() {
 function ThemePicker({ brand }: { brand: { primary: string; secondary: string } }) {
   const { refresh } = useBranding();
   const toast = useToast();
+  const { t, rich } = useI18n();
   const [themes, setThemes] = useState<ThemeListEntry[] | null>(null);
   const [current, setCurrent] = useState<string>('default');
   const [applying, setApplying] = useState<string | null>(null);
@@ -457,14 +510,14 @@ function ThemePicker({ brand }: { brand: { primary: string; secondary: string } 
       .catch(() => setThemes([]));
   }, []);
 
-  async function pick(t: ThemeListEntry) {
-    if (!t.available || applying || t.id === current) return;
-    setApplying(t.id);
+  async function pick(th: ThemeListEntry) {
+    if (!th.available || applying || th.id === current) return;
+    setApplying(th.id);
     try {
-      const res = await apiSetTheme(t.id);
+      const res = await apiSetTheme(th.id);
       setCurrent(res.current);
       await refresh(); // re-themes the whole app (colours + dark mode) immediately
-      toast(`${t.name} theme applied`);
+      toast(t('{name} theme applied', { name: THEME_TEXT[th.id] ? t(THEME_TEXT[th.id].name) : th.name }));
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -475,31 +528,33 @@ function ThemePicker({ brand }: { brand: { primary: string; secondary: string } 
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><Palette size={18} /> Theme</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Palette size={18} /> {t('Theme')}</h2>
         <p className="text-sm text-surface-500">
-          A one-click look for your whole organization — colours and light/dark mode, on the sign-in page and the
-          dashboard. Higher plans unlock more themes. Picking a theme overrides the custom brand colours below;
-          choose <span className="font-medium text-surface-700 dark:text-surface-300">Current theme</span> to use your own colours again.
+          {t('A one-click look for your whole organization — colours and light/dark mode, on the sign-in page and the dashboard.')}{' '}
+          {t('Higher plans unlock more themes.')}{' '}
+          {rich('Picking a theme overrides the custom brand colours below; choose <b>Current theme</b> to use your own colours again.', {
+            b: (c) => <span className="font-medium text-surface-700 dark:text-surface-300">{c}</span>,
+          })}
         </p>
       </div>
 
       {themes === null ? (
         <div className="flex items-center gap-2 py-6 text-sm text-surface-400">
-          <Loader2 size={16} className="animate-spin" /> Loading themes…
+          <Loader2 size={16} className="animate-spin" /> {t('Loading themes…')}
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {themes.map((t) => (
+          {themes.map((th) => (
             <ThemeCard
-              key={t.id}
-              theme={t}
+              key={th.id}
+              theme={th}
               // "Default" means "use the school's OWN colours" (custom or taken from
               // the logo), so its preview shows those, not the stock indigo it
               // declares (feedback #479).
-              brand={t.id === 'default' ? brand : undefined}
-              active={t.id === current}
-              applying={applying === t.id}
-              onPick={() => pick(t)}
+              brand={th.id === 'default' ? brand : undefined}
+              active={th.id === current}
+              applying={applying === th.id}
+              onPick={() => pick(th)}
             />
           ))}
         </div>
@@ -524,8 +579,10 @@ function ThemeCard({
   onPick: () => void;
 }) {
   const c = brand ? { ...theme.colors, primary: brand.primary, accent: brand.secondary } : theme.colors;
+  const { t } = useI18n();
   const locked = !theme.available;
-  const tierLabel = theme.requires.charAt(0).toUpperCase() + theme.requires.slice(1);
+  const tierLabel = TIER_LABEL[theme.requires] ? t(TIER_LABEL[theme.requires]) : theme.requires.charAt(0).toUpperCase() + theme.requires.slice(1);
+  const text = THEME_TEXT[theme.id];
   return (
     <button
       type="button"
@@ -552,7 +609,7 @@ function ThemeCard({
         <div className="flex flex-1 flex-col gap-1.5 p-2">
           <div className="h-2.5 w-2/3 rounded-full" style={{ background: c.text, opacity: 0.85 }} />
           <div className="flex items-center gap-1.5">
-            <span className="rounded px-2 py-1 text-[9px] font-semibold text-white" style={{ background: c.primary }}>Button</span>
+            <span className="rounded px-2 py-1 text-[9px] font-semibold text-white" style={{ background: c.primary }}>{t('Button')}</span>
             <span className="h-3 w-3 rounded-full" style={{ background: c.accent }} />
           </div>
           <div className="mt-auto h-4 w-full rounded" style={{ background: c.card, border: `1px solid ${c.border}` }} />
@@ -561,10 +618,10 @@ function ThemeCard({
 
       <div className="space-y-0.5 border-t border-surface-200 p-3 dark:border-surface-700">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-semibold">{theme.name}</span>
+          <span className="text-sm font-semibold">{text ? t(text.name) : theme.name}</span>
           {active ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
-              <Check size={12} /> Active
+              <Check size={12} /> {t('Active')}
             </span>
           ) : locked ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
@@ -574,7 +631,7 @@ function ThemeCard({
             <Loader2 size={14} className="animate-spin text-surface-400" />
           ) : null}
         </div>
-        <p className="text-xs leading-snug text-surface-500">{theme.description}</p>
+        <p className="text-xs leading-snug text-surface-500">{text ? t(text.description) : theme.description}</p>
       </div>
     </button>
   );
@@ -587,21 +644,22 @@ function ThemeCard({
  */
 function AdminResendVerification() {
   const toast = useToast();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setMsg(null);
+    setNotice(null);
     setBusy(true);
     try {
       await apiResendVerification(email.trim());
-      toast(`Verification link sent to ${email.trim()}`);
-      setMsg({ ok: true, text: `If ${email.trim()} needs to verify, a new link is on its way.` });
+      toast(t('Verification link sent to {email}', { email: email.trim() }));
+      setNotice({ ok: true, text: t('If {email} needs to verify, a new link is on its way.', { email: email.trim() }) });
       setEmail('');
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setNotice({ ok: false, text: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -610,25 +668,25 @@ function AdminResendVerification() {
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><Mail size={18} /> Resend a verification email</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Mail size={18} /> {t('Resend a verification email')}</h2>
         <p className="text-sm text-surface-500">
-          Send a fresh account-activation link to a user who hasn't verified their email yet. The link expires in 24 hours.
+          {t("Send a fresh account-activation link to a user who hasn't verified their email yet.")} {t('The link expires in 24 hours.')}
         </p>
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex-1 text-sm">
-          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">User email</span>
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" />
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">{t('User email')}</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" translate="no" />
         </label>
         <button type="submit" disabled={busy} className="btn-primary justify-center">
-          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Mail size={16} className="mr-1.5" />} Send link
+          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Mail size={16} className="mr-1.5" />} {t('Send link')}
         </button>
       </form>
-      {msg && (
-        <p className={'rounded-lg px-3 py-2 text-sm ' + (msg.ok
+      {notice && (
+        <p className={'rounded-lg px-3 py-2 text-sm ' + (notice.ok
           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
           : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300')}>
-          {msg.text}
+          {notice.text}
         </p>
       )}
     </section>
@@ -642,24 +700,25 @@ function AdminResendVerification() {
  */
 function AdminPasswordReset() {
   const toast = useToast();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setMsg(null);
-    if (password.length < 8) return setMsg({ ok: false, text: 'Password must be at least 8 characters, with letters and numbers.' });
+    setNotice(null);
+    if (password.length < 8) return setNotice({ ok: false, text: t('Password must be at least 8 characters, with letters and numbers.') });
     setBusy(true);
     try {
       await apiAdminResetPassword(email.trim(), password);
-      toast(`Password set for ${email.trim()}`);
-      setMsg({ ok: true, text: `Password set for ${email.trim()}.` });
+      toast(t('Password set for {email}', { email: email.trim() }));
+      setNotice({ ok: true, text: t('Password set for {email}.', { email: email.trim() }) });
       setEmail('');
       setPassword('');
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setNotice({ ok: false, text: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -668,30 +727,30 @@ function AdminPasswordReset() {
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><KeyRound size={18} /> Reset a user's password</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><KeyRound size={18} /> {t("Reset a user's password")}</h2>
         <p className="text-sm text-surface-500">
-          Set a new password for any account in your organization. Give the new password to that user; they can change it
-          themselves afterwards from the key icon in the header.
+          {t('Set a new password for any account in your organization.')}{' '}
+          {t('Give the new password to that user; they can change it themselves afterwards from the key icon in the header.')}
         </p>
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex-1 text-sm">
-          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">User email</span>
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" />
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">{t('User email')}</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" translate="no" />
         </label>
         <label className="flex-1 text-sm">
-          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">New password</span>
-          <input type="text" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min 8 characters, letters and numbers" className="field w-full" />
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">{t('New password')}</span>
+          <input type="text" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('min 8 characters, letters and numbers')} className="field w-full" />
         </label>
         <button type="submit" disabled={busy} className="btn-primary justify-center">
-          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />} Set password
+          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />} {t('Set password')}
         </button>
       </form>
-      {msg && (
-        <p className={'rounded-lg px-3 py-2 text-sm ' + (msg.ok
+      {notice && (
+        <p className={'rounded-lg px-3 py-2 text-sm ' + (notice.ok
           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
           : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300')}>
-          {msg.text}
+          {notice.text}
         </p>
       )}
     </section>
@@ -705,17 +764,21 @@ function AdminPasswordReset() {
  */
 function ColorField({
   label,
+  colorLabel,
   hint,
   value,
   onChange,
   onReset,
 }: {
   label: string;
+  /** Accessible name of the swatch picker ("Primary colour"). */
+  colorLabel: string;
   hint: string;
   value: string;
   onChange: (v: string) => void;
   onReset: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div>
       <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">{label}</label>
@@ -723,7 +786,7 @@ function ColorField({
       <div className="flex items-center gap-2">
         <input
           type="color"
-          aria-label={`${label} colour`}
+          aria-label={colorLabel}
           value={value}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-surface-300 bg-transparent p-1 dark:border-surface-700"
@@ -743,9 +806,9 @@ function ColorField({
           type="button"
           onClick={onReset}
           className="shrink-0 rounded-lg px-2 py-2 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-          title="Restore the default EduScola colour"
+          title={t('Restore the default EduScola colour')}
         >
-          Reset
+          {t('Reset')}
         </button>
       </div>
     </div>

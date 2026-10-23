@@ -23,7 +23,7 @@ import { ProgramModal } from '../components/ProgramModal';
 export function ProgramDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, rich, lang, formatNumber } = useI18n();
   const mayWrite = useSubscription().canWrite('programs');
 
   const [program, setProgram] = useState<Program | null>(null);
@@ -135,8 +135,8 @@ export function ProgramDetailPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {stat(<Layers size={13} />, t('Duration'), `${program.durationYears} ${t('yr')}`)}
-        {stat(<Banknote size={13} />, t('Tuition / year'), program.tuition != null ? `${program.tuition.toLocaleString()} FCFA` : '—')}
+        {stat(<Layers size={13} />, t('Duration'), t('{years} yr', { years: program.durationYears }))}
+        {stat(<Banknote size={13} />, t('Tuition / year'), program.tuition != null ? t('{amount} FCFA', { amount: formatNumber(program.tuition) }) : '—')}
         {stat(<Users size={13} />, t('Students'), program.studentCount)}
         {stat(<BookMarked size={13} />, t('Courses'), program.courseCount)}
       </div>
@@ -233,8 +233,11 @@ export function ProgramDetailPage() {
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="text-lg font-semibold">{t('Delete program?')}</h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('This removes')} <span className="font-medium">{program.name}</span> ({program.code}).
-              {t('Its modules and courses are kept but detached. This cannot be undone.')}
+              {rich('This removes <name>{program}</name> ({code}). Its modules and courses are kept but detached. This cannot be undone.', {
+                name: (c) => <span className="font-medium">{c}</span>,
+                program: program.name,
+                code: program.code,
+              })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button

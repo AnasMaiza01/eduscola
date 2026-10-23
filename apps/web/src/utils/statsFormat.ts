@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { intlLocaleOf, type Lang } from '../i18n/config';
 
 /**
  * Locale-aware formatters for the Statistics module (Intl, per UI language).
@@ -25,8 +26,8 @@ export interface StatsFormatters {
   month: (ym: string) => string;
 }
 
-export function makeStatsFormatters(lang: string): StatsFormatters {
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+export function makeStatsFormatters(lang: Lang): StatsFormatters {
+  const locale = intlLocaleOf(lang);
   const intF = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const dec = (digits: number) => new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const pct = (digits: number, sign = false) =>
@@ -47,7 +48,7 @@ export function makeStatsFormatters(lang: string): StatsFormatters {
   };
 }
 
-export function useStatsFormatters(lang: string): StatsFormatters {
+export function useStatsFormatters(lang: Lang): StatsFormatters {
   return useMemo(() => makeStatsFormatters(lang), [lang]);
 }
 

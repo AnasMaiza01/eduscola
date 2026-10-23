@@ -15,7 +15,7 @@ import { Overlay } from '../components/ui/Modal';
  * server-side (surfaced as an error).
  */
 export function ProgramsPage() {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const navigate = useNavigate();
   // Programs are scoped to the header's selected year.
   const { academicYearId } = useAcademicYear();
@@ -82,9 +82,10 @@ export function ProgramsPage() {
         </div>
         <select className="field max-w-[12rem]" value={level} onChange={(e) => setLevel(e.target.value)}>
           <option value="">{t('All levels')}</option>
-          <option value="Licence">Licence</option>
-          <option value="Master">Master</option>
-          <option value="Ingénieur">Ingénieur</option>
+          {/* Levels are the stored values, shown as the school writes them. */}
+          <option value="Licence" translate="no">Licence</option>
+          <option value="Master" translate="no">Master</option>
+          <option value="Ingénieur" translate="no">Ingénieur</option>
         </select>
       </div>
 
@@ -147,9 +148,9 @@ export function ProgramsPage() {
                         <span className="text-surface-400">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.durationYears} {t('yr')}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t('{years} yr', { years: p.durationYears })}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {p.tuition != null ? `${p.tuition.toLocaleString()} FCFA` : <span className="text-surface-400">—</span>}
+                      {p.tuition != null ? t('{amount} FCFA', { amount: formatNumber(p.tuition) }) : <span className="text-surface-400">—</span>}
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
@@ -206,17 +207,21 @@ export function ProgramsPage() {
 
 function ProgramDeleteConfirm({ program, onCancel, onConfirm }: { program: Program; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const { t, rich } = useI18n();
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete program?</h2>
+        <h2 className="text-lg font-semibold">{t('Delete program?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This removes <span className="font-medium">{program.name}</span> ({program.code}). Its modules and courses
-          are kept but detached. This cannot be undone.
+          {rich('This removes <name>{program}</name> ({code}). Its modules and courses are kept but detached. This cannot be undone.', {
+            name: (c) => <span className="font-medium">{c}</span>,
+            program: program.name,
+            code: program.code,
+          })}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -227,7 +232,7 @@ function ProgramDeleteConfirm({ program, onCancel, onConfirm }: { program: Progr
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>

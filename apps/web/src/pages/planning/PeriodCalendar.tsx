@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 /**
  * A small month calendar for choosing a séance's PERIOD (feedback #459, "for
@@ -10,12 +11,11 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
  * Dates are YYYY-MM-DD strings in LOCAL time throughout — a Date built at UTC
  * midnight would render a day early east of Greenwich.
  */
-const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+/** Monday 1 January 2024 … Sunday 7: the one-letter weekday headers, Monday-first. */
+const WEEK = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i));
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const iso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
-const fr = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
 
 export function PeriodCalendar({
   from,
@@ -31,6 +31,8 @@ export function PeriodCalendar({
   max?: string;
   onChange: (from: string, to: string) => void;
 }) {
+  const { t, formatDate } = useI18n();
+  const fr = (date: string) => formatDate(date, { day: '2-digit', month: '2-digit', year: 'numeric' });
   const today = new Date();
   const anchor = from || min || iso(today.getFullYear(), today.getMonth(), today.getDate());
   const [view, setView] = useState({ y: Number(anchor.slice(0, 4)), m: Number(anchor.slice(5, 7)) - 1 });
@@ -61,17 +63,17 @@ export function PeriodCalendar({
   return (
     <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
       <div className="mb-2 flex items-center justify-between">
-        <button type="button" className="rounded p-1 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => shift(-1)} aria-label="Mois précédent">
+        <button type="button" className="rounded p-1 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => shift(-1)} aria-label={t('Previous month')}>
           <ChevronLeft size={16} />
         </button>
-        <span className="text-sm font-semibold capitalize">{MONTHS[view.m]} {view.y}</span>
-        <button type="button" className="rounded p-1 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => shift(1)} aria-label="Mois suivant">
+        <span className="text-sm font-semibold capitalize">{formatDate(new Date(view.y, view.m, 1), { month: 'long', year: 'numeric' })}</span>
+        <button type="button" className="rounded p-1 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => shift(1)} aria-label={t('Next month')}>
           <ChevronRight size={16} />
         </button>
       </div>
       <div className="grid grid-cols-7 gap-0.5 text-center text-xs">
-        {WEEKDAYS.map((w, i) => (
-          <span key={i} className="py-1 font-medium text-surface-400">{w}</span>
+        {WEEK.map((w, i) => (
+          <span key={i} className="py-1 font-medium text-surface-400">{formatDate(w, { weekday: 'narrow' })}</span>
         ))}
         {cells.map((d, i) => {
           if (!d) return <span key={`x${i}`} />;
@@ -106,14 +108,14 @@ export function PeriodCalendar({
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-surface-100 pt-2 text-xs dark:border-surface-800">
         <span className="text-surface-600 dark:text-surface-300">
           {from && to
-            ? `Du ${fr(from)} au ${fr(to)}`
+            ? t('From {from} to {to}', { from: fr(from), to: fr(to) })
             : from
-              ? `À partir du ${fr(from)} — cliquez le dernier jour`
-              : 'Toute l’année académique — cliquez le premier jour pour limiter'}
+              ? t('From {date} — click the last day', { date: fr(from) })
+              : t('The whole academic year — click the first day to limit it')}
         </span>
         {(from || to) && (
           <button type="button" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => onChange('', '')}>
-            <X size={12} /> Toute l’année
+            <X size={12} /> {t('Whole year')}
           </button>
         )}
       </div>

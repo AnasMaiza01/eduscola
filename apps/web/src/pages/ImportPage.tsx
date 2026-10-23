@@ -1,9 +1,36 @@
 import { useRef, useState } from 'react';
 import { CheckCircle2, Download, FileUp, Loader2, Upload, XCircle } from 'lucide-react';
 import { apiAnalyzeImport, apiDownloadImportTemplate, apiExecuteImport, ImportAnalysis, ImportResult } from '../api';
+import { useI18n, msg, renderRich, type TranslationKey } from '../i18n';
 
 /** Pre-defined import types (§ Administration / Migration tab) — the entities the wizard knows how to map. */
 const TEMPLATE_ENTITIES = ['students', 'teachers', 'courses', 'grades'];
+
+/**
+ * Labels for the import targets the gateway defines (import.controller.ts ENTITIES).
+ * The ids stay the API's (and the template CSV headers); an id not listed here shows as sent.
+ */
+const ENTITY_LABEL: Record<string, TranslationKey> = {
+  students: msg('Students'),
+  teachers: msg('Teachers'),
+  courses: msg('Courses'),
+  programs: msg('Programs'),
+  parents: msg('Parents'),
+  grades: msg('Grades'),
+};
+const FIELD_LABEL: Record<string, TranslationKey> = {
+  id: msg('Id'),
+  name: msg('Name'),
+  email: msg('Email'),
+  programId: msg('Program'),
+  code: msg('Code'),
+  credits: msg('Credits'),
+  durationYears: msg('Duration (years)'),
+  phone: msg('Phone'),
+  studentId: msg('Student'),
+  classId: msg('Class'),
+  value: msg('Grade'),
+};
 
 function downloadCsv(filename: string, content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
@@ -21,6 +48,9 @@ function downloadCsv(filename: string, content: string) {
  */
 
 export function ImportPage() {
+  const { t, plural } = useI18n();
+  const entityLabel = (e: string) => (ENTITY_LABEL[e] ? t(ENTITY_LABEL[e]) : e);
+  const fieldLabel = (f: string) => (FIELD_LABEL[f] ? t(FIELD_LABEL[f]) : f);
   const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
   const [analysis, setAnalysis] = useState<ImportAnalysis | null>(null);
   const [entityType, setEntityType] = useState('');
@@ -51,7 +81,7 @@ export function ImportPage() {
     setAnalysis(null);
     setResult(null);
     if (f.size > 3 * 1024 * 1024) {
-      setError('File too large (max 3MB)');
+      setError(t('File too large (max 3MB)'));
       return;
     }
     const reader = new FileReader();
@@ -115,12 +145,12 @@ export function ImportPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Data Import</h1>
-        <p className="text-sm text-surface-500">Upload a CSV or Excel file, review the column mapping, then import.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Data Import')}</h1>
+        <p className="text-sm text-surface-500">{t('Upload a CSV or Excel file, review the column mapping, then import.')}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-        <span className="text-sm font-medium text-surface-600 dark:text-surface-300">Templates:</span>
+        <span className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Templates:')}</span>
         {TEMPLATE_ENTITIES.map((e) => (
           <button
             key={e}
@@ -129,7 +159,7 @@ export function ImportPage() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
           >
             {templateBusy === e ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-            {e.charAt(0).toUpperCase() + e.slice(1)}
+            {entityLabel(e)}
           </button>
         ))}
       </div>
@@ -144,28 +174,33 @@ export function ImportPage() {
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <FileUp size={28} className="text-surface-400" />
-          <p className="text-sm text-surface-500">{file ? file.name : 'Drop a CSV/XLSX file here, or'}</p>
+          <p className="text-sm text-surface-500">{file ? file.name : t('Drop a CSV/XLSX file here, or')}</p>
           <button onClick={() => fileRef.current?.click()} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-            <Upload size={15} /> Choose a file
+            <Upload size={15} /> {t('Choose a file')}
           </button>
           <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls" hidden onChange={(e) => onPickFile(e.target.files?.[0] ?? null)} />
         </div>
       </div>
 
-      {busy && <div className="flex items-center gap-2 text-sm text-surface-400"><Loader2 size={16} className="animate-spin" /> Working…</div>}
+      {busy && <div className="flex items-center gap-2 text-sm text-surface-400"><Loader2 size={16} className="animate-spin" /> {t('Working…')}</div>}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {analysis && (
         <div className="flex flex-col gap-4 rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm">
-              <span className="font-semibold">{analysis.rowCount}</span> rows · columns: {analysis.headers.join(', ')}
+              {renderRich(
+                plural(analysis.rowCount, { one: '<b>{count}</b> row · columns: {columns}', other: '<b>{count}</b> rows · columns: {columns}' }, {
+                  columns: analysis.headers.join(', '),
+                }),
+                { b: (c) => <span className="font-semibold">{c}</span> },
+              )}
             </p>
             <label className="ml-auto flex items-center gap-2 text-sm font-medium">
-              Import as
+              {t('Import as')}
               <select value={entityType} onChange={(e) => onEntityChange(e.target.value)} className={input}>
-                <option value="">Select entity…</option>
-                {Object.keys(analysis.entities).map((e) => <option key={e} value={e}>{e}</option>)}
+                <option value="">{t('Select entity…')}</option>
+                {Object.keys(analysis.entities).map((e) => <option key={e} value={e}>{entityLabel(e)}</option>)}
               </select>
             </label>
           </div>
@@ -174,13 +209,13 @@ export function ImportPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {fields.map((f) => (
                 <label key={f.field} className="text-sm font-medium">
-                  {f.field} {f.required && <span className="text-red-500">*</span>}
+                  {fieldLabel(f.field)} {f.required && <span className="text-red-500">*</span>}
                   <select
                     value={mapping[f.field] ?? ''}
                     onChange={(e) => setMapping({ ...mapping, [f.field]: e.target.value })}
                     className={`mt-1 block w-full ${input}`}
                   >
-                    <option value="">— not mapped —</option>
+                    <option value="">{t('— not mapped —')}</option>
                     {analysis.headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
                 </label>
@@ -210,30 +245,30 @@ export function ImportPage() {
           {entityType && (
             <div className="flex flex-wrap items-center gap-4 rounded-lg bg-surface-50 px-3 py-2.5 dark:bg-surface-800/50">
               <label className="flex items-center gap-2 text-sm font-medium">
-                Mode
+                {t('Mode')}
                 <select value={mode} onChange={(e) => setMode(e.target.value as 'create' | 'upsert')} className={input}>
-                  <option value="create">Create only</option>
-                  <option value="upsert">Upsert (update existing)</option>
+                  <option value="create">{t('Create only')}</option>
+                  <option value="upsert">{t('Upsert (update existing)')}</option>
                 </select>
               </label>
               {mode === 'upsert' && (
                 <label className="flex items-center gap-2 text-sm font-medium">
-                  Match existing rows by
+                  {t('Match existing rows by')}
                   <select value={upsertKey} onChange={(e) => setUpsertKey(e.target.value as 'id' | 'email')} className={input}>
-                    <option value="id">Id</option>
-                    {hasEmailField && <option value="email">Email</option>}
+                    <option value="id">{t('Id')}</option>
+                    {hasEmailField && <option value="email">{t('Email')}</option>}
                   </select>
                 </label>
               )}
               {mode === 'upsert' && !mapping[upsertKey] && (
-                <span className="text-xs text-amber-600 dark:text-amber-400">Map the "{upsertKey}" column above to match existing rows.</span>
+                <span className="text-xs text-amber-600 dark:text-amber-400">{t('Map the “{column}” column above to match existing rows.', { column: fieldLabel(upsertKey) })}</span>
               )}
             </div>
           )}
 
           <div>
             <button onClick={execute} disabled={!entityType || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-              {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Import {analysis.rowCount} rows
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {plural(analysis.rowCount, { one: 'Import {count} row', other: 'Import {count} rows' })}
             </button>
           </div>
         </div>
@@ -244,12 +279,12 @@ export function ImportPage() {
           <p className="flex items-center gap-2 text-sm font-semibold">
             {result.failed.length === 0 ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-amber-600" />}
             {result.updated > 0
-              ? `${result.created} created, ${result.updated} updated of ${result.total} ${result.entityType}`
-              : `Imported ${result.created} of ${result.total} ${result.entityType}`}
+              ? t('{created} created, {updated} updated of {total} {entity}', { created: result.created, updated: result.updated, total: result.total, entity: entityLabel(result.entityType) })
+              : t('Imported {created} of {total} {entity}', { created: result.created, total: result.total, entity: entityLabel(result.entityType) })}
           </p>
           {result.failed.length > 0 && (
             <ul className="mt-2 max-h-48 list-inside list-disc overflow-y-auto text-xs text-red-600">
-              {result.failed.map((f, i) => <li key={i}>Row {f.row}: {f.error}</li>)}
+              {result.failed.map((f, i) => <li key={i}>{t('Row {row}: {error}', { row: f.row, error: f.error })}</li>)}
             </ul>
           )}
         </div>

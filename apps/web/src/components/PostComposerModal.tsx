@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { apiPostCourseMessage, CourseMaterial } from '../api';
+import { useI18n } from '../i18n';
 
 /**
  * Publish a text announcement onto a course — no attachment, the sibling of
@@ -19,6 +20,7 @@ export function PostComposerModal({
   onClose: () => void;
   onPosted: (material: CourseMaterial) => void;
 }) {
+  const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
@@ -49,16 +51,16 @@ export function PostComposerModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Publier un message"
-      description="Le message sera visible par les étudiants inscrits à ce cours."
+      title={t('Post a message')}
+      description={t('The message will be visible to the students enrolled in this course.')}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
-            Annuler
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving || !title.trim() || !content.trim()}>
             {saving ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Send size={15} className="mr-1.5" />}
-            {saving ? 'Publication…' : 'Publier'}
+            {saving ? t('Posting…') : t('Post')}
           </button>
         </>
       }
@@ -69,11 +71,11 @@ export function PostComposerModal({
         )}
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Titre</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Title')}</label>
           <input
             className="field"
             type="text"
-            placeholder="Ex. : Annulation du cours de jeudi"
+            placeholder={t('E.g.: Thursday’s class is cancelled')}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={200}
@@ -81,7 +83,7 @@ export function PostComposerModal({
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Message</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Message')}</label>
           <textarea
             className="field"
             rows={5}

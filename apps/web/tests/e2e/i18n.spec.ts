@@ -1,141 +1,190 @@
-import { test, expect } from '../fixtures/auth';
+import type { Browser, Page, Request } from '@playwright/test';
+import { test, expect, readSeed } from '../fixtures/auth';
+import { login } from '../utils/api';
+import { ADMIN_EMAIL, GATEWAY_URL, PASSWORD, TEACHER_EMAIL } from '../utils/env';
 
 /**
- * Language switching — must happen in place, with no page reload.
+ * Language switching (apps/web/src/i18n). One runtime for the dashboard and the public site:
+ * static catalogues, `t()` at render time, nothing ever machine-translated or rewritten in the DOM.
  *
- * The reload used to be load-bearing: autotranslate.ts rewrites text nodes
- * behind React's back, so React never restored the English on the way back.
- * Its cleanup now undoes those edits instead. These tests pin both halves —
- * the language really changes, AND the document is never torn down.
+ * What the browser has to prove, beyond the unit tests (`npm run test:i18n`): the switch happens in
+ * place (no reload, no data refetch, no call to a translation service), records and typed input
+ * are left exactly as they are, and the preference survives navigation and a reload.
  */
 
-/**
- * Both LanguageSwitchers are in the DOM (nav drawer + header); only the header
- * one is visible at desktop width, so match the one a user could actually click.
- */
-function langButton(page: import('@playwright/test').Page, code: 'en' | 'fr') {
-  return page.getByRole('button', { name: code, exact: true }).locator('visible=true');
+/** The switcher's buttons are named after the language itself (aria-label), not "FR"/"EN". */
+function langButton(page: Page, name: 'Français' | 'English') {
+  return page.getByRole('button', { name, exact: true }).locator('visible=true');
 }
 
-/**
- * Mark the live document. Anything that survives a click proves the page was
- * never reloaded — a reload would build a new window and wipe this.
- */
-async function markDocument(page: import('@playwright/test').Page): Promise<void> {
+async function markDocument(page: Page): Promise<void> {
   await page.evaluate(() => ((window as unknown as Record<string, unknown>).__notReloaded = true));
 }
-async function documentSurvived(page: import('@playwright/test').Page): Promise<boolean> {
+async function documentSurvived(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as Record<string, unknown>).__notReloaded === true);
 }
+const htmlLang = (page: Page) => page.evaluate(() => document.documentElement.lang);
 
-test.describe('language switching', () => {
-  test('switching to French translates the shell without reloading', async ({ adminPage }) => {
-    await adminPage.goto('/dashboard');
-    await expect(adminPage.getByRole('link', { name: 'Students', exact: true })).toBeVisible();
-    await markDocument(adminPage);
+/**
+ * A signed-in page WITHOUT the fixture's language pin (the shared fixture forces English on every
+ * navigation to keep other specs' selectors stable — which is exactly what persistence must not have).
+ */
+async function unpinnedPage(browser: Browser, email: string): Promise<Page> {
+  const session = await login(email, PASSWORD);
+  const context = await browser.newContext();
+  await context.addInitScript(
+    ([token, user]) => {
+      if (sessionStorage.getItem('e2e.session-seeded') !== '1') {
+        localStorage.setItem('eduscola.token', token as string);
+        localStorage.setItem('eduscola.user', user as string);
+        sessionStorage.setItem('e2e.session-seeded', '1');
+      }
+      sessionStorage.setItem('eduscola.mfaDismiss', '1');
+    },
+    [session.token, JSON.stringify(session.user)],
+  );
+  return context.newPage();
+}
 
-    await langButton(adminPage, 'fr').click();
+/** A call to the (former) machine-translation endpoint — not the dev server's `/src/i18n/…` modules. */
+const isTranslationCall = (r: Request) => r.url().startsWith(GATEWAY_URL) && new URL(r.url()).pathname.includes('/i18n/');
+/** A data request to the API (catalogue chunks are scripts, not fetch/xhr). */
+const isApiCall = (r: Request) => r.url().startsWith(GATEWAY_URL) && (r.resourceType() === 'fetch' || r.resourceType() === 'xhr');
 
-    // The FR map drives the shell — synchronous, no network involved.
-    await expect(adminPage.getByRole('link', { name: 'Étudiants', exact: true })).toBeVisible();
-    await expect(adminPage.getByRole('link', { name: 'Enseignants', exact: true })).toBeVisible();
-    expect(await documentSurvived(adminPage), 'the page was not reloaded').toBe(true);
-    expect(await adminPage.evaluate(() => document.documentElement.lang)).toBe('fr');
-  });
+/** Requests the page sends while `action` runs. */
+async function requestsDuring(page: Page, action: () => Promise<void>): Promise<Request[]> {
+  const seen: Request[] = [];
+  const onRequest = (r: Request) => seen.push(r);
+  page.on('request', onRequest);
+  await action();
+  await page.waitForTimeout(800); // anything a re-render would have triggered has fired by now
+  page.off('request', onRequest);
+  return seen;
+}
 
-  /**
-   * Reported by a user (feedback #2, tenant x_institue): the Logout button
-   * stayed English in French. It was hardcoded rather than passed through t(),
-   * while the FR map carried a 'Sign out' key the shell never rendered — so the
-   * translation existed and did nothing. The sidebar's "Users" had no FR entry
-   * at all. The header and sidebar are outside <main>, so the auto-translator
-   * never covers them: only the FR map can, and a miss shows as raw English.
-   */
-  test('every shell chrome label translates, including Logout', async ({ adminPage }) => {
-    await adminPage.goto('/dashboard');
-    await expect(adminPage.getByRole('button', { name: 'Logout' })).toBeVisible();
-
-    await langButton(adminPage, 'fr').click();
-
-    await expect(adminPage.getByRole('button', { name: 'Déconnexion' })).toBeVisible();
-    await expect(adminPage.getByRole('button', { name: 'Logout' })).toHaveCount(0);
-    await expect(adminPage.getByRole('link', { name: 'Utilisateurs', exact: true })).toBeVisible();
-    await expect(adminPage.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
-  });
-
-  test('switching back to English restores it without reloading', async ({ adminPage }) => {
-    await adminPage.goto('/dashboard');
-    await langButton(adminPage, 'fr').click();
-    await expect(adminPage.getByRole('link', { name: 'Étudiants', exact: true })).toBeVisible();
-
-    await markDocument(adminPage);
-    await langButton(adminPage, 'en').click();
-
-    // This is the regression that made the reload necessary in the first place.
-    await expect(adminPage.getByRole('link', { name: 'Students', exact: true })).toBeVisible();
-    await expect(adminPage.getByRole('link', { name: 'Étudiants', exact: true })).toHaveCount(0);
-    expect(await documentSurvived(adminPage), 'the page was not reloaded').toBe(true);
-    expect(await adminPage.evaluate(() => document.documentElement.lang)).toBe('en');
-  });
-
-  // NB: persistence across a reload is deliberately NOT tested here — the auth
-  // fixture pins eduscola.lang='en' on every navigation to keep selectors stable,
-  // so a reload in this suite always comes back English by design.
-
-  /**
-   * The tests above exercise the static FR map, which lives in the sidebar and
-   * re-renders through React — they'd pass even with the auto-translator broken.
-   * THIS one covers the part that actually needed fixing: autotranslate rewrites
-   * text nodes inside <main> behind React's back, so only its own cleanup can
-   * put the English back. The endpoint is stubbed (the real one is an LLM call),
-   * which also keeps the run independent of Mistral.
-   */
-  test('auto-translated page content is restored when switching back', async ({ adminPage }) => {
-    await adminPage.route('**/i18n/translate', async (route) => {
-      const { texts } = route.request().postDataJSON() as { texts: string[] };
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        // A recognisable, reversible marker — we only care that the text was
-        // swapped and then swapped back, not that the French is any good.
-        body: JSON.stringify({ translations: texts.map((s) => `[fr] ${s}`) }),
-      });
-    });
-    // The cache is keyed per language and persists in localStorage; a stale one
-    // would satisfy the translator without ever calling our stub.
+test.describe('language switching — dashboard', () => {
+  test('switching translates the interface in place, without a reload, a refetch or a translation service', async ({ adminPage }) => {
+    const seed = readSeed();
     await adminPage.goto('/dashboard/students');
-    await adminPage.evaluate(() => localStorage.removeItem('eduscola.mt.fr'));
-
     const main = adminPage.locator('main');
     await expect(main.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
+    // Which seeded records the list shows (as stored — the school's name order may reverse them).
+    const shown = async () => (await main.innerText()).split('\n').map((l) => l.trim()).filter((l) => seed.students.some((s) => l.includes(s.name.split(' ')[0])));
+    await expect.poll(async () => (await shown()).length).toBeGreaterThan(0);
+    const recordsBefore = await shown();
     await markDocument(adminPage);
 
-    await langButton(adminPage, 'fr').click();
-    // The auto-translator has rewritten the page content in place.
-    await expect(main.getByText('[fr] Students').first()).toBeVisible();
+    const sent = await requestsDuring(adminPage, async () => {
+      await langButton(adminPage, 'Français').click();
+      await expect(main.getByRole('heading', { name: 'Étudiants', level: 1 })).toBeVisible();
+    });
+    expect(await htmlLang(adminPage)).toBe('fr');
+    await expect(langButton(adminPage, 'Français')).toHaveAttribute('aria-pressed', 'true');
+    expect(sent.filter(isTranslationCall), 'no translation-service call').toHaveLength(0);
+    expect(sent.filter(isApiCall).map((r) => new URL(r.url()).pathname), 'no data is refetched because the language changed').toEqual([]);
 
-    await langButton(adminPage, 'en').click();
-    // Without the restore, these markers would survive forever: React's vdom
-    // still says "Students", so it never rewrites those nodes.
-    await expect(main.getByText('[fr] ', { exact: false })).toHaveCount(0);
-    await expect(main.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
-    expect(await documentSurvived(adminPage), 'the page was not reloaded').toBe(true);
+    // Records are shown exactly as stored, in either language.
+    expect(await shown()).toEqual(recordsBefore);
+
+    const back = await requestsDuring(adminPage, async () => {
+      await langButton(adminPage, 'English').click();
+      await expect(main.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
+    });
+    expect(back.filter(isApiCall)).toHaveLength(0);
+    expect(await documentSurvived(adminPage), 'the page was never reloaded').toBe(true);
   });
 
-  test('switching repeatedly does not strand a half-translated page', async ({ adminPage }) => {
+  test('what the user typed is left exactly as typed', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard/students');
+    const search = adminPage.locator('main').getByRole('textbox').first();
+    await search.fill('Ben Salah — groupe B');
+    await langButton(adminPage, 'Français').click();
+    await expect(adminPage.locator('main').getByRole('heading', { name: 'Étudiants', level: 1 })).toBeVisible();
+    await expect(search).toHaveValue('Ben Salah — groupe B');
+    await langButton(adminPage, 'English').click();
+    await expect(search).toHaveValue('Ben Salah — groupe B');
+  });
+
+  test('a dialog switches with the page', async ({ adminPage }) => {
     await adminPage.goto('/dashboard');
-    await expect(adminPage.getByRole('link', { name: 'Students', exact: true })).toBeVisible();
+    await langButton(adminPage, 'Français').click();
+    await adminPage.getByRole('button', { name: 'Déconnexion' }).locator('visible=true').click();
+    const dialog = adminPage.locator('div.fixed.inset-0').filter({ hasText: 'Déconnexion' }).last();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeVisible();
+  });
+
+  test('rapid switching never strands a mixed page', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard/students');
     await markDocument(adminPage);
-
-    // Rapid toggling is where an in-flight translation could land after the
-    // restore and leave the shell stuck in the wrong language.
-    for (let i = 0; i < 3; i++) {
-      await langButton(adminPage, 'fr').click();
-      await langButton(adminPage, 'en').click();
+    for (let i = 0; i < 4; i++) {
+      await langButton(adminPage, 'Français').click();
+      await langButton(adminPage, 'English').click();
     }
+    await expect(adminPage.locator('main').getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
+    expect(await htmlLang(adminPage)).toBe('en');
+    expect(await documentSurvived(adminPage)).toBe(true);
+  });
 
-    await expect(adminPage.getByRole('link', { name: 'Students', exact: true })).toBeVisible();
-    await expect(adminPage.getByRole('link', { name: 'Étudiants', exact: true })).toHaveCount(0);
-    expect(await documentSurvived(adminPage), 'no reload happened at any point').toBe(true);
+  test('the choice persists across navigation and a reload, and is the same preference as the public site', async ({ browser }) => {
+    const page = await unpinnedPage(browser, ADMIN_EMAIL);
+    await page.goto('/dashboard/students');
+    // First visit with nothing stored: French.
+    await expect(page.locator('main').getByRole('heading', { name: 'Étudiants', level: 1 })).toBeVisible();
+    await langButton(page, 'English').click();
+    await expect(page.locator('main').getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
+
+    await page.goto('/dashboard/courses');
+    expect(await htmlLang(page)).toBe('en');
+    await page.reload();
+    expect(await htmlLang(page)).toBe('en');
+    await expect(langButton(page, 'English')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.goto('/');
+    expect(await htmlLang(page), 'the public site follows the same choice').toBe('en');
+    expect(await page.evaluate(() => localStorage.getItem('eduscola.lang'))).toBe('en');
+    await page.context().close();
+  });
+
+  test('role-based access is unchanged by the language', async ({ browser }) => {
+    const page = await unpinnedPage(browser, TEACHER_EMAIL);
+    await page.goto('/dashboard');
+    const nav = page.locator('nav').first();
+    const targets = () => nav.getByRole('link').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+    // The sidebar fills in as the subscription and permissions load — read it once it is stable.
+    let before: (string | null)[] = [];
+    await expect.poll(async () => {
+      const now = await targets();
+      const stable = now.length > 0 && JSON.stringify(now) === JSON.stringify(before);
+      before = now;
+      return stable;
+    }, { intervals: [500] }).toBe(true);
+    await langButton(page, 'English').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect.poll(targets, { message: 'same modules in both languages' }).toEqual(before);
+    await page.goto('/dashboard/administration');
+    await expect(page).not.toHaveURL(/\/dashboard\/administration$/);
+    await page.context().close();
+  });
+});
+
+test.describe('language switching — public site', () => {
+  test('French by default, English on request, no reload', async ({ page }) => {
+    await page.goto('/');
+    expect(await htmlLang(page)).toBe('fr');
+    await markDocument(page);
+    const sent = await requestsDuring(page, async () => {
+      await langButton(page, 'English').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    });
+    expect(sent.filter(isTranslationCall)).toHaveLength(0);
+    expect(await documentSurvived(page)).toBe(true);
+  });
+
+  test('?lang= (the hreflang alternates) opens that language without storing it', async ({ page }) => {
+    await page.goto('/?lang=en');
+    expect(await htmlLang(page)).toBe('en');
+    await expect(page.locator('link[rel="alternate"][hreflang="fr"]')).toHaveAttribute('href', /\?lang=fr$/);
+    expect(await page.evaluate(() => localStorage.getItem('eduscola.lang'))).toBeNull();
   });
 });

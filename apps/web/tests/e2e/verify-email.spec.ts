@@ -61,12 +61,13 @@ test.describe('email verification', () => {
   test('an invalid token shows the invalid-link state with a resend form', async ({ page }) => {
     await page.goto('/verify?token=not-a-real-token-at-all');
     await expect(page.getByText('Lien invalide')).toBeVisible();
-    await expect(page.getByPlaceholder('you@school.edu')).toBeVisible();
+    // The page is French by default, placeholder included (validated catalogue).
+    await expect(page.getByPlaceholder('vous@ecole.edu')).toBeVisible();
   });
 
   test('a tokenless visit (from the sign-up notice) goes straight to the resend form', async ({ page }) => {
     await page.goto(`/verify?email=${encodeURIComponent(UNVERIFIED_EMAIL)}`);
     await expect(page.getByRole('heading', { name: 'Renvoyer le lien' })).toBeVisible();
-    await expect(page.getByPlaceholder('you@school.edu')).toHaveValue(UNVERIFIED_EMAIL);
+    await expect(page.getByPlaceholder('vous@ecole.edu')).toHaveValue(UNVERIFIED_EMAIL);
   });
 });

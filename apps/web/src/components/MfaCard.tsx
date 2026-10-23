@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Check, Loader2, ShieldCheck } from 'lucide-react';
 import { apiAuthMe, apiMfaSetup, apiMfaVerify, apiMfaDisable } from '../api';
 import { useToast } from '../toast';
+import { useI18n } from '../i18n';
 
 /**
  * Two-factor authentication (TOTP). Enrol: scan the QR in an authenticator app,
@@ -14,6 +15,7 @@ import { useToast } from '../toast';
  */
 export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } = {}) {
   const toast = useToast();
+  const { t } = useI18n();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [setup, setSetup] = useState<{ qrDataUrl: string; secret: string } | null>(null);
   const [otp, setOtp] = useState('');
@@ -48,7 +50,7 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
       setOtp('');
       setEnabled(true);
       onChange?.(true);
-      toast('Two-factor authentication enabled');
+      toast(t('Two-factor authentication enabled'));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -65,7 +67,7 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
       setDisarm(false);
       setOtp('');
       onChange?.(false);
-      toast('Two-factor authentication disabled');
+      toast(t('Two-factor authentication disabled'));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -81,9 +83,9 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
     <section className="card space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck size={18} /> Two-factor authentication</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck size={18} /> {t('Two-factor authentication')}</h2>
           <p className="text-sm text-surface-500">
-            Add a second step at sign-in using an authenticator app (Google Authenticator, Authy, 1Password…).
+            {t('Add a second step at sign-in using an authenticator app (Google Authenticator, Authy, 1Password…).')}
           </p>
         </div>
         {enabled !== null && (
@@ -95,7 +97,7 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
                 : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300')
             }
           >
-            {enabled ? <><Check size={12} /> On</> : 'Off'}
+            {enabled ? <><Check size={12} /> {t('mfa::On')}</> : t('mfa::Off')}
           </span>
         )}
       </div>
@@ -104,7 +106,7 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
       {recoveryCodes && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
           <p className="mb-2 text-sm font-medium text-amber-800 dark:text-amber-300">
-            Save these recovery codes now — each works once, and they are shown only this time.
+            {t('Save these recovery codes now — each works once, and they are shown only this time.')}
           </p>
           <div className="grid grid-cols-2 gap-1 font-mono text-sm text-surface-800 dark:text-surface-200">
             {recoveryCodes.map((c) => <span key={c}>{c}</span>)}
@@ -121,30 +123,30 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
                 URL.revokeObjectURL(a.href);
               }}
             >
-              Download
+              {t('Download')}
             </button>
-            <button className="btn-primary" onClick={() => setRecoveryCodes(null)}>I've saved them</button>
+            <button className="btn-primary" onClick={() => setRecoveryCodes(null)}>{t("I've saved them")}</button>
           </div>
         </div>
       )}
 
-      {enabled === null && <p className="text-sm text-surface-400">Loading…</p>}
+      {enabled === null && <p className="text-sm text-surface-400">{t('Loading…')}</p>}
 
       {/* Enabled state. */}
       {enabled === true && !recoveryCodes && (
         <div className="space-y-3">
           <p className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-            <Check size={15} /> MFA is active on your account
+            <Check size={15} /> {t('MFA is active on your account')}
           </p>
           {!disarm ? (
-            <button className="btn-secondary" onClick={() => { setDisarm(true); setError(null); }}>Disable MFA</button>
+            <button className="btn-secondary" onClick={() => { setDisarm(true); setError(null); }}>{t('Disable MFA')}</button>
           ) : (
             <form onSubmit={disable} className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <label className="text-sm">
-                <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">Enter a current code to confirm</span>
+                <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">{t('Enter a current code to confirm')}</span>
                 <input className="field" value={otp} onChange={(e) => setOtp(e.target.value)} inputMode="numeric" placeholder="123456" />
               </label>
-              <button type="submit" disabled={busy} className="btn-primary">Confirm disable</button>
+              <button type="submit" disabled={busy} className="btn-primary">{t('Confirm disable')}</button>
             </form>
           )}
           {errBox}
@@ -156,23 +158,23 @@ export function MfaCard({ onChange }: { onChange?: (enabled: boolean) => void } 
         setup ? (
           <form onSubmit={confirm} className="space-y-3">
             <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-              <img src={setup.qrDataUrl} alt="MFA QR code" className="h-40 w-40 rounded-lg border border-surface-200 dark:border-surface-700" />
+              <img src={setup.qrDataUrl} alt={t('MFA QR code')} className="h-40 w-40 rounded-lg border border-surface-200 dark:border-surface-700" />
               <div className="text-sm text-surface-500">
-                <p>Scan this with your authenticator app, or enter the key manually:</p>
+                <p>{t('Scan this with your authenticator app, or enter the key manually:')}</p>
                 <code className="mt-1 inline-block break-all rounded bg-surface-100 px-2 py-1 font-mono text-xs dark:bg-surface-800">{setup.secret}</code>
               </div>
             </div>
             <label className="block text-sm">
-              <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">Enter the 6-digit code to finish</span>
+              <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">{t('Enter the 6-digit code to finish')}</span>
               <input className="field max-w-[200px]" value={otp} onChange={(e) => setOtp(e.target.value)} inputMode="numeric" placeholder="123456" autoFocus />
             </label>
             {errBox}
-            <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Verifying…' : 'Enable MFA'}</button>
+            <button type="submit" disabled={busy} className="btn-primary">{busy ? t('Verifying…') : t('Enable MFA')}</button>
           </form>
         ) : (
           <div className="space-y-3">
             <button disabled={busy} className="btn-primary" onClick={begin}>
-              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} Set up MFA
+              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} {t('Set up MFA')}
             </button>
             {errBox}
           </div>

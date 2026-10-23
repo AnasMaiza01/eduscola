@@ -11,6 +11,8 @@ import { useBranding } from '../branding';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 import { Overlay } from '../components/ui/Modal';
+import { useI18n } from '../i18n';
+import { EXAM_SESSION_LABELS, EXAM_STATUS_LABELS } from './planning/constants';
 
 const PAGE_SIZE = 6;
 
@@ -50,6 +52,7 @@ export function ExamsPage() {
 
 /** Read-only exam schedule for the signed-in student, or their children. */
 function MyExams({ moduleTitle }: { moduleTitle: string }) {
+  const { t, formatDate } = useI18n();
   const { isParent } = useChild();
   const { academicYearId } = useAcademicYear();
   const [exams, setExams] = useState<Exam[] | null>(null);
@@ -75,11 +78,11 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-            <th className="px-4 py-2.5 font-medium">Exam</th>
-            <th className="px-4 py-2.5 font-medium">Class</th>
-            <th className="px-4 py-2.5 font-medium">Date</th>
-            <th className="px-4 py-2.5 font-medium">Time</th>
-            <th className="px-4 py-2.5 font-medium">Room</th>
+            <th className="px-4 py-2.5 font-medium">{t('Exam')}</th>
+            <th className="px-4 py-2.5 font-medium">{t('Class')}</th>
+            <th className="px-4 py-2.5 font-medium">{t('Date')}</th>
+            <th className="px-4 py-2.5 font-medium">{t('Time')}</th>
+            <th className="px-4 py-2.5 font-medium">{t('Room')}</th>
           </tr>
         </thead>
         <tbody>
@@ -87,7 +90,7 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
             <tr key={e.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
               <td className="px-4 py-2.5 font-medium">{e.name}</td>
               <td className="px-4 py-2.5 text-surface-600 dark:text-surface-300">{e.className ?? e.courseName ?? '—'}</td>
-              <td className="px-4 py-2.5">{e.date}</td>
+              <td className="px-4 py-2.5">{formatDate(e.date)}</td>
               <td className="px-4 py-2.5 text-surface-500">{e.startTime}–{e.endTime}</td>
               <td className="px-4 py-2.5 text-surface-500">{e.roomName ?? e.room ?? '—'}</td>
             </tr>
@@ -102,34 +105,34 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">
-          {isParent ? "Exams for your children's classes." : 'Exams for the classes you are enrolled in.'}
+          {isParent ? t("Exams for your children's classes.") : t('Exams for the classes you are enrolled in.')}
         </p>
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
       {exams === null ? (
-        <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : exams.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-12 text-center">
           <FileSpreadsheet size={26} className="text-surface-400" />
-          <p className="text-sm text-surface-500">No exams scheduled yet.</p>
-          <p className="text-xs text-surface-400">Exams appear here once they are scheduled for your classes.</p>
+          <p className="text-sm text-surface-500">{t('No exams scheduled yet.')}</p>
+          <p className="text-xs text-surface-400">{t('Exams appear here once they are scheduled for your classes.')}</p>
         </div>
       ) : (
         <>
           <div className="card p-0 overflow-hidden">
             <p className="border-b border-surface-200 px-4 py-3 font-semibold dark:border-surface-800">
-              Upcoming <span className="ml-1 text-sm font-normal text-surface-400">({upcoming.length})</span>
+              {t('Upcoming')} <span className="ml-1 text-sm font-normal text-surface-400">({upcoming.length})</span>
             </p>
             {upcoming.length === 0
-              ? <p className="px-4 py-6 text-center text-sm text-surface-500">Nothing coming up.</p>
+              ? <p className="px-4 py-6 text-center text-sm text-surface-500">{t('Nothing coming up.')}</p>
               : <Table rows={upcoming} />}
           </div>
           {past.length > 0 && (
             <div className="card p-0 overflow-hidden">
               <p className="border-b border-surface-200 px-4 py-3 font-semibold dark:border-surface-800">
-                Past <span className="ml-1 text-sm font-normal text-surface-400">({past.length})</span>
+                {t('Past')} <span className="ml-1 text-sm font-normal text-surface-400">({past.length})</span>
               </p>
               <Table rows={past} />
             </div>
@@ -140,12 +143,10 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
   );
 }
 
-/** Session of an exam: the first sitting or the retake (feedback #506). */
-const SESSION_LABEL: Record<string, string> = { normal: 'Main session', retake: 'Retake session' };
-
 export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see ExamsPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
+  const { t, plural, formatDate } = useI18n();
   const mayWrite = useSubscription().canWrite('exams');
   // Exams are scoped to the header's selected year (list, class picker, create).
   const { academicYearId } = useAcademicYear();
@@ -217,7 +218,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const printCalendar = () => {
     const scope = [
       filterSemester || null,
-      filterSession === 'normal' ? 'Session principale' : filterSession === 'retake' ? 'Session de rattrapage' : null,
+      EXAM_SESSION_LABELS[filterSession] ? t(EXAM_SESSION_LABELS[filterSession]) : null,
     ].filter(Boolean).join(' · ');
     const blocked = printExamCalendar({
       exams,
@@ -245,26 +246,26 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-          <p className="mt-1 text-surface-500">Schedule assessments per class.</p>
+          <p className="mt-1 text-surface-500">{t('Schedule assessments per class.')}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportCsv} disabled={exams.length === 0}
-            title="Download the current list as a CSV (opens in Excel)"
+            title={t('Download the current list as a CSV (opens in Excel)')}
           >
-            <Download size={16} className="mr-1.5" /> Export
+            <Download size={16} className="mr-1.5" /> {t('Export')}
           </button>
           <button
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={printCalendar} disabled={exams.length === 0}
-            title="Print the exam calendar, one page per week"
+            title={t('Print the exam calendar, one page per week')}
           >
-            <Printer size={16} className="mr-1.5" /> Print calendar
+            <Printer size={16} className="mr-1.5" /> {t('Print calendar')}
           </button>
           {mayWrite && (
             <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
-              <Plus size={16} className="mr-1.5" /> Schedule Exam
+              <Plus size={16} className="mr-1.5" /> {t('Schedule exam')}
             </button>
           )}
         </div>
@@ -272,9 +273,9 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[200px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
           <select className="field" value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
-            <option value="">All classes</option>
+            <option value="">{t('All classes')}</option>
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -283,37 +284,34 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">From</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('From')}</label>
           <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">To</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('To')}</label>
           <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
           <select className="field" value={filterSemester} onChange={(e) => setFilterSemester(e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t('filter::All')}</option>
             <option value="S1">S1</option>
             <option value="S2">S2</option>
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam session</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam session')}</label>
           <select className="field" value={filterSession} onChange={(e) => setFilterSession(e.target.value)}>
-            <option value="">All</option>
-            <option value="normal">{SESSION_LABEL.normal}</option>
-            <option value="retake">{SESSION_LABEL.retake}</option>
+            <option value="">{t('filter::All')}</option>
+            <option value="normal">{t(EXAM_SESSION_LABELS.normal)}</option>
+            <option value="retake">{t(EXAM_SESSION_LABELS.retake)}</option>
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
           <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-            <option value="">All</option>
-            <option value="scheduled">Scheduled</option>
-            <option value="in_progress">In progress</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="">{t('filter::All')}</option>
+            {Object.entries(EXAM_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
           </select>
         </div>
         {(filterClass || from || to || filterStatus || filterSemester || filterSession) && (
@@ -328,7 +326,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
               setFilterSession('');
             }}
           >
-            Clear
+            {t('Clear')}
           </button>
         )}
       </div>
@@ -340,12 +338,12 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : exams.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <FileSpreadsheet size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No exams scheduled.</p>
+            <p className="text-sm text-surface-500">{t('No exams scheduled.')}</p>
           </div>
         ) : (
           <>
@@ -353,16 +351,16 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Exam</th>
-                    <th className="px-4 py-3 font-medium">Class</th>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                    <th className="px-4 py-3 font-medium">Time</th>
-                    <th className="px-4 py-3 font-medium">Room</th>
-                    <th className="px-4 py-3 font-medium">Sem.</th>
-                    <th className="px-4 py-3 font-medium">Exam session</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Coef</th>
-                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                    <th className="px-4 py-3 font-medium">{t('Exam')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Class')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Date')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Time')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Room')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Sem.')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Exam session')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Status')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Coef')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -373,16 +371,16 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                         {e.className ?? '—'}
                         {e.courseName && <span className="block text-xs text-surface-400">{e.courseName}</span>}
                       </td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.date}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{formatDate(e.date)}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                         {e.startTime}–{e.endTime}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.room ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.semester ?? '—'}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{SESSION_LABEL[e.session] ?? e.session}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{EXAM_SESSION_LABELS[e.session] ? t(EXAM_SESSION_LABELS[e.session]) : e.session}</td>
                       <td className="px-4 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[e.status] ?? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`}>
-                          {e.status.replace('_', ' ')}
+                          {EXAM_STATUS_LABELS[e.status] ? t(EXAM_STATUS_LABELS[e.status]) : e.status.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.coefficient}</td>
@@ -392,28 +390,28 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                             <>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title="Edit"
+                                title={t('Edit')}
                                 onClick={() => setEditing({ exam: e })}
                               >
                                 <Pencil size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title="Seating plan"
+                                title={t('Seating plan')}
                                 onClick={() => setSeatingFor(e)}
                               >
                                 <Armchair size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title="Absences"
+                                title={t('Absences')}
                                 onClick={() => setAbsencesFor(e)}
                               >
                                 <UserX size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                                title="Delete"
+                                title={t('Delete')}
                                 onClick={() => setDeleting(e)}
                               >
                                 <Trash2 size={15} />
@@ -430,7 +428,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {exams.length} exam{exams.length === 1 ? '' : 's'} · page {page} of {pageCount}
+                {plural(exams.length, { one: '{count} exam · page {page} of {pages}', other: '{count} exams · page {page} of {pages}' }, { page, pages: pageCount })}
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -486,6 +484,7 @@ function ExamModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t, plural, rich } = useI18n();
   const [form, setForm] = useState<ExamInput>({
     classId: exam?.classId ?? '',
     courseId: exam?.courseId ?? '',
@@ -538,7 +537,7 @@ function ExamModal({
   // scheduling plugin's timetable slots), so nothing else in the app checks
   // whether a room is already booked by ANOTHER exam at an overlapping time.
   // Non-blocking — an Admin may still knowingly double-book a large amphi.
-  const [roomConflict, setRoomConflict] = useState<string | null>(null);
+  const [roomConflict, setRoomConflict] = useState<Exam | null>(null);
   useEffect(() => {
     let live = true;
     setRoomConflict(null);
@@ -549,7 +548,7 @@ function ExamModal({
         const clash = rows.find(
           (r) => r.id !== exam?.id && r.roomId === form.roomId && form.startTime < r.endTime && r.startTime < form.endTime,
         );
-        setRoomConflict(clash ? `Room already booked by "${clash.name}" (${clash.startTime}–${clash.endTime})` : null);
+        setRoomConflict(clash ?? null);
       })
       .catch(() => undefined);
     return () => { live = false; };
@@ -563,7 +562,7 @@ function ExamModal({
       // Named after the subject — unless an existing exam keeps its subject, in
       // which case its own name is left alone rather than silently renamed.
       const name = manualName ? form.name.trim() : subject && !(exam && exam.courseId === subject.id) ? subject.name : form.name.trim() || subject?.name || '';
-      if (!name) throw new Error('Choose the subject of the exam.');
+      if (!name) throw new Error(t('Choose the subject of the exam.'));
       const payload: ExamInput = {
         ...form,
         name,
@@ -588,16 +587,16 @@ function ExamModal({
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{exam ? 'Edit exam' : 'Schedule exam'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
+          <h2 className="text-lg font-semibold">{exam ? t('Edit exam') : t('Schedule exam')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}>
             <X size={18} />
           </button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
             <select className="field" value={form.classId} onChange={(e) => pickClass(e.target.value)} required>
-              <option value="">Select a class…</option>
+              <option value="">{t('Select a class…')}</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -609,15 +608,15 @@ function ExamModal({
           <div className="sm:col-span-2">
             {manualName ? (
               <>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam title</label>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam title')}</label>
                 <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
-                <p className="mt-1 text-xs text-surface-400">This class has no subject yet: type the exam's title.</p>
+                <p className="mt-1 text-xs text-surface-400">{t("This class has no subject yet: type the exam's title.")}</p>
               </>
             ) : (
               <>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam subject</label>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam subject')}</label>
                 <select className="field" value={form.courseId ?? ''} onChange={(e) => pickSubject(e.target.value)} required disabled={!form.classId || subjects === null}>
-                  <option value="">{!form.classId ? 'Select a class first…' : subjects === null ? 'Loading…' : 'Select a subject…'}</option>
+                  <option value="">{!form.classId ? t('Select a class first…') : subjects === null ? t('Loading…') : t('Select a subject…')}</option>
                   {(subjects ?? []).map((o) => (
                     <option key={o.id} value={o.id}>{o.name}</option>
                   ))}
@@ -626,44 +625,44 @@ function ExamModal({
             )}
           </div>
           <div className="sm:col-span-2">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam session</span>
-            <div role="radiogroup" aria-label="Exam session" className="flex gap-6 text-sm">
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam session')}</span>
+            <div role="radiogroup" aria-label={t('Exam session')} className="flex gap-6 text-sm">
               {(['normal', 'retake'] as const).map((key) => (
                 <label key={key} className="flex items-center gap-2">
-                  <input type="radio" name="exam-session" checked={(form.session ?? 'normal') === key} onChange={() => set('session', key)} /> {SESSION_LABEL[key]}
+                  <input type="radio" name="exam-session" checked={(form.session ?? 'normal') === key} onChange={() => set('session', key)} /> {t(EXAM_SESSION_LABELS[key])}
                 </label>
               ))}
             </div>
-            <p className="mt-1 text-xs text-surface-400">Chosen per subject: each exam is for one subject, so a class can sit one subject's main session and another's retake.</p>
+            <p className="mt-1 text-xs text-surface-400">{t("Chosen per subject: each exam is for one subject, so a class can sit one subject's main session and another's retake.")}</p>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Date')}</label>
             <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start time</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Start time')}</label>
             <input className="field" type="time" value={form.startTime} onChange={(e) => set('startTime', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End time</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End time')}</label>
             <input className="field" type="time" value={form.endTime} onChange={(e) => set('endTime', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam room <span className="text-surface-400">(for seating capacity)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam room')} <span className="text-surface-400">{t('(for seating capacity)')}</span></label>
             <select className="field" value={form.roomId ?? ''} onChange={(e) => set('roomId', e.target.value || null)}>
               <option value="">—</option>
               {rooms.map((r) => (
-                <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
+                <option key={r.id} value={r.id}>{plural(r.capacity, { one: '{room} ({count} seat)', other: '{room} ({count} seats)' }, { room: r.name })}</option>
               ))}
             </select>
             {roomConflict && (
               <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
-                <AlertTriangle size={12} /> {roomConflict}
+                <AlertTriangle size={12} /> {t('Room already booked by “{exam}” ({start}–{end})', { exam: roomConflict.name, start: roomConflict.startTime, end: roomConflict.endTime })}
               </p>
             )}
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Invigilators <span className="text-surface-400">(surveillants)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{rich('Invigilators <hint>(exam supervisors)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             {/*
               Every teacher was rendered as a chip in an unbounded flex-wrap
               (feedback #432). With 240 teachers on iteam_university that is a
@@ -681,7 +680,7 @@ function ExamModal({
             {teachers.length > 12 && (
               <input
                 className="field mb-2 w-full"
-                placeholder="Search teachers…"
+                placeholder={t('Search teachers…')}
                 value={invigilatorQuery}
                 onChange={(e) => setInvigilatorQuery(e.target.value)}
               />
@@ -690,36 +689,36 @@ function ExamModal({
               {(() => {
                 const chosen = form.invigilators ?? [];
                 const q = invigilatorQuery.trim().toLowerCase();
-                if (teachers.length === 0) return <span className="text-xs text-surface-400">No teachers yet</span>;
+                if (teachers.length === 0) return <span className="text-xs text-surface-400">{t('No teachers yet')}</span>;
                 const visible = teachers
-                  .filter((t) => chosen.includes(t.id) || !q || (t.name ?? '').toLowerCase().includes(q))
+                  .filter((tc) => chosen.includes(tc.id) || !q || (tc.name ?? '').toLowerCase().includes(q))
                   .sort((a, b) => Number(chosen.includes(b.id)) - Number(chosen.includes(a.id)));
-                if (visible.length === 0) return <span className="text-xs text-surface-400">No teacher matches that search.</span>;
-                return visible.map((t) => {
-                  const sel = chosen.includes(t.id);
+                if (visible.length === 0) return <span className="text-xs text-surface-400">{t('No teacher matches that search.')}</span>;
+                return visible.map((tc) => {
+                  const sel = chosen.includes(tc.id);
                   return (
                     <button
-                      key={t.id}
+                      key={tc.id}
                       type="button"
-                      onClick={() => set('invigilators', sel ? chosen.filter((x) => x !== t.id) : [...chosen, t.id])}
+                      onClick={() => set('invigilators', sel ? chosen.filter((x) => x !== tc.id) : [...chosen, tc.id])}
                       className={
                         'h-fit shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ' +
                         (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:hover:bg-surface-700')
                       }
                     >
-                      {t.name}
+                      {tc.name}
                     </button>
                   );
                 });
               })()}
             </div>
             {(form.invigilators ?? []).length > 0 && (
-              <p className="mt-1 text-xs text-surface-400">{(form.invigilators ?? []).length} selected</p>
+              <p className="mt-1 text-xs text-surface-400">{t('{count} selected', { count: (form.invigilators ?? []).length })}</p>
             )}
           </div>
           {(manualName || (subject && !subject.semester)) && (
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
               <select className="field" value={form.semester ?? 'S1'} onChange={(e) => set('semester', e.target.value)}>
                 <option value="S1">S1</option>
                 <option value="S2">S2</option>
@@ -728,7 +727,7 @@ function ExamModal({
           )}
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Observations <span className="text-surface-400">(optional)</span>
+              {t('Observations')} <span className="text-surface-400">{t('(optional)')}</span>
             </label>
             <textarea className="field min-h-[64px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
           </div>
@@ -736,11 +735,11 @@ function ExamModal({
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : exam ? 'Save changes' : 'Schedule exam'}
+            {saving ? t('Saving…') : exam ? t('Save changes') : t('Schedule exam')}
           </button>
         </div>
       </form>
@@ -749,17 +748,18 @@ function ExamModal({
 }
 
 function ConfirmDelete({ exam, onCancel, onConfirm }: { exam: Exam; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const { t, rich, formatDate } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete exam?</h2>
+        <h2 className="text-lg font-semibold">{t('Delete exam?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This permanently removes <span className="font-medium">{exam.name}</span> ({exam.date}). This cannot be undone.
+          {rich('This permanently removes <b>{name}</b> ({date}). This cannot be undone.', { b: (c) => <span className="font-medium">{c}</span>, name: exam.name, date: formatDate(exam.date) })}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -770,7 +770,7 @@ function ConfirmDelete({ exam, onCancel, onConfirm }: { exam: Exam; onCancel: ()
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>
@@ -781,6 +781,7 @@ function ConfirmDelete({ exam, onCancel, onConfirm }: { exam: Exam; onCancel: ()
 
 /** Seating plan: generate (deterministic shuffle) + printable list. */
 function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
+  const { t, formatDate } = useI18n();
   const [seats, setSeats] = useState<ExamSeat[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -802,21 +803,21 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Seating — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Seating — {exam}', { exam: exam.name })}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
-          {exam.className ?? ''} · {exam.date} · {exam.roomName ?? exam.room ?? 'no room'}
-          {exam.invigilatorNames.length > 0 && <span className="block text-xs">Invigilators: {exam.invigilatorNames.join(', ')}</span>}
+          {exam.className ?? ''} · {formatDate(exam.date)} · {exam.roomName ?? exam.room ?? t('no room')}
+          {exam.invigilatorNames.length > 0 && <span className="block text-xs">{t('Invigilators: {names}', { names: exam.invigilatorNames.join(', ') })}</span>}
         </p>
         <div className="flex gap-2">
           <button onClick={generate} disabled={busy} className="btn-primary">
             {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Armchair size={15} className="mr-1.5" />}
-            {seats && seats.length ? 'Regenerate' : 'Generate seating'}
+            {seats && seats.length ? t('Regenerate') : t('Generate seating')}
           </button>
           {seats && seats.length > 0 && (
             <button onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-              <Printer size={15} /> Print
+              <Printer size={15} /> {t('Print')}
             </button>
           )}
         </div>
@@ -825,14 +826,14 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
           {seats === null ? (
             <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>
           ) : seats.length === 0 ? (
-            <div className="grid h-24 place-items-center text-sm text-surface-400">No seating generated yet.</div>
+            <div className="grid h-24 place-items-center text-sm text-surface-400">{t('No seating generated yet.')}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2">Seat</th>
-                    <th className="px-4 py-2">Student</th>
+                    <th className="px-4 py-2">{t('Seat')}</th>
+                    <th className="px-4 py-2">{t('Student')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -854,6 +855,7 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
 
 /** Absence ledger: the class roster with a toggle per student + a reason. */
 function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
+  const { t, plural, formatDate } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[] | null>(null);
   const [absences, setAbsences] = useState<ExamAbsence[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -890,24 +892,24 @@ function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Absences — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Absences — {exam}', { exam: exam.name })}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
-        <p className="text-sm text-surface-500">{exam.className ?? ''} · {exam.date}</p>
+        <p className="text-sm text-surface-500">{exam.className ?? ''} · {formatDate(exam.date)}</p>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="max-h-96 overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-800">
           {roster === null ? (
             <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>
           ) : roster.length === 0 ? (
-            <div className="grid h-24 place-items-center text-sm text-surface-400">The class has no enrolled students.</div>
+            <div className="grid h-24 place-items-center text-sm text-surface-400">{t('The class has no enrolled students.')}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2 w-12">Absent</th>
-                    <th className="px-4 py-2">Student</th>
-                    <th className="px-4 py-2">Reason</th>
+                    <th className="px-4 py-2 w-12">{t('Absent')}</th>
+                    <th className="px-4 py-2">{t('Student')}</th>
+                    <th className="px-4 py-2">{t('Reason')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -928,7 +930,7 @@ function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
                         <td className="px-4 py-2">
                           <input
                             className="field min-w-0 py-1 text-xs"
-                            placeholder={isAbsent ? 'Reason…' : '—'}
+                            placeholder={isAbsent ? t('Reason…') : '—'}
                             value={isAbsent ? (absences.find((a) => a.studentId === s.id)?.reason ?? '') : (reasons[s.id] ?? '')}
                             onChange={(e) => setReasons((r) => ({ ...r, [s.id]: e.target.value }))}
                             disabled={busyId === s.id}
@@ -943,7 +945,7 @@ function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
           )}
         </div>
         <p className="text-xs text-surface-400">
-          {absences.length} absent{absences.length === 1 ? '' : 's'} · the ledger also feeds future exam-grade calculation.
+          {plural(absences.length, { one: '{count} absent · the ledger also feeds future exam-grade calculation.', other: '{count} absents · the ledger also feeds future exam-grade calculation.' })}
         </p>
       </div>
     </Overlay>

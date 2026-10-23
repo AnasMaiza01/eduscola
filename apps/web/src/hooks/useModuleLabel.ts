@@ -1,6 +1,6 @@
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import {
   ModuleId, MODULES, moduleLabel, moduleFeature, modulesForRole, modulePath,
 } from '../utils/moduleLabels';
@@ -51,7 +51,7 @@ export function useModuleAccess(id: ModuleId): boolean {
 }
 
 /** Every module the current user may see, in matrix order, with labels resolved. */
-export function useVisibleModules(): Array<{ id: ModuleId; label: string; path: string }> {
+export function useVisibleModules(): Array<{ id: ModuleId; label: TranslationKey; path: string }> {
   const { user } = useAuth();
   const { hasFeature } = useSubscription();
   const role = user?.role;

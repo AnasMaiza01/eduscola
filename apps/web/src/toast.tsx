@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { useI18n } from './i18n';
 
 /**
  * Tiny dependency-free toast system (matches the app's home-grown context style,
@@ -50,6 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastCard({ item, onClose }: { item: ToastItem; onClose: () => void }) {
   const { icon: Icon, ring, accent } = META[item.kind];
+  const { t } = useI18n();
   useEffect(() => {
     const id = setTimeout(onClose, 4000);
     return () => clearTimeout(id);
@@ -65,7 +67,7 @@ function ToastCard({ item, onClose }: { item: ToastItem; onClose: () => void }) 
     >
       <Icon size={18} className={'mt-0.5 shrink-0 ' + accent} />
       <p className="min-w-0 flex-1 text-sm text-surface-700 dark:text-surface-200">{item.message}</p>
-      <button onClick={onClose} className="shrink-0 text-surface-400 transition hover:text-surface-600 dark:hover:text-surface-200" aria-label="Dismiss">
+      <button onClick={onClose} className="shrink-0 text-surface-400 transition hover:text-surface-600 dark:hover:text-surface-200" aria-label={t('Dismiss')}>
         <X size={15} />
       </button>
     </div>
@@ -74,6 +76,7 @@ function ToastCard({ item, onClose }: { item: ToastItem; onClose: () => void }) 
 
 export function useToast(): (message: string, kind?: ToastKind) => void {
   const ctx = useContext(ToastContext);
+  // i18n-ignore: a programming error, never shown to a user
   if (!ctx) throw new Error('useToast must be used inside <ToastProvider>');
   return ctx.toast;
 }

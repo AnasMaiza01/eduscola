@@ -5,11 +5,12 @@ import { apiSubmitLead, LeadInput } from '../api';
 import { readUtm, currentPagePath } from '../utm';
 import { useAntiSpam, HoneypotField, TurnstileWidget } from './FormProtection';
 import { formTracker } from '../analytics';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /** The one place the public contact address lives. */
 export const CONTACT_EMAIL = 'contact@eduscola.net';
 /** EduScola is a Tunisian product. No street address is published — and no phone. */
-export const CONTACT_LOCATION = 'Tunisia';
+export const CONTACT_LOCATION: TranslationKey = msg('Tunisia');
 
 /**
  * The public contact block (intro + details + form), shared by the one-page
@@ -26,11 +27,11 @@ export const CONTACT_LOCATION = 'Tunisia';
  * "Role" in `phone`, so the inbox showed a job title where a phone number
  * belonged. Both are now their own fields, and a real phone number can be given.
  *
- * Copy is deliberately ENGLISH: autotranslate.ts treats the DOM as English and
- * restores it verbatim when switching back from French, so French literals here
- * would make English unreachable. French comes from the default language.
+ * Copy goes through `t()` (namespace `marketing`); what the visitor typed and
+ * the server's error message are shown as they are.
  */
 export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
+  const { t } = useI18n();
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -92,30 +93,29 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 md:grid-cols-2">
       <div>
-        <Heading className="text-3xl font-bold tracking-tight sm:text-4xl">Get in touch</Heading>
+        <Heading className="text-3xl font-bold tracking-tight sm:text-4xl">{t('Get in touch')}</Heading>
         <p className="mt-3 text-surface-500 dark:text-surface-400">
-          A question about the modules, deployment, migration or pricing? Send us a message and our team in Tunisia will
-          get back to you.
+          {t('A question about the modules, deployment, migration or pricing? Send us a message and our team in Tunisia will get back to you.')}
         </p>
         <div className="mt-8 space-y-5">
           <ContactLine
             icon={<Mail size={18} />}
-            label="Email"
+            label={t('Email')}
             value={CONTACT_EMAIL}
             href={`mailto:${CONTACT_EMAIL}`}
           />
-          <ContactLine icon={<MapPin size={18} />} label="Based in" value={CONTACT_LOCATION} />
+          <ContactLine icon={<MapPin size={18} />} label={t('Based in')} value={t(CONTACT_LOCATION)} />
         </div>
         <div className="mt-8 rounded-xl border border-surface-200 bg-surface-50 p-5 dark:border-surface-800 dark:bg-surface-900/50">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <CalendarClock size={16} className="text-brand-600" />
-            Looking for a demonstration?
+            {t('Looking for a demonstration?')}
           </div>
           <p className="mt-1.5 text-sm text-surface-500 dark:text-surface-400">
-            Tell us about your institution and we will prepare a session around the modules you actually need.
+            {t('Tell us about your institution and we will prepare a session around the modules you actually need.')}
           </p>
           <Link to="/demo" className="btn-primary mt-4">
-            Request a demonstration
+            {t('Request a demonstration')}
           </Link>
         </div>
       </div>
@@ -126,9 +126,12 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
             <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10">
               <CheckCircle2 size={30} />
             </div>
-            <h3 className="text-2xl font-bold tracking-tight">Message sent</h3>
+            <h3 className="text-2xl font-bold tracking-tight">{t('Message sent')}</h3>
             <p className="max-w-md text-surface-500 dark:text-surface-400">
-              Thank you, {form.name}. We have received your message and sent a confirmation to {form.email}.
+              {t('Thank you, {name}. We have received your message and sent a confirmation to {email}.', {
+                name: form.name,
+                email: form.email,
+              })}
             </p>
             <button
               className="btn-primary mt-2"
@@ -138,17 +141,17 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
                 setConsent(false);
               }}
             >
-              Send another message
+              {t('Send another message')}
             </button>
           </div>
         ) : (
           <form onSubmit={onSubmit} className="relative space-y-4">
             <HoneypotField {...antiSpam.honeypot} />
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Name">
+              <Field label={t('Name')}>
                 <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
               </Field>
-              <Field label="Email">
+              <Field label={t('Email')}>
                 <input
                   className="field"
                   type="email"
@@ -157,21 +160,21 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
                   required
                 />
               </Field>
-              <Field label="Organization" optional>
+              <Field label={t('Organization')} optional>
                 <input
                   className="field"
                   value={form.organization}
                   onChange={(e) => set('organization', e.target.value)}
                 />
               </Field>
-              <Field label="Role" optional>
+              <Field label={t('Role')} optional>
                 <input className="field" value={form.jobTitle} onChange={(e) => set('jobTitle', e.target.value)} />
               </Field>
-              <Field label="Phone" optional>
+              <Field label={t('Phone')} optional>
                 <input className="field" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
               </Field>
             </div>
-            <Field label="Message">
+            <Field label={t('Message')}>
               <textarea
                 className="field min-h-[120px]"
                 value={form.message}
@@ -187,8 +190,8 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
               </p>
             )}
             <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
-              {submitting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />}
-              {submitting ? 'Sending…' : 'Send message'}
+              {submitting ? <Loader2 size={16} className="me-1.5 animate-spin" /> : <Send size={16} className="me-1.5" />}
+              {submitting ? t('Sending…') : t('Send message')}
             </button>
           </form>
         )}
@@ -204,6 +207,7 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
  * SERVER-side timestamp, never the browser's clock.
  */
 export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const { rich } = useI18n();
   return (
     <label className="flex items-start gap-2.5 text-sm text-surface-500 dark:text-surface-400">
       <input
@@ -213,21 +217,24 @@ export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onCha
         onChange={(e) => onChange(e.target.checked)}
       />
       <span>
-        I agree that my details may be used to answer my request, as described in the{' '}
-        <Link to="/confidentialite" className="text-brand-600 underline hover:text-brand-700">
-          privacy policy
-        </Link>
-        .
+        {rich('I agree that my details may be used to answer my request, as described in the <link>privacy policy</link>.', {
+          link: (c) => (
+            <Link to="/confidentialite" className="text-brand-600 underline hover:text-brand-700">
+              {c}
+            </Link>
+          ),
+        })}
       </span>
     </label>
   );
 }
 
 export function Field({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-        {label} {optional && <span className="text-surface-400">(optional)</span>}
+        {label} {optional && <span className="text-surface-400">{t('(optional)')}</span>}
       </label>
       {children}
     </div>

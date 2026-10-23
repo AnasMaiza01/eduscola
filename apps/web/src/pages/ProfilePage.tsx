@@ -16,14 +16,15 @@ import { MfaCard } from '../components/MfaCard';
 import { Badge, BadgeTone } from '../components/ui/Badge';
 import { ErrorState } from '../components/ui/States';
 import { Skeleton } from '../components/Skeleton';
-import { useI18n } from '../i18n';
+import { useI18n, msg, type TranslationKey } from '../i18n';
+import { BUILTIN_ROLE_LABEL } from './RolesPage';
 import {
   HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, ProfileTab, ProfileTabs, SectionTitle,
 } from '../components/ProfileLayout';
 
 type ProfileTabId = 'info' | 'security';
 /** The person RECORD behind the account (student/teacher/parent), best-effort. */
-type LinkedRecord = { title: string; icon: LucideIcon; rows: Array<{ label: string; value: string }> };
+type LinkedRecord = { title: TranslationKey; icon: LucideIcon; rows: Array<{ label: TranslationKey; value: string }> };
 
 const ROLE_TONES: Record<string, BadgeTone> = {
   Admin: 'accent',
@@ -39,21 +40,26 @@ const ROLE_TONES: Record<string, BadgeTone> = {
  * integration is not configured the Teams card degrades to a "Not configured"
  * note.
  */
-/** A date in the interface language ("13 juil. 2026" in French — the shared
- *  formatDate is English-only, which printed "13 Jul 2026" in a French sentence). */
+/** A date in the interface language ("13 juillet 2026" in French), '—' when missing or invalid. */
 function useLocalDate() {
-  const { lang } = useI18n();
+  const { formatDate } = useI18n();
   return (value: unknown): string => {
     if (value == null || value === '') return '—';
-    const d = new Date(String(value));
-    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    return formatDate(String(value), { day: 'numeric', month: 'long', year: 'numeric' }) || '—';
   };
+}
+
+/** A role name for display: the built-in ones translated, a school's own role as stored. */
+function useRoleLabel() {
+  const { t } = useI18n();
+  return (role: string | null | undefined): string => (role ? (BUILTIN_ROLE_LABEL[role] ? t(BUILTIN_ROLE_LABEL[role]) : role) : '');
 }
 
 export function ProfilePage() {
   const { user } = useAuth();
   const { t } = useI18n();
   const formatDate = useLocalDate();
+  const roleLabel = useRoleLabel();
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -82,14 +88,14 @@ export function ProfilePage() {
         .then(({ student }) => {
           if (!live) return;
           setRecord({
-            title: 'Student record',
+            title: msg('Student record'),
             icon: GraduationCap,
             rows: [
-              { label: 'First name', value: student.first_name ?? '' },
-              { label: 'Last name', value: student.last_name ?? '' },
-              { label: 'Gender', value: student.gender ?? '' },
-              { label: 'Nationality', value: student.nationality ?? '' },
-              { label: 'Specialization', value: student.specialization ?? '' },
+              { label: msg('First name'), value: student.first_name ?? '' },
+              { label: msg('Last name'), value: student.last_name ?? '' },
+              { label: msg('Gender'), value: student.gender ?? '' },
+              { label: msg('Nationality'), value: student.nationality ?? '' },
+              { label: msg('Specialization'), value: student.specialization ?? '' },
             ],
           });
           return apiGetStudentPhoto(String(student.id)).then((p) => { if (live) setPhoto(p.photo); });
@@ -98,17 +104,17 @@ export function ProfilePage() {
     } else if (role === 'Teacher') {
       apiTeacherMe()
         .then(({ teacher }) => live && setRecord({
-          title: 'Teacher record',
+          title: msg('Teacher record'),
           icon: Briefcase,
-          rows: [{ label: 'Name', value: teacher.name }, { label: 'Email', value: teacher.email }, { label: 'Subjects', value: teacher.subject ?? '' }],
+          rows: [{ label: msg('Name'), value: teacher.name }, { label: msg('Email'), value: teacher.email }, { label: msg('Subjects'), value: teacher.subject ?? '' }],
         }))
         .catch(() => undefined);
     } else if (role === 'Parent') {
       apiParentMe()
         .then(({ parent }) => live && setRecord({
-          title: 'Parent record',
+          title: msg('Parent record'),
           icon: Users,
-          rows: [{ label: 'Name', value: parent.name }, { label: 'Email', value: parent.email }, { label: 'Phone', value: parent.phone ?? '' }],
+          rows: [{ label: msg('Name'), value: parent.name }, { label: msg('Email'), value: parent.email }, { label: msg('Phone'), value: parent.phone ?? '' }],
         }))
         .catch(() => undefined);
     }
@@ -119,9 +125,9 @@ export function ProfilePage() {
     return (
       <div className="mx-auto max-w-4xl">
         <ErrorState
-          title="Could not load your profile"
+          title={t('Could not load your profile')}
           description={error}
-          action={<button type="button" className="btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>Try again</button>}
+          action={<button type="button" className="btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>{t('Try again')}</button>}
         />
       </div>
     );
@@ -130,14 +136,14 @@ export function ProfilePage() {
   const displayName = profile ? (profile.fullName?.trim() || profile.email) : '';
 
   const tabs: ProfileTab<ProfileTabId>[] = [
-    { id: 'info', label: 'Informations', icon: Info },
-    { id: 'security', label: 'Security', icon: Lock },
+    { id: 'info', label: t('Information'), icon: Info },
+    { id: 'security', label: t('Security'), icon: Lock },
   ];
   const facts = [
-    { icon: BadgeCheck, label: 'Role', value: profile?.role ?? '' },
-    { icon: Building2, label: 'School', value: user?.school ?? '' },
-    { icon: profile?.emailVerified ? MailCheck : MailX, label: 'Email', value: profile ? t(profile.emailVerified ? 'Verified' : 'Unverified') : '' },
-    { icon: ShieldCheck, label: 'Two-factor', value: profile ? t(profile.mfaEnabled ? 'Enabled' : 'Off') : '' },
+    { icon: BadgeCheck, label: t('Role'), value: roleLabel(profile?.role), raw: !(profile?.role && BUILTIN_ROLE_LABEL[profile.role]) },
+    { icon: Building2, label: t('School'), value: user?.school ?? '', raw: true },
+    { icon: profile?.emailVerified ? MailCheck : MailX, label: t('Email'), value: profile ? (profile.emailVerified ? t('Verified') : t('Unverified')) : '' },
+    { icon: ShieldCheck, label: t('Two-factor'), value: profile ? (profile.mfaEnabled ? t('mfa::Enabled') : t('mfa::Off')) : '' },
   ];
 
   return (
@@ -156,28 +162,28 @@ export function ProfilePage() {
           )
         }
         title={profile ? displayName : <Skeleton className="h-7 w-48" />}
-        badges={profile?.role ? <Badge tone={ROLE_TONES[profile.role] ?? 'neutral'}>{profile.role}</Badge> : null}
+        badges={profile?.role ? <Badge tone={ROLE_TONES[profile.role] ?? 'neutral'}>{roleLabel(profile.role)}</Badge> : null}
         contact={
           profile ? (
             <>
               <span className="inline-flex items-center gap-1.5"><Mail size={14} /> {profile.email}</span>
-              <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> {t('Member since')} {formatDate(profile.createdAt)}</span>
+              <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> {t('Member since {date}', { date: formatDate(profile.createdAt) })}</span>
             </>
           ) : null
         }
         actions={
           <>
             <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setChangingPassword(true)}>
-              <KeyRound size={16} /> Change password
+              <KeyRound size={16} /> {t('Change password')}
             </button>
             {user?.role === 'Admin' && (
               <Link to="/dashboard/administration?tab=users" className="btn-secondary whitespace-nowrap">
-                <Users size={16} /> Manage users
+                <Users size={16} /> {t('Manage users')}
               </Link>
             )}
           </>
         }
-        facts={facts.map((f) => <HeaderFact key={f.label} icon={f.icon} label={f.label} value={f.value} />)}
+        facts={facts.map((f) => <HeaderFact key={f.label} icon={f.icon} label={f.label} value={f.value} raw={f.raw} />)}
       />
 
       <ProfileTabs tabs={tabs} active={tab} onChange={setTab} />
@@ -185,31 +191,33 @@ export function ProfilePage() {
       {tab === 'info' ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <InfoSection
-            title="Account"
+            title={t('Account')}
             icon={UserRound}
             rows={[
-              { label: 'Full name', value: profile?.fullName ?? '' },
-              { label: 'Email', value: profile?.email ?? '' },
-              { label: 'Role', value: profile?.role ?? '' },
-              { label: 'School', value: user?.school ?? '' },
-              { label: 'Member since', value: profile ? formatDate(profile.createdAt) : '' },
+              { label: t('Full name'), value: profile?.fullName ?? '' },
+              { label: t('Email'), value: profile?.email ?? '' },
+              { label: t('Role'), value: roleLabel(profile?.role) },
+              { label: t('School'), value: user?.school ?? '' },
+              { label: t('Member since'), value: profile ? formatDate(profile.createdAt) : '' },
             ]}
           />
-          {record && record.rows.some((r) => r.value) && <InfoSection title={record.title} icon={record.icon} rows={record.rows} />}
+          {record && record.rows.some((r) => r.value) && (
+            <InfoSection title={t(record.title)} icon={record.icon} rows={record.rows.map((r) => ({ label: t(r.label), value: r.value }))} />
+          )}
           <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
           <TeamsCard profile={profile} />
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="card space-y-4">
-            <SectionTitle title="Password" icon={Lock} />
+            <SectionTitle title={t('Password')} icon={Lock} />
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-4 py-3 dark:border-surface-700 dark:bg-surface-800/60">
               <div className="min-w-0 text-sm">
-                <div className="font-medium">Sign-in password</div>
-                <div className="text-xs text-surface-500">Every other session on this account is signed out when it changes.</div>
+                <div className="font-medium">{t('Sign-in password')}</div>
+                <div className="text-xs text-surface-500">{t('Every other session on this account is signed out when it changes.')}</div>
               </div>
               <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setChangingPassword(true)}>
-                <KeyRound size={16} /> Change password
+                <KeyRound size={16} /> {t('Change password')}
               </button>
             </div>
           </section>
@@ -229,6 +237,8 @@ export function ProfilePage() {
  * which differs from school to school.
  */
 function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) {
+  const { t } = useI18n();
+  const roleLabel = useRoleLabel();
   const [memberships, setMemberships] = useState<SchoolMembership[] | null>(null);
   const [current, setCurrent] = useState<string>(currentTenantId ?? '');
   const [switching, setSwitching] = useState<string | null>(null);
@@ -264,8 +274,8 @@ function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) 
           <Building2 size={20} />
         </span>
         <div>
-          <h2 className="text-lg font-semibold leading-tight">My schools</h2>
-          <p className="text-sm text-surface-500">One account, and the role you hold in each school.</p>
+          <h2 className="text-lg font-semibold leading-tight">{t('My schools')}</h2>
+          <p className="text-sm text-surface-500">{t('One account, and the role you hold in each school.')}</p>
         </div>
       </div>
 
@@ -275,7 +285,7 @@ function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) 
           <Skeleton className="h-12 w-full rounded-xl" />
         </div>
       ) : memberships.length === 0 ? (
-        <p className="text-sm text-surface-500">Your memberships could not be listed right now.</p>
+        <p className="text-sm text-surface-500">{t('Your memberships could not be listed right now.')}</p>
       ) : (
         <ul className="space-y-2">
           {memberships.map((m) => {
@@ -292,16 +302,16 @@ function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) 
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">{m.name}</span>
-                    {isCurrent && <Badge tone="info">Current</Badge>}
+                    <span className="truncate text-sm font-medium" translate="no">{m.name}</span>
+                    {isCurrent && <Badge tone="info">{t('school::Current')}</Badge>}
                     {m.isHome && (
                       <Badge tone="neutral">
-                        <span title="Where a sign-in on the main site lands" className="inline-flex items-center gap-1"><Home size={11} /> Home</span>
+                        <span title={t('Where a sign-in on the main site lands')} className="inline-flex items-center gap-1"><Home size={11} /> {t('school::Home')}</span>
                       </Badge>
                     )}
-                    {!m.available && <Badge tone="danger">Unavailable</Badge>}
+                    {!m.available && <Badge tone="danger">{t('Unavailable')}</Badge>}
                   </div>
-                  <div className="text-xs text-surface-500">{m.role ?? 'No role'}</div>
+                  <div className="text-xs text-surface-500">{m.role ? roleLabel(m.role) : t('No role')}</div>
                 </div>
                 {!isCurrent && m.available && (
                   <button
@@ -310,7 +320,7 @@ function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) 
                     onClick={() => switchTo(m)}
                     disabled={switching !== null}
                   >
-                    {switching === m.tenantId ? <Loader2 size={13} className="animate-spin" /> : <ArrowRightLeft size={13} />} Switch
+                    {switching === m.tenantId ? <Loader2 size={13} className="animate-spin" /> : <ArrowRightLeft size={13} />} {t('Switch')}
                   </button>
                 )}
               </li>
@@ -330,13 +340,13 @@ function TeamsCard({ profile }: { profile: MyProfile | null }) {
   const badge = !profile ? (
     <Skeleton className="h-6 w-20 rounded-full" />
   ) : !teams!.configured ? (
-    <Badge tone="neutral"><CloudOff size={12} /> Not configured</Badge>
+    <Badge tone="neutral"><CloudOff size={12} /> {t('Not configured')}</Badge>
   ) : teams!.status === 'active' ? (
-    <Badge tone="success"><CheckCircle2 size={12} /> Active</Badge>
+    <Badge tone="success"><CheckCircle2 size={12} /> {t('Active')}</Badge>
   ) : teams!.status === 'failed' ? (
-    <Badge tone="danger"><XCircle size={12} /> Failed</Badge>
+    <Badge tone="danger"><XCircle size={12} /> {t('Failed')}</Badge>
   ) : (
-    <Badge tone="warning"><Clock3 size={12} /> Pending</Badge>
+    <Badge tone="warning"><Clock3 size={12} /> {t('Pending')}</Badge>
   );
 
   return (
@@ -346,40 +356,38 @@ function TeamsCard({ profile }: { profile: MyProfile | null }) {
           <Users size={20} />
         </span>
         <div className="min-w-0">
-          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold leading-tight">Microsoft Teams {badge}</h2>
-          <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold leading-tight"><span translate="no">Microsoft Teams</span> {badge}</h2>
+          <p className="text-sm text-surface-500">{t('Your school Teams account, provisioned automatically.')}</p>
         </div>
       </div>
       {!profile || !teams ? (
         <Skeleton className="h-4 w-3/4" />
       ) : !teams.configured ? (
         <p className="text-sm text-surface-500">
-          Teams provisioning is not configured for this platform yet. Once it is, your account will be connected
-          automatically.
+          {t('Teams provisioning is not configured for this platform yet.')} {t('Once it is, your account will be connected automatically.')}
         </p>
       ) : teams.status === 'active' ? (
         <div className="space-y-2">
           {teams.provisionedAt && (
-            <p className="text-xs text-surface-400">{t('Connected on')} {formatDate(teams.provisionedAt)}</p>
+            <p className="text-xs text-surface-400">{t('Connected on {date}', { date: formatDate(teams.provisionedAt) })}</p>
           )}
           <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
-            <ExternalLink size={15} /> Open Teams
+            <ExternalLink size={15} /> {t('Open Teams')}
           </a>
         </div>
       ) : teams.status === 'failed' ? (
         <p className="text-sm text-red-600 dark:text-red-300">
-          Provisioning failed{teams.error ? `: ${teams.error}` : ''}. Your administrator can retry it from the Users
-          page.
+          {teams.error ? t('Provisioning failed: {error}.', { error: teams.error }) : t('Provisioning failed.')}{' '}
+          {t('Your administrator can retry it from the Users page.')}
         </p>
       ) : (
         <p className="text-sm text-surface-500">
-          Your Teams account is being set up. Check back shortly — or ask your administrator to trigger it from the
-          Users page.
+          {t('Your Teams account is being set up.')} {t('Check back shortly — or ask your administrator to trigger it from the Users page.')}
         </p>
       )}
       {profile?.role === 'Admin' && (
         <Link to="/dashboard/settings" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">
-          <Settings size={12} /> School settings
+          <Settings size={12} /> {t('School settings')}
         </Link>
       )}
     </section>

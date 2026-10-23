@@ -99,7 +99,7 @@ export function ClassDetailPage() {
   if (!klass) return null;
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-    { key: 'infos', label: t('Informations'), icon: <Info size={16} /> },
+    { key: 'infos', label: t('Information'), icon: <Info size={16} /> },
     { key: 'teachers', label: t('Courses'), icon: <BookOpen size={16} /> },
     { key: 'students', label: t('Students'), icon: <Users size={16} /> },
   ];

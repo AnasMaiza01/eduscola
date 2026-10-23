@@ -9,7 +9,7 @@ import {
   Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary, } from '../api';
 import { downloadCsv } from '../utils/exportCsv';
-import { useI18n } from '../i18n';
+import { useI18n, msg, type TranslationKey } from '../i18n';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
@@ -26,6 +26,9 @@ import { Overlay } from './ui/Modal';
 
 const TEACHERS_PAGE_SIZE = 5;
 const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
+const TYPE_LABEL: Record<(typeof TEACHER_TYPES)[number], TranslationKey> = {
+  permanent: msg('Permanent'), vacataire: msg('Part-time (vacataire)'), contractuel: msg('Fixed-term'),
+};
 
 /**
  * Merged from the old standalone /dashboard/teachers page (TeachersPage.tsx,
@@ -37,7 +40,7 @@ const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
  * (TeacherDetailPage), unchanged.
  */
 export function TeachersTab() {
-  const { t } = useI18n();
+  const { t, plural, rich } = useI18n();
   const navigate = useNavigate();
   const mayWrite = useSubscription().canWrite('teachers');
   // Teachers are on file PER YEAR (membership, not a copy of the record): the
@@ -161,7 +164,7 @@ export function TeachersTab() {
           </div>
           <select className="field w-auto py-1.5" value={filters.type ?? ''} onChange={(e) => setFilters((p) => ({ ...p, type: (e.target.value || undefined) as TeacherListQuery['type'] }))}>
             <option value="">{t('All contract types')}</option>
-            {TEACHER_TYPES.map((tp) => (<option key={tp} value={tp}>{tp}</option>))}
+            {TEACHER_TYPES.map((tp) => (<option key={tp} value={tp}>{t(TYPE_LABEL[tp])}</option>))}
           </select>
           <input className="field w-auto py-1.5" value={filters.specialization ?? ''} onChange={(e) => setFilters((p) => ({ ...p, specialization: e.target.value || undefined }))} placeholder={t('Specialization…')} />
           <select className="field w-auto py-1.5" value={filters.isActive === undefined ? '' : String(filters.isActive)} onChange={(e) => setFilters((p) => ({ ...p, isActive: e.target.value === '' ? undefined : e.target.value === 'true' }))}>
@@ -208,7 +211,7 @@ export function TeachersTab() {
             <GraduationCap size={26} className="text-surface-400" />
             {selectedYear ? (
               <>
-                <p className="text-sm text-surface-500">{t('No teachers on file for {year}.').replace('{year}', selectedYear.name)}</p>
+                <p className="text-sm text-surface-500">{t('No teachers on file for {year}.', { year: selectedYear.name })}</p>
                 {canCarryOver && (
                   <button className="inline-flex items-center text-sm font-medium text-brand-600 hover:underline" onClick={() => setCarryingOver(true)}>
                     <RefreshCw size={14} className="mr-1.5" /> {t('Carry teachers over from a previous year')}
@@ -222,7 +225,7 @@ export function TeachersTab() {
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <GraduationCap size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{t('No teachers match “{q}”.').replace('{q}', query.trim())}</p>
+            <p className="text-sm text-surface-500">{t('No teachers match “{q}”.', { q: query.trim() })}</p>
             <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>{t('Clear search')}</button>
           </div>
         ) : (
@@ -284,8 +287,8 @@ export function TeachersTab() {
             </div>
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {filtered.length} {filtered.length === 1 ? t('teacher') : t('teachers')}
-                {query.trim() && ` (${t('filtered from')} ${teachers.length})`} · {t('page')} {page} {t('of')} {pageCount}
+                {plural(filtered.length, { one: '{count} teacher', other: '{count} teachers' })}
+                {query.trim() && ` ${t('(filtered from {total})', { total: teachers.length })}`} · {t('page {page} of {pages}', { page, pages: pageCount })}
               </span>
               <div className="flex items-center gap-1">
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
@@ -315,7 +318,8 @@ export function TeachersTab() {
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
             <h2 className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle size={18} className="text-red-500" /> {t('Delete teacher?')}</h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('This permanently removes')} <span className="font-medium">{deleting.name}</span> ({deleting.email}). {t('This cannot be undone.')}
+              {rich('This permanently removes <b>{name}</b> ({email}).', { b: (c) => <span className="font-medium">{c}</span>, name: deleting.name, email: deleting.email })}{' '}
+              {t('This cannot be undone.')}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>{t('Cancel')}</button>
@@ -332,7 +336,8 @@ export function TeachersTab() {
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
             <h2 className="flex items-center gap-2 text-lg font-semibold"><UserMinus size={18} className="text-amber-500" /> {t('Remove from this academic year?')}</h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              <span className="font-medium">{removingFromYear.name}</span> {t('will no longer be on file for')} <span className="font-medium">{selectedYear.name}</span>. {t('The teacher record itself is kept, along with every other year.')}
+              {rich('<b>{name}</b> will no longer be on file for <b>{year}</b>.', { b: (c) => <span className="font-medium">{c}</span>, name: removingFromYear.name, year: selectedYear.name })}{' '}
+              {t('The teacher record itself is kept, along with every other year.')}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setRemovingFromYear(null)}>{t('Cancel')}</button>
@@ -401,7 +406,7 @@ function CarryOverTeachersModal({ target, onClose, onDone }: { target: { id: str
     setError(null);
     try {
       const res = await apiEnrollTeachersInYear({ teacherIds: [...selected], academicYearId: String(target.id) });
-      toast(t('{n} teacher(s) carried over to {year}').replace('{n}', String(res.enrolled)).replace('{year}', target.name), 'success');
+      toast(t('{n} teacher(s) carried over to {year}', { n: res.enrolled, year: target.name }), 'success');
       await onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -414,7 +419,7 @@ function CarryOverTeachersModal({ target, onClose, onDone }: { target: { id: str
     <Overlay onClose={onClose}>
       <div className="flex w-full max-w-lg flex-col rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
-          <h2 className="text-lg font-semibold">{t('Carry teachers over to {year}').replace('{year}', target.name)}</h2>
+          <h2 className="text-lg font-semibold">{t('Carry teachers over to {year}', { year: target.name })}</h2>
           <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose} aria-label={t('Close')}><X size={16} /></button>
         </div>
         <div className="space-y-4 px-6 py-4">
@@ -429,10 +434,10 @@ function CarryOverTeachersModal({ target, onClose, onDone }: { target: { id: str
             <div className="flex items-center justify-between border-b border-surface-200 bg-surface-50 px-3 py-2 text-sm dark:border-surface-800 dark:bg-surface-800/40">
               <label className="flex items-center gap-2 font-medium">
                 <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={eligible.length > 0 && selected.size === eligible.length} onChange={toggleAll} disabled={eligible.length === 0} />
-                {selected.size} / {eligible.length} {t('selected')}
+                {t('{selected} / {total} selected', { selected: selected.size, total: eligible.length })}
               </label>
               {teachers && teachers.length - eligible.length > 0 && (
-                <span className="text-xs text-surface-500">{t('{n} already on file').replace('{n}', String(teachers.length - eligible.length))}</span>
+                <span className="text-xs text-surface-500">{t('{n} already on file', { n: teachers.length - eligible.length })}</span>
               )}
             </div>
             <div className="max-h-72 overflow-y-auto">
@@ -500,7 +505,7 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
         try {
           await apiAdminSetPassword(email.trim(), password, 'Teacher', name.trim());
         } catch (pwErr) {
-          setError(`${t('Teacher created, but the login could not be set:')} ${(pwErr as Error).message}`);
+          setError(t('Teacher created, but the login could not be set: {error}', { error: (pwErr as Error).message }));
         }
       }
       await onSaved();
@@ -516,7 +521,7 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{teacher ? t('Edit teacher') : t('Add teacher')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
@@ -530,9 +535,9 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
           <select className="field" value={type} onChange={(e) => setType(e.target.value)} disabled={!typeLoaded}>
             {!typeLoaded || type === '' ? <option value="">{typeLoaded ? t('Not set') : t('Loading…')}</option> : null}
-            <option value="permanent">{t('Permanent')}</option>
-            <option value="vacataire">{t('Part-time (vacataire)')}</option>
-            {type === 'contractuel' && <option value="contractuel">{t('Contractuel')}</option>}
+            <option value="permanent">{t(TYPE_LABEL.permanent)}</option>
+            <option value="vacataire">{t(TYPE_LABEL.vacataire)}</option>
+            {type === 'contractuel' && <option value="contractuel">{t(TYPE_LABEL.contractuel)}</option>}
           </select>
         </div>
         {!teacher && (
@@ -604,8 +609,8 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('Assign')} {teacher.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Assign {name}', { name: teacher.name })}</h2>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div className="space-y-4">
           {/* Only one possible target ⇒ no toggle at all (feedback #431). */}
@@ -648,8 +653,8 @@ function TeacherWorkloadModal({ teacher, onClose }: { teacher: Teacher; onClose:
     <Overlay onClose={onClose}>
       <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('Workload')} — {teacher.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Workload — {name}', { name: teacher.name })}</h2>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div><label className="mb-1 block text-xs text-surface-500">{t('From')}</label><input type="date" className="field w-full" value={from} onChange={(e) => setFrom(e.target.value)} /></div>

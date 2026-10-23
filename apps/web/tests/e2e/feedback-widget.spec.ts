@@ -66,7 +66,7 @@ test.describe('feedback widget — screenshot area selection', () => {
     await adminPage.goto('/dashboard');
     await adminPage.getByRole('button', { name: 'Report a problem' }).click();
     await adminPage.getByRole('button', { name: 'Select area' }).click();
-    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toBeVisible();
+    await expect(adminPage.getByText('Drag to select an area')).toBeVisible();
 
     const vp = adminPage.viewportSize()!;
     await adminPage.mouse.move(vp.width * 0.2, vp.height * 0.2);
@@ -74,7 +74,7 @@ test.describe('feedback widget — screenshot area selection', () => {
     await adminPage.mouse.move(vp.width * 0.6, vp.height * 0.6, { steps: 10 });
     await adminPage.mouse.up();
 
-    await adminPage.getByRole('button', { name: 'Capturer' }).click();
+    await adminPage.getByRole('button', { name: 'Capture' }).click();
     await expect(adminPage.getByAltText('Selected area preview')).toBeVisible();
 
     await adminPage.locator('textarea').fill(`[e2e] area-selected screenshot ${Date.now()}`);
@@ -82,14 +82,14 @@ test.describe('feedback widget — screenshot area selection', () => {
     await expect(adminPage.getByText('Thanks — your report was sent to the team.')).toBeVisible();
   });
 
-  test('Annuler exits selection mode back to the report panel, nothing captured', async ({ adminPage }) => {
+  test('Cancel exits selection mode back to the report panel, nothing captured', async ({ adminPage }) => {
     await adminPage.goto('/dashboard');
     await adminPage.getByRole('button', { name: 'Report a problem' }).click();
     await adminPage.getByRole('button', { name: 'Select area' }).click();
-    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toBeVisible();
+    await expect(adminPage.getByText('Drag to select an area')).toBeVisible();
 
-    await adminPage.getByRole('button', { name: 'Annuler' }).click();
-    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toHaveCount(0);
+    await adminPage.getByRole('button', { name: 'Cancel' }).click();
+    await expect(adminPage.getByText('Drag to select an area')).toHaveCount(0);
     // Back at the panel — Full page mode unchanged, no crop was ever captured.
     await expect(adminPage.getByRole('button', { name: 'Full page' })).toBeVisible();
     await expect(adminPage.getByAltText('Selected area preview')).toHaveCount(0);

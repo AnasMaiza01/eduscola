@@ -9,14 +9,12 @@ import { LEGAL, legalComplete, legalValue } from '../../legal-entity';
  *
  * WRITTEN IN FRENCH, AND MARKED `data-no-translate`.
  *
- * Every other page on this site is authored in English and machine-translated
- * into French at runtime by autotranslate.ts. That is fine for marketing copy
- * and completely unacceptable here: a legal notice is a binding statement about
- * a real company, and running it through an LLM on every page load would mean
- * the published wording is whatever the model returned that day. So this page
- * carries the authoritative French text as literals, and `data-no-translate`
- * tells the translator to leave the whole subtree alone (autotranslate.ts
- * rejects any node under `[data-no-translate]`).
+ * Every other page on this site is authored in English and translated from the
+ * reviewed catalogues (apps/web/src/i18n). A legal notice is a binding statement
+ * about a real company, published as validated, so this page carries the
+ * authoritative French text as literals — outside the catalogues and outside the
+ * i18n gate (scripts/i18n-namespaces.mjs EXCLUDED) — and `data-no-translate`
+ * records that intent on the subtree.
  *
  * The consequence — this page stays French even with the site switched to
  * English — is intended. A legal notice is jurisdiction-bound, and the note at

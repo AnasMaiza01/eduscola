@@ -4,6 +4,7 @@ import { ArrowRight, Building2, GraduationCap, Users } from 'lucide-react';
 import { MarketingLayout } from '../../components/MarketingLayout';
 import { Seo } from '../../components/Seo';
 import { tenantSlugFromCode } from '../../api';
+import { useI18n } from '../../i18n';
 
 /**
  * PUBLIC /acceder — the portal entry page (cahier des charges §8).
@@ -26,13 +27,12 @@ import { tenantSlugFromCode } from '../../api';
  * "no such institution". A public endpoint that confirms which codes are real is
  * an enumeration oracle over the platform's customer list.
  */
-// The "not found" case carries the code the visitor typed, which cannot go
-// through the static translation catalogue (it's not a fixed string) — so the
-// error is rendered from static, catalogue-covered fragments around it rather
-// than one pre-built sentence (see the render below).
+// The "not found" case carries the code the visitor typed: it fills the
+// `{code}` slot of one translated sentence, as typed.
 type AccessError = { kind: 'invalid' } | { kind: 'not-found'; code: string };
 
 export function AccessPage() {
+  const { t, rich } = useI18n();
   const [code, setCode] = useState('');
   const [error, setError] = useState<AccessError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,20 +82,19 @@ export function AccessPage() {
   return (
     <MarketingLayout>
       <Seo
-        title="Access your space"
-        description="Sign in to your institution's EduScola space. Every institution has its own address and its own branded sign-in page."
+        title={t('Access your space')}
+        description={t("Sign in to your institution's EduScola space. Every institution has its own address and its own branded sign-in page.")}
         url="/acceder"
       />
       <div className="mx-auto max-w-3xl px-4 py-16">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Access your space</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{t('Access your space')}</h1>
         <p className="mt-3 text-surface-500 dark:text-surface-400">
-          Each institution has its own address and its own sign-in page. Enter the code of your institution and we will
-          take you there.
+          {t('Each institution has its own address and its own sign-in page. Enter the code of your institution and we will take you there.')}
         </p>
 
         <form onSubmit={onSubmit} className="card mt-8">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Institution code
+            {t('Institution code')}
           </label>
           <div className="flex flex-col gap-3 sm:flex-row">
             <input
@@ -105,49 +104,49 @@ export function AccessPage() {
                 setCode(e.target.value);
                 setError(null);
               }}
-              placeholder="my-institution"
+              placeholder={t('my-institution')}
               autoComplete="organization"
               autoFocus
             />
             <button type="submit" className="btn-primary justify-center" disabled={busy}>
-              {busy ? 'Checking\u2026' : 'Continue'}
-              {!busy && <ArrowRight size={16} className="ml-1.5" />}
+              {busy ? t('Checking…') : t('Continue')}
+              {!busy && <ArrowRight size={16} className="ms-1.5" />}
             </button>
           </div>
           {error && (
             <p className="mt-2 text-sm text-red-600 dark:text-red-400">
-              {error.kind === 'invalid' ? (
-                'Enter the code of your institution (at least 2 characters).'
-              ) : (
-                <>No institution found with the code "{error.code}". Check the code and try again.</>
-              )}
+              {error.kind === 'invalid'
+                ? t('Enter the code of your institution (at least 2 characters).')
+                : t('No institution found with the code "{code}". Check the code and try again.', { code: error.code })}
             </p>
           )}
           <p className="mt-3 text-xs text-surface-400">
-            This is the first part of your institution's web address, for example{' '}
-            <span className="font-medium">my-institution</span> in{' '}
-            <span className="font-medium">my-institution.eduscola.net</span>.
+            {rich(
+              "This is the first part of your institution's web address, for example <b>my-institution</b> in <b>my-institution.eduscola.net</b>.",
+              { b: (c) => <span className="font-medium">{c}</span> },
+            )}
           </p>
         </form>
 
         <div className="mt-10 grid gap-4 sm:grid-cols-3">
-          <Who icon={<GraduationCap size={18} />} title="Students" body="Timetable, grades, attendance, documents and payments." />
-          <Who icon={<Users size={18} />} title="Teachers & parents" body="Classes, marks, attendance, internships and messages." />
-          <Who icon={<Building2 size={18} />} title="Staff" body="The full administrative, academic and financial back office." />
+          <Who icon={<GraduationCap size={18} />} title={t('Students')} body={t('Timetable, grades, attendance, documents and payments.')} />
+          <Who icon={<Users size={18} />} title={t('Teachers & parents')} body={t('Classes, marks, attendance, internships and messages.')} />
+          <Who icon={<Building2 size={18} />} title={t('Staff')} body={t('The full administrative, academic and financial back office.')} />
         </div>
 
         <div className="mt-10 rounded-xl border border-surface-200 bg-surface-50 p-5 text-sm dark:border-surface-800 dark:bg-surface-900/50">
-          <p className="font-medium">Don't know your institution's code?</p>
+          <p className="font-medium">{t("Don't know your institution's code?")}</p>
           <p className="mt-1 text-surface-500 dark:text-surface-400">
-            It is in the invitation email your institution sent you. If you cannot find it, ask your institution's
-            administrator, for security reasons we cannot look it up for you.
+            {t("It is in the invitation email your institution sent you. If you cannot find it, ask your institution's administrator, for security reasons we cannot look it up for you.")}
           </p>
           <p className="mt-4 text-surface-500 dark:text-surface-400">
-            Setting up a new institution instead?{' '}
-            <Link to="/register" className="text-brand-600 underline hover:text-brand-700">
-              Create your organization
-            </Link>
-            .
+            {rich('Setting up a new institution instead? <link>Create your organization</link>.', {
+              link: (c) => (
+                <Link to="/register" className="text-brand-600 underline hover:text-brand-700">
+                  {c}
+                </Link>
+              ),
+            })}
           </p>
         </div>
       </div>

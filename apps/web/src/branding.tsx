@@ -231,6 +231,7 @@ function applyBrandingSideEffects(
 
 export function useBranding(): BrandingValue {
   const ctx = useContext(BrandingContext);
+  // i18n-ignore: a programming error, never shown to a user
   if (!ctx) throw new Error('useBranding must be used inside <BrandingProvider>');
   return ctx;
 }

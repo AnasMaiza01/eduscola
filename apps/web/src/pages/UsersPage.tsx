@@ -12,7 +12,6 @@ import {
   apiImpersonateUser, startImpersonation, impersonatorSession,
 } from '../api';
 import { generatePassword } from '../utils/generatePassword';
-import { formatDate } from '../utils/format';
 import { initialsOf } from '../utils/studentPhoto';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
@@ -22,6 +21,8 @@ import { Badge, BadgeTone } from '../components/ui/Badge';
 import { StatCard, StatGrid } from '../components/ui/StatCard';
 import { TableShell, TH_ROW, TH_CELL, TD_CELL, TR_BODY } from '../components/ui/Table';
 import { Skeleton } from '../components/Skeleton';
+import { useI18n } from '../i18n';
+import { BUILTIN_ROLE_LABEL } from './RolesPage';
 
 /**
  * Users (Admin) — the tenant's user accounts with their Microsoft Teams
@@ -75,6 +76,12 @@ function displayName(u: UserAccount): string {
   return u.fullName?.trim() || u.email;
 }
 
+/** A role name for display: the built-in ones translated, a school's own role as stored. */
+function useRoleLabel(): (role: string | null | undefined) => string {
+  const { t } = useI18n();
+  return (role) => (role ? (BUILTIN_ROLE_LABEL[role] ? t(BUILTIN_ROLE_LABEL[role]) : role) : '');
+}
+
 /** `embedded` drops the page heading + outer width when rendered inside Administration → Utilisateurs & Rôles ("Utilisateurs") (same contract as ClassesPage / StudentRequestsPage). */
 export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [users, setUsers] = useState<UserAccount[]>([]);
@@ -96,6 +103,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   const toast = useToast();
   const { user: me } = useAuth();
+  const { t, rich, formatDate } = useI18n();
+  const roleLabel = useRoleLabel();
 
   async function reload() {
     setLoading(true);
@@ -125,7 +134,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     setBusyId(u.id);
     try {
       await apiRemoveUserFromSchool(u.id);
-      toast(`${u.email} no longer has access to this school.`, 'success');
+      toast(t('{email} no longer has access to this school.', { email: u.email }), 'success');
       setDialog(null);
       await reload();
     } catch (e) {
@@ -144,7 +153,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     setBusyId(u.id);
     try {
       await apiSuspendUser(u.id, reason.trim() || undefined);
-      toast(`${u.email} has been suspended.`, 'success');
+      toast(t('{email} has been suspended.', { email: u.email }), 'success');
       setDialog(null);
       await reload();
     } catch (e) {
@@ -158,7 +167,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     setBusyId(u.id);
     try {
       await apiUnsuspendUser(u.id);
-      toast(`${u.email} can sign in again.`, 'success');
+      toast(t('{email} can sign in again.', { email: u.email }), 'success');
       await reload();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -184,8 +193,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       if (updated) setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
       toast(
         updated?.teamsStatus === 'active'
-          ? `Teams account provisioned for ${u.email}`
-          : `Provisioning failed: ${updated?.teamsError ?? 'unknown error'}`,
+          ? t('Teams account provisioned for {email}', { email: u.email })
+          : t('Provisioning failed: {error}.', { error: updated?.teamsError ?? t('unknown error') }),
         updated?.teamsStatus === 'active' ? 'success' : 'error',
       );
     } catch (e) {
@@ -201,8 +210,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       const s = await apiSyncAllTeams();
       toast(
         s.total === 0
-          ? 'All users already have a Teams account'
-          : `Teams sync finished: ${s.active} provisioned, ${s.failed} failed (of ${s.total})`,
+          ? t('All users already have a Teams account')
+          : t('Teams sync finished: {active} provisioned, {failed} failed (of {total})', { active: s.active, failed: s.failed, total: s.total }),
         s.failed > 0 ? 'error' : 'success',
       );
       await reload();
@@ -276,23 +285,23 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       <div className="flex flex-wrap items-center gap-1">
         {u.isSuspended ? (
           <Badge tone="danger" className={u.suspendedReason ? 'cursor-help' : ''} >
-            <span title={u.suspendedReason ? `Reason: ${u.suspendedReason}` : undefined} className="inline-flex items-center gap-1">
-              <ShieldOff size={11} /> Suspended
+            <span title={u.suspendedReason ? t('Reason: {reason}', { reason: u.suspendedReason }) : undefined} className="inline-flex items-center gap-1">
+              <ShieldOff size={11} /> {t('Suspended')}
             </span>
           </Badge>
         ) : isPendingActivation(u) ? (
           <Badge tone="warning">
-            <span title="This admin has not verified their email yet and cannot sign in until they do." className="inline-flex items-center gap-1">
-              <Clock3 size={11} /> Pending activation
+            <span title={t('This admin has not verified their email yet and cannot sign in until they do.')} className="inline-flex items-center gap-1">
+              <Clock3 size={11} /> {t('Pending activation')}
             </span>
           </Badge>
         ) : (
-          <Badge tone="success"><CheckCircle2 size={11} /> Active</Badge>
+          <Badge tone="success"><CheckCircle2 size={11} /> {t('Active')}</Badge>
         )}
         {u.mfaEnabled && (
           <Badge tone="neutral">
-            <span title="Two-factor authentication is enabled" className="inline-flex items-center gap-1">
-              <ShieldCheck size={11} /> 2FA
+            <span title={t('Two-factor authentication is enabled')} className="inline-flex items-center gap-1">
+              <ShieldCheck size={11} /> {t('2FA')}
             </span>
           </Badge>
         )}
@@ -304,15 +313,15 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   function teamsBadge(u: UserAccount): ReactNode {
     switch (u.teamsStatus) {
       case 'active':
-        return <Badge tone="success"><CheckCircle2 size={11} /> Provisioned</Badge>;
+        return <Badge tone="success"><CheckCircle2 size={11} /> {t('Provisioned')}</Badge>;
       case 'failed':
         return (
           <Badge tone="danger">
-            <span title={u.teamsError ?? undefined} className="inline-flex items-center gap-1"><XCircle size={11} /> Failed</span>
+            <span title={u.teamsError ?? undefined} className="inline-flex items-center gap-1"><XCircle size={11} /> {t('Failed')}</span>
           </Badge>
         );
       default:
-        return <Badge tone="warning"><Clock3 size={11} /> Pending</Badge>;
+        return <Badge tone="warning"><Clock3 size={11} /> {t('Pending')}</Badge>;
     }
   }
 
@@ -320,57 +329,57 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     const isMe = u.id === me?.userId;
     const busy = busyId === u.id;
     const items: MenuItem[] = [
-      { key: 'role', label: 'Change role', icon: <UserCog size={15} />, onSelect: () => setDialog({ kind: 'role', user: u }), disabled: roles.length === 0 },
+      { key: 'role', label: t('Change role'), icon: <UserCog size={15} />, onSelect: () => setDialog({ kind: 'role', user: u }), disabled: roles.length === 0 },
     ];
     // "Log in as": students, teachers, parents (and custom roles) of this
     // school — never a peer Admin/Manager, a suspended account, or yourself;
     // the server enforces the same list. Hidden while already viewing as
     // someone, since that session cannot open another.
     if (!isMe && !u.isSuspended && u.role !== 'Admin' && u.role !== 'Manager' && !impersonatorSession()) {
-      items.push({ key: 'impersonate', label: 'Log in as this user', icon: <LogIn size={15} />, onSelect: () => void onImpersonate(u), disabled: busy });
+      items.push({ key: 'impersonate', label: t('Log in as this user'), icon: <LogIn size={15} />, onSelect: () => void onImpersonate(u), disabled: busy });
     }
     if (teamsConfigured) {
       items.push(
         u.teamsStatus === 'active'
-          ? { key: 'teams', label: 'Open Microsoft Teams', icon: <ExternalLink size={15} />, href: 'https://teams.microsoft.com' }
-          : { key: 'teams', label: u.teamsStatus === 'failed' ? 'Retry Teams provisioning' : 'Provision Teams account now', icon: <RefreshCw size={15} />, onSelect: () => onRetry(u), disabled: busy || syncing },
+          ? { key: 'teams', label: t('Open Microsoft Teams'), icon: <ExternalLink size={15} />, href: 'https://teams.microsoft.com' }
+          : { key: 'teams', label: u.teamsStatus === 'failed' ? t('Retry Teams provisioning') : t('Provision Teams account now'), icon: <RefreshCw size={15} />, onSelect: () => onRetry(u), disabled: busy || syncing },
       );
     }
     // Home-school-only, like Suspend/Unsuspend: an added (guest) account's
     // password belongs to its home school, and self-service password changes
     // go through the normal "change my password" flow, not this admin action.
     if (!u.isGuest && !isMe) {
-      items.push({ key: 'reset', label: 'Reset password', icon: <KeyRound size={15} />, onSelect: () => setDialog({ kind: 'reset', user: u }) });
+      items.push({ key: 'reset', label: t('Reset password'), icon: <KeyRound size={15} />, onSelect: () => setDialog({ kind: 'reset', user: u }) });
       items.push(
         u.isSuspended
-          ? { key: 'suspend', label: 'Lift suspension', icon: <ShieldCheck size={15} />, tone: 'success', onSelect: () => onUnsuspend(u), disabled: busy }
-          : { key: 'suspend', label: 'Suspend account', icon: <ShieldOff size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'suspend', user: u }), disabled: busy },
+          ? { key: 'suspend', label: t('Lift suspension'), icon: <ShieldCheck size={15} />, tone: 'success', onSelect: () => onUnsuspend(u), disabled: busy }
+          : { key: 'suspend', label: t('Suspend account'), icon: <ShieldOff size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'suspend', user: u }), disabled: busy },
       );
     }
     // Offered only for added accounts: for a school's own members this
     // endpoint would move their home school, which is a different (and rarer)
     // decision.
     if (u.isGuest) {
-      items.push({ key: 'remove', label: 'Remove from this school', icon: <UserMinus size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'remove', user: u }), disabled: busy });
+      items.push({ key: 'remove', label: t('Remove from this school'), icon: <UserMinus size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'remove', user: u }), disabled: busy });
     }
-    return <RowMenu label={`Actions for ${u.email}`} items={items} busy={busy} />;
+    return <RowMenu label={t('Actions for {email}', { email: u.email })} items={items} busy={busy} />;
   }
 
-  const description = 'Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when configured) provision Microsoft Teams.';
+  const description = t('Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when configured) provision Microsoft Teams.');
 
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {teamsConfigured && (
         <button className="btn-secondary whitespace-nowrap" onClick={onSyncAll} disabled={syncing || loading}>
           {syncing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-          Sync all to Teams
+          {t('Sync all to Teams')}
         </button>
       )}
       <button className="btn-secondary whitespace-nowrap" onClick={() => setDialog({ kind: 'add' })} disabled={loading || roles.length === 0}>
-        <Link2 size={16} /> Add an existing account
+        <Link2 size={16} /> {t('Add an existing account')}
       </button>
       <button className="btn-primary whitespace-nowrap" onClick={() => setDialog({ kind: 'create' })} disabled={loading || roles.length === 0}>
-        <UserPlus size={16} /> New User
+        <UserPlus size={16} /> {t('New User')}
       </button>
     </div>
   );
@@ -378,18 +387,18 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const teamsTile = teamsConfigured
     ? (
       <StatCard
-        label="Teams accounts"
+        label={t('Teams accounts')}
         value={stats.teamsActive}
-        hint={stats.teamsFailed > 0 ? `${stats.teamsFailed} failed` : `of ${stats.total}`}
+        hint={stats.teamsFailed > 0 ? t('{count} failed', { count: stats.teamsFailed }) : t('of {total}', { total: stats.total })}
         icon={stats.teamsFailed > 0 ? <XCircle size={20} /> : <CheckCircle2 size={20} />}
         tone={stats.teamsFailed > 0 ? 'danger' : 'success'}
         loading={loading}
       />
     ) : (
       <StatCard
-        label="Activation"
+        label={t('Activation')}
         value={stats.pending}
-        hint={stats.pending > 0 ? 'admins awaiting email verification' : 'all admins verified'}
+        hint={stats.pending > 0 ? t('admins awaiting email verification') : t('all admins verified')}
         icon={<Clock3 size={20} />}
         tone={stats.pending > 0 ? 'warning' : 'neutral'}
         onClick={() => toggleStatus('pending')}
@@ -403,7 +412,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       {/* AdministrationPage already carries the h1; a second one would read as two pages. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-2xl">
-          {!embedded && <h1 className="text-2xl font-bold tracking-tight">Users</h1>}
+          {!embedded && <h1 className="text-2xl font-bold tracking-tight">{t('Users')}</h1>}
           <p className={embedded ? 'text-surface-500' : 'mt-1 text-surface-500'}>{description}</p>
         </div>
         {actions}
@@ -411,18 +420,18 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
 
       <StatGrid>
         <StatCard
-          label="Accounts"
+          label={t('Accounts')}
           value={stats.total}
-          hint={stats.guests > 0 ? `${stats.guests} from other schools` : 'in this school'}
+          hint={stats.guests > 0 ? t('{count} from other schools', { count: stats.guests }) : t('in this school')}
           icon={<Users size={20} />}
           tone="brand"
           onClick={resetFilters}
           loading={loading}
         />
         <StatCard
-          label="Administrators"
+          label={t('Administrators')}
           value={stats.admins}
-          hint="full access"
+          hint={t('full access')}
           icon={<Crown size={20} />}
           tone="info"
           onClick={() => { setRoleFilter((cur) => (cur === 'Admin' ? 'all' : 'Admin')); setPage(1); }}
@@ -430,9 +439,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           loading={loading}
         />
         <StatCard
-          label="Suspended"
+          label={t('Suspended')}
           value={stats.suspended}
-          hint={stats.suspended > 0 ? 'cannot sign in' : 'none locked out'}
+          hint={stats.suspended > 0 ? t('cannot sign in') : t('none locked out')}
           icon={<ShieldAlert size={20} />}
           tone={stats.suspended > 0 ? 'danger' : 'neutral'}
           onClick={() => toggleStatus('suspended')}
@@ -453,8 +462,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               className="field pl-9 pr-9"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search by name, email or role…"
-              aria-label="Search users by email, name or role"
+              placeholder={t('Search by name, email or role…')}
+              aria-label={t('Search users by email, name or role')}
               disabled={loading}
             />
             {search && (
@@ -462,14 +471,14 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 type="button"
                 onClick={() => { setSearch(''); setPage(1); }}
                 className="btn-icon absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
-                aria-label="Clear search"
+                aria-label={t('Clear search')}
               >
                 <X size={14} />
               </button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="users-status-filter">Status</label>
+            <label className="sr-only" htmlFor="users-status-filter">{t('Status')}</label>
             <select
               id="users-status-filter"
               className="field w-auto py-2"
@@ -477,13 +486,13 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               onChange={(e) => { setStatusFilter(e.target.value as StatusFilter); setPage(1); }}
               disabled={loading}
             >
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-              <option value="pending">Pending activation</option>
-              {stats.guests > 0 && <option value="guest">Added from another school</option>}
+              <option value="all">{t('All statuses')}</option>
+              <option value="active">{t('Active')}</option>
+              <option value="suspended">{t('Suspended')}</option>
+              <option value="pending">{t('Pending activation')}</option>
+              {stats.guests > 0 && <option value="guest">{t('Added from another school')}</option>}
             </select>
-            <label className="sr-only" htmlFor="users-sort">Sort</label>
+            <label className="sr-only" htmlFor="users-sort">{t('Sort')}</label>
             <div className="relative">
               <ArrowUpDown size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" aria-hidden="true" />
               <select
@@ -493,38 +502,38 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 onChange={(e) => setSort(e.target.value as SortKey)}
                 disabled={loading}
               >
-                <option value="name">Name A–Z</option>
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
+                <option value="name">{t('Name A–Z')}</option>
+                <option value="newest">{t('Newest first')}</option>
+                <option value="oldest">{t('Oldest first')}</option>
               </select>
             </div>
-            <button type="button" className="btn-icon" onClick={() => void reload()} disabled={loading} title="Refresh" aria-label="Refresh the list">
+            <button type="button" className="btn-icon" onClick={() => void reload()} disabled={loading} title={t('Refresh')} aria-label={t('Refresh the list')}>
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
         </div>
 
         {(roles.length > 0 || hasUnassigned) && (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by role">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('Filter by role')}>
             <RoleChip active={roleFilter === 'all'} onClick={() => { setRoleFilter('all'); setPage(1); }} count={stats.total}>
-              All roles
+              {t('All roles')}
             </RoleChip>
             {roles.map((r) => {
               const n = users.filter((u) => u.role === r.name).length;
               return (
                 <RoleChip key={r.id} active={roleFilter === r.name} onClick={() => { setRoleFilter(r.name); setPage(1); }} count={n}>
-                  {r.name}
+                  {roleLabel(r.name)}
                 </RoleChip>
               );
             })}
             {hasUnassigned && (
               <RoleChip active={roleFilter === 'none'} onClick={() => { setRoleFilter('none'); setPage(1); }} count={users.filter((u) => !u.role).length}>
-                No role
+                {t('No role')}
               </RoleChip>
             )}
             {filtersActive && (
               <button type="button" onClick={resetFilters} className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">
-                <X size={12} /> Clear filters
+                <X size={12} /> {t('Clear filters')}
               </button>
             )}
           </div>
@@ -535,14 +544,14 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           onRetry={() => void reload()}
           empty={!loading && visible.length === 0}
           emptyIcon={<Users size={26} />}
-          emptyTitle={filtersActive ? 'No users match these filters' : 'No users yet'}
-          emptyDescription={filtersActive ? 'Try a different search, or clear the filters.' : 'Create the first account, or add someone who already has one.'}
+          emptyTitle={filtersActive ? t('No users match these filters') : t('No users yet')}
+          emptyDescription={filtersActive ? t('Try a different search, or clear the filters.') : t('Create the first account, or add someone who already has one.')}
           emptyAction={
             filtersActive ? (
-              <button type="button" className="btn-secondary" onClick={resetFilters}>Clear filters</button>
+              <button type="button" className="btn-secondary" onClick={resetFilters}>{t('Clear filters')}</button>
             ) : (
               <button type="button" className="btn-primary" onClick={() => setDialog({ kind: 'create' })} disabled={roles.length === 0}>
-                <UserPlus size={16} /> New User
+                <UserPlus size={16} /> {t('New User')}
               </button>
             )
           }
@@ -552,12 +561,12 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className={`whitespace-nowrap ${TH_ROW}`}>
-                <th className={TH_CELL}>User</th>
-                <th className={TH_CELL}>Role</th>
-                <th className={TH_CELL}>Status</th>
-                {teamsConfigured && <th className={TH_CELL}>Teams</th>}
-                <th className={TH_CELL}>Joined</th>
-                <th className={`${TH_CELL} text-right`}><span className="sr-only">Actions</span></th>
+                <th className={TH_CELL}>{t('User')}</th>
+                <th className={TH_CELL}>{t('Role')}</th>
+                <th className={TH_CELL}>{t('Status')}</th>
+                {teamsConfigured && <th className={TH_CELL} translate="no">Teams</th>}
+                <th className={TH_CELL}>{t('Joined')}</th>
+                <th className={`${TH_CELL} text-right`}><span className="sr-only">{t('Actions')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -594,14 +603,14 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                               <Link to={`/dashboard/profile/${u.id}`} className="truncate font-medium text-surface-900 hover:text-brand-600 hover:underline dark:text-surface-100 dark:hover:text-brand-300">
                                 {displayName(u)}
                               </Link>
-                              {isMe && <Badge tone="info">You</Badge>}
+                              {isMe && <Badge tone="info">{t('You')}</Badge>}
                               {/* Their account lives at another school — say so, because
                                   "Remove" here un-enrols rather than deletes, and their
                                   name and password are not this school's to edit. */}
                               {u.isGuest && (
                                 <Badge tone="neutral">
-                                  <span title="This account belongs to another school and was added here" className="inline-flex items-center gap-1">
-                                    <Link2 size={11} /> Added account
+                                  <span title={t('This account belongs to another school and was added here')} className="inline-flex items-center gap-1">
+                                    <Link2 size={11} /> {t('Added account')}
                                   </span>
                                 </Badge>
                               )}
@@ -613,9 +622,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       <td className={TD_CELL}>
                         <div className="flex items-center gap-1">
                           {u.role ? (
-                            <Badge tone={ROLE_TONES[u.role] ?? 'neutral'}>{u.role}</Badge>
+                            <Badge tone={ROLE_TONES[u.role] ?? 'neutral'}>{roleLabel(u.role)}</Badge>
                           ) : (
-                            <Badge tone="neutral" className="text-surface-400">No role</Badge>
+                            <Badge tone="neutral" className="text-surface-400">{t('No role')}</Badge>
                           )}
                           {/* The role a member holds is per-school (Phase 28
                               memberships), so this is safe for guests too: it
@@ -624,8 +633,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                             className="btn-icon h-7 w-7"
                             onClick={() => setDialog({ kind: 'role', user: u })}
                             disabled={roles.length === 0}
-                            title="Change role"
-                            aria-label={`Change role for ${u.email}`}
+                            title={t('Change role')}
+                            aria-label={t('Change role for {email}', { email: u.email })}
                           >
                             <UserCog size={14} />
                           </button>
@@ -633,7 +642,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </td>
                       <td className={TD_CELL}>{statusBadges(u)}</td>
                       {teamsConfigured && <td className={TD_CELL}>{teamsBadge(u)}</td>}
-                      <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{formatDate(u.createdAt)}</td>
+                      <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{formatDate(u.createdAt, { day: '2-digit', month: 'short', year: 'numeric' }) || '—'}</td>
                       <td className={`${TD_CELL} text-right`}>{rowMenu(u)}</td>
                     </tr>
                   );
@@ -643,8 +652,18 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           {!loading && visible.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
               <span className="text-surface-500">
-                Showing <span className="font-medium text-surface-700 dark:text-surface-200">{rangeStart}–{rangeEnd}</span> of {visible.length}
-                {filtersActive && visible.length !== users.length && ` (filtered from ${users.length})`}
+                {rich(
+                  filtersActive && visible.length !== users.length
+                    ? 'Showing <b>{start}–{end}</b> of {total} (filtered from {all})'
+                    : 'Showing <b>{start}–{end}</b> of {total}',
+                  {
+                    b: (c) => <span className="font-medium text-surface-700 dark:text-surface-200">{c}</span>,
+                    start: rangeStart,
+                    end: rangeEnd,
+                    total: visible.length,
+                    all: users.length,
+                  },
+                )}
               </span>
               {totalPages > 1 && (
                 <div className="flex items-center gap-1">
@@ -652,16 +671,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     className="btn-icon"
                     onClick={() => setPage((x) => Math.max(1, x - 1))}
                     disabled={safePage <= 1}
-                    aria-label="Previous page"
+                    aria-label={t('Previous page')}
                   >
                     <ChevronLeft size={16} />
                   </button>
-                  <span className="px-2 tabular-nums text-surface-500">Page {safePage} / {totalPages}</span>
+                  <span className="px-2 tabular-nums text-surface-500">{t('Page {page} / {pages}', { page: safePage, pages: totalPages })}</span>
                   <button
                     className="btn-icon"
                     onClick={() => setPage((x) => Math.min(totalPages, x + 1))}
                     disabled={safePage >= totalPages}
-                    aria-label="Next page"
+                    aria-label={t('Next page')}
                   >
                     <ChevronRight size={16} />
                   </button>
@@ -675,8 +694,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           <p className="flex items-start gap-2 px-1 text-xs text-surface-400">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
-              Microsoft Teams provisioning is not configured. Accounts work normally; once an operator sets the TEAMS_*
-              credentials, new users get a Teams account automatically and you can sync existing ones from here.
+              {t('Microsoft Teams provisioning is not configured.')}{' '}
+              {t('Accounts work normally; once an operator sets the TEAMS_* credentials, new users get a Teams account automatically and you can sync existing ones from here.')}
             </span>
           </p>
         )}
@@ -708,22 +727,24 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       {dialog?.kind === 'remove' && (
         <Modal
           onClose={() => setDialog(null)}
-          title="Remove from this school"
+          title={t('Remove from this school')}
           description={displayName(dialog.user) !== dialog.user.email ? `${displayName(dialog.user)} · ${dialog.user.email}` : dialog.user.email}
           size="sm"
           footer={
             <>
-              <button type="button" className="btn-secondary" onClick={() => setDialog(null)} disabled={busyId === dialog.user.id}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={() => setDialog(null)} disabled={busyId === dialog.user.id}>{t('Cancel')}</button>
               <button type="button" className="btn-danger" onClick={() => onRemoveFromSchool(dialog.user)} disabled={busyId === dialog.user.id}>
                 {busyId === dialog.user.id ? <Loader2 size={16} className="animate-spin" /> : <UserMinus size={16} />}
-                Remove from school
+                {t('Remove from school')}
               </button>
             </>
           }
         >
           <p className="text-sm text-surface-600 dark:text-surface-300">
-            They lose access to this school only. Their account is <span className="font-medium">not deleted</span> — they keep
-            their password and any other school they belong to.
+            {t('They lose access to this school only.')}{' '}
+            {rich('Their account is <b>not deleted</b> — they keep their password and any other school they belong to.', {
+              b: (c) => <span className="font-medium">{c}</span>,
+            })}
           </p>
         </Modal>
       )}
@@ -783,6 +804,7 @@ interface MenuItem {
  * fixed menu would otherwise drift away from its row).
  */
 function RowMenu({ label, items, busy }: { label: string; items: MenuItem[]; busy: boolean }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties>({});
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -805,8 +827,8 @@ function RowMenu({ label, items, busy }: { label: string; items: MenuItem[]; bus
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (menuRef.current?.contains(t) || btnRef.current?.contains(t)) return;
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || btnRef.current?.contains(target)) return;
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -851,7 +873,7 @@ function RowMenu({ label, items, busy }: { label: string; items: MenuItem[]; bus
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        title="Actions"
+        title={t('Actions')}
       >
         {busy ? <Loader2 size={16} className="animate-spin" /> : <MoreHorizontal size={16} />}
       </button>
@@ -916,19 +938,20 @@ function PasswordField({
   hint?: ReactNode;
   placeholder?: string;
 }) {
+  const { t } = useI18n();
   return (
     <Field
       label={label}
       required
       hint={
         <span className="flex flex-wrap items-center justify-between gap-2">
-          <span>{hint ?? 'At least 8 characters, with letters and numbers.'}</span>
+          <span>{hint ?? t('At least 8 characters, with letters and numbers.')}</span>
           <button
             type="button"
             onClick={onGenerate}
             className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline dark:text-brand-300"
           >
-            <Wand2 size={12} /> Generate a strong password
+            <Wand2 size={12} /> {t('Generate a strong password')}
           </button>
         </span>
       }
@@ -950,8 +973,8 @@ function PasswordField({
             type="button"
             onClick={onToggleReveal}
             className="btn-icon absolute right-1.5 top-1/2 h-8 w-8 -translate-y-1/2"
-            aria-label={reveal ? 'Hide password' : 'Show password'}
-            title={reveal ? 'Hide' : 'Show'}
+            aria-label={reveal ? t('Hide password') : t('Show password')}
+            title={reveal ? t('Hide') : t('Show')}
           >
             {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
@@ -967,6 +990,8 @@ function ChangeRoleModal({
   user: UserAccount; roles: Role[]; isSelf: boolean; onClose: () => void; onSaved: () => Promise<void>;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
+  const roleLabel = useRoleLabel();
   const currentId = roles.find((r) => r.name === user.role)?.id ?? '';
   const [nextRoleId, setNextRoleId] = useState(currentId);
   const [saving, setSaving] = useState(false);
@@ -977,7 +1002,12 @@ function ChangeRoleModal({
     setSaving(true);
     try {
       await apiAssignUserRole(user.id, nextRoleId || null);
-      toast(`${user.email} is now ${nextName ?? 'without a role'}.`, 'success');
+      toast(
+        nextName
+          ? t('{email} is now {role}.', { email: user.email, role: roleLabel(nextName) })
+          : t('{email} is now without a role.', { email: user.email }),
+        'success',
+      );
       await onSaved();
     } catch (err) {
       // The server refuses a change that would leave the school with no Admin;
@@ -992,39 +1022,39 @@ function ChangeRoleModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Change role"
+      title={t('Change role')}
       description={user.fullName ? `${user.fullName} · ${user.email}` : user.email}
       size="sm"
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={saving || currentId === nextRoleId}>
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {saving ? 'Saving…' : 'Save role'}
+            {saving ? t('Saving…') : t('Save role')}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         <SelectField
-          label="Role"
+          label={t('Role')}
           value={nextRoleId}
           onChange={(e) => setNextRoleId(e.target.value)}
-          hint="Decides which modules this person can open, and what they may change, in this school."
+          hint={t('Decides which modules this person can open, and what they may change, in this school.')}
         >
-          <option value="">No role — signs in but reaches nothing</option>
+          <option value="">{t('No role — signs in but reaches nothing')}</option>
           {roles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
+            <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
           ))}
         </SelectField>
         {nextName === 'Admin' && user.role !== 'Admin' && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-            An Admin can manage users, roles, settings and the subscription of this school.
+            {t('An Admin can manage users, roles, settings and the subscription of this school.')}
           </p>
         )}
         {isSelf && user.role === 'Admin' && nextName !== 'Admin' && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-            This is your own account — changing your role away from Admin will remove your own access to this page.
+            {t('This is your own account — changing your role away from Admin will remove your own access to this page.')}
           </p>
         )}
       </div>
@@ -1038,35 +1068,36 @@ function SuspendModal({
   user: UserAccount; busy: boolean; onClose: () => void; onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
+  const { t } = useI18n();
   return (
     <Modal
       onClose={onClose}
       onSubmit={(e) => { e.preventDefault(); onConfirm(reason); }}
-      title="Suspend account"
+      title={t('Suspend account')}
       description={user.fullName ? `${user.fullName} · ${user.email}` : user.email}
       size="sm"
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" className="btn-danger" disabled={busy}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldOff size={16} />}
-            Suspend
+            {t('Suspend')}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          They are signed out immediately and cannot sign in again until the suspension is lifted from this page.
+          {t('They are signed out immediately and cannot sign in again until the suspension is lifted from this page.')}
         </p>
-        <Field label="Reason" hint="Optional — shown to admins on this page, not to the person.">
+        <Field label={t('Reason')} hint={t('Optional — shown to admins on this page, not to the person.')}>
           {(a11y) => (
             <textarea
               {...a11y}
               className="field min-h-[5rem] resize-y"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Left the institution at the end of the semester"
+              placeholder={t('e.g. Left the institution at the end of the semester')}
             />
           )}
         </Field>
@@ -1078,6 +1109,8 @@ function SuspendModal({
 /** Enrol an existing account here. Nothing about the person is created or changed. */
 function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose: () => void; onAdded: () => Promise<void> }) {
   const toast = useToast();
+  const { t, rich } = useI18n();
+  const roleLabel = useRoleLabel();
   const [email, setEmail] = useState('');
   const [roleId, setRoleId] = useState(roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
@@ -1085,7 +1118,7 @@ function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose:
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !roleId) {
-      toast('Email and role are required.', 'error');
+      toast(t('Email and role are required.'), 'error');
       return;
     }
     setBusy(true);
@@ -1093,8 +1126,8 @@ function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose:
       const { user, alreadyMember } = await apiAddExistingUser(email.trim(), roleId);
       toast(
         alreadyMember
-          ? `${user?.email ?? email.trim()} was already a member — role updated.`
-          : `${user?.email ?? email.trim()} was added to your school.`,
+          ? t('{email} was already a member — role updated.', { email: user?.email ?? email.trim() })
+          : t('{email} was added to your school.', { email: user?.email ?? email.trim() }),
         'success',
       );
       await onAdded();
@@ -1109,38 +1142,39 @@ function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose:
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Add an existing account"
-      description="Give someone who already has an EduScola account access to your school. They keep their own password — nothing about their account changes."
+      title={t('Add an existing account')}
+      description={`${t('Give someone who already has an EduScola account access to your school.')} ${t('They keep their own password — nothing about their account changes.')}`}
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={busy}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Link2 size={16} />}
-            Add to my school
+            {t('Add to my school')}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         <InputField
-          label="Email"
+          label={t('Email')}
           type="email"
           autoComplete="off"
           placeholder="their.address@example.com"
+          translate="no"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          hint={<>No account with this address yet? Use <span className="font-medium">New User</span> instead.</>}
+          hint={rich('No account with this address yet? Use <b>New User</b> instead.', { b: (c) => <span className="font-medium">{c}</span> })}
         />
         <SelectField
-          label="Role in your school"
+          label={t('Role in your school')}
           value={roleId}
           onChange={(e) => setRoleId(e.target.value)}
-          hint="This role applies here only — it does not change what they can do at any other school."
+          hint={t('This role applies here only — it does not change what they can do at any other school.')}
           required
         >
           {roles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
+            <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
           ))}
         </SelectField>
       </div>
@@ -1150,6 +1184,8 @@ function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose:
 
 function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose: () => void; onCreated: () => Promise<void> }) {
   const toast = useToast();
+  const { t } = useI18n();
+  const roleLabel = useRoleLabel();
   const [form, setForm] = useState({ fullName: '', email: '', password: '', roleId: roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '' });
   const [reveal, setReveal] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -1158,7 +1194,7 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!form.email.trim() || !form.password || !form.roleId) {
-      toast('Email, password and role are required.', 'error');
+      toast(t('Email, password and role are required.'), 'error');
       return;
     }
     setBusy(true);
@@ -1170,9 +1206,9 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
         fullName: form.fullName.trim() || undefined,
       });
       if (verificationSent) {
-        toast('An activation email has been sent to the user. They must verify their email before logging in.', 'success');
+        toast(`${t('An activation email has been sent to the user.')} ${t('They must verify their email before logging in.')}`, 'success');
       } else {
-        toast(`Created ${user?.email ?? form.email.trim()}.`, 'success');
+        toast(t('Created {email}.', { email: user?.email ?? form.email.trim() }), 'success');
       }
       await onCreated();
     } catch (err) {
@@ -1186,28 +1222,28 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="New user"
-      description="Create an account in your school and give it a role."
+      title={t('New user')}
+      description={t('Create an account in your school and give it a role.')}
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={busy}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
-            Create user
+            {t('Create user')}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         <InputField
-          label="Full name"
-          placeholder="Optional"
+          label={t('Full name')}
+          placeholder={t('Optional')}
           autoComplete="off"
           value={form.fullName}
           onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
         />
         <InputField
-          label="Email"
+          label={t('Email')}
           type="email"
           autoComplete="off"
           value={form.email}
@@ -1215,23 +1251,23 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
           required
         />
         <PasswordField
-          label="Temporary password"
+          label={t('Temporary password')}
           value={form.password}
           onChange={(v) => setForm((f) => ({ ...f, password: v }))}
           reveal={reveal}
           onToggleReveal={() => setReveal((v) => !v)}
           onGenerate={() => { setForm((f) => ({ ...f, password: generatePassword() })); setReveal(true); }}
-          hint="Share it with them securely — they can change it once signed in."
+          hint={t('Share it with them securely — they can change it once signed in.')}
         />
         <SelectField
-          label="Role"
+          label={t('Role')}
           value={form.roleId}
           onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))}
           required
-          hint={roleName === 'Admin' ? 'Admins must verify their email before signing in — an activation link is emailed on creation.' : undefined}
+          hint={roleName === 'Admin' ? t('Admins must verify their email before signing in — an activation link is emailed on creation.') : undefined}
         >
           {roles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
+            <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
           ))}
         </SelectField>
       </div>
@@ -1257,6 +1293,7 @@ export function ResetPasswordModal({
   onDone: () => void;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [reveal, setReveal] = useState(false);
@@ -1274,12 +1311,12 @@ export function ResetPasswordModal({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password !== confirm) return setError('The two passwords do not match.');
+    if (password !== confirm) return setError(t('The two passwords do not match.'));
     setBusy(true);
     try {
       const result = await apiAdminResetPassword(user.email, password);
       setDone(result);
-      toast(`Password reset for ${user.email}`, 'success');
+      toast(t('Password reset for {email}', { email: user.email }), 'success');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -1293,18 +1330,18 @@ export function ResetPasswordModal({
     <Modal
       onClose={close}
       onSubmit={done ? undefined : onSubmit}
-      title={<span className="inline-flex items-center gap-2"><KeyRound size={18} /> Reset password</span>}
+      title={<span className="inline-flex items-center gap-2"><KeyRound size={18} /> {t('Reset password')}</span>}
       description={user.fullName ? `${user.fullName} · ${user.email}` : user.email}
       size="sm"
       footer={
         done ? (
-          <button type="button" className="btn-primary" onClick={onDone}>Done</button>
+          <button type="button" className="btn-primary" onClick={onDone}>{t('Done')}</button>
         ) : (
           <>
-            <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
             <button type="submit" className="btn-primary" disabled={busy}>
               {busy ? <Loader2 size={16} className="animate-spin" /> : <KeyRound size={16} />}
-              {busy ? 'Saving…' : 'Reset password'}
+              {busy ? t('Saving…') : t('Reset password')}
             </button>
           </>
         )
@@ -1313,20 +1350,20 @@ export function ResetPasswordModal({
       {done ? (
         <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
           <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-          <span>Password updated.{done.emailed ? ' The new password was emailed to them.' : ' (Email was not sent — check the mail settings.)'}</span>
+          <span>{t('Password updated.')} {done.emailed ? t('The new password was emailed to them.') : t('(Email was not sent — check the mail settings.)')}</span>
         </p>
       ) : (
         <div className="space-y-4">
           <PasswordField
-            label="New password"
+            label={t('New password')}
             value={password}
             onChange={setPassword}
             reveal={reveal}
             onToggleReveal={() => setReveal((v) => !v)}
             onGenerate={generate}
-            placeholder="At least 8 characters, with letters and numbers"
+            placeholder={t('At least 8 characters, with letters and numbers')}
           />
-          <Field label="Confirm password" required error={error}>
+          <Field label={t('Confirm password')} required error={error}>
             {(a11y) => (
               <input
                 {...a11y}
@@ -1340,7 +1377,7 @@ export function ResetPasswordModal({
               />
             )}
           </Field>
-          <p className="text-xs text-surface-400">Any existing sessions for this account are signed out immediately.</p>
+          <p className="text-xs text-surface-400">{t('Any existing sessions for this account are signed out immediately.')}</p>
         </div>
       )}
     </Modal>

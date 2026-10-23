@@ -44,7 +44,8 @@ export function ClassCoursePage() {
   const [klass, setKlass] = useState<ClassItem | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
   const [assignment, setAssignment] = useState<CourseTeacherAssignment | null>(null);
-  const [moduleSemester, setModuleSemester] = useState<string | null>(null);
+  // The module's place in the study plan; its label is formatted at render, in the current language.
+  const [modulePlace, setModulePlace] = useState<{ studyYear: number; semester: number } | null>(null);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [editingFormula, setEditingFormula] = useState(false);
   const [formulaDraft, setFormulaDraft] = useState('');
@@ -72,14 +73,14 @@ export function ClassCoursePage() {
   // semester), not something typed per class. Best-effort: a role that cannot
   // read modules just falls back to whatever the assignment stored.
   useEffect(() => {
-    setModuleSemester(null);
+    setModulePlace(null);
     if (!course?.module_id) return;
     let live = true;
     apiGetModule(course.module_id)
-      .then((r) => { if (live) setModuleSemester(semesterLabel(r.module.studyYear, r.module.semester, lang)); })
+      .then((r) => { if (live) setModulePlace({ studyYear: r.module.studyYear, semester: r.module.semester }); })
       .catch(() => undefined);
     return () => { live = false; };
-  }, [course?.module_id, lang]);
+  }, [course?.module_id]);
 
   useEffect(() => {
     if (user?.role !== 'Teacher') return;
@@ -138,7 +139,7 @@ export function ClassCoursePage() {
   }
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-    { key: 'infos', label: t('Informations'), icon: <Info size={16} /> },
+    { key: 'infos', label: t('Information'), icon: <Info size={16} /> },
     { key: 'fichiers', label: t('Files'), icon: <FileText size={16} /> },
   ];
 
@@ -211,7 +212,7 @@ export function ClassCoursePage() {
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('CC formula')}</dt>
                 {editingFormula ? (
                   <dd className="mt-1 space-y-2">
-                    <input className="field" value={formulaDraft} onChange={(e) => setFormulaDraft(e.target.value)} placeholder="=50 %Note1 + 50 %Note2" maxLength={500} autoFocus />
+                    <input className="field" translate="no" value={formulaDraft} onChange={(e) => setFormulaDraft(e.target.value)} placeholder="=50 %Note1 + 50 %Note2" maxLength={500} autoFocus />
                     <div className="flex gap-2">
                       <button type="button" className="btn-primary" disabled={savingFormula} onClick={saveFormula}>
                         {savingFormula ? t('Saving…') : t('Save')}
@@ -240,7 +241,7 @@ export function ClassCoursePage() {
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Semester')}</dt>
-                <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{moduleSemester ?? assignment?.semester ?? '—'}</dd>
+                <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{modulePlace ? semesterLabel(modulePlace.studyYear, modulePlace.semester, lang) : assignment?.semester ?? '—'}</dd>
               </div>
             </dl>
           </div>

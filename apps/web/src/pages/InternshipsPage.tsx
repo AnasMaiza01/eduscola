@@ -36,6 +36,8 @@ import {
   Teacher,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { translate } from '../i18n/runtime';
 
 /**
  * Internships administration (/dashboard/internships) — track student
@@ -57,12 +59,19 @@ const STATUS_CLS: Record<InternshipStatus, string> = {
   completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   cancelled: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',
 };
+const STATUS_LABEL: Record<InternshipStatus, TranslationKey> = {
+  planned: msg('internship::Planned'),
+  'in-progress': msg('In progress'),
+  completed: msg('internship::Completed'),
+  cancelled: msg('internship::Cancelled'),
+};
 
 export function InternshipsPage() {
   return <InternshipsList />;
 }
 
 export function InternshipsList() {
+  const { t, formatDate } = useI18n();
   const [internships, setInternships] = useState<Internship[]>([]);
   // Skills already listed on other internships, most used first — offered as suggestions in the form.
   const skillSuggestions = useMemo(() => {
@@ -99,7 +108,7 @@ export function InternshipsList() {
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onDelete(i: Internship) {
-    if (!window.confirm(`Delete the internship of ${studentLabel(i)} at ${i.company}?`)) return;
+    if (!window.confirm(t('Delete the internship of {student} at {company}?', { student: studentLabel(i), company: i.company }))) return;
     try {
       await apiDeleteInternship(i.id);
       reload();
@@ -121,28 +130,28 @@ export function InternshipsList() {
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Internships</h1>
-          <p className="text-sm text-surface-500">Student internships: companies, supervisors, reports and evaluations.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Internships')}</h1>
+          <p className="text-sm text-surface-500">{t('Student internships: companies, supervisors, reports and evaluations.')}</p>
         </div>
         <button
           onClick={() => setCreating(true)}
           className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
         >
-          <Plus size={16} /> New internship
+          <Plus size={16} /> {t('New internship')}
         </button>
       </div>
 
       {stats && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {[
-            { label: 'Total', value: stats.total },
-            { label: 'Planned', value: stats.byStatus.planned },
-            { label: 'In progress', value: stats.byStatus.inProgress },
-            { label: 'Completed', value: stats.byStatus.completed },
-            { label: 'Validated', value: stats.validated },
+            { label: msg('Total'), value: stats.total },
+            { label: msg('internships::Planned'), value: stats.byStatus.planned },
+            { label: msg('In progress'), value: stats.byStatus.inProgress },
+            { label: msg('internships::Completed'), value: stats.byStatus.completed },
+            { label: msg('internships::Validated'), value: stats.validated },
           ].map((c) => (
             <div key={c.label} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-              <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{c.label}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(c.label)}</p>
               <p className="text-2xl font-bold">{c.value}</p>
             </div>
           ))}
@@ -161,7 +170,7 @@ export function InternshipsList() {
                 : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
             }
           >
-            {s === 'all' ? 'All' : s}
+            {s === 'all' ? t('All') : t(STATUS_LABEL[s])}
           </button>
         ))}
       </div>
@@ -173,27 +182,27 @@ export function InternshipsList() {
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
         ) : internships.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><Briefcase size={16} /> No internships yet</span>
+            <span className="flex items-center gap-2"><Briefcase size={16} /> {t('No internships yet')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-3">Student</th>
-                <th className="px-4 py-3">Company / Subject</th>
-                <th className="px-4 py-3">Supervisor</th>
-                <th className="px-4 py-3">Period</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Report</th>
-                <th className="px-4 py-3">Evaluation</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3">{t('Student')}</th>
+                <th className="px-4 py-3">{t('Company / Subject')}</th>
+                <th className="px-4 py-3">{t('internship::Supervisor')}</th>
+                <th className="px-4 py-3">{t('Period')}</th>
+                <th className="px-4 py-3">{t('Status')}</th>
+                <th className="px-4 py-3">{t('Report')}</th>
+                <th className="px-4 py-3">{t('Evaluation')}</th>
+                <th className="px-4 py-3 text-right">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {internships.map((i) => (
                 <tr key={i.id}>
                   <td className="px-4 py-3 font-medium">
-                    {i.studentName ?? <span className="font-normal text-surface-400" title="Aucun étudiant ne correspond à cet identifiant">{studentLabel(i)}</span>}
+                    {i.studentName ?? <span className="font-normal text-surface-400" title={t('No student matches this ID')}>{studentLabel(i)}</span>}
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium">{i.company}</p>
@@ -205,15 +214,15 @@ export function InternshipsList() {
                     )}
                   </td>
                   <td className="px-4 py-3">{i.supervisorTeacherName ?? <span className="text-surface-400">—</span>}</td>
-                  <td className="px-4 py-3 text-xs">{i.startDate} → {i.endDate}</td>
+                  <td className="px-4 py-3 text-xs">{formatDate(i.startDate)} → {formatDate(i.endDate)}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[i.status]}`}>{i.status}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[i.status]}`}>{STATUS_LABEL[i.status] ? t(STATUS_LABEL[i.status]) : i.status}</span>
                   </td>
                   <td className="px-4 py-3">
                     {i.reportSubmitted ? (
-                      <span className="flex items-center gap-1 text-xs font-medium text-emerald-600"><CheckCircle2 size={13} /> Submitted</span>
+                      <span className="flex items-center gap-1 text-xs font-medium text-emerald-600"><CheckCircle2 size={13} /> {t('report::Submitted')}</span>
                     ) : (
-                      <button onClick={() => onSubmitReport(i)} className="text-xs font-medium text-brand-600 hover:underline">Mark submitted</button>
+                      <button onClick={() => onSubmitReport(i)} className="text-xs font-medium text-brand-600 hover:underline">{t('Mark submitted')}</button>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -223,7 +232,7 @@ export function InternshipsList() {
                       </span>
                     ) : (
                       <button onClick={() => setEvaluating(i)} className="flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
-                        <Award size={12} /> Evaluate
+                        <Award size={12} /> {t('Evaluate')}
                       </button>
                     )}
                   </td>
@@ -231,14 +240,14 @@ export function InternshipsList() {
                     <div className="flex justify-end gap-1">
                       <button
                         onClick={() => setDocumentsFor(i)}
-                        title="Internship paperwork (PDF)"
+                        title={t('Internship paperwork (PDF)')}
                         className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
                       >
                         <FileText size={14} />
                       </button>
                       <button
                         onClick={() => setReportFor(i)}
-                        title={i.reportFilename ? 'Internship report' : 'Upload internship report'}
+                        title={i.reportFilename ? t('Internship report') : t('Upload internship report')}
                         className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
                       >
                         {i.reportFilename ? <Download size={14} /> : <Upload size={14} />}
@@ -289,6 +298,7 @@ export function InternshipsList() {
 }
 
 function ReportModal({ internship, onClose, onError, onSaved }: { internship: Internship; onClose: () => void; onError: (m: string) => void; onSaved: () => void }) {
+  const { t } = useI18n();
   const [uploading, setUploading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
@@ -318,8 +328,8 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Internship report</h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-bold">{t('Internship report')}</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
           {studentLabel(internship)} · {internship.company} · {internship.subject}
@@ -330,7 +340,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
               <span className="flex min-w-0 items-center gap-2 truncate">
                 <FileText size={15} className="shrink-0 text-surface-400" />
                 <span className="truncate" title={internship.reportFilename}>{internship.reportFilename}</span>
-                {internship.reportFileSize !== null && <span className="shrink-0 text-xs text-surface-400">({(internship.reportFileSize / 1024).toFixed(1)} KB)</span>}
+                {internship.reportFileSize !== null && <span className="shrink-0 text-xs text-surface-400">{t('({size} KB)', { size: (internship.reportFileSize / 1024).toFixed(1) })}</span>}
               </span>
               <CheckCircle2 size={15} className="shrink-0 text-emerald-500" />
             </div>
@@ -339,10 +349,10 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
                 onClick={() => apiDownloadInternshipReport(internship.id, internship.reportFilename!)}
                 className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
               >
-                <Download size={14} /> Download report
+                <Download size={14} /> {t('Download report')}
               </button>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Replace
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {t('Replace')}
                 <input type="file" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
               </label>
             </div>
@@ -352,7 +362,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
                 disabled={uploading}
                 className="flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
               >
-                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload {file.name}
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {t('Upload {name}', { name: file.name })}
               </button>
             )}
           </>
@@ -360,7 +370,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
           <>
             <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-surface-300 px-3 py-6 text-sm text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
               <Upload size={20} />
-              {file ? file.name : 'Choose the written report file (PDF)'}
+              {file ? file.name : t('Choose the written report file (PDF)')}
               <input type="file" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
             </label>
             {file && (
@@ -369,7 +379,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
                 disabled={uploading}
                 className="flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
               >
-                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload report
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {t('Upload report')}
               </button>
             )}
           </>
@@ -382,6 +392,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
 
 function DocumentsModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
   const mayWrite = useSubscription().canWrite('internships');
+  const { t } = useI18n();
   const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
   const [docs, setDocs] = useState<InternshipDocument[] | null>(null);
   const [uploadKind, setUploadKind] = useState<InternshipDocumentKind>('convention');
@@ -441,7 +452,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
   }
 
   async function onDelete(doc: InternshipDocument) {
-    if (!window.confirm(`Delete "${doc.filename}"?`)) return;
+    if (!window.confirm(t('Delete “{name}”?', { name: doc.filename }))) return;
     try {
       await apiDeleteInternshipDocument(internship.id, doc.id);
       reloadDocs();
@@ -454,14 +465,14 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Internship paperwork</h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-bold">{t('Internship paperwork')}</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
           {studentLabel(internship)} · {internship.company} · {internship.subject}
         </p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
-          <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">Generate a form</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Generate a form')}</div>
           {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
             <button
               key={kind}
@@ -469,7 +480,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
               disabled={generating === kind}
               className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
             >
-              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {INTERNSHIP_DOCUMENT_LABELS[kind]}</span>
+              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {t(INTERNSHIP_DOCUMENT_LABELS[kind])}</span>
               {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
             </button>
           ))}
@@ -482,40 +493,40 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
                   className="flex-1 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800"
                 >
                   {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>{INTERNSHIP_DOCUMENT_LABELS[kind]}</option>
+                    <option key={kind} value={kind}>{t(INTERNSHIP_DOCUMENT_LABELS[kind])}</option>
                   ))}
                 </select>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700">
                   {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  Upload signed copy
+                  {t('Upload signed copy')}
                   <input type="file" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
               </div>
-              <div className="text-xs text-surface-400">A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.</div>
+              <div className="text-xs text-surface-400">{t('A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.')}</div>
             </>
           )}
-          <div className="mt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">Uploaded files</div>
-          {docs === null && <div className="flex items-center gap-2 py-2 text-sm text-surface-400"><Loader2 size={14} className="animate-spin" /> Loading…</div>}
-          {docs !== null && docs.length === 0 && <div className="py-2 text-sm text-surface-400">No files uploaded yet.</div>}
+          <div className="mt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Uploaded files')}</div>
+          {docs === null && <div className="flex items-center gap-2 py-2 text-sm text-surface-400"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</div>}
+          {docs !== null && docs.length === 0 && <div className="py-2 text-sm text-surface-400">{t('No files uploaded yet.')}</div>}
           {docs?.map((doc) => (
             <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]}: {doc.filename}</span>
+                <span className="truncate text-sm font-medium" title={doc.filename}>{t('{label}: {file}', { label: t(INTERNSHIP_DOCUMENT_LABELS[doc.kind]), file: doc.filename })}</span>
                 <span className="text-xs text-surface-500">
                   {doc.signedAt
-                    ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> Signed by {doc.signedBy}</span>
-                    : 'Awaiting signature'}
+                    ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> {t('Signed by {name}', { name: doc.signedBy ?? '' })}</span>
+                    : t('Awaiting signature')}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <button onClick={() => apiDownloadInternshipDocument(doc)} title="Download" className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Download size={15} /></button>
+                <button onClick={() => apiDownloadInternshipDocument(doc)} title={t('Download')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Download size={15} /></button>
                 {mayWrite && !doc.signedAt && (
-                  <button onClick={() => onSign(doc)} disabled={signingId === doc.id} title="E-sign" className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10">
+                  <button onClick={() => onSign(doc)} disabled={signingId === doc.id} title={t('E-sign')} className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10">
                     {signingId === doc.id ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />}
                   </button>
                 )}
                 {mayWrite && (
-                  <button onClick={() => onDelete(doc)} title="Delete" className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button>
+                  <button onClick={() => onDelete(doc)} title={t('Delete')} className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button>
                 )}
               </div>
             </div>
@@ -534,7 +545,7 @@ function readAsBase64(file: File): Promise<string> {
       const result = String(reader.result ?? '');
       resolve(result.includes(',') ? result.split(',')[1] : result);
     };
-    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onerror = () => reject(new Error(translate('Failed to read file')));
     reader.readAsDataURL(file);
   });
 }
@@ -543,9 +554,10 @@ function readAsBase64(file: File): Promise<string> {
  * What the Student column shows. A bare number was printed when the internship's student could not
  * be found, and read as a name (feedback #512) — say what it is instead.
  */
-const studentLabel = (i: { studentName: string | null; studentId: string }) => i.studentName ?? `Étudiant introuvable (#${i.studentId})`;
+const studentLabel = (i: { studentName: string | null; studentId: string }) => i.studentName ?? translate('Student not found (#{id})', { id: i.studentId });
 
 function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }: { internship: Internship | null; skillSuggestions?: string[]; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [form, setForm] = useState<InternshipInput>({
@@ -595,15 +607,15 @@ function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }
     }
   }
 
-  const teacherOptions = teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.email ?? null }));
+  const teacherOptions = teachers.map((tc) => ({ id: String(tc.id), label: tc.name, hint: tc.email ?? null }));
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
 
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">{internship ? 'Edit internship' : 'New internship'}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-bold">{internship ? t('Edit internship') : t('New internship')}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
 
         {!internship && (
@@ -616,53 +628,53 @@ function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }
         )}
 
         <EntityPicker
-          label="Supervising teacher (optional)"
+          label={t('Supervising teacher (optional)')}
           options={teacherOptions}
           value={form.supervisorTeacherId ?? ''}
           onChange={(id) => setForm({ ...form, supervisorTeacherId: id || undefined })}
-          placeholder="Type a teacher's name…"
-          emptyText="No teacher matches"
+          placeholder={t('Type a teacher’s name…')}
+          emptyText={t('No teacher matches')}
         />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
-            Company
+            {t('Company')}
             <input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} required className={input} />
           </label>
           <label className="text-sm font-medium">
-            Subject
+            {t('Subject')}
             <input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} required className={input} />
           </label>
         </div>
 
         <label className="text-sm font-medium">
-          Description
+          {t('Description')}
           <textarea value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value || undefined })} rows={2} className={input} />
         </label>
 
         {/* A list of skills is a list, not a paragraph (feedback #513). */}
         <TagInput
-          label="Compétences visées"
+          label={t('Target skills')}
           value={form.skills ?? []}
           onChange={(skills) => setForm({ ...form, skills })}
           suggestions={skillSuggestions}
-          placeholder="Ex. Java, React, SQL…"
+          placeholder={t('E.g. Java, React, SQL…')}
         />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
-            Start date
+            {t('Start date')}
             <input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className={input} />
           </label>
           <label className="text-sm font-medium">
-            End date
+            {t('End date')}
             <input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required className={input} />
           </label>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
-            Compensation (optional)
+            {t('Compensation (optional)')}
             <input
               type="number"
               min={0}
@@ -673,9 +685,9 @@ function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }
             />
           </label>
           <label className="text-sm font-medium">
-            Status
+            {t('Status')}
             <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as InternshipStatus })} className={input}>
-              {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {STATUSES.map((s) => <option key={s} value={s}>{t(STATUS_LABEL[s])}</option>)}
             </select>
           </label>
         </div>
@@ -683,9 +695,9 @@ function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
           <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-            {saving && <Loader2 size={14} className="animate-spin" />} Save
+            {saving && <Loader2 size={14} className="animate-spin" />} {t('Save')}
           </button>
         </div>
       </form>
@@ -695,6 +707,7 @@ function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }
 }
 
 function EvaluateModal({ internship, onClose, onSaved }: { internship: Internship; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n();
   const [grade, setGrade] = useState('');
   const [validated, setValidated] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -724,10 +737,10 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-sm flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-bold">Evaluate internship</h2>
+        <h2 className="text-lg font-bold">{t('Evaluate internship')}</h2>
         <p className="text-sm text-surface-500">{studentLabel(internship)} · {internship.company}</p>
         <label className="text-sm font-medium">
-          Grade (/20)
+          {t('Grade (/20)')}
           <input
             type="number"
             min={0}
@@ -741,13 +754,13 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
         </label>
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={validated} onChange={(e) => setValidated(e.target.checked)} className="rounded" />
-          Internship validated
+          {t('Internship validated')}
         </label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
           <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-            {saving && <Loader2 size={14} className="animate-spin" />} Save evaluation
+            {saving && <Loader2 size={14} className="animate-spin" />} {t('Save evaluation')}
           </button>
         </div>
       </form>

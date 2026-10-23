@@ -6,7 +6,7 @@ import {
   ChevronRight, Check, Copy, RefreshCw, KeyRound, Pencil, AlertTriangle, UsersRound, CalendarCheck, ClipboardCheck,
 } from 'lucide-react';
 import {
-  apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
+  apiListStudents, Student, StudentDetail, STUDENT_STATUSES, StudentStatus,
   apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent, apiUpdateStudent,
   apiListPrograms, Program, tenantPublicUrl, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, Teacher, apiListStudentRequests, StudentRequest,
@@ -14,18 +14,20 @@ import {
   apiListExams, Exam, apiListPayments, Payment,
 } from '../api';
 import { downloadCsv } from '../utils/exportCsv';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { nationalityLabel } from '../utils/nationalities';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
+import { usePersistedState } from '../hooks/usePersistedState';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
 import { AddStudentModal } from '../components/AddStudentModal';
-import { StudentStatusBadge } from '../components/StudentStatusBadge';
+import { STUDENT_STATUS_LABEL, StudentStatusBadge } from '../components/StudentStatusBadge';
 import { useAuth } from '../auth';
 import { PageTabs } from '../components/ui/Tabs';
 import { ClassesPage } from './ClassesPage';
@@ -36,27 +38,27 @@ import { GradesPage } from './GradesPage';
 
 type Tab = 'overview' | 'students' | 'classes' | 'class-assignment' | 'absences' | 'grades' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
-const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
-  { key: 'students', label: 'Étudiants', icon: <Users size={16} /> },
+const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
+  { key: 'overview', label: msg('Dashboard'), icon: <ClipboardList size={16} /> },
+  { key: 'students', label: msg('Students'), icon: <Users size={16} /> },
   // The Classes module, as a tab: a class is a grouping of students, so it
   // belongs to the lifecycle this page manages. The standalone route stays
   // for Teacher/Student/Parent ("My Classes"), who cannot enter Scolarité —
   // see MergedIntoScolarite in App.tsx.
-  { key: 'classes', label: 'Classes', icon: <CalendarDays size={16} /> },
+  { key: 'classes', label: msg('Classes'), icon: <CalendarDays size={16} /> },
   // Batch students → class. Enrolment work, so it lives here and not under
   // Pédagogiques (product-owner instruction, 2026-09-22).
-  { key: 'class-assignment', label: 'Affectation aux classes', icon: <UsersRound size={16} /> },
+  { key: 'class-assignment', label: msg('Class assignment'), icon: <UsersRound size={16} /> },
   // Student absences (feedback #400): a class session and who missed it is
   // student-lifecycle work; teacher absences stay under Pédagogiques.
-  { key: 'absences', label: 'Absences', icon: <CalendarCheck size={16} /> },
+  { key: 'absences', label: msg('Absences'), icon: <CalendarCheck size={16} /> },
   // Grade recording is student-assessment work (moved here at the product owner's request).
-  { key: 'grades', label: 'Notes', icon: <ClipboardCheck size={16} /> },
-  { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
-  { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
-  { key: 'parents', label: 'Parents', icon: <Heart size={16} /> },
-  { key: 'documents', label: 'Documents administratifs', icon: <FileText size={16} /> },
-  { key: 'requests', label: 'Demandes', icon: <Inbox size={16} /> },
+  { key: 'grades', label: msg('Grades'), icon: <ClipboardCheck size={16} /> },
+  { key: 'pre-enrollments', label: msg('Pre-enrollments'), icon: <UserPlus size={16} /> },
+  { key: 're-enrollments', label: msg('Re-enrollments'), icon: <RefreshCw size={16} /> },
+  { key: 'parents', label: msg('Parents'), icon: <Heart size={16} /> },
+  { key: 'documents', label: msg('Administrative documents'), icon: <FileText size={16} /> },
+  { key: 'requests', label: msg('Requests'), icon: <Inbox size={16} /> },
 ];
 
 /** Backdrop-close overlay, matching the rest of the app's modal convention. */
@@ -108,7 +110,7 @@ export function ScolaritePage() {
       </div>
 
       <PageTabs
-        label="Scolarité"
+        label={t('Scolarité')}
         value={tab}
         onChange={setTab}
         tabs={visibleTabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
@@ -161,13 +163,13 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
     return byStatus;
   }, [students]);
 
-  const cards: Array<{ label: string; value: number | string; icon: React.ReactNode; tone: string; onClick?: () => void }> = [
-    { label: 'Total students', value: students?.length ?? '—', icon: <Users size={20} />, tone: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10', onClick: () => onNavigate('students') },
-    { label: 'Pre-enrolled', value: counts.get('pre_enrolled') ?? 0, icon: <UserPlus size={20} />, tone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10', onClick: () => onNavigate('pre-enrollments') },
-    { label: 'Registered', value: counts.get('registered') ?? 0, icon: <CheckCircle2 size={20} />, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10', onClick: () => onNavigate('students') },
-    { label: 'Teachers', value: teachers?.length ?? '—', icon: <GraduationCap size={20} />, tone: 'bg-accent-50 text-accent-600 dark:bg-accent-500/10', onClick: () => onNavigate('teachers') },
-    { label: 'Classes', value: classes?.length ?? '—', icon: <CalendarClock size={20} />, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' },
-    { label: 'Pending requests', value: pendingRequests?.length ?? '—', icon: <Inbox size={20} />, tone: 'bg-red-50 text-red-600 dark:bg-red-500/10', onClick: () => onNavigate('requests') },
+  const cards: Array<{ label: TranslationKey; value: number | string; icon: React.ReactNode; tone: string; onClick?: () => void }> = [
+    { label: msg('Total students'), value: students?.length ?? '—', icon: <Users size={20} />, tone: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10', onClick: () => onNavigate('students') },
+    { label: msg('Pre-enrolled'), value: counts.get('pre_enrolled') ?? 0, icon: <UserPlus size={20} />, tone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10', onClick: () => onNavigate('pre-enrollments') },
+    { label: msg('Registered'), value: counts.get('registered') ?? 0, icon: <CheckCircle2 size={20} />, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10', onClick: () => onNavigate('students') },
+    { label: msg('Teachers'), value: teachers?.length ?? '—', icon: <GraduationCap size={20} />, tone: 'bg-accent-50 text-accent-600 dark:bg-accent-500/10', onClick: () => onNavigate('teachers') },
+    { label: msg('Classes'), value: classes?.length ?? '—', icon: <CalendarClock size={20} />, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' },
+    { label: msg('Pending requests'), value: pendingRequests?.length ?? '—', icon: <Inbox size={20} />, tone: 'bg-red-50 text-red-600 dark:bg-red-500/10', onClick: () => onNavigate('requests') },
   ];
 
   return (
@@ -187,12 +189,12 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
         <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Quick actions')}</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {([
-            ['Review pre-enrollments', 'pre-enrollments', <UserPlus size={18} key="a" />],
-            ['Batch re-enroll', 're-enrollments', <RefreshCw size={18} key="b" />],
-            ['Assign teachers', 'teachers', <GraduationCap size={18} key="c" />],
-            ['Print documents', 'documents', <Printer size={18} key="d" />],
-            ['Answer requests', 'requests', <Inbox size={18} key="e" />],
-          ] as Array<[string, Tab, React.ReactNode]>).map(([label, tab, icon]) => (
+            [msg('Review pre-enrollments'), 'pre-enrollments', <UserPlus size={18} key="a" />],
+            [msg('Batch re-enroll'), 're-enrollments', <RefreshCw size={18} key="b" />],
+            [msg('Assign teachers'), 'teachers', <GraduationCap size={18} key="c" />],
+            [msg('Print documents'), 'documents', <Printer size={18} key="d" />],
+            [msg('Answer requests'), 'requests', <Inbox size={18} key="e" />],
+          ] as Array<[TranslationKey, Tab, React.ReactNode]>).map(([label, tab, icon]) => (
             <button key={tab} onClick={() => onNavigate(tab)} className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300">
               <span className="text-brand-600 dark:text-brand-400">{icon}</span> <span className="truncate">{t(label)}</span>
             </button>
@@ -221,7 +223,7 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
 const STUDENTS_PAGE_SIZE = 25;
 
 function StudentsTab() {
-  const { t } = useI18n();
+  const { t, rich, plural } = useI18n();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
@@ -235,12 +237,16 @@ function StudentsTab() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
 
-  const [status, setStatus] = useState<StudentStatus | ''>('');
-  const [programId, setProgramId] = useState('');
-  const [classId, setClassId] = useState('');
-  const [nationalityFilter, setNationalityFilter] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  // The tab's filters, search, page and Active/Archives view outlive a visit to a student's record
+  // (feedback #566, same as #564 on the standalone list): kept for the tab session, per school and account.
+  const listKey = `eduscola.scolarite.students.${user?.tenantId ?? ''}.${user?.userId ?? ''}`;
+  const [statusRaw, setStatus] = usePersistedState<string>(`${listKey}.status`, '');
+  const status = statusRaw as StudentStatus | '';
+  const [programId, setProgramId] = usePersistedState<string>(`${listKey}.program`, '');
+  const [classId, setClassId] = usePersistedState<string>(`${listKey}.class`, '');
+  const [nationalityFilter, setNationalityFilter] = usePersistedState<string>(`${listKey}.nationality`, '');
+  const [search, setSearch] = usePersistedState<string>(`${listKey}.q`, '');
+  const [page, setPage] = usePersistedState<number>(`${listKey}.page`, 1);
 
   const [showForm, setShowForm] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -250,7 +256,8 @@ function StudentsTab() {
   // Feedback #452: a student who drops out is ARCHIVED (status dropped_out),
   // not deleted — the active list leaves them out, "Archives" lists them, and
   // permanent deletion only exists there.
-  const [view, setView] = useState<'active' | 'archived'>('active');
+  const [viewRaw, setView] = usePersistedState<string>(`${listKey}.view`, 'active');
+  const view: 'active' | 'archived' = viewRaw === 'archived' ? 'archived' : 'active';
   const [archiving, setArchiving] = useState<Student | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archivedCount, setArchivedCount] = useState<number | null>(null);
@@ -441,7 +448,7 @@ function StudentsTab() {
           {view === 'active' && (
             <select className="field w-full" value={status} onChange={(e) => { setStatus(e.target.value as StudentStatus | ''); setPage(1); }} aria-label={t('Status')}>
               <option value="">{t('All statuses')}</option>
-              {STUDENT_STATUSES.filter((s) => s !== 'dropped_out').map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABELS[s])}</option>))}
+              {STUDENT_STATUSES.filter((s) => s !== 'dropped_out').map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABEL[s])}</option>))}
             </select>
           )}
           <select className="field w-full truncate" value={programId} onChange={(e) => { setProgramId(e.target.value); setPage(1); }} aria-label={t('Program')}>
@@ -454,12 +461,12 @@ function StudentsTab() {
           </select>
           <select className="field w-full" value={nationalityFilter} onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }} aria-label={t('Nationality')}>
             <option value="">{t('All nationalities')}</option>
-            {nationalities.map((n) => (<option key={n} value={n}>{n}</option>))}
+            {nationalities.map((n) => (<option key={n} value={n}>{nationalityLabel(n)}</option>))}
           </select>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-100 pt-3 text-sm dark:border-surface-800">
           <span className="text-surface-500">
-            {loading ? t('Loading…') : `${filtered.length} ${t(filtered.length === 1 ? 'student' : 'students')}`}
+            {loading ? t('Loading…') : plural(filtered.length, { one: '{count} student', other: '{count} students' })}
           </span>
           {(status || programId || classId || nationalityFilter || search) && (
             <button
@@ -519,7 +526,7 @@ function StudentsTab() {
                           <span>{s.name}</span>
                           {s.email && <span className="truncate text-xs font-normal text-surface-500">{s.email}</span>}
                         </span>
-                        {s.is_redoublant && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Redoublant')}</span>}
+                        {s.is_redoublant && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Repeating')}</span>}
                         {s.is_scholarship && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{t('Scholarship')}</span>}
                         <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" />
                       </span>
@@ -569,14 +576,15 @@ function StudentsTab() {
         {!loading && filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
             <span className="text-surface-500">
-              {rangeStart}–{rangeEnd} {t('of')} {filtered.length}
-              {search.trim() && ` (${t('filtered from')} ${students?.length ?? 0})`}
+              {search.trim()
+                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: filtered.length, all: students?.length ?? 0 })
+                : t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total: filtered.length })}
             </span>
             <div className="flex items-center gap-2">
               <button className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1}>
                 {t('Previous')}
               </button>
-              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <span className="text-surface-500">{t('Page {page} of {pages}', { page: safePage, pages: totalPages })}</span>
               <button className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages}>
                 {t('Next')}
               </button>
@@ -594,7 +602,9 @@ function StudentsTab() {
               <Archive size={18} className="text-amber-500" /> {t('Archive this student?')}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              <span className="font-medium">{archiving.name}</span> {t('moves to the Archives with the status "Dropped out". Their record, grades and payments are kept, and they can be restored at any time.')}
+              {rich('{name} moves to the Archives with the status “Dropped out”. Their record, grades and payments are kept, and they can be restored at any time.', {
+                name: <span className="font-medium">{archiving.name}</span>,
+              })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setArchiving(null)} disabled={archiveBusy}>
@@ -619,8 +629,14 @@ function StudentsTab() {
               <AlertTriangle size={18} className="text-red-500" /> {t('Delete student?')}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('This permanently removes')} <span className="font-medium">{deleting.name}</span>
-              {deleting.email ? <> ({deleting.email})</> : null} {t('and every record linked to them. This cannot be undone.')}
+              {rich('This permanently removes {name} and every record linked to them. This cannot be undone.', {
+                name: (
+                  <>
+                    <span className="font-medium">{deleting.name}</span>
+                    {deleting.email ? <> ({deleting.email})</> : null}
+                  </>
+                ),
+              })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)} disabled={deletingBusy}>
@@ -644,7 +660,7 @@ function StudentsTab() {
 /** ============================== Pré-inscriptions ============================== */
 
 function PreEnrollmentsTab() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { user } = useAuth();
   const { canWrite } = useSubscription();
   const { academicYearId } = useAcademicYear();
@@ -683,11 +699,11 @@ function PreEnrollmentsTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {publicFormUrl ? (
           <div className="flex min-w-0 items-center gap-2 text-sm text-surface-500">
-            <span className="shrink-0">Public form for applicants:</span>
-            <a href={publicFormUrl} target="_blank" rel="noreferrer" className="truncate font-medium text-brand-600 hover:underline dark:text-brand-300" data-no-translate>
+            <span className="shrink-0">{t('Public form for applicants:')}</span>
+            <a href={publicFormUrl} target="_blank" rel="noreferrer" className="truncate font-medium text-brand-600 hover:underline dark:text-brand-300" translate="no">
               {publicFormUrl}
             </a>
-            <button type="button" className="btn-icon shrink-0" onClick={copyLink} title="Copy the link" aria-label="Copy the link">
+            <button type="button" className="btn-icon shrink-0" onClick={copyLink} title={t('Copy the link')} aria-label={t('Copy the link')}>
               {copied ? <Check size={15} /> : <Copy size={15} />}
             </button>
           </div>
@@ -696,7 +712,7 @@ function PreEnrollmentsTab() {
         )}
         {mayWrite && (
           <button className="btn-primary" onClick={() => setAdding(true)}>
-            <UserPlus size={16} className="mr-1.5" /> Add a pre-registration
+            <UserPlus size={16} className="mr-1.5" /> {t('Add a pre-registration')}
           </button>
         )}
       </div>
@@ -720,7 +736,7 @@ function PreEnrollmentsTab() {
                 <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-4 py-3 font-medium">{s.name}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{new Date(s.created_at).toLocaleDateString()}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{formatDate(s.created_at)}</td>
                   <td className="px-4 py-3 text-right">
                     <button onClick={() => setRegistering(s)} className="btn-primary py-1.5 text-xs"><CheckCircle2 size={14} className="mr-1" /> {t('Complete registration')}</button>
                   </td>
@@ -746,7 +762,7 @@ function PreEnrollmentsTab() {
 }
 
 function RegistrationModal({ student, onClose, onSaved }: { student: Student; onClose: () => void; onSaved: () => void }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -779,8 +795,8 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('Register')} {student.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Register {name}', { name: student.name })}</h2>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         {result ? (
           <div className="flex flex-col items-center gap-3 py-4 text-center">
@@ -800,7 +816,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium">{t('Class')} <span className="text-surface-400">({t('optional')})</span></label>
+              <label className="mb-1.5 block text-sm font-medium">{rich('Class <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
               <select className="field w-full" value={classId} onChange={(e) => setClassId(e.target.value)}>
                 <option value="">—</option>
                 {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
@@ -821,7 +837,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
 /** ============================== Réinscriptions ============================== */
 
 function ReEnrollmentTab() {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const toast = useToast();
   // Years are PICKED, never typed (feedback #449: "from where should I get the
   // id?"). Target defaults to the header year, source to the year before it.
@@ -874,7 +890,7 @@ function ReEnrollmentTab() {
     try {
       const res = await apiBatchReEnroll({ studentIds: [...selected], targetAcademicYearId: targetYearId });
       setResult({ succeeded: res.succeeded, failed: res.failed });
-      if (res.succeeded > 0) toast(t('Re-enrolled {n} student(s)').replace('{n}', String(res.succeeded)), 'success');
+      if (res.succeeded > 0) toast(t('Re-enrolled {n} student(s)', { n: res.succeeded }), 'success');
       setSelected(new Set());
     } catch (err) {
       setError((err as Error).message);
@@ -895,7 +911,7 @@ function ReEnrollmentTab() {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t('Class')} <span className="text-surface-400">({t('optional filter')})</span></label>
+            <label className="mb-1.5 block text-sm font-medium">{rich('Class <hint>(optional filter)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             <select className="field w-full" value={classId} onChange={(e) => setClassId(e.target.value)}>
               <option value="">{t('All classes')}</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
@@ -913,7 +929,9 @@ function ReEnrollmentTab() {
 
       {result && (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-          {t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.
+          {result.failed > 0
+            ? t('Done: {succeeded} succeeded, {failed} failed.', { succeeded: result.succeeded, failed: result.failed })
+            : t('Done: {succeeded} succeeded.', { succeeded: result.succeeded })}
         </p>
       )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
@@ -922,7 +940,7 @@ function ReEnrollmentTab() {
         <div className="flex items-center justify-between border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={students.length > 0 && selected.size === students.length} onChange={toggleAll} disabled={students.length === 0} />
-            {selected.size} / {students.length} {t('selected')}
+            {t('{selected} / {total} selected', { selected: selected.size, total: students.length })}
           </label>
           <button className="btn-primary py-1.5 text-xs" onClick={onReenroll} disabled={busy || selected.size === 0 || !targetYearId}>
             {busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <RefreshCw size={14} className="mr-1.5" />} {t('Re-enroll selected')}
@@ -954,16 +972,16 @@ function ReEnrollmentTab() {
 
 /** ============================== Documents administratifs ============================== */
 
-const ADMIN_DOC_KINDS: Array<{ kind: DocumentPdfKind | AdditionalPdfKind; label: string }> = [
-  { kind: 'enrollment-certificate', label: "Attestation d'inscription" },
-  { kind: 'attendance-report', label: 'Attestation de présence' },
-  { kind: 'payment-receipt', label: 'Attestation de paiement' },
-  { kind: 'student-card', label: "Carte d'étudiant" },
-  { kind: 'exam-convocation', label: "Convocation d'examen" },
+const ADMIN_DOC_KINDS: Array<{ kind: DocumentPdfKind | AdditionalPdfKind; label: TranslationKey }> = [
+  { kind: 'enrollment-certificate', label: msg('doc::Enrollment certificate') },
+  { kind: 'attendance-report', label: msg('Attendance certificate') },
+  { kind: 'payment-receipt', label: msg('Payment certificate') },
+  { kind: 'student-card', label: msg('Student card') },
+  { kind: 'exam-convocation', label: msg('Exam convocation') },
 ];
 
 function DocumentsAdminTab() {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [kind, setKind] = useState<(typeof ADMIN_DOC_KINDS)[number]['kind']>('enrollment-certificate');
@@ -1057,7 +1075,7 @@ function DocumentsAdminTab() {
         // Small stagger so the browser doesn't treat a burst of forced downloads as spam.
         if (selected.size > 1) await new Promise((r) => setTimeout(r, 400));
       }
-      toast(t('Generated {n} document(s)').replace('{n}', String(ok)), ok === selected.size ? 'success' : 'error');
+      toast(t('Generated {n} document(s)', { n: ok }), ok === selected.size ? 'success' : 'error');
       if (ok < selected.size && lastError) setError(lastError);
     } finally {
       setBusy(false);
@@ -1075,7 +1093,7 @@ function DocumentsAdminTab() {
         </div>
         {kind === 'payment-receipt' && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t('Payment')} <span className="text-surface-400">({t('select exactly one student to list their payments')})</span></label>
+            <label className="mb-1.5 block text-sm font-medium">{rich('Payment <hint>(select exactly one student to list their payments)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             <select className="field w-full" value={paymentId} onChange={(e) => setPaymentId(e.target.value)} disabled={!singleStudentId}>
               <option value="">{t('Select a payment')}</option>
               {payments.map((p) => (<option key={p.id} value={p.id}>{p.description ?? p.feeType} — {p.amount} ({p.status})</option>))}
@@ -1085,7 +1103,7 @@ function DocumentsAdminTab() {
         )}
         {kind === 'exam-convocation' && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t('Exam')} <span className="text-surface-400">({t("only exams open to the selected student's class are listed")})</span></label>
+            <label className="mb-1.5 block text-sm font-medium">{rich("Exam <hint>(only exams open to the selected student's class are listed)</hint>", { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             <select className="field w-full" value={examId} onChange={(e) => setExamId(e.target.value)} disabled={selectedStudentClassIds.size === 0}>
               <option value="">{t('Select an exam')}</option>
               {visibleExams.map((e) => (<option key={e.id} value={e.id}>{e.name} — {e.date}</option>))}
@@ -1116,7 +1134,7 @@ function DocumentsAdminTab() {
               );
             })}
           </div>
-          <p className="mt-1.5 text-xs text-surface-400">{selected.size} {t('selected')}</p>
+          <p className="mt-1.5 text-xs text-surface-400">{t('{n} selected', { n: selected.size })}</p>
         </div>
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         <div className="flex justify-end gap-2">

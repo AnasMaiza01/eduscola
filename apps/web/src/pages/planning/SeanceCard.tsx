@@ -1,5 +1,6 @@
 import { Clock, Copy, DoorOpen, GraduationCap, Pencil, RotateCcw, Trash2, User, Video, XCircle } from 'lucide-react';
 import type { SeanceOccurrence } from '../../api';
+import { useI18n } from '../../i18n';
 import { PARITY_BADGES } from './constants';
 
 /**
@@ -34,6 +35,7 @@ export function SeanceCard({
    */
   periodNote?: string | null;
 }) {
+  const { t } = useI18n();
   const { seance: s, cancelled, cancelReason } = occurrence;
   const parity = PARITY_BADGES[s.weekParity];
 
@@ -56,13 +58,13 @@ export function SeanceCard({
         </span>
         {parity && (
           <span className="shrink-0 rounded bg-violet-100 px-1 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
-            {parity}
+            {t(parity)}
           </span>
         )}
       </div>
 
       <p className={'mt-1 truncate font-medium ' + (cancelled ? 'text-surface-500 line-through' : 'text-surface-900 dark:text-surface-50')} title={s.matiereName ?? undefined}>
-        {s.matiereName ?? 'Matière inconnue'}
+        {s.matiereName ?? t('Unknown subject')}
       </p>
 
       <p className="mt-0.5 flex items-center gap-1 truncate text-surface-600 dark:text-surface-400" title={s.professeurName ?? undefined}>
@@ -82,34 +84,34 @@ export function SeanceCard({
 
       {periodNote && (
         <p className="mt-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
-          Période limitée
+          {t('Limited period')}
         </p>
       )}
 
       {cancelled && (
         <p className="mt-1 rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-medium text-surface-700 dark:bg-surface-700 dark:text-surface-300">
-          Annulée{cancelReason ? ` — ${cancelReason}` : ''}
+          {cancelReason ? t('Cancelled — {reason}', { reason: cancelReason }) : t('Cancelled')}
         </p>
       )}
 
       {canWrite && (
         <div className="mt-1.5 flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
-          <IconAction label="Modifier" onClick={onEdit}>
+          <IconAction label={t('Edit')} onClick={onEdit}>
             <Pencil size={12} />
           </IconAction>
-          <IconAction label="Dupliquer" onClick={onDuplicate}>
+          <IconAction label={t('Duplicate')} onClick={onDuplicate}>
             <Copy size={12} />
           </IconAction>
           {cancelled && onRestore ? (
-            <IconAction label="Rétablir cette date" onClick={onRestore}>
+            <IconAction label={t('Restore this date')} onClick={onRestore}>
               <RotateCcw size={12} />
             </IconAction>
           ) : !cancelled && onCancel ? (
-            <IconAction label="Annuler cette date" onClick={onCancel}>
+            <IconAction label={t('Cancel this date')} onClick={onCancel}>
               <XCircle size={12} />
             </IconAction>
           ) : null}
-          <IconAction label="Supprimer la séance" onClick={onDelete} danger>
+          <IconAction label={t('Delete session')} onClick={onDelete} danger>
             <Trash2 size={12} />
           </IconAction>
         </div>

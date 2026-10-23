@@ -1,12 +1,13 @@
 import { Helmet } from 'react-helmet-async';
-import { useMarketingLocale } from '../i18n/MarketingLocaleProvider';
-import { translate } from '../i18n/marketing-locale';
 
 /**
  * Per-page SEO. Renders <title>, description, canonical, and Open Graph / Twitter
  * meta into <head> via react-helmet-async. On the public marketing pages this is
- * what search engines and social-share cards read. Dynamic pages (a program, a
- * blog post) pass their fetched data straight in.
+ * what search engines and social-share cards read.
+ *
+ * `title` and `description` arrive ALREADY in the page's language: a fixed page passes
+ * `t('…')`, a dynamic page (a programme, a blog post) passes its record as stored — this
+ * component never translates, so a record's title is never rewritten.
  */
 export interface SeoProps {
   title: string;
@@ -29,14 +30,7 @@ function absoluteUrl(url?: string): string | undefined {
   return url;
 }
 
-export function Seo({ title: rawTitle, description: rawDescription, image, url, type = 'website', noindex }: SeoProps) {
-  // <title> and the meta descriptions live in <head>, which the catalogue
-  // translator (a DOM walk under the app root) never reaches — so a French
-  // page carried an English tab title. Same catalogue, applied here by hand;
-  // a title with no entry stays in the source language, as on the page.
-  const { locale } = useMarketingLocale();
-  const title = translate(rawTitle, locale);
-  const description = rawDescription === undefined ? undefined : translate(rawDescription, locale);
+export function Seo({ title, description, image, url, type = 'website', noindex }: SeoProps) {
   const fullTitle = title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
   const canonical = absoluteUrl(url);
   return (

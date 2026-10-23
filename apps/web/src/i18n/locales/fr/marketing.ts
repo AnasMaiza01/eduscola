@@ -1,5 +1,3 @@
-import { Catalogue } from './marketing-locale';
-
 /**
  * VALIDATED French for the public site (cahier des charges §12).
  *
@@ -31,17 +29,13 @@ import { Catalogue } from './marketing-locale';
  * ITS TRANSLATION — the e2e gate reports coverage, so an orphan shows up as a
  * drop rather than as silent English on a French page.
  */
-export const FR: Catalogue = {
+const marketing = {
   // ── navigation, chrome, calls to action ──────────────────────────────────
-  Home: 'Accueil',
   Solution: 'Solution',
-  Modules: 'Modules',
   Offers: 'Offres',
   Resources: 'Ressources',
   Contact: 'Contact',
   Apply: 'Candidater',
-  Programs: 'Filières',
-  Blog: 'Blog',
   'Sign in': 'Se connecter',
   'Request a demonstration': 'Demander une démonstration',
   'Request a proposal': 'Demander une proposition',
@@ -49,7 +43,6 @@ export const FR: Catalogue = {
   'Start your institution': 'Créer votre établissement',
   'Create your organization': 'Créer votre organisation',
   'Contact us': 'Nous contacter',
-  'Get help': 'Obtenir de l’aide',
   // Header group triggers. Short on purpose: they sit in a tight bar, and
   // each must predict its contents (see SiteHeader.tsx).
   About: 'À propos',
@@ -63,7 +56,6 @@ export const FR: Catalogue = {
   'Intelligence, quality & competencies': 'Intelligence, qualité et compétences',
   'Educational ERP for higher education and vocational training: academic, administrative, financial and decision-making management in one place.':
     'ERP éducatif pour l’enseignement supérieur et la formation professionnelle : gestion académique, administrative, financière et décisionnelle en un seul endroit.',
-  'All rights reserved.': 'Tous droits réservés.',
   Menu: 'Menu',
   'by Neivos': 'par Neivos',
 
@@ -76,8 +68,6 @@ export const FR: Catalogue = {
   // Co-branding pill, ADDITIVE above the CDC slogan — see LandingPage.tsx's own
   // comment on why it is a separate string rather than folded into it.
   'Engineered by Neivos Groupe': 'Conçu par Neivos Groupe',
-  'Run your institution on': 'Pilotez votre établissement avec',
-  'one unified educational platform': 'une plateforme éducative unifiée',
   'EduScola brings student administration, teaching, online learning, quality, competencies and decision support together in an ERP designed for higher education and vocational training.':
     'EduScola centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision dans un ERP conçu pour l’enseignement supérieur et la formation professionnelle.',
   "Built on Neivos Groupe's own microservices architecture and AI practice, from the ground up for enterprise-scale institutions.":
@@ -148,9 +138,6 @@ export const FR: Catalogue = {
   'Functional schema: every actor reads from and writes to the same institutional record.':
     'Schéma fonctionnel : chaque acteur lit et écrit dans le même dossier institutionnel.',
   'Shared record': 'Dossier partagé',
-  Students: 'Étudiants',
-  Teachers: 'Enseignants',
-  Administration: 'Administration',
   'Executive management': 'Direction générale',
   'Programme coordinators': 'Responsables pédagogiques',
   'Quality officers': 'Responsables qualité',
@@ -166,16 +153,12 @@ export const FR: Catalogue = {
   'Screenshot to come for this module.': 'Capture d’écran à venir pour ce module.',
   'No screenshot: this module is not in production yet.':
     'Aucune capture d’écran : ce module n’est pas encore en production.',
-  Dashboard: 'Tableau de bord',
-  Analytics: 'Analytique',
   'Student records': 'Scolarité et dossiers étudiants',
   'Courses and programmes': 'Matières et programmes',
   'Planning and timetables': 'Planification et emplois du temps',
   'Assessment and deliberation': 'Évaluation et délibération',
-  Attendance: 'Assiduité',
   Examinations: 'Examens',
   Finance: 'Finances',
-  Documents: 'Documents',
   'Competency framework': 'Approche par compétences',
   'Quality and accreditation': 'Qualité et accréditation',
   'Educational intelligence': 'Intelligence éducative',
@@ -279,14 +262,9 @@ export const FR: Catalogue = {
   'Included in every offer': 'Inclus dans toutes les offres',
   'These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one.':
     'Ces éléments ne sont pas vendus par palier. Ils ne portent aucune restriction d’abonnement dans le produit : un établissement en offre Essentielle y accède exactement comme un établissement en offre Institutionnelle.',
-  'Up to 200 students, 20 teachers and 50 classes': 'Jusqu’à 200 étudiants, 20 enseignants et 50 classes',
-  'Up to 1 000 students, 100 teachers and 500 classes': 'Jusqu’à 1 000 étudiants, 100 enseignants et 500 classes',
   'Unlimited students, teachers and classes': 'Étudiants, enseignants et classes en nombre illimité',
   'Everything in Essential': 'Tout le contenu de l’offre Essentielle',
   'Everything in Professional': 'Tout le contenu de l’offre Professionnelle',
-  '3 predefined sign-in and dashboard themes': '3 thèmes prédéfinis pour la connexion et le tableau de bord',
-  '5 predefined sign-in and dashboard themes': '5 thèmes prédéfinis pour la connexion et le tableau de bord',
-  '8 predefined sign-in and dashboard themes': '8 thèmes prédéfinis pour la connexion et le tableau de bord',
 
   // offer positioning
   'The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.':
@@ -357,9 +335,6 @@ export const FR: Catalogue = {
   'Guides, articles and case studies': 'Guides, articles et études de cas',
   Browse: 'Parcourir',
   Format: 'Format',
-  Theme: 'Thème',
-  Language: 'Langue',
-  Date: 'Date',
   'All formats': 'Tous les formats',
   'All themes': 'Tous les thèmes',
   'All languages': 'Toutes les langues',
@@ -377,14 +352,10 @@ export const FR: Catalogue = {
 
   // ── page: About Neivos ────────────────────────────────────────────────────
   'The publisher': 'L’éditeur',
-  'EduScola is a solution developed and operated by Neivos, a technology company specialising in digital solutions for education and institutional management.':
-    'EduScola est une solution développée et opérée par Neivos, société technologique spécialisée dans les solutions numériques pour l’éducation et la gestion institutionnelle.',
-  'EduScola is the product. Neivos is the company.': 'EduScola est le produit. Neivos est la société éditrice.',
   'Mission and vision': 'Mission et vision',
   Mission: 'Mission',
   Vision: 'Vision',
   Commitments: 'Engagements',
-  History: 'Historique',
   'Founding team and expertise': 'Équipe fondatrice et expertises',
   'Partners and engagements': 'Partenaires et engagements',
   'Legal and commercial contact': 'Coordonnées légales et commerciales',
@@ -401,12 +372,9 @@ export const FR: Catalogue = {
 
   // ── contact and demo forms ────────────────────────────────────────────────
   'Get in touch': 'Nous contacter',
-  Name: 'Nom',
   Email: 'Adresse électronique',
-  Phone: 'Téléphone',
   Organization: 'Organisation',
   Role: 'Fonction',
-  Message: 'Message',
   'Send message': 'Envoyer le message',
   'Sending…': 'Envoi en cours…',
   'Message sent': 'Message envoyé',
@@ -428,9 +396,6 @@ export const FR: Catalogue = {
   'Do you need to migrate existing data?': 'Avez-vous besoin de migrer des données existantes ?',
   'When would you like to go live?': 'Quelle période souhaitez-vous ?',
   'Anything else we should know?': 'Commentaire complémentaire',
-  'Select…': 'Sélectionner…',
-  Yes: 'Oui',
-  No: 'Non',
   'As soon as possible': 'Dès que possible',
   'Within 3 months': 'Sous 3 mois',
   'In 3 to 6 months': 'De 3 à 6 mois',
@@ -449,10 +414,6 @@ export const FR: Catalogue = {
     'Chaque établissement dispose de sa propre adresse et de sa propre page de connexion. Indiquez le code de votre établissement et nous vous y conduirons.',
   'Enter the code of your institution (at least 2 characters).':
     'Indiquez le code de votre établissement (2 caractères minimum).',
-  'No institution found with the code "': 'Aucun établissement trouvé avec le code "',
-  '". Check the code and try again.': '". Vérifiez le code et réessayez.',
-  "This is the first part of your institution's web address, for example":
-    'Il s’agit de la première partie de l’adresse web de votre établissement, par exemple',
   in: 'dans',
   'Timetable, grades, attendance, documents and payments.': 'Emploi du temps, notes, présence, documents et paiements.',
   'Classes, marks, attendance, internships and messages.': 'Classes, notes, présence, stages et messages.',
@@ -460,7 +421,6 @@ export const FR: Catalogue = {
     'L’ensemble du back-office administratif, pédagogique et financier.',
   "It is in the invitation email your institution sent you. If you cannot find it, ask your institution's administrator, for security reasons we cannot look it up for you.":
     'Il figure dans l’e-mail d’invitation envoyé par votre établissement. Si vous ne le trouvez pas, demandez-le à l’administrateur de votre établissement : pour des raisons de sécurité, nous ne pouvons pas le retrouver pour vous.',
-  'Setting up a new institution instead?': 'Vous mettez en place un nouvel établissement ?',
 
   // ── closing call to action, shared by every content page ─────────────────
   'See it against your own institution': 'Voyez-le sur votre propre établissement',
@@ -477,7 +437,6 @@ export const FR: Catalogue = {
   'Everything your institution runs on': 'Tout ce dont votre établissement a besoin',
   'Find the academic track that fits your goals.': 'Trouvez la filière qui correspond à vos objectifs.',
   'Fourteen integrated modules in production, from admissions to accreditation, each institution with its own structure and data. Module availability depends on the chosen offer.': 'Quatorze modules intégrés en production, des admissions à l\'accréditation, chaque établissement avec sa propre structure et ses données. La disponibilité des modules dépend de l\'offre choisie.',
-  'From sign-up to a live tenant in minutes': 'De l\'inscription à un locataire actif en quelques minutes',
   'Launch your institution on EduScola': 'Lancer votre établissement sur EduScola',
   'One platform serving many institutions, each in its own fully isolated space, never sharing data.': 'Une plateforme au service de nombreux établissements, chacun dans son espace totalement isolé, sans jamais partager de données.',
   'Self-service onboarding: no deployment, no infrastructure, no waiting on IT.': 'Inscription en libre-service : pas de déploiement, pas d\'infrastructure, pas d\'attente informatique.',
@@ -500,14 +459,12 @@ export const FR: Catalogue = {
   'Scalable architecture': 'Architecture évolutive',
   'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.':
     'Une architecture en services gateway et core, reliés par un bus de messages interne, permet à EduScola de grandir d’un centre de formation unique jusqu’à un établissement multi-campus, sans réécriture.',
-  'Learn more about': 'En savoir plus sur',
 
   // ── homepage: "Discover EduScola in action" (§7 Zone 3) ──────────────────
   'See it working': 'Le produit en fonctionnement',
   'Discover EduScola in action': 'Découvrez EduScola en action',
   'One platform to centralise the academic, administrative and financial management of your institution.':
     'Une plateforme complète pour centraliser la gestion académique, administrative et financière de votre établissement.',
-  'Guided walkthrough of the platform:': 'Visite guidée de la plateforme :',
   'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person, no slideware.':
     'La démonstration enregistrée est en cours de production. En attendant sa publication, la visite de l’interface ci-dessous est composée de captures prises dans l’application en fonctionnement, et la démonstration est présentée en direct par une personne, sans diaporama.',
   'The EduScola dashboard, captured in the running application':
@@ -588,9 +545,6 @@ export const FR: Catalogue = {
     'Frais, échéanciers et reçus rattachés au même dossier étudiant',
   'Reports read from the data instead of rebuilt from it':
     'Des rapports lus depuis les données au lieu d’être reconstitués à partir d’elles',
-  'Intended outcome:': 'Résultat recherché :',
-  'management centralised in one place, and a clearer view of what is actually happening in the institution.':
-    'une gestion centralisée en un seul endroit, et une meilleure visibilité sur ce qui se passe réellement dans l’établissement.',
 
   // ── homepage: pilot institutions ─────────────────────────────────────────
   'Pilot programme': 'Programme pilote',
@@ -610,7 +564,6 @@ export const FR: Catalogue = {
   'Choose a module': 'Choisissez un module',
   'Pick a module on the left to see the screen it opens on and what can be done from it.':
     'Sélectionnez un module à gauche pour voir l’écran sur lequel il s’ouvre et ce qu’on peut y faire.',
-  ': captured in the running application.': ': capturé dans l’application en fonctionnement.',
   'See this module in detail': 'Voir ce module en détail',
   'Want to try it with your own data?': 'Envie de l’essayer avec vos propres données ?',
   'A demonstration is given live by a person, on the modules that concern your establishment. There is no public test account: an anonymous login published on the open web would be a permanent unauthenticated account on the production platform.':
@@ -648,17 +601,10 @@ export const FR: Catalogue = {
   // visible text nodes + placeholder/alt/title attributes against this file
   // (493 strings: body paragraphs of every content page, the /demo
   // and admission forms, the sign-in shell, screenshot alt texts, page titles).
-  'EduScola is an enterprise product designed and engineered by':
-    'EduScola est un produit d’entreprise conçu et développé par',
   'Neivos services': 'Services Neivos',
-  '© 2025 eduscola. All rights reserved.': '© 2025 eduscola. Tous droits réservés.',
   '© 2025 EduScola. All rights reserved.': '© 2025 EduScola. Tous droits réservés.',
   'EduScola home': 'Accueil EduScola',
   'Main': 'Principal',
-  'Website': 'Site web',
-  'I agree that my details may be used to answer my request, as described in the':
-    'J’accepte que mes coordonnées soient utilisées pour répondre à ma demande, comme décrit dans la',
-  'privacy policy': 'politique de confidentialité',
   'A question about the modules, deployment, migration or pricing? Send us a message and our team in Tunisia will get back to you.':
     'Une question sur les modules, le déploiement, la migration ou les tarifs ? Envoyez-nous un message et notre équipe en Tunisie vous répondra.',
   'Tell us about your institution and we will prepare a session around the modules you actually need.':
@@ -668,7 +614,6 @@ export const FR: Catalogue = {
   'Planning & timetables': 'Planification et emplois du temps',
   'Assessment & deliberation': 'Évaluation et délibération',
   'Quality & accreditation': 'Qualité et accréditation',
-  'Internships': 'Stages',
   'Alumni & employability': 'Alumni et employabilité',
   'Platform modules': 'Modules de la plateforme',
   'A live overview of enrolment, attendance, results and revenue the moment you sign in.':
@@ -679,7 +624,6 @@ export const FR: Catalogue = {
     'Étudiants, enseignants, classes et parents : le registre complet, avec un accès à chaque dossier limité selon le rôle.',
   'Subjects, modules, programs and credit structures, organised per institution.':
     'Matières, modules, programmes et structures de crédits, organisés par établissement.',
-  'Planning': 'Planification',
   'Drag-and-drop timetables with live conflict detection, room allocation and a shared academic calendar.':
     'Emplois du temps par glisser-déposer avec détection des conflits en direct, affectation des salles et calendrier universitaire partagé.',
   'Assessment': 'Évaluation',
@@ -891,9 +835,6 @@ export const FR: Catalogue = {
     'Aucun partenaire ni établissement de référence n’est nommé publiquement sans son autorisation écrite, et aucun logo n’est publié sans autorisation d’utiliser la marque.',
   'For a demonstration, a proposal or a question about a deployment:':
     'Pour une démonstration, une proposition ou une question sur un déploiement :',
-  'Entries marked': 'Les mentions marquées',
-  'have not been supplied by the publisher yet and are deliberately left blank rather than approximated.':
-    'n’ont pas encore été fournies par l’éditeur et sont volontairement laissées vides plutôt qu’approximées.',
   'The EduScola solution': 'La solution EduScola',
   'EduScola is built for institutions that award qualifications and must account for how they do it, not for a single classroom, and not for a corporate training catalogue.':
     'EduScola est conçu pour les établissements qui délivrent des diplômes et doivent rendre compte de la manière dont ils le font, pas pour une salle de classe isolée ni pour un catalogue de formation d’entreprise.',
@@ -931,8 +872,6 @@ export const FR: Catalogue = {
     'Chaque établissement dispose de son propre schéma de base de données. Deux établissements de la plateforme ne peuvent voir les données l’un de l’autre par aucun chemin : la séparation est structurelle, pas un filtre sur une requête.',
   'Roles carry view and write permissions per module, and teachers, students and parents are automatically scoped to their own records. Anyone whose identity resolves to nothing sees nothing.':
     'Les rôles portent des permissions de lecture et d’écriture par module, et les enseignants, étudiants et parents sont automatiquement limités à leurs propres dossiers. Quiconque dont l’identité ne correspond à rien ne voit rien.',
-  'The 16 modules in production exist so that management can answer questions from the record rather than from a request to four services.':
-    'Les 16 modules en production existent pour que la direction puisse répondre aux questions à partir du dossier, et non en sollicitant quatre services.',
   'Which modules are failing more students this year than last?':
     'Quels modules mettent en échec plus d’étudiants cette année que l’an dernier ?',
   'Which students have crossed the absence threshold this term?':
@@ -951,8 +890,6 @@ export const FR: Catalogue = {
     'Des preuves d’accréditation qui existent avant qu’on les demande',
   'Reporting that does not depend on one person being available':
     'Un reporting qui ne dépend pas de la disponibilité d’une seule personne',
-  '16 modules in production, covering the academic, administrative, pedagogical, financial and quality life of an institution. Availability depends on the offer chosen.':
-    '16 modules en production, couvrant la vie académique, administrative, pédagogique, financière et qualité d’un établissement. La disponibilité dépend de l’offre choisie.',
   'One further module is announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.':
     'Un module supplémentaire est annoncé sur la feuille de route et signalé comme tel ci-dessous : rien sur cette page n’est présenté comme disponible avant de l’être.',
   'The state of the institution on one screen, the moment you sign in: enrolment, staffing, class load and outstanding fees, each drawn live from the module that owns it.':
@@ -1187,34 +1124,6 @@ export const FR: Catalogue = {
   'A maintained relationship with graduates': 'Une relation entretenue avec les diplômés',
   'Career services': 'Service carrières',
   'Alumni relations': 'Relations alumni',
-  'Dashboard: screenshot of the EduScola interface':
-    'Tableau de bord : capture d’écran de l’interface EduScola',
-  'Analytics: screenshot of the EduScola interface':
-    'Analyses : capture d’écran de l’interface EduScola',
-  'Student records: screenshot of the EduScola interface':
-    'Dossiers étudiants : capture d’écran de l’interface EduScola',
-  'Courses and programmes: screenshot of the EduScola interface':
-    'Cours et programmes : capture d’écran de l’interface EduScola',
-  'Planning and timetables: screenshot of the EduScola interface':
-    'Planification et emplois du temps : capture d’écran de l’interface EduScola',
-  'Assessment and deliberation: screenshot of the EduScola interface':
-    'Évaluation et délibération : capture d’écran de l’interface EduScola',
-  'Attendance: screenshot of the EduScola interface':
-    'Assiduité : capture d’écran de l’interface EduScola',
-  'Examinations: screenshot of the EduScola interface':
-    'Examens : capture d’écran de l’interface EduScola',
-  'Finance: screenshot of the EduScola interface': 'Finances : capture d’écran de l’interface EduScola',
-  'Documents: screenshot of the EduScola interface':
-    'Documents : capture d’écran de l’interface EduScola',
-  'Competency framework: screenshot of the EduScola interface':
-    'Référentiel de compétences : capture d’écran de l’interface EduScola',
-  'Quality and accreditation: screenshot of the EduScola interface':
-    'Qualité et accréditation : capture d’écran de l’interface EduScola',
-  'Internships and company relations: screenshot of the EduScola interface':
-    'Stages et relations entreprises : capture d’écran de l’interface EduScola',
-  'Administration: screenshot of the EduScola interface':
-    'Administration : capture d’écran de l’interface EduScola',
-  'The Dashboard screen of EduScola': 'L’écran Tableau de bord d’EduScola',
   'Explore the EduScola platform': 'Explorer la plateforme EduScola',
   'Years of student history are the reason most institutions postpone changing systems. The migration is therefore treated as a project with its own stages, its own validation and its own reversibility, not as a data load performed the weekend before go-live.':
     'Des années d’historique étudiant sont la raison pour laquelle la plupart des établissements repoussent le changement de système. La migration est donc traitée comme un projet avec ses propres étapes, sa propre validation et sa propre réversibilité, et non comme un chargement de données effectué le week-end précédant la mise en service.',
@@ -1315,28 +1224,23 @@ export const FR: Catalogue = {
   'Material on ISO 21001, the competency approach and the digital transformation of educational institutions, classified by theme, language, format and date.':
     'Des contenus sur ISO 21001, l’approche par compétences et la transformation numérique des établissements d’enseignement, classés par thème, langue, format et date.',
   'Filter by what you are looking for.': 'Filtrez selon ce que vous cherchez.',
-  '0 resources': '0 ressource',
   'Guides, white papers, case studies and videos are published here as they are produced, rather than listed in advance. In the meantime, the pages on the solution, the modules and migration answer most of what these documents will cover, and a demonstration answers the rest.':
     'Guides, livres blancs, études de cas et vidéos sont publiés ici au fur et à mesure de leur production, plutôt que listés à l’avance. En attendant, les pages sur la solution, les modules et la migration répondent à l’essentiel de ce que ces documents couvriront, et une démonstration répond au reste.',
   'A demonstration is only useful if it shows your institution\'s own reality. The more of this we know beforehand, the more precise the session will be. Only your name and email are required.':
     'Une démonstration n’est utile que si elle montre la réalité de votre établissement. Plus nous en savons à l’avance, plus la session sera précise. Seuls votre nom et votre e-mail sont obligatoires.',
   'University': 'Université',
   'Faculty': 'Faculté',
-  'School': 'École',
   'Training Center': 'Centre de formation',
   'Institute': 'Institut',
   'College': 'Collège',
   'Language School': 'École de langues',
   'Online Academy': 'Académie en ligne',
   'Research Center': 'Centre de recherche',
-  'Other': 'Autre',
   'Spreadsheets, in-house tool, another ERP…': 'Tableurs, outil maison, un autre ERP…',
   'my-institution': 'mon-etablissement',
-  'my-institution.eduscola.net': 'mon-etablissement.eduscola.net',
   'Apply for admission': 'Candidater à une admission',
   'Powered by': 'Propulsé par',
   'The management platform for schools and universities.': 'La plateforme de gestion des écoles et universités.',
-  'Applying to': 'Candidature auprès de',
   'Application submitted 🎉': 'Candidature envoyée 🎉',
   'Submit another application': 'Envoyer une autre candidature',
   'Submitting…': 'Envoi…',
@@ -1347,13 +1251,10 @@ export const FR: Catalogue = {
   'Last name': 'Nom',
   'Program': 'Programme',
   'Preferred start': 'Rentrée souhaitée',
-  'Document name': 'Nom du document',
-  'Document link': 'Lien du document',
   'Notes': 'Remarques',
   'Submit application': 'Envoyer la candidature',
   'e.g. acme': 'ex. acme',
   'e.g. CS': 'ex. INFO',
-  'e.g. Transcript': 'ex. Relevé de notes',
   'Anything you\'d like the admissions team to know':
     'Tout ce que vous souhaitez faire savoir au service des admissions',
   'Pre-enrollment': 'Pré-inscription',
@@ -1369,7 +1270,6 @@ export const FR: Catalogue = {
   'Choose a photo': 'Choisir une photo',
   'Bac type': 'Type de bac',
   'Bac year': 'Année du bac',
-  'Previous institution': 'Établissement précédent',
   'Submit pre-enrollment': 'Envoyer la pré-inscription',
   'e.g. Sciences': 'ex. Sciences',
   'e.g. 2025': 'ex. 2025',
@@ -1390,7 +1290,6 @@ export const FR: Catalogue = {
   'Enter the address you sign in with and we\'ll send you a link to choose a new password.':
     'Saisissez l’adresse avec laquelle vous vous connectez et nous vous enverrons un lien pour choisir un nouveau mot de passe.',
   'Send reset link': 'Envoyer le lien de réinitialisation',
-  'Remembered it?': 'Vous vous en souvenez ?',
   'Back to sign in': 'Retour à la connexion',
   'Teaching and learning, all in one place.': 'Enseigner et apprendre, tout au même endroit.',
   'Courses, students and teachers together in one place — build lessons, grade work and track progress from a single platform.':
@@ -1400,11 +1299,7 @@ export const FR: Catalogue = {
   'Secure by design': 'Sécurisé par conception',
   'Welcome back — let\'s pick up where you left off.':
     'Bon retour — reprenons là où vous vous étiez arrêté.',
-  'Password': 'Mot de passe',
   'Forgot your password?': 'Mot de passe oublié ?',
-  'Don\'t have an account?': 'Pas encore de compte ?',
-  'Create one': 'Créez-en un',
-  'Having trouble signing in?': 'Des difficultés pour vous connecter ?',
   'Show password': 'Afficher le mot de passe',
   'Set up your school on EduScola — you\'ll be its administrator.':
     'Créez votre établissement sur EduScola — vous en serez l’administrateur.',
@@ -1414,24 +1309,124 @@ export const FR: Catalogue = {
   'Work email': 'E-mail professionnel',
   'Confirm password': 'Confirmer le mot de passe',
   'Phone number': 'Numéro de téléphone',
-  'Next': 'Suivant',
   'Already have an account? Sign in at your institution\'s own web address.':
     'Vous avez déjà un compte ? Connectez-vous à l’adresse web de votre établissement.',
   'Get your classroom online in minutes.': 'Mettez votre établissement en ligne en quelques minutes.',
   'Progress': 'Progression',
-  'At least 8 characters, with letters and numbers':
-    'Au moins 8 caractères, avec des lettres et des chiffres',
   'Re-enter your password': 'Saisissez à nouveau votre mot de passe',
   'you@school.edu': 'vous@ecole.edu',
   'Jane Doe': 'Prénom Nom',
-  'eduscola. All rights reserved.': 'eduscola. Tous droits réservés.',
-  'further modules are announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.':
-    'modules supplémentaires sont annoncés sur la feuille de route et signalés comme tels ci-dessous : rien sur cette page n’est présenté comme disponible avant de l’être.',
   'Temporarily unavailable': 'Temporairement indisponible',
   'We could not load this sign-in page. This is usually brief.':
     'Impossible de charger cette page de connexion. Cela dure généralement peu de temps.',
-  'Try again': 'Réessayer',
   'Institution not found': 'Établissement introuvable',
   'Check the address or contact your administrator.': 'Vérifiez l’adresse ou contactez votre administrateur.',
   'Back to EduScola': 'Retour à EduScola',
-};
+  // ── 2026-10-20 — conversion to t(): sentences rebuilt whole (one key per sentence,
+  // composed from the validated fragments above), the strings that had no French,
+  // and the page SEO descriptions (they reach <head> directly now). ─────────────
+  'Legal notice': 'Mentions légales',
+  'Privacy policy': 'Politique de confidentialité',
+  'EduScola is an enterprise product designed and engineered by <link>Neivos Groupe</link>.':
+    'EduScola est un produit d’entreprise conçu et développé par <link>Neivos Groupe</link>.',
+  '© {year} eduscola. All rights reserved.': '© {year} eduscola. Tous droits réservés.',
+  'Thank you, {name}. We have received your message and sent a confirmation to {email}.':
+    'Merci, {name}. Nous avons bien reçu votre message et envoyé une confirmation à {email}.',
+  'I agree that my details may be used to answer my request, as described in the <link>privacy policy</link>.':
+    'J’accepte que mes coordonnées soient utilisées pour répondre à ma demande, comme décrit dans la <link>politique de confidentialité</link>.',
+  'Neivos is a technology company specialising in digital solutions for education and institutional management, and the publisher of EduScola.':
+    'Neivos est une société technologique spécialisée dans les solutions numériques pour l’éducation et la gestion institutionnelle, et l’éditeur d’EduScola.',
+  'EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings academic, pedagogical, administrative, financial and decision-making management into one platform.':
+    'EduScola est un ERP éducatif SaaS destiné aux établissements d’enseignement supérieur et de formation professionnelle. Il réunit la gestion académique, pédagogique, administrative, financière et décisionnelle dans une seule plateforme.',
+  'Neivos is the company that publishes, operates and is responsible for EduScola: a technology company specialising in digital solutions for education and institutional management.':
+    'Neivos est la société qui édite, exploite et assume la responsabilité d’EduScola : une société technologique spécialisée dans les solutions numériques pour l’éducation et la gestion institutionnelle.',
+  'Entries marked <mark>[à compléter]</mark> have not been supplied by the publisher yet and are deliberately left blank rather than approximated.':
+    'Les mentions marquées <mark>[à compléter]</mark> n’ont pas encore été fournies par l’éditeur et sont volontairement laissées vides plutôt qu’approximées.',
+  "Sign in to your institution's EduScola space. Every institution has its own address and its own branded sign-in page.":
+    'Connectez-vous à l’espace EduScola de votre établissement. Chaque établissement dispose de sa propre adresse et de sa propre page de connexion à ses couleurs.',
+  'No institution found with the code "{code}". Check the code and try again.':
+    'Aucun établissement trouvé avec le code « {code} ». Vérifiez le code et réessayez.',
+  "This is the first part of your institution's web address, for example <b>my-institution</b> in <b>my-institution.eduscola.net</b>.":
+    'Il s’agit de la première partie de l’adresse web de votre établissement, par exemple <b>mon-etablissement</b> dans <b>mon-etablissement.eduscola.net</b>.',
+  'Setting up a new institution instead? <link>Create your organization</link>.':
+    'Vous mettez en place un nouvel établissement ? <link>Créer votre organisation</link>.',
+  'News, stories, and updates from our school community.':
+    'Actualités, histoires et mises à jour de la communauté de notre établissement.',
+  // The tag filter's first chip: every tag.
+  'tags::All': 'Tous',
+  'Loading posts…': 'Chargement des articles…',
+  'Page {page} of {count}': 'Page {page} sur {count}',
+  'Read more': 'Lire la suite',
+  Post: 'Article',
+  'All posts': 'Tous les articles',
+  'This post may have been unpublished.': 'Cet article a peut-être été dépublié.',
+  'Back to blog': 'Retour au blog',
+  '{count} view': '{count} vue',
+  '{count} views': '{count} vues',
+  "Get in touch, we'd love to hear from you.": 'Contactez-nous, nous serons ravis d’échanger avec vous.',
+  'Tell us about your institution and we will prepare a demonstration of EduScola around the modules you actually need.':
+    'Parlez-nous de votre établissement et nous préparerons une démonstration d’EduScola autour des modules dont vous avez réellement besoin.',
+  'Thank you, {name}. We have sent a confirmation to {email} and our team will contact you to agree on a slot.':
+    'Merci, {name}. Nous avons envoyé une confirmation à {email} et notre équipe vous contactera pour convenir d’un créneau.',
+  'A guided tour of the EduScola interface, module by module, illustrated with real captures of the running application.':
+    'Une visite guidée de l’interface EduScola, module par module, illustrée de captures réelles de l’application en fonctionnement.',
+  '{module}: captured in the running application.': '{module} : capturé dans l’application en fonctionnement.',
+  'The {module} screen of EduScola': 'L’écran {module} d’EduScola',
+  'Competency frameworks, ISO 21001 quality management and educational intelligence in EduScola, with AI results positioned as decision support subject to validation.':
+    'Référentiels de compétences, management de la qualité ISO 21001 et intelligence éducative dans EduScola, avec des résultats d’IA présentés comme une aide à la décision soumise à validation.',
+  'Microsoft Entra ID / Teams': 'Microsoft Entra ID / Teams',
+  'How EduScola migrates existing student, academic and financial data: a six-stage journey from diagnosis to support, with a clear separation between available and planned integrations.':
+    'Comment EduScola migre les données étudiantes, académiques et financières existantes : un parcours en six étapes, du diagnostic à l’accompagnement, avec une séparation nette entre intégrations disponibles et prévues.',
+  '{count} modules in production, covering the academic, administrative, pedagogical, financial and quality life of an institution. Availability depends on the offer chosen.':
+    '{count} modules en production, couvrant la vie académique, administrative, pédagogique, financière et qualité d’un établissement. La disponibilité dépend de l’offre choisie.',
+  'The functional coverage of EduScola: student records, planning, assessment and deliberation, finance, documents, online learning, competencies, quality, internships and administration.':
+    'La couverture fonctionnelle d’EduScola : scolarité, planification, évaluation et délibération, finances, documents, enseignement en ligne, compétences, qualité, stages et administration.',
+  '{count} further modules are announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.':
+    '{count} modules supplémentaires sont annoncés sur la feuille de route et signalés comme tels ci-dessous : rien sur cette page n’est présenté comme disponible avant de l’être.',
+  '{module}: screenshot of the EduScola interface': '{module} : capture d’écran de l’interface EduScola',
+  unlimited: 'illimité',
+  'Up to {students} students, {teachers} teachers and {classes} classes':
+    'Jusqu’à {students} étudiants, {teachers} enseignants et {classes} classes',
+  'The three EduScola offers (Essential, Professional and Institutional) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.':
+    'Les trois offres EduScola (Essentielle, Professionnelle et Institutionnelle) et les quatre composantes d’un déploiement : implémentation, abonnement SaaS, accompagnement et développements spécifiques.',
+  '{count} predefined sign-in and dashboard themes': '{count} thèmes prédéfinis pour la connexion et le tableau de bord',
+  'Institutions, academic and technology partners, research laboratories and quality experts working with Neivos around EduScola.':
+    'Établissements, partenaires académiques et technologiques, laboratoires de recherche et experts qualité qui travaillent avec Neivos autour d’EduScola.',
+  '{name} logo': 'Logo de {name}',
+  'Learn about the {program} program at eduscola.': 'Découvrez le programme {program} sur eduscola.',
+  // The public programme pages say «programme»; the dashboard's «All programs» is «Toutes les filières».
+  'programs::All programs': 'Tous les programmes',
+  'This program may have been removed.': 'Ce programme a peut-être été retiré.',
+  'Browse programs': 'Parcourir les programmes',
+  '{count} year': '{count} an',
+  '{count} years': '{count} ans',
+  'Enrolled students': 'Étudiants inscrits',
+  'About this program': 'À propos de ce programme',
+  'Full program details are coming soon. Reach out to our admissions team to learn more about the curriculum, entry requirements, and career outcomes.':
+    'Le détail complet du programme sera bientôt disponible. Contactez notre service des admissions pour en savoir plus sur le cursus, les conditions d’admission et les débouchés.',
+  'Ready to join {program}?': 'Prêt à rejoindre {program} ?',
+  'Start your application today, it only takes a few minutes.':
+    'Déposez votre candidature dès aujourd’hui : cela ne prend que quelques minutes.',
+  'Apply Now': 'Candidater',
+  'Explore our academic programs and find the track that fits your goals.':
+    'Découvrez nos programmes et trouvez le parcours qui correspond à vos objectifs.',
+  'Loading programs…': 'Chargement des programmes…',
+  'Articles, guides, white papers, case studies and videos from Neivos on ISO 21001, competency-based approaches and the digital transformation of education.':
+    'Articles, guides, livres blancs, études de cas et vidéos de Neivos sur ISO 21001, les approches par compétences et la transformation numérique de l’éducation.',
+  '{count} resource': '{count} ressource',
+  '{count} resources': '{count} ressources',
+  'Widen the selection above: there are resources published under other themes and formats.':
+    'Élargissez la sélection ci-dessus : des ressources sont publiées sous d’autres thèmes et formats.',
+  Article: 'Article',
+  'How EduScola unifies academic, administrative, pedagogical, financial and quality management for higher education and vocational training institutions.':
+    'Comment EduScola unifie la gestion académique, administrative, pédagogique, financière et qualité des établissements d’enseignement supérieur et de formation professionnelle.',
+  'The {count} modules in production exist so that management can answer questions from the record rather than from a request to four services.':
+    'Les {count} modules en production existent pour que la direction puisse répondre aux questions à partir du dossier, et non en sollicitant quatre services.',
+  // ProgramCard (programme cards on the home page and /programmes).
+  '{years} yr': '{years} an(s)',
+  '{count} student': '{count} étudiant',
+  '{count} students': '{count} étudiants',
+  'Learn more': 'En savoir plus',
+} satisfies Record<string, string>;
+
+export default marketing;

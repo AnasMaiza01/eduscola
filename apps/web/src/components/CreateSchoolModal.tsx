@@ -25,7 +25,7 @@ import { Modal } from './ui/Modal';
  * whole point of the change is that nobody has to approve it.
  */
 export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [codeEdited, setCodeEdited] = useState(false);
@@ -127,7 +127,7 @@ export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Country')}</label>
           <select className="field" value={country} onChange={(e) => setCountry(e.target.value)}>
             <option value="">—</option>
-            {countryOptions().map((c) => (
+            {countryOptions(lang).map((c) => (
               <option key={c.value} value={c.value}>{c.label}</option>
             ))}
           </select>

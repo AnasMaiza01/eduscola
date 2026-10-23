@@ -4,6 +4,7 @@ import { ChevronDown, X } from 'lucide-react';
 import type { Student } from '../api';
 import { modalHost } from './ui/Modal';
 import { useClassNames } from '../hooks/useClassNames';
+import { useI18n } from '../i18n';
 
 /**
  * ONE control to pick a student out of thousands: a searchable combobox.
@@ -33,8 +34,8 @@ export function StudentPicker({
   students,
   value,
   onChange,
-  label = 'Student',
-  placeholder = 'Type a name, e-mail or code…',
+  label,
+  placeholder,
   required,
   autoFocus,
   disabled,
@@ -48,6 +49,7 @@ export function StudentPicker({
   autoFocus?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   const id = useId();
   const classNames = useClassNames();
   const classOf = (s: Student) => (s.class_id ? classNames.get(String(s.class_id)) ?? '' : '');
@@ -155,7 +157,7 @@ export function StudentPicker({
   return (
     <div ref={rootRef} className="relative">
       <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-        {label}
+        {label ?? t('Student')}
       </label>
       <div className="relative">
         <input
@@ -168,7 +170,7 @@ export function StudentPicker({
           aria-activedescendant={open && visible[active] ? `${id}-opt-${visible[active].id}` : undefined}
           className="field pr-16"
           value={shown}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t('Type a name, e-mail or code…')}
           required={required && !selected}
           autoFocus={autoFocus}
           disabled={disabled}
@@ -186,7 +188,7 @@ export function StudentPicker({
         />
         <div className="absolute inset-y-0 right-2 flex items-center gap-1">
           {selected && !disabled && (
-            <button type="button" onClick={clear} className="rounded p-0.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200" aria-label="Clear student" title="Clear">
+            <button type="button" onClick={clear} className="rounded p-0.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200" aria-label={t('Clear student')} title={t('Clear')}>
               <X size={14} />
             </button>
           )}
@@ -208,7 +210,7 @@ export function StudentPicker({
           className="fixed z-[60] overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {visible.length === 0 ? (
-            <li className="px-3 py-2 text-surface-500">No student matches “{query}”.</li>
+            <li className="px-3 py-2 text-surface-500">{t('No student matches “{query}”.', { query })}</li>
           ) : (
             visible.map((s, i) => (
               <li
@@ -233,7 +235,7 @@ export function StudentPicker({
           )}
           {matches.length > PAGE && (
             <li className="border-t border-surface-100 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800">
-              Showing {PAGE} of {matches.length} matches — keep typing to narrow further.
+              {t('Showing {shown} of {total} matches — keep typing to narrow further.', { shown: PAGE, total: matches.length })}
             </li>
           )}
         </ul>,

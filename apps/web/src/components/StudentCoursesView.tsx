@@ -35,7 +35,7 @@ import { ChildSelector, useChild } from '../child-context';
 type Subject = { course: Course; teacherName: string | null; classId: string };
 
 export function StudentCoursesView({ title }: { title: string }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const { academicYearId, selected } = useAcademicYear();
   const { hasFeature } = useSubscription();
   const { isParent, children, selectedChildId } = useChild();
@@ -117,7 +117,10 @@ export function StudentCoursesView({ title }: { title: string }) {
         <p className="mt-1 text-surface-500">
           {myClass ? (
             <>
-              {t(isParent ? "The subjects of your child's class" : 'The subjects of your class')} <span className="font-medium text-surface-700 dark:text-surface-200" data-no-translate>{myClass.name}</span>
+              {rich(isParent ? "The subjects of your child's class <b>{class}</b>" : 'The subjects of your class <b>{class}</b>', {
+                b: (c) => <span className="font-medium text-surface-700 dark:text-surface-200" translate="no">{c}</span>,
+                class: myClass.name,
+              })}
               {selected ? <span className="text-surface-400"> · {selected.name}</span> : null}
             </>
           ) : (
@@ -180,13 +183,13 @@ export function StudentCoursesView({ title }: { title: string }) {
                         <BookOpen size={18} />
                       </span>
                       <div className="min-w-0">
-                        <p className="font-semibold leading-snug" data-no-translate>{course.name}</p>
-                        {course.module_name && <p className="truncate text-xs text-surface-500" data-no-translate>{course.module_name}</p>}
+                        <p className="font-semibold leading-snug" translate="no">{course.name}</p>
+                        {course.module_name && <p className="truncate text-xs text-surface-500" translate="no">{course.module_name}</p>}
                       </div>
                     </div>
                     <p className="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-300">
                       <User size={14} className="text-surface-400" />
-                      <span data-no-translate>{teacherName ?? t('Teacher not assigned yet')}</span>
+                      {teacherName ? <span translate="no">{teacherName}</span> : <span>{t('Teacher not assigned yet')}</span>}
                     </p>
                     {facts.length > 0 && <p className="text-xs tabular-nums text-surface-500">{facts.join(' · ')}</p>}
                     {filesAllowed && (

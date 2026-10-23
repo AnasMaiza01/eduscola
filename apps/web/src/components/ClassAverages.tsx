@@ -90,25 +90,25 @@ export function ClassAverages({ classId, klass, courseId: preferredCourseId }: {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">Moyennes de la classe</h2>
-        <p className="text-sm text-surface-500">La fiche de notes complète, le classement et le détail par étudiant, pour la classe sélectionnée ci-dessus.</p>
+        <h2 className="text-lg font-semibold tracking-tight">{t('Class averages')}</h2>
+        <p className="text-sm text-surface-500">{t('The full grade sheet, the ranking and the per-student breakdown, for the class selected above.')}</p>
       </div>
       {classId && (
         <div className="card space-y-3 p-0 overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
             <div>
-              <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Fiche de notes complète</h3>
+              <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Full grade sheet')}</h3>
               {sheet && (
                 <p className="text-xs text-surface-500">
-                  Formule de la filière : {describeFormula(sheet.weights)} · Le rattrapage remplace la note d'examen s'il est meilleur
+                  {t('Programme formula: {formula} · The retake mark replaces the exam mark when it is higher', { formula: describeFormula(sheet.weights) })}
                 </p>
               )}
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <label className="text-xs text-surface-500">
-                <span className="mb-1 block">Matière</span>
+                <span className="mb-1 block">{t('Course')}</span>
                 <select className="field h-9 w-64" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-                  <option value="">Toutes les matières</option>
+                  <option value="">{t('All subjects')}</option>
                   {(subjects ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </label>
@@ -117,7 +117,7 @@ export function ClassAverages({ classId, klass, courseId: preferredCourseId }: {
                 disabled={!sheet || sheet.students.length === 0}
                 onClick={() => apiOpenDocumentPdf('class-grade-sheet', { classId, courseId: courseId || undefined }).catch((e) => setSheetError((e as Error).message))}
               >
-                <Printer size={15} className="mr-1.5" /> Imprimer
+                <Printer size={15} className="mr-1.5" /> {t('Print')}
               </button>
             </div>
           </div>
@@ -125,19 +125,19 @@ export function ClassAverages({ classId, klass, courseId: preferredCourseId }: {
           {sheetLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
           ) : sheet && sheet.students.length === 0 ? (
-            <p className="px-4 pb-6 text-center text-sm text-surface-500">Aucun étudiant dans cette classe.</p>
+            <p className="px-4 pb-6 text-center text-sm text-surface-500">{t('No students in this class.')}</p>
           ) : sheet && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2">Étudiant</th>
-                    <th className="px-3 py-2 text-right">Note CC</th>
-                    <th className="px-3 py-2 text-right">Note DS</th>
-                    <th className="px-3 py-2 text-right">Note examens</th>
-                    <th className="px-3 py-2 text-right">Moyenne principale</th>
-                    <th className="px-3 py-2 text-right">Note de rattrapage</th>
-                    <th className="px-3 py-2 text-right">Moyenne finale</th>
+                    <th className="px-4 py-2">{t('Student')}</th>
+                    <th className="px-3 py-2 text-right">{t('CC mark')}</th>
+                    <th className="px-3 py-2 text-right">{t('DS mark')}</th>
+                    <th className="px-3 py-2 text-right">{t('Exam marks')}</th>
+                    <th className="px-3 py-2 text-right">{t('Main average')}</th>
+                    <th className="px-3 py-2 text-right">{t('Retake mark')}</th>
+                    <th className="px-3 py-2 text-right">{t('Final average')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -155,7 +155,7 @@ export function ClassAverages({ classId, klass, courseId: preferredCourseId }: {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-surface-200 text-xs dark:border-surface-800">
-                    <td className="px-4 py-2 font-medium text-surface-500" colSpan={6}>Moyenne de la classe (moyenne finale)</td>
+                    <td className="px-4 py-2 font-medium text-surface-500" colSpan={6}>{t('Class average (final average)')}</td>
                     <td className="px-3 py-2 text-right font-bold tabular-nums">{fmt(sheet.classAverage)}</td>
                   </tr>
                 </tfoot>

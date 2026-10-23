@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useI18n } from '../i18n';
 
 /**
  * The EduScola brand logo, using the assets copied from the original project.
@@ -15,6 +16,7 @@ export function Logo({
   className?: string;
   to?: string | null;
 }) {
+  const { t } = useI18n();
   const src = mark ? '/assets/images/svg/eduscola_logo_img.svg' : '/assets/images/svg/eduscola_logo.svg';
   const img = (
     <img
@@ -26,7 +28,7 @@ export function Logo({
   );
   if (to === null) return img;
   return (
-    <Link to={to} className="inline-flex items-center" aria-label="EduScola home">
+    <Link to={to} className="inline-flex items-center" aria-label={t('EduScola home')}>
       {img}
     </Link>
   );

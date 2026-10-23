@@ -3,6 +3,10 @@ import { Loader2 } from 'lucide-react';
 import { Logo } from './Logo';
 import { useBranding } from '../branding';
 import { getTenantCode } from '../api';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+
+/** The three promises under the brand panel's headline. */
+const BADGES: TranslationKey[] = [msg('Cloud LMS'), msg('Always in sync'), msg('Secure by design')];
 
 /**
  * Two-column auth layout ported from the original eduscola login: the form on the
@@ -31,6 +35,7 @@ export function AuthShell({
   tagline?: string;
 }) {
   const { publicBranding, loading, publicUnavailable, refresh } = useBranding();
+  const { t, rich } = useI18n();
 
   // Anti-FOUC. On a tenant subdomain this page is white-labelled, but the branding
   // is fetched async — so for the first frames publicBranding is null and the
@@ -44,7 +49,7 @@ export function AuthShell({
   if (getTenantCode() !== null && loading && !publicBranding) {
     return (
       <div className="grid min-h-full place-items-center">
-        <Loader2 className="animate-spin text-surface-300 dark:text-surface-600" size={28} aria-label="Loading" />
+        <Loader2 className="animate-spin text-surface-300 dark:text-surface-600" size={28} aria-label={t('Loading')} />
       </div>
     );
   }
@@ -56,12 +61,12 @@ export function AuthShell({
       <div className="grid min-h-screen place-items-center px-4">
         <div className="w-full max-w-sm text-center">
           <Logo to="/" className="mx-auto h-8 w-auto" />
-          <h1 className="mt-8 text-2xl font-semibold tracking-tight">Temporarily unavailable</h1>
+          <h1 className="mt-8 text-2xl font-semibold tracking-tight">{t('Temporarily unavailable')}</h1>
           <p className="mt-2 text-sm text-surface-500">
-            We could not load this sign-in page. This is usually brief.
+            {t('We could not load this sign-in page. This is usually brief.')}
           </p>
           <button type="button" onClick={() => void refresh()} className="btn-primary mt-8">
-            Try again
+            {t('Try again')}
           </button>
         </div>
       </div>
@@ -77,15 +82,18 @@ export function AuthShell({
       <div className="grid min-h-screen place-items-center px-4">
         <div className="w-full max-w-sm text-center">
           <Logo to="/" className="mx-auto h-8 w-auto" />
-          <h1 className="mt-8 text-2xl font-semibold tracking-tight">Institution not found</h1>
+          <h1 className="mt-8 text-2xl font-semibold tracking-tight">{t('Institution not found')}</h1>
           <p className="mt-2 text-sm text-surface-500">
-            No institution is registered at <strong>{window.location.hostname}</strong>.
+            {rich('No institution is registered at <strong>{host}</strong>.', {
+              strong: (c) => <strong translate="no">{c}</strong>,
+              host: window.location.hostname,
+            })}
           </p>
           <p className="mt-1 text-sm text-surface-500">
-            Check the address or contact your administrator.
+            {t('Check the address or contact your administrator.')}
           </p>
           <a href="/" className="mt-8 inline-block text-sm font-medium text-brand-600 hover:text-brand-700">
-            Back to EduScola
+            {t('Back to EduScola')}
           </a>
         </div>
       </div>
@@ -96,7 +104,7 @@ export function AuthShell({
   const logoUrl = publicBranding?.logoUrl ?? null;
   const background = publicBranding?.loginBackground ?? null;
   // A tenant's own institution name makes a better headline than our strapline.
-  const heading = tagline ?? (tenantName ? `Welcome to ${tenantName}.` : 'Teaching and learning, all in one place.');
+  const heading = tagline ?? (tenantName ? t('Welcome to {name}.', { name: tenantName }) : t('Teaching and learning, all in one place.'));
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
@@ -106,7 +114,7 @@ export function AuthShell({
           {logoUrl ? (
             // Uploaded logos are arbitrary aspect ratios, so bound the height and
             // let the width follow rather than stretching someone's wordmark.
-            <img src={logoUrl} alt={tenantName ?? 'Logo'} className="h-10 w-auto max-w-[12rem] object-contain" draggable={false} />
+            <img src={logoUrl} alt={tenantName ?? t('Logo')} className="h-10 w-auto max-w-[12rem] object-contain" draggable={false} />
           ) : (
             <Logo to="/" className="h-8 w-auto" />
           )}
@@ -133,13 +141,12 @@ export function AuthShell({
         <div className="relative flex h-full flex-col justify-center px-12 text-white">
           <h2 className="max-w-md text-3xl font-semibold leading-tight tracking-tight">{heading}</h2>
           <p className="mt-4 max-w-md text-white/80">
-            Courses, students and teachers together in one place — build lessons, grade work and track
-            progress from a single platform.
+            {t('Courses, students and teachers together in one place — build lessons, grade work and track progress from a single platform.')}
           </p>
           <div className="mt-8 flex flex-wrap gap-2">
-            {['Cloud LMS', 'Always in sync', 'Secure by design'].map((b) => (
+            {BADGES.map((b) => (
               <span key={b} className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-inset ring-white/20">
-                {b}
+                {t(b)}
               </span>
             ))}
           </div>

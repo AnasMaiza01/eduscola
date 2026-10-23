@@ -103,17 +103,21 @@ export function legalValue(v: string | null | undefined): string {
  * The §11 fields, with the environment variable that supplies each one. Exported
  * so the missing ones can be listed — on the page, in the recette gate, and in
  * the intake document — from a single definition rather than three drifting copies.
+ *
+ * The labels are FRENCH on purpose (`i18n-ignore` on each line): they name the fields of the
+ * legal notice, which is published in French in every interface language (see
+ * LegalNoticePage.tsx), and the intake document Neivos fills in is French too.
  */
 export const REQUIRED_LEGAL_FIELDS: { key: string; envVar: string; label: string; value: string | null }[] = [
-  { key: 'legalForm', envVar: 'VITE_LEGAL_LEGAL_FORM', label: 'Forme juridique', value: LEGAL.legalForm },
-  { key: 'capital', envVar: 'VITE_LEGAL_CAPITAL', label: 'Capital social', value: LEGAL.capital },
-  { key: 'registration', envVar: 'VITE_LEGAL_REGISTRATION', label: 'Immatriculation (RNE / registre du commerce)', value: LEGAL.registration },
-  { key: 'vatNumber', envVar: 'VITE_LEGAL_VAT', label: 'Identifiant fiscal / TVA', value: LEGAL.vatNumber },
-  { key: 'address', envVar: 'VITE_LEGAL_ADDRESS', label: 'Siège social', value: LEGAL.address },
-  { key: 'phone', envVar: 'VITE_LEGAL_PHONE', label: 'Téléphone', value: LEGAL.phone },
-  { key: 'publicationDirector', envVar: 'VITE_LEGAL_PUBLICATION_DIRECTOR', label: 'Directeur de la publication', value: LEGAL.publicationDirector },
-  { key: 'hostName', envVar: 'VITE_LEGAL_HOST_NAME', label: 'Hébergeur : dénomination', value: LEGAL.host.name },
-  { key: 'hostAddress', envVar: 'VITE_LEGAL_HOST_ADDRESS', label: 'Hébergeur : adresse', value: LEGAL.host.address },
+  { key: 'legalForm', envVar: 'VITE_LEGAL_LEGAL_FORM', label: 'Forme juridique', value: LEGAL.legalForm }, // i18n-ignore
+  { key: 'capital', envVar: 'VITE_LEGAL_CAPITAL', label: 'Capital social', value: LEGAL.capital }, // i18n-ignore
+  { key: 'registration', envVar: 'VITE_LEGAL_REGISTRATION', label: 'Immatriculation (RNE / registre du commerce)', value: LEGAL.registration }, // i18n-ignore
+  { key: 'vatNumber', envVar: 'VITE_LEGAL_VAT', label: 'Identifiant fiscal / TVA', value: LEGAL.vatNumber }, // i18n-ignore
+  { key: 'address', envVar: 'VITE_LEGAL_ADDRESS', label: 'Siège social', value: LEGAL.address }, // i18n-ignore
+  { key: 'phone', envVar: 'VITE_LEGAL_PHONE', label: 'Téléphone', value: LEGAL.phone }, // i18n-ignore
+  { key: 'publicationDirector', envVar: 'VITE_LEGAL_PUBLICATION_DIRECTOR', label: 'Directeur de la publication', value: LEGAL.publicationDirector }, // i18n-ignore
+  { key: 'hostName', envVar: 'VITE_LEGAL_HOST_NAME', label: 'Hébergeur : dénomination', value: LEGAL.host.name }, // i18n-ignore
+  { key: 'hostAddress', envVar: 'VITE_LEGAL_HOST_ADDRESS', label: 'Hébergeur : adresse', value: LEGAL.host.address }, // i18n-ignore
 ];
 
 /** The §11 fields still missing. Empty means the legal notice is complete. */

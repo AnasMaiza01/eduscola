@@ -3,6 +3,7 @@ import { Loader2, Upload } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { apiUploadCourseMaterial, CourseMaterial } from '../api';
 import { formatBytes } from './FileList';
+import { useI18n } from '../i18n';
 
 /** Mirrors MAX_MATERIAL_BYTES in the materials plugin — the server refuses more. */
 const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
@@ -29,6 +30,7 @@ export function FileUploadModal({
   onClose: () => void;
   onUploaded: (material: CourseMaterial) => void;
 }) {
+  const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -39,7 +41,7 @@ export function FileUploadModal({
     e.preventDefault();
     if (!file || saving) return;
     if (file.size > MAX_MATERIAL_BYTES) {
-      setError(`Le fichier dépasse la limite de ${formatBytes(MAX_MATERIAL_BYTES)}.`);
+      setError(t('The file exceeds the {size} limit.', { size: formatBytes(MAX_MATERIAL_BYTES) }));
       return;
     }
     setSaving(true);
@@ -49,7 +51,7 @@ export function FileUploadModal({
         const reader = new FileReader();
         // readAsDataURL gives "data:<mime>;base64,<payload>" — only the payload is sent.
         reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-        reader.onerror = () => reject(reader.error ?? new Error('Lecture du fichier impossible'));
+        reader.onerror = () => reject(reader.error ?? new Error(t('The file could not be read')));
         reader.readAsDataURL(file);
       });
       const { material } = await apiUploadCourseMaterial({
@@ -74,16 +76,16 @@ export function FileUploadModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Ajouter un fichier"
-      description="Le fichier sera visible par les étudiants inscrits à ce cours."
+      title={t('Add a file')}
+      description={t('The file will be visible to the students enrolled in this course.')}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
-            Annuler
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving || !file}>
             {saving ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Upload size={15} className="mr-1.5" />}
-            {saving ? 'Envoi…' : 'Envoyer'}
+            {saving ? t('Sending…') : t('Send')}
           </button>
         </>
       }
@@ -94,7 +96,7 @@ export function FileUploadModal({
         )}
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fichier</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('File')}</label>
           <input
             className="field"
             type="file"
@@ -104,16 +106,16 @@ export function FileUploadModal({
             }}
           />
           <p className="mt-1 text-xs text-surface-400">
-            {file ? `${file.name} · ${formatBytes(file.size)}` : `Taille maximale : ${formatBytes(MAX_MATERIAL_BYTES)}.`}
+            {file ? `${file.name} · ${formatBytes(file.size)}` : t('Maximum size: {size}.', { size: formatBytes(MAX_MATERIAL_BYTES) })}
           </p>
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Titre</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Title')}</label>
           <input
             className="field"
             type="text"
-            placeholder={file ? file.name : 'Par défaut : le nom du fichier'}
+            placeholder={file ? file.name : t('Defaults to the file name')}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={200}
@@ -122,7 +124,7 @@ export function FileUploadModal({
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="font-normal text-surface-400">(facultatif)</span>
+            {t('Description')} <span className="font-normal text-surface-400">{t('(optional)')}</span>
           </label>
           <textarea
             className="field"

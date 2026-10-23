@@ -22,7 +22,8 @@ import {
   MessageAttachment,
   MessageDirectoryEntry,
 } from '../api';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { formatDateTime } from '../i18n/runtime';
 
 /**
  * Internal messaging (/dashboard/messages) — every authenticated user has a
@@ -33,11 +34,11 @@ import { useI18n } from '../i18n';
  */
 
 type Folder = 'inbox' | 'starred' | 'sent' | 'archived';
-const FOLDERS: { key: Folder; label: string; icon: typeof Inbox }[] = [
-  { key: 'inbox', label: 'Inbox', icon: Inbox },
-  { key: 'starred', label: 'Starred', icon: Star },
-  { key: 'sent', label: 'Sent', icon: Send },
-  { key: 'archived', label: 'Archived', icon: Archive },
+const FOLDERS: { key: Folder; label: TranslationKey; icon: typeof Inbox }[] = [
+  { key: 'inbox', label: msg('Inbox'), icon: Inbox },
+  { key: 'starred', label: msg('Starred'), icon: Star },
+  { key: 'sent', label: msg('Sent'), icon: Send },
+  { key: 'archived', label: msg('folder::Archived'), icon: Archive },
 ];
 
 const MAX_ATTACHMENT_BYTES = 512 * 1024;
@@ -48,8 +49,9 @@ const MAX_ATTACHMENT_BYTES = 512 * 1024;
  */
 const MAX_RECIPIENTS = 25;
 
+/** In the interface language; the components calling it re-render on a language switch (useI18n). */
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso);
 }
 
 function displayName(m: Message, side: 'sender' | 'recipient'): string {
@@ -67,7 +69,7 @@ function displayName(m: Message, side: 'sender' | 'recipient'): string {
 }
 
 export function MessagesPage() {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const [folder, setFolder] = useState<Folder>('inbox');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
@@ -199,7 +201,7 @@ export function MessagesPage() {
                       <div className="flex items-center gap-2">
                         {unreadRow ? <Mail size={14} className="shrink-0 text-brand-600" /> : <MailOpen size={14} className="shrink-0 text-surface-300" />}
                         <span className={'truncate text-sm ' + (unreadRow ? 'font-bold' : 'font-medium text-surface-600 dark:text-surface-300')}>
-                          {mine ? `${t('To')}: ${displayName(m, 'recipient')}` : displayName(m, 'sender')}
+                          {mine ? t('To: {name}', { name: displayName(m, 'recipient') }) : displayName(m, 'sender')}
                         </span>
                         {m.starred && <Star size={12} className="shrink-0 fill-amber-400 text-amber-400" />}
                         {m.attachments.length > 0 && <Paperclip size={12} className="shrink-0 text-surface-400" />}
@@ -224,8 +226,11 @@ export function MessagesPage() {
                 <div>
                   <h2 className="text-lg font-bold">{open.subject}</h2>
                   <p className="text-sm text-surface-500">
-                    {t('From')} <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'sender')}</span> {t('to')}{' '}
-                    <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'recipient')}</span>
+                    {rich('From <b>{sender}</b> to <b>{recipient}</b>', {
+                      b: (c) => <span className="font-medium text-surface-700 dark:text-surface-300">{c}</span>,
+                      sender: displayName(open, 'sender'),
+                      recipient: displayName(open, 'recipient'),
+                    })}
                     <span className="ml-2 text-xs text-surface-400">{formatDate(open.createdAt)}</span>
                   </p>
                 </div>
@@ -269,7 +274,7 @@ export function MessagesPage() {
                       download={a.name}
                       className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
                     >
-                      <Paperclip size={12} /> {a.name} <span className="text-surface-400">({Math.ceil(a.size / 1024)} KB)</span>
+                      <Paperclip size={12} /> {a.name} <span className="text-surface-400">{t('({size} KB)', { size: Math.ceil(a.size / 1024) })}</span>
                     </a>
                   ))}
                 </div>
@@ -294,7 +299,7 @@ export function MessagesPage() {
 }
 
 function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; onClose: () => void; onSent: () => void }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const [directory, setDirectory] = useState<MessageDirectoryEntry[]>([]);
   const [myEmail, setMyEmail] = useState('');
   /*
@@ -365,7 +370,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     setError(null);
     for (const file of Array.from(files)) {
       if (attachments.length >= 3) { setError(t('Maximum 3 attachments')); break; }
-      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`${file.name} ${t('is larger than 512KB')}`); continue; }
+      if (file.size > MAX_ATTACHMENT_BYTES) { setError(t('{name} is larger than 512KB', { name: file.name })); continue; }
       const reader = new FileReader();
       reader.onload = () => {
         setAttachments((list) =>
@@ -449,7 +454,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{replyTo ? t('Reply') : t('New message')}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
 
         {audiences.length > 0 && (
@@ -488,16 +493,18 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
               {t('Everyone in the group receives their own copy — they cannot see the other recipients.')}
             </span>
             <span className="mt-1 block text-xs font-normal text-surface-500">
-              {t('To hand-pick several people instead, use')}{' '}
-              <button type="button" onClick={() => setMode('person')} className="font-medium text-brand-600 underline-offset-2 hover:underline dark:text-brand-300">
-                {t('To one or more people')}
-              </button>
-              .
+              {rich('To hand-pick several people instead, use <link>To one or more people</link>.', {
+                link: (c) => (
+                  <button type="button" onClick={() => setMode('person')} className="font-medium text-brand-600 underline-offset-2 hover:underline dark:text-brand-300">
+                    {c}
+                  </button>
+                ),
+              })}
             </span>
           </label>
         ) : (
         <div className="text-sm font-medium">
-          <label htmlFor="messages-to">{t('To')}</label>
+          <label htmlFor="messages-to">{t('recipient::To')}</label>
           {recipients.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1.5">
               {recipients.map((r) => (
@@ -509,7 +516,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
                   <button
                     type="button"
                     onClick={() => setRecipients((list) => list.filter((x) => x.email !== r.email))}
-                    aria-label={`${t('Remove')} ${r.name ?? r.email}`}
+                    aria-label={t('Remove {name}', { name: r.name ?? r.email })}
                     className="text-brand-500 hover:text-brand-800 dark:hover:text-white"
                   >
                     <X size={12} />
@@ -566,7 +573,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         )}
 
         <label className="text-sm font-medium">
-          {t('Subject')}
+          {t('message::Subject')}
           <input
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
@@ -607,10 +614,10 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
 
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" disabled={sending} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-            {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send
+            {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {t('Send')}
           </button>
         </div>
       </form>

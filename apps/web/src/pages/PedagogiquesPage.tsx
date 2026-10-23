@@ -18,12 +18,12 @@ import { StaffExams } from './ExamsPage';
 import { classStudyYear, linkedCoursesFor } from './ClassesPage';
 import { matchPlanToCourses, UnmatchedModule } from '../utils/planMatch';
 import { useModuleLabel } from '../hooks/useModuleLabel';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useToast } from '../toast';
 import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
-import { EventModal, TYPE_META } from './CalendarPage';
+import { EventModal } from './CalendarPage';
 import { GroupAssignments } from '../components/GroupAssignments';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
@@ -46,14 +46,14 @@ type Tab = 'absences' | 'teachers' | 'affectation' | 'planning' | 'calendar' | '
 // now have no editor in the SPA; `GET /documents/pdf/course-sheet` is
 // untouched server-side. Re-adding that editor means giving it a home of its
 // own (CourseDetailPage is the obvious one), not restoring this tab.
-const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'absences', label: 'Teacher absences', icon: <CalendarCheck size={16} /> },
-  { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
-  { key: 'affectation', label: 'Affectations de groupes', icon: <Users2 size={16} /> },
-  { key: 'planning', label: 'Planning des cours', icon: <CalendarClock size={16} /> },
-  { key: 'calendar', label: 'Calendrier universitaire', icon: <CalendarRange size={16} /> },
-  { key: 'exams', label: 'Examens/DS', icon: <FileSpreadsheet size={16} /> },
-  { key: 'complaints', label: 'Réclamations', icon: <MessageSquareWarning size={16} /> },
+const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
+  { key: 'absences', label: msg('Teacher absences'), icon: <CalendarCheck size={16} /> },
+  { key: 'teachers', label: msg('Teachers'), icon: <GraduationCap size={16} /> },
+  { key: 'affectation', label: msg('Group assignments'), icon: <Users2 size={16} /> },
+  { key: 'planning', label: msg('Course planning'), icon: <CalendarClock size={16} /> },
+  { key: 'calendar', label: msg('Academic calendar'), icon: <CalendarRange size={16} /> },
+  { key: 'exams', label: msg('Exams / tests'), icon: <FileSpreadsheet size={16} /> },
+  { key: 'complaints', label: msg('Complaints'), icon: <MessageSquareWarning size={16} /> },
 ];
 
 
@@ -83,7 +83,7 @@ export function PedagogiquesPage() {
         phones — see components/ui/Tabs.tsx.
       */}
       <PageTabs
-        label="Pédagogiques"
+        label={t('Pédagogiques')}
         value={tab}
         onChange={setTab}
         tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
@@ -111,8 +111,16 @@ function AbsencesTab() {
   return <TeacherAbsences />;
 }
 
+/** Teacher attendance statuses (TeacherAttendanceStatus); an unknown value shows as stored. */
+const ATTENDANCE_STATUS_LABEL: Record<string, TranslationKey> = {
+  present: msg('Present'),
+  absent: msg('Absent'),
+  late: msg('Late'),
+  justified: msg('Justified'),
+};
+
 function TeacherAbsences() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { academicYearId } = useAcademicYear();
   const toast = useToast();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -187,8 +195,8 @@ function TeacherAbsences() {
               ) : records.slice(0, 20).map((r) => (
                 <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-4 py-3 font-medium">{r.teacherName ?? r.teacherId}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r.date}</td>
-                  <td className="px-4 py-3 capitalize text-surface-600 dark:text-surface-300">{r.status}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{formatDate(r.date)}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ATTENDANCE_STATUS_LABEL[r.status] ? t(ATTENDANCE_STATUS_LABEL[r.status]) : r.status}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r.className ?? '—'}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r.replacementTeacherName ?? '—'}</td>
                 </tr>
@@ -210,6 +218,7 @@ function TeacherAbsences() {
  * (2026-09-22): putting a student in a class is enrolment work.
  */
 function AffectationTab() {
+  const { t } = useI18n();
   // Group assignments for evaluations first (feedback #505); the teacher ↔ class ↔ subject
   // affectations stay below, as their own section.
   return (
@@ -217,8 +226,8 @@ function AffectationTab() {
       <GroupAssignments />
       <section className="space-y-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Enseignants par matière</h2>
-          <p className="text-sm text-surface-500">Affectez un enseignant à chaque matière d'une classe.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{t('Teachers by subject')}</h2>
+          <p className="text-sm text-surface-500">{t('Assign a teacher to each subject of a class.')}</p>
         </div>
         <TeacherAssignment />
       </section>
@@ -494,12 +503,12 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
     <div className="card">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{t('Subjects of')} {klass.name}</h3>
+          <h3 className="text-sm font-semibold">{t('Subjects of {class}', { class: klass.name })}</h3>
           {klass.program_name && <p className="mt-0.5 text-xs text-surface-500">{klass.program_name}{klass.level ? ` · ${klass.level}` : ''}</p>}
         </div>
         {!loading && subjects.length > 0 && (
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${missing > 0 ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'}`}>
-            {staffed}/{subjects.length} {t('subjects have a teacher')}
+            {t('{staffed}/{total} subjects have a teacher', { staffed, total: subjects.length })}
           </span>
         )}
       </div>
@@ -604,15 +613,15 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
 // showed "Aucun créneau planifié" while its week was full, and the conflict
 // check compared against the same dead table. Both now read séances, with the
 // same 1 = Monday … 7 = Sunday numbering the planning plugin uses.
-const SEANCE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const CONFLICT_KIND_LABEL: Record<SeanceConflictKind, string> = {
-  professeur: 'Teacher',
-  classe: 'Class',
-  salle: 'Room',
+const SEANCE_DAYS: TranslationKey[] = [msg('Monday'), msg('Tuesday'), msg('Wednesday'), msg('Thursday'), msg('Friday'), msg('Saturday'), msg('Sunday')];
+const CONFLICT_KIND_LABEL: Record<SeanceConflictKind, TranslationKey> = {
+  professeur: msg('Teacher'),
+  classe: msg('Class'),
+  salle: msg('Room'),
 };
 
 function PlanningTab() {
-  const { t } = useI18n();
+  const { t, plural, formatNumber } = useI18n();
   const navigate = useNavigate();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -747,13 +756,13 @@ function PlanningTab() {
               {selectedClass?.program_name && (
                 <span className="rounded-full bg-surface-100 px-2.5 py-1 text-surface-600 dark:bg-surface-800 dark:text-surface-300">{selectedClass.program_name}</span>
               )}
-              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{seances.length} {t('session(s) per week')}</span>
-              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{weeklyHours.toFixed(1).replace(/\.0$/, '')} {t('h / week')}</span>
+              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{plural(seances.length, { one: '{count} session per week', other: '{count} sessions per week' })}</span>
+              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{t('{hours} h / week', { hours: formatNumber(weeklyHours, { maximumFractionDigits: 1 }) })}</span>
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {byDay.map(([day, list]) => (
                 <div key={day} className="rounded-xl border border-surface-200 dark:border-surface-700">
-                  <p className="border-b border-surface-100 px-3 py-2 text-sm font-semibold dark:border-surface-800">{t(SEANCE_DAYS[day - 1] ?? '')}</p>
+                  <p className="border-b border-surface-100 px-3 py-2 text-sm font-semibold dark:border-surface-800">{SEANCE_DAYS[day - 1] ? t(SEANCE_DAYS[day - 1]) : ''}</p>
                   <ul className="divide-y divide-surface-100 dark:divide-surface-800">
                     {list.map((s) => (
                       <li key={s.id} className="px-3 py-2.5 text-sm">
@@ -819,7 +828,7 @@ function PlanningTab() {
         {conflictResult && (
           conflictResult.hasConflict ? (
             <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">
-              <p className="font-medium"><AlertTriangle size={14} className="mr-1.5 inline" /> {conflictResult.conflicts.length} {t('conflict(s) found')}</p>
+              <p className="font-medium"><AlertTriangle size={14} className="mr-1.5 inline" /> {plural(conflictResult.conflicts.length, { one: '{count} conflict found', other: '{count} conflicts found' })}</p>
               <ul className="mt-1 space-y-0.5">
                 {conflictResult.conflicts.map((c) => (
                   <li key={`${c.kind}-${c.seance.id}`}>
@@ -839,6 +848,14 @@ function PlanningTab() {
 
 /* ======================== 4. Calendrier universitaire ======================== */
 
+/** Calendar event types (CalendarEventType); an unknown value shows as stored. */
+const EVENT_TYPE_LABEL: Record<string, TranslationKey> = {
+  holiday: msg('Public holiday'),
+  exam: msg('Exam / DS period'),
+  break: msg('Break / vacation'),
+  event: msg('Event'),
+};
+
 const TYPE_TONE: Record<string, string> = {
   holiday: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
   exam: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
@@ -847,7 +864,7 @@ const TYPE_TONE: Record<string, string> = {
 };
 
 function CalendarTab() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { academicYearId, selected } = useAcademicYear();
@@ -871,20 +888,20 @@ function CalendarTab() {
       const key = e.date.slice(0, 7);
       let g = groups[groups.length - 1];
       if (!g || g.key !== key) {
-        g = { key, label: new Date(`${key}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), items: [] };
+        g = { key, label: formatDate(`${key}-01`, { month: 'long', year: 'numeric' }), items: [] };
         groups.push(g);
       }
       g.items.push(e);
     }
     return groups;
-  }, [sorted]);
+  }, [sorted, formatDate]);
   const today = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="card">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium">
-          {t('Agenda')}{selected ? ` — ${selected.name}` : ''}
+          {selected ? t('Agenda — {year}', { year: selected.name }) : t('Agenda')}
         </p>
         <div className="flex items-center gap-3">
           {canEdit && (
@@ -907,12 +924,12 @@ function CalendarTab() {
                   <li key={e.id} className={`flex items-center justify-between gap-3 py-2.5 text-sm ${(e.endDate ?? e.date) < today ? 'opacity-60' : ''}`}>
                     {/* A period (DS/exam weeks, a break, a multi-day holiday) shows "from → to" (feedback #504). */}
                     <span>
-                      {new Date(`${e.date}T00:00:00`).toLocaleDateString()}
-                      {e.endDate && e.endDate > e.date ? ` → ${new Date(`${e.endDate}T00:00:00`).toLocaleDateString()}` : ''}
+                      {formatDate(e.date.slice(0, 10))}
+                      {e.endDate && e.endDate > e.date ? ` → ${formatDate(e.endDate.slice(0, 10))}` : ''}
                       {e.startTime ? ` · ${e.startTime}` : ''} — {e.title}
                     </span>
                     <span className="flex items-center gap-2">
-                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{t(TYPE_META[e.type]?.label ?? e.type)}</span>
+                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{EVENT_TYPE_LABEL[e.type] ? t(EVENT_TYPE_LABEL[e.type]) : e.type}</span>
                       {canEdit && (
                         <button onClick={() => setEditing({ event: e })} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Edit')}</button>
                       )}
@@ -952,9 +969,21 @@ function ExamsTabContent() {
 /* ======================== 6. Réclamations ======================== */
 
 /** Feedback #474: who a complaint is addressed to, as the office is named at school. */
-const RECIPIENT_LABELS: Record<ComplaintRecipient, string> = {
-  administration: 'Administration / Scolarité',
-  pedagogique: 'Service pédagogique',
+const RECIPIENT_LABELS: Record<ComplaintRecipient, TranslationKey> = {
+  administration: msg('Administration / Student affairs'),
+  pedagogique: msg('Academic affairs office'),
+};
+/** Complaint types (ComplaintType) and statuses (ComplaintStatus); an unknown value shows as stored. */
+const COMPLAINT_TYPE_LABEL: Record<string, TranslationKey> = {
+  course: msg('Course'),
+  teacher: msg('Teacher'),
+  facility: msg('Facilities'),
+  other: msg('Other'),
+};
+const COMPLAINT_STATUS_LABEL: Record<string, TranslationKey> = {
+  open: msg('Open'),
+  in_progress: msg('In progress'),
+  resolved: msg('Resolved'),
 };
 
 /** Rows per page — this table had no cap at all (feedback: "infinite scrolling"), unlike every other list on this page. */
@@ -992,8 +1021,8 @@ function ComplaintsTab() {
         </select>
         <select className="field w-auto" value={recipient} onChange={(e) => setRecipient(e.target.value as ComplaintRecipient | '')} aria-label={t('Recipient')}>
           <option value="">{t('All recipients')}</option>
-          <option value="administration">{RECIPIENT_LABELS.administration}</option>
-          <option value="pedagogique">{RECIPIENT_LABELS.pedagogique}</option>
+          <option value="administration">{t(RECIPIENT_LABELS.administration)}</option>
+          <option value="pedagogique">{t(RECIPIENT_LABELS.pedagogique)}</option>
         </select>
       </div>
       <div className="card overflow-hidden p-0">
@@ -1017,10 +1046,10 @@ function ComplaintsTab() {
               ) : pageRows.map((c) => (
                 <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-4 py-3 font-medium">{c.studentName ?? c.studentId}</td>
-                  <td className="px-4 py-3 capitalize text-surface-600 dark:text-surface-300">{c.type}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{COMPLAINT_TYPE_LABEL[c.type] ? t(COMPLAINT_TYPE_LABEL[c.type]) : c.type}</td>
                   <td className="max-w-xs truncate px-4 py-3 text-surface-600 dark:text-surface-300">{c.subject}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{RECIPIENT_LABELS[c.recipient] ?? RECIPIENT_LABELS.pedagogique}</td>
-                  <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium capitalize dark:bg-surface-800">{c.status.replace('_', ' ')}</span></td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t(RECIPIENT_LABELS[c.recipient] ?? RECIPIENT_LABELS.pedagogique)}</td>
+                  <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium dark:bg-surface-800">{COMPLAINT_STATUS_LABEL[c.status] ? t(COMPLAINT_STATUS_LABEL[c.status]) : c.status.replace('_', ' ')}</span></td>
                   <td className="px-4 py-3 text-right"><button onClick={() => setResponding(c)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Respond')}</button></td>
                 </tr>
               ))}
@@ -1029,7 +1058,7 @@ function ComplaintsTab() {
         </div>
         {total > COMPLAINTS_PAGE_SIZE && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 px-4 py-2.5 text-sm dark:border-surface-800">
-            <span className="text-surface-500">{rangeStart}–{rangeEnd} {t('of')} {total}</span>
+            <span className="text-surface-500">{t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total })}</span>
             <div className="flex items-center gap-2">
               <button
                 className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
@@ -1038,7 +1067,7 @@ function ComplaintsTab() {
               >
                 {t('Previous')}
               </button>
-              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <span className="text-surface-500">{t('Page {page} of {pages}', { page: safePage, pages: totalPages })}</span>
               <button
                 className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
                 onClick={() => setPage((pg) => Math.min(totalPages, pg + 1))}
@@ -1082,14 +1111,14 @@ function RespondComplaintModal({ complaint, onClose, onSaved }: { complaint: Com
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{complaint.subject}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">{complaint.message}</p>
         <div>
           <label className="mb-1.5 block text-sm font-medium">{t('Recipient')}</label>
           <select className="field w-full" value={recipient} onChange={(e) => setRecipient(e.target.value as ComplaintRecipient)}>
-            <option value="administration">{RECIPIENT_LABELS.administration}</option>
-            <option value="pedagogique">{RECIPIENT_LABELS.pedagogique}</option>
+            <option value="administration">{t(RECIPIENT_LABELS.administration)}</option>
+            <option value="pedagogique">{t(RECIPIENT_LABELS.pedagogique)}</option>
           </select>
         </div>
         <div>

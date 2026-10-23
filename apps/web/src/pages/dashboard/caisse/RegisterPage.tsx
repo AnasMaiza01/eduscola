@@ -14,9 +14,22 @@ import { ErrorBanner } from '../../../components/ui/States';
 import { Modal } from '../../../components/ui/Modal';
 import { InputField, SelectField } from '../../../components/ui/Field';
 import { Badge } from '../../../components/ui/Badge';
-import { money, formatDate } from '../../../utils/format';
+import { useI18n, msg, type TranslationKey } from '../../../i18n';
+import { formatDate } from '../../../i18n/runtime';
+import { money } from '../../../utils/format';
+
+
+/** `10 Jan 2026` — the shared formatter's layout, in the interface language. */
+const shortDate = (value: string | null | undefined) => formatDate(value, { day: '2-digit', month: 'short', year: 'numeric' }) || '—';
 
 type Period = 'day' | 'week' | 'month';
+
+/** Each period's wording — one sentence per key, so French can agree « du jour » / « du mois ». */
+const PERIOD_TEXT: Record<Period, { credits: TranslationKey; debits: TranslationKey; net: TranslationKey; empty: TranslationKey }> = {
+  day: { credits: msg('Credits today'), debits: msg('Debits today'), net: msg('Net today'), empty: msg('No transactions today') },
+  week: { credits: msg('Credits this week'), debits: msg('Debits this week'), net: msg('Net this week'), empty: msg('No transactions this week') },
+  month: { credits: msg('Credits this month'), debits: msg('Debits this month'), net: msg('Net this month'), empty: msg('No transactions this month') },
+};
 
 /**
  * The period the summary cards describe, as an explicit date range.
@@ -49,6 +62,7 @@ function rangeFor(period: Period): { dateFrom: string; dateTo: string } {
 export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) {
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
+  const { t, plural } = useI18n();
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const paged = usePaged(transactions);
   const [balance, setBalance] = useState<CashBalance | null>(null);
@@ -84,11 +98,12 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
     reload();
   }, [reload]);
 
-  const periodLabel = period === 'day' ? 'today' : period === 'week' ? 'this week' : 'this month';
+  const periodText = PERIOD_TEXT[period];
+  const countHint = periodSummary ? plural(periodSummary.count, { one: '{count} transaction', other: '{count} transactions' }) : undefined;
 
   const addButton = mayWrite ? (
     <button className="btn-primary" onClick={() => setShowCreate(true)}>
-      <Plus size={16} /> Add Transaction
+      <Plus size={16} /> {t('Add Transaction')}
     </button>
   ) : null;
 
@@ -102,39 +117,39 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
         addButton && <div className="flex justify-end">{addButton}</div>
       ) : (
         <PageHeader
-          title="Cash Register"
-          subtitle="Record incoming and outgoing cash, and follow the running balance."
+          title={t('Cash Register')}
+          subtitle={t('Record incoming and outgoing cash, and follow the running balance.')}
           actions={addButton}
         />
       )}
 
       <StatGrid>
         <StatCard
-          label="Current balance"
+          label={t('Current balance')}
           value={money(balance?.balance)}
           icon={<Wallet size={20} />}
           tone={balance && balance.balance < 0 ? 'danger' : 'brand'}
-          hint={balance?.lastUpdated ? `Updated ${formatDate(balance.lastUpdated)}` : undefined}
+          hint={balance?.lastUpdated ? t('Updated {date}', { date: shortDate(balance.lastUpdated) }) : undefined}
           loading={loading && !balance}
         />
         <StatCard
-          label={`Credits ${periodLabel}`}
+          label={t(periodText.credits)}
           value={money(periodSummary?.credits)}
           icon={<ArrowUpRight size={20} />}
           tone="success"
-          hint={periodSummary ? `${periodSummary.count} transactions` : undefined}
+          hint={countHint}
           loading={loading && !periodSummary}
         />
         <StatCard
-          label={`Debits ${periodLabel}`}
+          label={t(periodText.debits)}
           value={money(periodSummary?.debits)}
           icon={<ArrowDownRight size={20} />}
           tone="danger"
-          hint={periodSummary ? `${periodSummary.count} transactions` : undefined}
+          hint={countHint}
           loading={loading && !periodSummary}
         />
         <StatCard
-          label={`Net ${periodLabel}`}
+          label={t(periodText.net)}
           value={money(periodSummary?.net)}
           icon={<Wallet size={20} />}
           tone={periodSummary && periodSummary.net < 0 ? 'danger' : 'success'}
@@ -144,14 +159,14 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
 
       <div className="card-tight flex flex-wrap items-end gap-4">
         <SelectField
-          label="Period"
+          label={t('Period')}
           className="w-48"
           value={period}
           onChange={(e) => setPeriod(e.target.value as Period)}
         >
-          <option value="day">Today</option>
-          <option value="week">This week</option>
-          <option value="month">This month</option>
+          <option value="day">{t('Today')}</option>
+          <option value="week">{t('This week')}</option>
+          <option value="month">{t('This month')}</option>
         </SelectField>
       </div>
 
@@ -161,23 +176,23 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
         loading={loading}
         empty={transactions.length === 0}
         emptyIcon={<Wallet size={26} strokeWidth={1.5} />}
-        emptyTitle={`No transactions ${periodLabel}`}
-        emptyDescription="Widen the period, or record the first movement for this range."
+        emptyTitle={t(periodText.empty)}
+        emptyDescription={t('Widen the period, or record the first movement for this range.')}
       >
         <table className="w-full text-sm">
           <thead>
             <tr className={TH_ROW}>
-              <th scope="col" className={TH_CELL}>Date</th>
-              <th scope="col" className={TH_CELL}>Description</th>
-              <th scope="col" className={TH_CELL}>Type</th>
-              <th scope="col" className={`${TH_CELL} text-right`}>Amount</th>
-              <th scope="col" className={`${TH_CELL} text-right`}>Balance</th>
+              <th scope="col" className={TH_CELL}>{t('Date')}</th>
+              <th scope="col" className={TH_CELL}>{t('Description')}</th>
+              <th scope="col" className={TH_CELL}>{t('Type')}</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>{t('Amount')}</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>{t('Balance')}</th>
             </tr>
           </thead>
           <tbody>
             {paged.rows.map((tx) => (
               <tr key={tx.id} className={TR_BODY}>
-                <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{formatDate(tx.createdAt)}</td>
+                <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{shortDate(tx.createdAt)}</td>
                 <td className={TD_CELL}>
                   <p className="font-medium">{tx.description}</p>
                   {tx.category && <p className="mt-0.5 text-xs text-surface-400">{tx.category}</p>}
@@ -185,11 +200,11 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
                 <td className={TD_CELL}>
                   {tx.type === 'credit' ? (
                     <Badge tone="success">
-                      <ArrowUpRight size={12} aria-hidden="true" /> Credit
+                      <ArrowUpRight size={12} aria-hidden="true" /> {t('Credit')}
                     </Badge>
                   ) : (
                     <Badge tone="danger">
-                      <ArrowDownRight size={12} aria-hidden="true" /> Debit
+                      <ArrowDownRight size={12} aria-hidden="true" /> {t('Debit')}
                     </Badge>
                   )}
                 </td>
@@ -229,6 +244,7 @@ function TransactionModal({
   onSaved: () => void;
   toast: (msg: string, kind?: 'success' | 'error') => void;
 }) {
+  const { t } = useI18n();
   const [type, setType] = useState<TransactionType>('credit');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
@@ -243,15 +259,15 @@ function TransactionModal({
     e.preventDefault();
     const a = parseFloat(amount);
     const next: typeof fieldErrors = {};
-    if (!description.trim()) next.description = 'A description is required.';
-    if (!a || a <= 0) next.amount = 'Enter an amount greater than zero.';
+    if (!description.trim()) next.description = t('A description is required.');
+    if (!a || a <= 0) next.amount = t('Enter an amount greater than zero.');
     setFieldErrors(next);
     if (Object.keys(next).length) return;
     setSaving(true);
     setErr(null);
     try {
       await apiCreateTransaction({ type, amount: a, description: description.trim(), category: category.trim() || undefined });
-      toast('Transaction recorded');
+      toast(t('Transaction recorded'));
       onSaved();
     } catch (e) {
       setErr((e as Error).message);
@@ -264,14 +280,14 @@ function TransactionModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title="Add transaction"
-      description="Records a cash movement and updates the running balance."
+      title={t('Add transaction')}
+      description={t('Records a cash movement and updates the running balance.')}
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {saving ? 'Saving…' : 'Add'}
+            {saving ? t('Saving…') : t('Add')}
           </button>
         </>
       }
@@ -281,18 +297,18 @@ function TransactionModal({
         {/* Description first, then the amount — matching the Expenses form,
             which asked for them in the opposite order for the same concept. */}
         <InputField
-          label="Description"
+          label={t('Description')}
           required
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Payment received…"
+          placeholder={t('Payment received…')}
           error={fieldErrors.description}
           autoFocus
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <InputField
-            label="Amount"
-            hint="In DT"
+            label={t('Amount')}
+            hint={t('In DT')}
             required
             type="number"
             step="0.01"
@@ -302,16 +318,16 @@ function TransactionModal({
             placeholder="0.00"
             error={fieldErrors.amount}
           />
-          <SelectField label="Type" value={type} onChange={(e) => setType(e.target.value as TransactionType)}>
-            <option value="credit">Credit (incoming)</option>
-            <option value="debit">Debit (outgoing)</option>
+          <SelectField label={t('Type')} value={type} onChange={(e) => setType(e.target.value as TransactionType)}>
+            <option value="credit">{t('Credit (incoming)')}</option>
+            <option value="debit">{t('Debit (outgoing)')}</option>
           </SelectField>
         </div>
         <InputField
-          label="Category"
+          label={t('Category')}
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          placeholder="e.g. Tuition, Sales…"
+          placeholder={t('e.g. Tuition, Sales…')}
         />
       </div>
     </Modal>

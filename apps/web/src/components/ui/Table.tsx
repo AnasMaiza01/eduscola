@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { twMerge } from 'tailwind-merge';
+import { useI18n } from '../../i18n';
 import { EmptyState, ErrorState, LoadingState } from './States';
 
 /**
@@ -37,7 +38,7 @@ export function TableShell({
   error = null,
   /** True when the fetch succeeded but returned nothing. */
   empty = false,
-  emptyTitle = 'Nothing here yet',
+  emptyTitle,
   emptyDescription,
   emptyIcon,
   emptyAction,
@@ -48,6 +49,7 @@ export function TableShell({
   loading?: boolean;
   error?: string | null;
   empty?: boolean;
+  /** Already-translated text; defaults to « Nothing here yet ». */
   emptyTitle?: ReactNode;
   emptyDescription?: ReactNode;
   emptyIcon?: ReactNode;
@@ -56,6 +58,7 @@ export function TableShell({
   className?: string;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div className={twMerge('card overflow-hidden p-0', className)}>
       {loading ? (
@@ -66,13 +69,13 @@ export function TableShell({
           action={
             onRetry && (
               <button type="button" onClick={onRetry} className="btn-secondary">
-                Try again
+                {t('Try again')}
               </button>
             )
           }
         />
       ) : empty ? (
-        <EmptyState title={emptyTitle} description={emptyDescription} icon={emptyIcon} action={emptyAction} />
+        <EmptyState title={emptyTitle ?? t('Nothing here yet')} description={emptyDescription} icon={emptyIcon} action={emptyAction} />
       ) : (
         // The scroll container the 35 clipped tables were missing. `card` above
         // keeps `overflow-hidden` for its rounded corners, so the scrolling has

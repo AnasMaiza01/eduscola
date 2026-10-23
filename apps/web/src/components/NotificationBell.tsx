@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck, CheckCircle2, FileSpreadsheet, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
 import { apiMarkAllNotificationsRead, apiMarkNotificationRead, apiPortalNotifications, apiPortalUnreadNotifications, PortalNotification, PortalRole } from '../api';
+import { useI18n } from '../i18n';
 
 /**
  * Header bell for the in-app notifications system (portal roles).
@@ -22,6 +23,7 @@ const kindIcon = (kind: string) => {
 };
 
 export function NotificationBell({ portal }: { portal: PortalRole }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PortalNotification[] | null>(null);
@@ -86,11 +88,11 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
   const relTime = (iso: string): string => {
     const diff = Date.now() - new Date(iso).getTime();
     const m = Math.round(diff / 60000);
-    if (m < 1) return 'now';
-    if (m < 60) return `${m}m`;
+    if (m < 1) return t('now');
+    if (m < 60) return t('{count}m', { count: m });
     const h = Math.round(m / 60);
-    if (h < 24) return `${h}h`;
-    return `${Math.round(h / 24)}d`;
+    if (h < 24) return t('{count}h', { count: h });
+    return t('{count}d', { count: Math.round(h / 24) });
   };
 
   return (
@@ -98,7 +100,7 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
       <button
         onClick={() => setOpen((v) => !v)}
         className="relative grid h-9 w-9 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-        title="In-app notifications"
+        title={t('In-app notifications')}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -116,10 +118,10 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
           className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           <div className="flex items-center justify-between border-b border-surface-100 px-4 py-2.5 dark:border-surface-800">
-            <p className="text-sm font-semibold">Alerts</p>
+            <p className="text-sm font-semibold">{t('Alerts')}</p>
             {unread > 0 && (
               <button onClick={markAll} className="flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300">
-                <CheckCheck size={14} /> Mark all read
+                <CheckCheck size={14} /> {t('Mark all read')}
               </button>
             )}
           </div>
@@ -130,7 +132,7 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
             ) : items.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-surface-400">
                 <CheckCircle2 size={22} className="text-emerald-400" />
-                No alerts yet
+                {t('No alerts yet')}
               </div>
             ) : (
               items.map((n) => {
@@ -158,7 +160,7 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
             onClick={() => { setOpen(false); navigate('/dashboard/notifications'); }}
             className="w-full border-t border-surface-100 py-2.5 text-center text-xs font-medium text-brand-600 hover:bg-surface-50 dark:border-surface-800 dark:text-brand-300 dark:hover:bg-surface-800/60"
           >
-            View all alerts
+            {t('View all alerts')}
           </button>
         </div>
       )}

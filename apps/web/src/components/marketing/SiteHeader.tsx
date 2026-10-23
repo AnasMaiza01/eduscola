@@ -5,6 +5,7 @@ import { Logo } from '../Logo';
 import { NeivosLogo, NEIVOS_URL } from '../NeivosLogo';
 import { Button } from '../ui/Button';
 import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
  * THE public site header. One component, used by every public page including the
@@ -35,12 +36,12 @@ import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 
 interface NavLeaf {
   to: string;
-  label: string;
+  label: TranslationKey;
   end?: boolean;
 }
 interface NavGroup {
   /** The trigger label. Must predict its contents — that is the whole point. */
-  label: string;
+  label: TranslationKey;
   items: NavLeaf[];
 }
 type NavEntry = NavLeaf | NavGroup;
@@ -52,29 +53,29 @@ const isGroup = (e: NavEntry): e is NavGroup => 'items' in e;
  */
 const NAV: NavEntry[] = [
   {
-    label: 'Solution',
+    label: msg('Solution'),
     items: [
-      { to: '/solution', label: 'Overview' },
-      { to: '/explorer', label: 'Explore the platform' },
-      { to: '/intelligence-qualite-competences', label: 'Intelligence, quality & competencies' },
-      { to: '/migration', label: 'Migration & integration' },
+      { to: '/solution', label: msg('Overview') },
+      { to: '/explorer', label: msg('Explore the platform') },
+      { to: '/intelligence-qualite-competences', label: msg('Intelligence, quality & competencies') },
+      { to: '/migration', label: msg('Migration & integration') },
     ],
   },
-  { to: '/modules', label: 'Modules' },
-  { to: '/offres', label: 'Offers' },
+  { to: '/modules', label: msg('Modules') },
+  { to: '/offres', label: msg('Offers') },
   {
-    label: 'Resources',
+    label: msg('Resources'),
     items: [
-      { to: '/ressources', label: 'Resources' },
-      { to: '/blog', label: 'Blog' },
+      { to: '/ressources', label: msg('Resources') },
+      { to: '/blog', label: msg('Blog') },
     ],
   },
   {
-    label: 'About',
+    label: msg('About'),
     items: [
-      { to: '/a-propos', label: 'About Neivos' },
-      { to: '/partenaires', label: 'Partners & references' },
-      { to: '/contact', label: 'Contact' },
+      { to: '/a-propos', label: msg('About Neivos') },
+      { to: '/partenaires', label: msg('Partners & references') },
+      { to: '/contact', label: msg('Contact') },
     ],
   },
 ];
@@ -89,6 +90,7 @@ const leafClass = ({ isActive }: { isActive: boolean }) =>
     : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white');
 
 export function SiteHeader() {
+  const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   /** Label of the open group, or null. One at a time — two open panels overlap. */
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -144,7 +146,7 @@ export function SiteHeader() {
             className="hidden items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-500 transition hover:border-brand-200 hover:text-surface-700 md:inline-flex dark:border-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
           >
             <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
-            by Neivos
+            {t('by Neivos')}
           </a>
         </div>
 
@@ -152,7 +154,7 @@ export function SiteHeader() {
             1024 px the labels and the right-hand cluster fit only by crushing
             something, and the first casualty was the logo. Narrower gets the
             drawer, which is the honest answer for a tablet. */}
-        <nav ref={navRef} className="hidden items-center gap-5 lg:flex xl:gap-7" aria-label="Main">
+        <nav ref={navRef} className="hidden items-center gap-5 lg:flex xl:gap-7" aria-label={t('Main')}>
           {NAV.map((entry) =>
             isGroup(entry) ? (
               <NavGroupMenu
@@ -164,7 +166,7 @@ export function SiteHeader() {
               />
             ) : (
               <NavLink key={entry.to} to={entry.to} end={entry.end} className={leafClass}>
-                {entry.label}
+                {t(entry.label)}
               </NavLink>
             ),
           )}
@@ -181,20 +183,20 @@ export function SiteHeader() {
             className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 lg:inline-flex dark:text-surface-300 dark:hover:text-white"
           >
             <LogIn size={16} />
-            Sign in
+            {t('Sign in')}
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
               access. It is the only filled button in the bar. */}
           <Link to="/demo" className="hidden sm:block">
             <Button size="sm" className="whitespace-nowrap">
-              Request a demonstration
+              {t('Request a demonstration')}
             </Button>
           </Link>
 
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Menu"
+            aria-label={t('Menu')}
             aria-expanded={mobileOpen}
             className="grid h-10 w-10 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 lg:hidden dark:text-surface-300 dark:hover:bg-surface-800"
           >
@@ -208,24 +210,24 @@ export function SiteHeader() {
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
-          <nav className="mx-auto max-w-6xl px-4 py-3" aria-label="Main">
+          <nav className="mx-auto max-w-6xl px-4 py-3" aria-label={t('Main')}>
             <NavLink to="/" end className={mobileLink}>
-              Home
+              {t('Home')}
             </NavLink>
             {ALL_PUBLIC_PAGES.map((n) => (
               <NavLink key={n.to} to={n.to} className={mobileLink}>
-                {n.label}
+                {t(n.label)}
               </NavLink>
             ))}
             <div className="my-2 h-px bg-surface-200 dark:bg-surface-700" />
             <NavLink to="/acceder" className={mobileLink}>
-              Sign in
+              {t('Sign in')}
             </NavLink>
             <div className="flex items-center justify-between gap-3 px-3 pt-3">
               <LocaleSwitcher />
               <Link to="/demo" className="sm:hidden">
                 <Button size="sm" className="whitespace-nowrap">
-                  Request a demonstration
+                  {t('Request a demonstration')}
                 </Button>
               </Link>
             </div>
@@ -259,6 +261,7 @@ function NavGroupMenu({
   onToggle: () => void;
   pathname: string;
 }) {
+  const { t } = useI18n();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   // The trigger reads as active when the current page is one of its children —
   // otherwise a visitor deep in a group loses all sense of where they are.
@@ -284,12 +287,12 @@ function NavGroupMenu({
             : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white')
         }
       >
-        {group.label}
+        {t(group.label)}
         <ChevronDown size={14} className={'transition ' + (open ? 'rotate-180' : '')} />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-2.5 w-72 overflow-hidden rounded-xl border border-surface-200 bg-white py-1.5 shadow-elevated dark:border-surface-800 dark:bg-surface-900">
+        <div className="absolute start-0 top-full z-50 mt-2.5 w-72 overflow-hidden rounded-xl border border-surface-200 bg-white py-1.5 shadow-elevated dark:border-surface-800 dark:bg-surface-900">
           {group.items.map((item) => (
             <NavLink
               key={item.to}
@@ -301,7 +304,7 @@ function NavGroupMenu({
                   : 'text-surface-600 hover:bg-surface-50 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-white')
               }
             >
-              {item.label}
+              {t(item.label)}
             </NavLink>
           ))}
         </div>

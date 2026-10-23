@@ -41,7 +41,7 @@ const byName = (a: RosterStudent, b: RosterStudent) =>
   (a.name ?? '').localeCompare(b.name ?? '', 'fr', { sensitivity: 'base' });
 
 export function TeacherStudentsView() {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const { academicYearId, selected } = useAcademicYear();
   const [groups, setGroups] = useState<ClassGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -211,7 +211,9 @@ export function TeacherStudentsView() {
                         </div>
                       )}
                       <span className="rounded-full bg-surface-200 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-surface-700 dark:bg-surface-700 dark:text-surface-200">
-                        {q ? `${g.shown.length} / ${g.students.length}` : g.students.length} {t(g.students.length === 1 ? 'student' : 'students')}
+                        {q
+                          ? plural(g.students.length, { one: '{shown} / {count} student', other: '{shown} / {count} students' }, { shown: g.shown.length })
+                          : plural(g.students.length, { one: '{count} student', other: '{count} students' })}
                       </span>
                     </button>
                     {open &&

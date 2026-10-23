@@ -4,6 +4,8 @@ import { useAuth } from '../auth';
 import { subdomainRedirectUrl, ssoEnabled, ssoProviders, ssoLoginUrl } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { useMarketingLocale } from '../i18n/MarketingLocaleProvider';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { intlLocaleOf } from '../i18n/runtime';
 import { Button } from '../components/ui/Button';
 import {
   ORG_TYPE_OPTIONS,
@@ -15,7 +17,7 @@ import {
   codeError,
 } from '../registration-options';
 
-const STEPS = ['Personal', 'Organization', 'Confirm'] as const;
+const STEPS: TranslationKey[] = [msg('Personal'), msg('Organization'), msg('Confirm')];
 
 /**
  * Step indicator (1 → 2 → 3). Completed steps are clickable so a user can jump
@@ -23,8 +25,9 @@ const STEPS = ['Personal', 'Organization', 'Confirm'] as const;
  * blocked because the later steps' validity depends on the earlier ones.
  */
 function StepIndicator({ current, onJump }: { current: number; onJump: (i: number) => void }) {
+  const { t } = useI18n();
   return (
-    <ol className="mb-8 flex items-center gap-2" aria-label="Progress">
+    <ol className="mb-8 flex items-center gap-2" aria-label={t('Progress')}>
       {STEPS.map((label, i) => {
         const done = i < current;
         const active = i === current;
@@ -52,7 +55,7 @@ function StepIndicator({ current, onJump }: { current: number; onJump: (i: numbe
                 active ? 'text-surface-900 dark:text-white' : 'text-surface-400',
               ].join(' ')}
             >
-              {label}
+              {t(label)}
             </span>
             {i < STEPS.length - 1 && (
               <span
@@ -80,10 +83,11 @@ function Field({
   hint?: string;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-        {label} {optional && <span className="text-surface-400">(optional)</span>}
+        {label} {optional && <span className="text-surface-400">{t('(optional)')}</span>}
       </label>
       {children}
       {hint && <p className="mt-1 text-xs text-surface-400">{hint}</p>}
@@ -96,7 +100,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-4 py-1.5">
       <dt className="shrink-0 text-surface-400">{label}</dt>
-      <dd className="truncate text-right font-medium text-surface-900 dark:text-surface-100">{value}</dd>
+      <dd className="truncate text-end font-medium text-surface-900 dark:text-surface-100">{value}</dd>
     </div>
   );
 }
@@ -116,6 +120,7 @@ export function RegisterPage() {
   const { user, register } = useAuth();
   // Country names follow the site language (see DemoPage).
   const { locale } = useMarketingLocale();
+  const { t, rich } = useI18n();
   const navigate = useNavigate();
 
   const [step, setStep] = useState(0);
@@ -149,7 +154,7 @@ export function RegisterPage() {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   // 249 entries × Intl.DisplayNames — build once, not on every keystroke.
-  const countries = useMemo(() => countryOptions(locale), [locale]);
+  const countries = useMemo(() => countryOptions(intlLocaleOf(locale)), [locale]);
   const timezones = useMemo(() => timezoneOptions(), []);
 
   if (user) return <Navigate to="/dashboard" replace />;
@@ -161,35 +166,41 @@ export function RegisterPage() {
     const signInUrl = subdomainRedirectUrl(tenantCode, '/login');
     return (
       <AuthShell
-        title="Account created!"
-        subtitle="Your organization is ready — just one more step."
+        title={t('Account created!')}
+        subtitle={t('Your organization is ready — just one more step.')}
         footer={
           signInUrl ? (
             <a href={signInUrl} className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-              Go to your sign-in page
+              {t('Go to your sign-in page')}
             </a>
           ) : (
             <span className="text-surface-500 dark:text-surface-400">
-              Once activated, sign in at your institution&apos;s web address.
+              {t("Once activated, sign in at your institution's web address.")}
             </span>
           )
         }
       >
         <div className="space-y-4 text-sm text-surface-600 dark:text-surface-300">
           <p>
-            Check your email to verify — we sent a link to{' '}
-            <strong className="text-surface-900 dark:text-white">{pendingEmail}</strong>. Click it to activate
-            your account, then sign in. The link expires in 24&nbsp;hours.
+            {rich(
+              'Check your email to verify — we sent a link to <strong>{email}</strong>. Click it to activate your account, then sign in. The link expires in 24 hours.',
+              {
+                strong: (c) => <strong className="text-surface-900 dark:text-white" translate="no">{c}</strong>,
+                email: pendingEmail,
+              },
+            )}
           </p>
           <p className="text-surface-400">
-            Didn't get it? Check your spam folder, or{' '}
-            <Link
-              to={`/verify?email=${encodeURIComponent(pendingEmail)}`}
-              className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
-            >
-              request a new link
-            </Link>
-            .
+            {rich("Didn't get it? Check your spam folder, or <link>request a new link</link>.", {
+              link: (c) => (
+                <Link
+                  to={`/verify?email=${encodeURIComponent(pendingEmail)}`}
+                  className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
+                >
+                  {c}
+                </Link>
+              ),
+            })}
           </p>
         </div>
       </AuthShell>
@@ -288,15 +299,17 @@ export function RegisterPage() {
   }
 
   const countryLabel = countries.find((c) => c.value === country)?.label;
+  const orgTypeLabel = ORG_TYPE_OPTIONS.find((o) => o.value === orgType)?.label;
+  const languageLabel = LANGUAGE_OPTIONS.find((o) => o.value === language)?.label;
 
   return (
     <AuthShell
-      title="Create your organization"
-      subtitle="Set up your school on EduScola — you'll be its administrator."
-      tagline="Get your classroom online in minutes."
+      title={t('Create your organization')}
+      subtitle={t("Set up your school on EduScola — you'll be its administrator.")}
+      tagline={t('Get your classroom online in minutes.')}
       footer={
         <span className="text-surface-500 dark:text-surface-400">
-          Already have an account? Sign in at your institution&apos;s own web address.
+          {t("Already have an account? Sign in at your institution's own web address.")}
         </span>
       }
     >
@@ -305,52 +318,52 @@ export function RegisterPage() {
       <form onSubmit={onSubmit} className="space-y-4">
         {step === 0 && (
           <>
-            <Field label="Full name">
+            <Field label={t('Full name')}>
               <input
                 className="field"
                 value={fullName}
                 onChange={(e) => onFullNameChange(e.target.value)}
                 autoComplete="name"
-                placeholder="Jane Doe"
+                placeholder={t('Jane Doe')}
                 required
               />
             </Field>
-            <Field label="Work email">
+            <Field label={t('Work email')}>
               <input
                 className="field"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
-                placeholder="you@school.edu"
+                placeholder={t('you@school.edu')}
                 required
               />
             </Field>
-            <Field label="Password">
+            <Field label={t('Password')}>
               <input
                 className="field"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
-                placeholder="At least 8 characters, with letters and numbers"
+                placeholder={t('At least 8 characters, with letters and numbers')}
                 minLength={8}
                 required
               />
             </Field>
-            <Field label="Confirm password">
+            <Field label={t('Confirm password')}>
               <input
                 className="field"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
-                placeholder="Re-enter your password"
+                placeholder={t('Re-enter your password')}
                 required
               />
-              {showMismatch && <p className="mt-1 text-xs text-red-600">Passwords don't match.</p>}
+              {showMismatch && <p className="mt-1 text-xs text-red-600">{t("Passwords don't match.")}</p>}
             </Field>
-            <Field label="Phone number" optional>
+            <Field label={t('Phone number')} optional>
               <input
                 className="field"
                 type="tel"
@@ -365,19 +378,19 @@ export function RegisterPage() {
               <div className="pt-1">
                 <div className="relative mb-4 text-center">
                   <span className="relative z-10 bg-white px-3 text-xs uppercase tracking-wide text-surface-400 dark:bg-surface-900">
-                    or sign up with
+                    {t('or sign up with')}
                   </span>
                   <span className="absolute inset-x-0 top-1/2 h-px bg-surface-200 dark:bg-surface-700" />
                 </div>
                 <div className="grid gap-2">
                   {ssoProviders.google && (
                     <a href={ssoLoginUrl('google')} className="btn-secondary w-full">
-                      Sign up with Google
+                      {t('Sign up with Google')}
                     </a>
                   )}
                   {ssoProviders.microsoft && (
                     <a href={ssoLoginUrl('microsoft')} className="btn-secondary w-full">
-                      Sign up with Microsoft
+                      {t('Sign up with Microsoft')}
                     </a>
                   )}
                 </div>
@@ -388,16 +401,16 @@ export function RegisterPage() {
 
         {step === 1 && (
           <>
-            <Field label="Organization name">
+            <Field label={t('Organization name')}>
               <input
                 className="field"
                 value={tenantName}
                 onChange={(e) => onOrgNameChange(e.target.value)}
-                placeholder="Acme Institute"
+                placeholder={t('Acme Institute')}
                 required
               />
             </Field>
-            <Field label="Organization code" hint="Your workspace address. Lowercase letters, digits and underscores.">
+            <Field label={t('Organization code')} hint={t('Your workspace address. Lowercase letters, digits and underscores.')}>
               <input
                 className="field font-mono"
                 value={tenantCode}
@@ -406,24 +419,25 @@ export function RegisterPage() {
                   setTenantCode(e.target.value.toLowerCase());
                 }}
                 placeholder="acme"
+                translate="no"
                 required
               />
-              {tenantCode && step2CodeError && <p className="mt-1 text-xs text-red-600">{step2CodeError}</p>}
+              {tenantCode && step2CodeError && <p className="mt-1 text-xs text-red-600">{t(step2CodeError)}</p>}
             </Field>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Organization type">
+              <Field label={t('Organization type')}>
                 <select className="field" value={orgType} onChange={(e) => setOrgType(e.target.value)} required>
-                  <option value="">Select organization type…</option>
+                  <option value="">{t('Select organization type…')}</option>
                   {ORG_TYPE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.label}
+                      {t(o.label)}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Country" optional>
+              <Field label={t('Country')} optional>
                 <select className="field" value={country} onChange={(e) => setCountry(e.target.value)}>
-                  <option value="">Select a country…</option>
+                  <option value="">{t('Select a country…')}</option>
                   {countries.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
@@ -433,7 +447,7 @@ export function RegisterPage() {
               </Field>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Timezone">
+              <Field label={t('Timezone')}>
                 <select className="field" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
                   {timezones.map((z) => (
                     <option key={z} value={z}>
@@ -442,17 +456,17 @@ export function RegisterPage() {
                   ))}
                 </select>
               </Field>
-              <Field label="Language">
+              <Field label={t('Language')}>
                 <select className="field" value={language} onChange={(e) => setLanguage(e.target.value)}>
                   {LANGUAGE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.label}
+                      {t(o.label)}
                     </option>
                   ))}
                 </select>
               </Field>
             </div>
-            <Field label="Contact person" optional>
+            <Field label={t('Contact person')} optional>
               <input
                 className="field"
                 value={contactPerson}
@@ -460,7 +474,7 @@ export function RegisterPage() {
                   setContactEdited(true);
                   setContactPerson(e.target.value);
                 }}
-                placeholder="Jane Doe"
+                placeholder={t('Jane Doe')}
               />
             </Field>
           </>
@@ -470,22 +484,16 @@ export function RegisterPage() {
           <>
             <div className="rounded-lg border border-surface-200 bg-surface-50 px-4 py-3 text-sm dark:border-surface-700 dark:bg-surface-800/50">
               <dl className="divide-y divide-surface-200 dark:divide-surface-700">
-                <SummaryRow label="Full name" value={fullName.trim()} />
-                <SummaryRow label="Email" value={email.trim()} />
-                {phone.trim() && <SummaryRow label="Phone" value={phone.trim()} />}
-                <SummaryRow label="Organization" value={tenantName.trim()} />
-                <SummaryRow label="Code" value={normalizedCode} />
-                <SummaryRow
-                  label="Type"
-                  value={ORG_TYPE_OPTIONS.find((o) => o.value === orgType)?.label ?? orgType}
-                />
-                {country && <SummaryRow label="Country" value={countryLabel ?? country} />}
-                <SummaryRow label="Timezone" value={timezone} />
-                <SummaryRow
-                  label="Language"
-                  value={LANGUAGE_OPTIONS.find((o) => o.value === language)?.label ?? language}
-                />
-                {contactPerson.trim() && <SummaryRow label="Contact person" value={contactPerson.trim()} />}
+                <SummaryRow label={t('Full name')} value={fullName.trim()} />
+                <SummaryRow label={t('Email')} value={email.trim()} />
+                {phone.trim() && <SummaryRow label={t('Phone')} value={phone.trim()} />}
+                <SummaryRow label={t('Organization')} value={tenantName.trim()} />
+                <SummaryRow label={t('Code')} value={normalizedCode} />
+                <SummaryRow label={t('Type')} value={orgTypeLabel ? t(orgTypeLabel) : orgType} />
+                {country && <SummaryRow label={t('Country')} value={countryLabel ?? country} />}
+                <SummaryRow label={t('Timezone')} value={timezone} />
+                <SummaryRow label={t('Language')} value={languageLabel ? t(languageLabel) : language} />
+                {contactPerson.trim() && <SummaryRow label={t('Contact person')} value={contactPerson.trim()} />}
               </dl>
             </div>
 
@@ -503,7 +511,9 @@ export function RegisterPage() {
                   onChange={(e) => setAcceptTerms(e.target.checked)}
                 />
                 <span>
-                  I accept the <span className="font-medium text-surface-900 dark:text-surface-100">Terms &amp; Conditions</span>
+                  {rich('I accept the <doc>Terms & Conditions</doc>', {
+                    doc: (c) => <span className="font-medium text-surface-900 dark:text-surface-100">{c}</span>,
+                  })}
                 </span>
               </label>
               <label className="flex cursor-pointer items-start gap-3 text-sm text-surface-600 dark:text-surface-300">
@@ -514,7 +524,9 @@ export function RegisterPage() {
                   onChange={(e) => setAcceptPrivacy(e.target.checked)}
                 />
                 <span>
-                  I accept the <span className="font-medium text-surface-900 dark:text-surface-100">Privacy Policy</span>
+                  {rich('I accept the <doc>Privacy Policy</doc>', {
+                    doc: (c) => <span className="font-medium text-surface-900 dark:text-surface-100">{c}</span>,
+                  })}
                 </span>
               </label>
             </div>
@@ -530,23 +542,23 @@ export function RegisterPage() {
         <div className="flex gap-3 pt-1">
           {step > 0 && (
             <Button type="button" variant="outline" size="lg" onClick={back} disabled={busy}>
-              Back
+              {t('Back')}
             </Button>
           )}
           {step < STEPS.length - 1 ? (
             <Button type="button" size="lg" className="flex-1" onClick={next} disabled={!stepValid}>
-              Next
+              {t('Next')}
             </Button>
           ) : (
             <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={!step3Valid || busy}>
-              {busy ? 'Provisioning your school…' : 'Create organization'}
+              {busy ? t('Provisioning your school…') : t('Create organization')}
             </Button>
           )}
         </div>
 
         {step === STEPS.length - 1 && (
           <p className="text-center text-xs text-surface-400">
-            This creates a fresh, isolated workspace — it can take a few seconds.
+            {t('This creates a fresh, isolated workspace — it can take a few seconds.')}
           </p>
         )}
       </form>

@@ -1,6 +1,7 @@
 import { Helmet } from 'react-helmet-async';
 import { LEGAL } from '../legal-entity';
 import { CONTACT_EMAIL } from './ContactSection';
+import { useI18n } from '../i18n';
 
 /**
  * JSON-LD structured data (cahier des charges §15: «des données structurées
@@ -51,6 +52,7 @@ function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unkno
  * and collapsing them in the markup would contradict the page that states it.
  */
 export function SiteStructuredData() {
+  const { t } = useI18n();
   const origin = siteOrigin();
   const organization = compact({
     '@context': 'https://schema.org',
@@ -58,8 +60,9 @@ export function SiteStructuredData() {
     name: LEGAL.companyName,
     url: origin || undefined,
     email: LEGAL.email,
-    description:
+    description: t(
       'Neivos is a technology company specialising in digital solutions for education and institutional management, and the publisher of EduScola.',
+    ),
     // Only stated once supplied — see legal-entity.ts.
     telephone: LEGAL.phone ?? undefined,
     vatID: LEGAL.vatNumber ?? undefined,
@@ -82,8 +85,9 @@ export function SiteStructuredData() {
     applicationSubCategory: 'Educational ERP',
     operatingSystem: 'Web',
     url: origin || undefined,
-    description:
-      "EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings academic, pedagogical, administrative, financial and decision-making management into one platform.",
+    description: t(
+      'EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings academic, pedagogical, administrative, financial and decision-making management into one platform.',
+    ),
     inLanguage: ['fr', 'en'],
     publisher: { '@type': 'Organization', name: LEGAL.companyName },
     // NO `offers` block: pricing is on quote, and no price is displayed on the
@@ -98,6 +102,7 @@ export function SiteStructuredData() {
  * menu, so the markup matches the navigation a visitor actually sees.
  */
 export function BreadcrumbStructuredData({ trail }: { trail: { name: string; path: string }[] }) {
+  const { t } = useI18n();
   const origin = siteOrigin();
   if (trail.length === 0) return null;
   return (
@@ -105,7 +110,7 @@ export function BreadcrumbStructuredData({ trail }: { trail: { name: string; pat
       data={{
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
-        itemListElement: [{ name: 'Home', path: '/' }, ...trail].map((item, i) => ({
+        itemListElement: [{ name: t('Home'), path: '/' }, ...trail].map((item, i) => ({
           '@type': 'ListItem',
           position: i + 1,
           name: item.name,

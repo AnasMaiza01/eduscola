@@ -1,5 +1,9 @@
+import { formatDate as formatIntlDate, formatNumber } from '../i18n/runtime';
+
 /**
- * Shared value formatters.
+ * Shared value formatters. Numbers and dates follow the INTERFACE language (the i18n runtime's
+ * `Intl` formatters): « 1 234,50 DT » / « 10 janv. 2026 » in French, `1,234.50 DT` / `10 Jan 2026`
+ * in English.
  *
  * `money` existed as TEN separate copies (ExpensesPage, RegisterPage,
  * InstallmentsPage, FinancesPage, PaymentsPage, TeacherPaymentsPage,
@@ -14,18 +18,18 @@
  * formatted with `moneyEur` rather than by swapping a suffix here.
  */
 
-/** `1234.5` → `"1 234,50 DT"`-style grouping, but with the app's `.` decimal. */
+/** `1234.5` → `"1 234,50 DT"` (grouping and decimal mark of the interface language). */
 export function money(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return '—';
-  return `${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DT`;
+  return `${formatNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DT`;
 }
 
 /** Same, for the separately-quoted euro prices (international students). */
 export function moneyEur(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return '—';
-  return `${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  return `${formatNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
 /**
@@ -36,14 +40,14 @@ export function moneyEur(value: unknown): string {
 export function moneyCompact(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return '—';
-  return `${n.toLocaleString('en-US', { maximumFractionDigits: 0 })} DT`;
+  return `${formatNumber(n, { maximumFractionDigits: 0 })} DT`;
 }
 
 /** A plain number with thousands separators (student counts, hours, …). */
 export function count(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return '—';
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 /** A mark out of 20, the scale every grade in this app uses. */
@@ -54,15 +58,15 @@ export function mark(value: unknown): string {
 }
 
 /**
- * `2026-01-10T…` → `10 Jan 2026`. Bare `toLocaleDateString()` (10 call sites)
- * produced `1/10/2026`, which is ambiguous between the app's English and
- * French audiences — day-first vs month-first silently swap meaning.
+ * `2026-01-10T…` → `10 Jan 2026` / `10 janv. 2026`. Bare `toLocaleDateString()` (10 call
+ * sites) produced `1/10/2026`, which is ambiguous between the app's English and
+ * French audiences — day-first vs month-first silently swap meaning; a named month is not.
  */
 export function formatDate(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatIntlDate(d, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 /** Date + time, for audit trails and timestamps. */
@@ -70,7 +74,7 @@ export function formatDateTime(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return '—';
-  return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${formatIntlDate(d, { day: '2-digit', month: 'short', year: 'numeric' })} ${formatIntlDate(d, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 /**

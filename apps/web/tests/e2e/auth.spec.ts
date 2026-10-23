@@ -6,7 +6,7 @@ import { ADMIN_EMAIL, PASSWORD } from '../utils/env';
  */
 test.describe('authentication', () => {
   test('login page loads with the credentials form', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/login?lang=en');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(page.getByPlaceholder('you@school.edu')).toBeVisible();
     await expect(page.locator('input[type="password"]')).toBeVisible();
@@ -14,7 +14,7 @@ test.describe('authentication', () => {
   });
 
   test('SSO buttons are shown and point at the gateway (VITE_SSO_* enabled)', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/login?lang=en');
     const google = page.getByRole('link', { name: 'Sign in with Google' });
     const microsoft = page.getByRole('link', { name: 'Sign in with Microsoft' });
     await expect(google).toBeVisible();
@@ -25,7 +25,7 @@ test.describe('authentication', () => {
   });
 
   test('successful login redirects to the dashboard', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/login?lang=en');
     // The form ships prefilled with the demo admin/admin — clear it first.
     await page.getByPlaceholder('you@school.edu').fill(ADMIN_EMAIL);
     await page.locator('input[type="password"]').fill(PASSWORD);
@@ -39,7 +39,7 @@ test.describe('authentication', () => {
   });
 
   test('incorrect password shows an error and stays on /login', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/login?lang=en');
     await page.getByPlaceholder('you@school.edu').fill(ADMIN_EMAIL);
     await page.locator('input[type="password"]').fill('definitely-the-wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();

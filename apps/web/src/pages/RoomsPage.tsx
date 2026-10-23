@@ -2,15 +2,16 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { DoorOpen, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, Search, Users } from 'lucide-react';
 import { apiListRooms, apiCreateRoom, apiUpdateRoom, apiDeleteRoom, Room, RoomInput } from '../api';
 import { useAuth } from '../auth';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
 
-const ROOM_TYPE_LABELS: Record<string, string> = {
-  amphi: 'Amphitheatre',
-  salle: 'Room',
-  tp_lab: 'TP lab',
-  td_room: 'TD room',
+const ROOM_TYPE_LABELS: Record<string, TranslationKey> = {
+  amphi: msg('Amphitheatre'),
+  salle: msg('Room'),
+  tp_lab: msg('TP lab'),
+  td_room: msg('TD room'),
 };
 
 /**
@@ -22,6 +23,7 @@ const ROOM_TYPE_LABELS: Record<string, string> = {
 export function RoomsPage() {
   // Mirrors the gateway rule: everyone may read rooms, only Admin/Manager may
   // change them. Read-only roles get the list without the write affordances.
+  const { t, plural } = useI18n();
   const { user } = useAuth();
   const canManage = user?.role === 'Admin' || user?.role === 'Manager';
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -46,8 +48,8 @@ export function RoomsPage() {
   }
 
   useEffect(() => {
-    const t = setTimeout(reload, 200);
-    return () => clearTimeout(t);
+    const timer = setTimeout(reload, 200);
+    return () => clearTimeout(timer);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(rooms.length / PAGE_SIZE));
@@ -69,12 +71,12 @@ export function RoomsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Rooms</h1>
-          <p className="mt-1 text-surface-500">Physical locations where classes take place.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Rooms')}</h1>
+          <p className="mt-1 text-surface-500">{t('Physical locations where classes take place.')}</p>
         </div>
         {canManage ? (
           <button className="btn-primary" onClick={() => setEditing({ room: null })}>
-            <Plus size={16} className="mr-1.5" /> Add Room
+            <Plus size={16} className="mr-1.5" /> {t('Add room')}
           </button>
         ) : null}
       </div>
@@ -89,8 +91,8 @@ export function RoomsPage() {
             className="field pl-9"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name"
-            aria-label="Search rooms by name"
+            placeholder={t('Search by name')}
+            aria-label={t('Search rooms by name')}
           />
         </div>
       </div>
@@ -99,20 +101,20 @@ export function RoomsPage() {
 
       <div className="card p-0 overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : rooms.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center"><DoorOpen size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No rooms yet.</p></div>
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><DoorOpen size={26} className="text-surface-400" /><p className="text-sm text-surface-500">{t('No rooms yet.')}</p></div>
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Room</th>
-                    <th className="px-4 py-3 font-medium">Type</th>
-                    <th className="px-4 py-3 font-medium">Capacity</th>
-                    <th className="px-4 py-3 font-medium">Equipment</th>
-                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                    <th className="px-4 py-3 font-medium">{t('Room')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Type')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Capacity')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Equipment')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -123,7 +125,7 @@ export function RoomsPage() {
                         {r.description && <span className="block text-xs font-normal text-surface-400">{r.description}</span>}
                       </td>
                       <td className="px-4 py-3">
-                        {r.type ? <span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{ROOM_TYPE_LABELS[r.type]}</span> : <span className="text-surface-400">—</span>}
+                        {r.type ? <span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{ROOM_TYPE_LABELS[r.type] ? t(ROOM_TYPE_LABELS[r.type]) : r.type}</span> : <span className="text-surface-400">—</span>}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300"><span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{r.capacity}</span></td>
                       <td className="px-4 py-3">
@@ -137,8 +139,8 @@ export function RoomsPage() {
                         <div className="flex items-center justify-end gap-1">
                           {canManage ? (
                             <>
-                              <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ room: r })}><Pencil size={15} /></button>
-                              <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => setEditing({ room: r })}><Pencil size={15} /></button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
                             </>
                           ) : null}
                         </div>
@@ -149,7 +151,7 @@ export function RoomsPage() {
               </table>
             </div>
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
-              <span>{rooms.length} room{rooms.length === 1 ? '' : 's'} · page {page} of {pageCount}</span>
+              <span>{plural(rooms.length, { one: '{count} room · page {page} of {pages}', other: '{count} rooms · page {page} of {pages}' }, { page, pages: pageCount })}</span>
               <div className="flex items-center gap-1">
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}><ChevronLeft size={16} /></button>
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}><ChevronRight size={16} /></button>
@@ -166,6 +168,7 @@ export function RoomsPage() {
 }
 
 function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [form, setForm] = useState({
     name: room?.name ?? '',
     capacity: room?.capacity ?? 30,
@@ -183,7 +186,7 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
     setError(null);
     try {
       const capacity = Number(form.capacity);
-      if (!(capacity > 0)) throw new Error('Capacity must be greater than 0');
+      if (!(capacity > 0)) throw new Error(t('The capacity must be greater than 0.'));
       const payload: RoomInput = {
         name: form.name.trim(),
         capacity,
@@ -205,41 +208,38 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{room ? 'Edit room' : 'Add room'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{room ? t('Edit room') : t('Add room')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
             <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Capacity</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Capacity')}</label>
             <input className="field" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type <span className="text-surface-400">(optional)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')} <span className="text-surface-400">{t('(optional)')}</span></label>
             <select className="field" value={form.type} onChange={(e) => set('type', e.target.value)}>
-              <option value="">Not specified</option>
-              <option value="amphi">Amphitheatre</option>
-              <option value="salle">Room</option>
-              <option value="tp_lab">TP lab</option>
-              <option value="td_room">TD room</option>
+              <option value="">{t('roomType::Not specified')}</option>
+              {Object.entries(ROOM_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Equipment <span className="text-surface-400">(comma-separated)</span></label>
-            <input className="field" value={form.equipment} onChange={(e) => set('equipment', e.target.value)} placeholder="Projector, Whiteboard" />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Equipment')} <span className="text-surface-400">{t('(comma-separated)')}</span></label>
+            <input className="field" value={form.equipment} onChange={(e) => set('equipment', e.target.value)} placeholder={t('Projector, Whiteboard')} />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Description')} <span className="text-surface-400">{t('(optional)')}</span></label>
             <input className="field" value={form.description} onChange={(e) => set('description', e.target.value)} />
           </div>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : room ? 'Save changes' : 'Add room'}</button>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? t('Saving…') : room ? t('Save changes') : t('Add room')}</button>
         </div>
       </form>
     </Overlay>
@@ -247,16 +247,17 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
 }
 
 function ConfirmDelete({ name, onCancel, onConfirm }: { name: string; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const { t, rich } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete room?</h2>
-        <p className="text-sm text-surface-600 dark:text-surface-300">This permanently removes <span className="font-medium">{name}</span>. This cannot be undone.</p>
+        <h2 className="text-lg font-semibold">{t('Delete room?')}</h2>
+        <p className="text-sm text-surface-600 dark:text-surface-300">{rich('This permanently removes <b>{name}</b>. This cannot be undone.', { b: (c) => <span className="font-medium">{c}</span>, name })}</p>
         <div className="flex justify-end gap-2 pt-2">
-          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>{t('Cancel')}</button>
           <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60" onClick={async () => { setBusy(true); await onConfirm(); }} disabled={busy}>
-            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />} Delete
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />} {t('Delete')}
           </button>
         </div>
       </div>

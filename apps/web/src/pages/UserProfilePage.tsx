@@ -12,6 +12,8 @@ import {
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
 import { ResetPasswordModal } from './UsersPage';
+import { BUILTIN_ROLE_LABEL } from './RolesPage';
+import { useI18n } from '../i18n';
 import { HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, SectionTitle } from '../components/ProfileLayout';
 
 /**
@@ -29,6 +31,9 @@ export function UserProfilePage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { user: me } = useAuth();
+  const { t, rich, formatDate } = useI18n();
+  /** Built-in role names translated; a school's own role shown as stored. */
+  const roleLabel = (role: string | null | undefined) => (role ? (BUILTIN_ROLE_LABEL[role] ? t(BUILTIN_ROLE_LABEL[role]) : role) : '');
 
   const [user, setUser] = useState<UserAccount | null>(null);
   const [teamsConfigured, setTeamsConfigured] = useState(false);
@@ -62,7 +67,7 @@ export function UserProfilePage() {
       const updated = await apiRetryTeamsProvisioning(user.id);
       if (updated) setUser(updated);
       toast(
-        updated?.teamsStatus === 'active' ? 'Teams account provisioned' : `Provisioning failed: ${updated?.teamsError ?? 'unknown error'}`,
+        updated?.teamsStatus === 'active' ? t('Teams account provisioned') : t('Provisioning failed: {error}.', { error: updated?.teamsError ?? t('unknown error') }),
         updated?.teamsStatus === 'active' ? 'success' : 'error',
       );
     } catch (e) {
@@ -87,12 +92,12 @@ export function UserProfilePage() {
 
   async function onSuspend() {
     if (!user) return;
-    const reason = window.prompt(`Suspend ${user.email}? They will be signed out immediately.\n\nOptional reason:`);
+    const reason = window.prompt(`${t('Suspend {email}? They will be signed out immediately.', { email: user.email })}\n\n${t('Optional reason:')}`);
     if (reason === null) return;
     setSuspending(true);
     try {
       await apiSuspendUser(user.id, reason.trim() || undefined);
-      toast(`${user.email} has been suspended.`, 'success');
+      toast(t('{email} has been suspended.', { email: user.email }), 'success');
       await reload();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -106,7 +111,7 @@ export function UserProfilePage() {
     setSuspending(true);
     try {
       await apiUnsuspendUser(user.id);
-      toast(`${user.email} can sign in again.`, 'success');
+      toast(t('{email} can sign in again.', { email: user.email }), 'success');
       await reload();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -118,13 +123,13 @@ export function UserProfilePage() {
   async function onRemoveFromSchool() {
     if (!user) return;
     const ok = window.confirm(
-      `Remove ${user.email} from this school?\n\nTheir account is not deleted — they keep their password and any other school they belong to. They simply lose access here.`,
+      `${t('Remove {email} from this school?', { email: user.email })}\n\n${t('Their account is not deleted — they keep their password and any other school they belong to.')} ${t('They simply lose access here.')}`,
     );
     if (!ok) return;
     setRemoving(true);
     try {
       await apiRemoveUserFromSchool(user.id);
-      toast(`${user.email} no longer has access to this school.`, 'success');
+      toast(t('{email} no longer has access to this school.', { email: user.email }), 'success');
       navigate('/dashboard/administration?tab=users');
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -143,7 +148,7 @@ export function UserProfilePage() {
   if (!user) {
     return (
       <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading…
+        <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
       </div>
     );
   }
@@ -152,23 +157,23 @@ export function UserProfilePage() {
 
   const teamsBadge = !teamsConfigured ? (
     <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
-      <CloudOff size={12} /> Not configured
+      <CloudOff size={12} /> {t('Not configured')}
     </span>
   ) : user.teamsStatus === 'active' ? (
     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-      <CheckCircle2 size={12} /> Active
+      <CheckCircle2 size={12} /> {t('Active')}
     </span>
   ) : user.teamsStatus === 'failed' ? (
     <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300">
-      <XCircle size={12} /> Failed
+      <XCircle size={12} /> {t('Failed')}
     </span>
   ) : (
     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-      <Clock3 size={12} /> Pending
+      <Clock3 size={12} /> {t('Pending')}
     </span>
   );
 
-  const memberSince = new Date(user.createdAt).toLocaleDateString();
+  const memberSince = formatDate(user.createdAt);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -182,14 +187,14 @@ export function UserProfilePage() {
         badges={
           <>
             {user.role && (
-              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{user.role}</span>
+              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{roleLabel(user.role)}</span>
             )}
             {user.isGuest && (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-                title="This account belongs to another school and was added here"
+                title={t('This account belongs to another school and was added here')}
               >
-                <Link2 size={12} /> Added account
+                <Link2 size={12} /> {t('Added account')}
               </span>
             )}
             {user.isSuspended && (
@@ -197,7 +202,7 @@ export function UserProfilePage() {
                 className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300"
                 title={user.suspendedReason ?? undefined}
               >
-                <ShieldOff size={12} /> Suspended
+                <ShieldOff size={12} /> {t('Suspended')}
               </span>
             )}
           </>
@@ -207,85 +212,86 @@ export function UserProfilePage() {
             <a href={`mailto:${user.email}`} className="inline-flex items-center gap-1.5 hover:text-brand-600">
               <Mail size={14} /> {user.email}
             </a>
-            <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> Member since {memberSince}</span>
+            <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> {t('Member since {date}', { date: memberSince })}</span>
           </>
         }
         actions={
           <>
             {me?.role === 'Admin' && !isSelf && !user.isSuspended && user.role !== 'Admin' && user.role !== 'Manager' && !impersonatorSession() && (
-              <button className="btn-secondary" onClick={() => void onImpersonate()} disabled={impersonating} title="Open the app as this person, without a password">
-                {impersonating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <LogIn size={16} className="mr-1.5" />} Log in as
+              <button className="btn-secondary" onClick={() => void onImpersonate()} disabled={impersonating} title={t('Open the app as this person, without a password')}>
+                {impersonating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <LogIn size={16} className="mr-1.5" />} {t('Log in as')}
               </button>
             )}
             {!user.isGuest && !isSelf && (
               <button className="btn-secondary" onClick={() => setResetting(true)}>
-                <KeyRound size={16} className="mr-1.5" /> Reset password
+                <KeyRound size={16} className="mr-1.5" /> {t('Reset password')}
               </button>
             )}
             {!user.isGuest && !isSelf && (
               user.isSuspended ? (
                 <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-surface-700 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={onUnsuspend} disabled={suspending}>
-                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} Unsuspend
+                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} {t('Unsuspend')}
                 </button>
               ) : (
                 <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onSuspend} disabled={suspending}>
-                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldOff size={16} className="mr-1.5" />} Suspend
+                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldOff size={16} className="mr-1.5" />} {t('Suspend')}
                 </button>
               )
             )}
             {user.isGuest && (
               <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onRemoveFromSchool} disabled={removing}>
-                {removing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserMinus size={16} className="mr-1.5" />} Remove from school
+                {removing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserMinus size={16} className="mr-1.5" />} {t('Remove from school')}
               </button>
             )}
           </>
         }
         facts={
           <>
-            <HeaderFact icon={BadgeCheck} label="Role" value={user.role ?? ''} />
-            <HeaderFact icon={user.emailVerified ? MailCheck : MailX} label="Email" value={user.emailVerified ? 'Verified' : 'Unverified'} />
-            <HeaderFact icon={ShieldCheck} label="Two-factor" value={user.mfaEnabled ? 'Enabled' : 'Off'} />
-            <HeaderFact icon={CalendarDays} label="Member since" value={memberSince} />
+            <HeaderFact icon={BadgeCheck} label={t('Role')} value={roleLabel(user.role)} raw={!(user.role && BUILTIN_ROLE_LABEL[user.role])} />
+            <HeaderFact icon={user.emailVerified ? MailCheck : MailX} label={t('Email')} value={user.emailVerified ? t('Verified') : t('Unverified')} />
+            <HeaderFact icon={ShieldCheck} label={t('Two-factor')} value={user.mfaEnabled ? t('mfa::Enabled') : t('mfa::Off')} />
+            <HeaderFact icon={CalendarDays} label={t('Member since')} value={memberSince} />
           </>
         }
       />
 
       {isSelf && (
         <p className="text-xs text-surface-400">
-          This is your own account — manage your password and two-factor settings from{' '}
-          <Link to="/dashboard/profile" className="font-medium text-brand-600 hover:underline dark:text-brand-300">My Profile</Link> instead.
+          {rich('This is your own account — manage your password and two-factor settings from <link>My Profile</link> instead.', {
+            link: (c) => <Link to="/dashboard/profile" className="font-medium text-brand-600 hover:underline dark:text-brand-300">{c}</Link>,
+          })}
         </p>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <InfoSection
-          title="Account"
+          title={t('Account')}
           icon={UserRound}
           rows={[
-            { label: 'Full name', value: user.fullName ?? '' },
-            { label: 'Email', value: user.email },
-            { label: 'Role in this school', value: user.role ?? '' },
-            { label: 'Suspension reason', value: user.isSuspended ? user.suspendedReason ?? '' : '' },
+            { label: t('Full name'), value: user.fullName ?? '' },
+            { label: t('Email'), value: user.email },
+            { label: t('Role in this school'), value: roleLabel(user.role) },
+            { label: t('Suspension reason'), value: user.isSuspended ? user.suspendedReason ?? '' : '' },
           ]}
         />
 
         <section className="card space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <SectionTitle title="Microsoft Teams" icon={ExternalLink} />
+            <SectionTitle title={<span translate="no">Microsoft Teams</span>} icon={ExternalLink} />
             {teamsBadge}
           </div>
           {!teamsConfigured ? (
             <p className="text-sm text-surface-500">
-              Teams provisioning is not configured for this platform yet.
+              {t('Teams provisioning is not configured for this platform yet.')}
             </p>
           ) : user.teamsStatus === 'active' ? (
             <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
-              <ExternalLink size={15} className="mr-1.5" /> Open Teams
+              <ExternalLink size={15} className="mr-1.5" /> {t('Open Teams')}
             </a>
           ) : (
             <button className="btn-secondary" onClick={onRetry} disabled={retrying}>
               {retrying ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
-              {user.teamsStatus === 'failed' ? 'Retry Teams Provisioning' : 'Provision now'}
+              {user.teamsStatus === 'failed' ? t('Retry Teams Provisioning') : t('Provision now')}
             </button>
           )}
         </section>
@@ -297,9 +303,10 @@ export function UserProfilePage() {
 }
 
 function BackLink() {
+  const { t } = useI18n();
   return (
     <Link to="/dashboard/administration?tab=users" className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-700 dark:hover:text-surface-300">
-      <ArrowLeft size={15} /> Back to Users
+      <ArrowLeft size={15} /> {t('Back to Users')}
     </Link>
   );
 }

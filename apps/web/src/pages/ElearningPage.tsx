@@ -7,6 +7,7 @@ import {
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
+import { useI18n } from '../i18n';
 import { CourseFilesTab } from '../components/CourseFilesTab';
 import { classStudyYear, programmeCoursesFor } from './ClassesPage';
 
@@ -38,6 +39,7 @@ import { classStudyYear, programmeCoursesFor } from './ClassesPage';
 type Channel = { key: string; course: Course; teacherName: string | null };
 
 export function ElearningPage() {
+  const { t, plural } = useI18n();
   const { academicYearId } = useAcademicYear();
   const { user } = useAuth();
   const staff = user?.role === 'Admin' || user?.role === 'Manager';
@@ -163,10 +165,10 @@ export function ElearningPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <MonitorPlay size={22} className="text-brand-600 dark:text-brand-400" /> E-Learning
+          <MonitorPlay size={22} className="text-brand-600 dark:text-brand-400" /> {t('E-Learning')}
         </h1>
         <p className="mt-1 text-surface-500">
-          Chaque classe a un canal par matière : les supports et messages de l'enseignant y sont publiés pour les étudiants de la classe.
+          {t('Each class has one channel per subject: the teacher’s materials and messages are posted there for the students of the class.')}
         </p>
       </div>
 
@@ -176,12 +178,12 @@ export function ElearningPage() {
 
       {loading ? (
         <div className="card flex items-center justify-center gap-2 py-16 text-surface-500">
-          <Loader2 size={18} className="animate-spin" /> Chargement…
+          <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
         </div>
       ) : classes.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-16 text-center">
           <BookMarked size={24} className="text-surface-300 dark:text-surface-600" />
-          <p className="text-sm text-surface-500">Aucune classe accessible pour cette année académique.</p>
+          <p className="text-sm text-surface-500">{t('No class available for this academic year.')}</p>
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
@@ -191,13 +193,13 @@ export function ElearningPage() {
               <input
                 className="field pl-9"
                 type="search"
-                placeholder="Rechercher une classe ou une matière…"
+                placeholder={t('Search a class or a subject…')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
             <p className="px-1 text-xs text-surface-400">
-              {filteredClasses.length} classe{filteredClasses.length > 1 ? 's' : ''} sur {classes.length}
+              {plural(filteredClasses.length, { one: '{count} class of {total}', other: '{count} classes of {total}' }, { total: classes.length })}
             </p>
             <ul className="max-h-[32rem] space-y-0.5 overflow-y-auto">
               {filteredClasses.map((k) => {
@@ -244,7 +246,7 @@ export function ElearningPage() {
                                 <span className="min-w-0 flex-1">
                                   <span className="block truncate">{ch.course.name}</span>
                                   <span className={'block truncate text-xs font-normal ' + (ch.teacherName ? 'text-surface-400' : 'text-amber-600 dark:text-amber-400')}>
-                                    {ch.teacherName ?? 'Sans enseignant'}
+                                    {ch.teacherName ?? t('channel::No teacher')}
                                   </span>
                                 </span>
                               </button>
@@ -253,7 +255,7 @@ export function ElearningPage() {
                         })}
                         {channels.length === 0 && (
                           <li className="px-2 py-2 text-xs text-surface-400">
-                            {loadingChannels ? 'Chargement…' : staff ? 'Aucune matière : affectez des enseignants dans Pédagogiques → Affectation.' : 'Aucun canal accessible dans cette classe.'}
+                            {loadingChannels ? t('Loading…') : staff ? t('No subject: assign teachers in Pédagogiques → Group assignments.') : t('No channel available in this class.')}
                           </li>
                         )}
                       </ul>
@@ -262,7 +264,7 @@ export function ElearningPage() {
                 );
               })}
               {filteredClasses.length === 0 && (
-                <li className="px-3 py-6 text-center text-sm text-surface-400">Aucune classe ne correspond.</li>
+                <li className="px-3 py-6 text-center text-sm text-surface-400">{t('No class matches.')}</li>
               )}
             </ul>
           </div>
@@ -278,14 +280,14 @@ export function ElearningPage() {
                     </h2>
                     <p className="truncate text-xs text-surface-400">
                       {selectedChannel.course.code}
-                      {selectedChannel.teacherName ? ` · ${selectedChannel.teacherName}` : ' · Sans enseignant affecté'}
+                      {' · '}{selectedChannel.teacherName ?? t('channel::No teacher assigned')}
                     </p>
                   </div>
                   <Link
                     to={`/dashboard/courses/${selectedChannel.course.id}`}
                     className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
                   >
-                    <ExternalLink size={14} /> Ouvrir la matière
+                    <ExternalLink size={14} /> {t('Open the subject')}
                   </Link>
                 </div>
                 {/* Keyed on the channel so switching remounts the feed and
@@ -295,7 +297,7 @@ export function ElearningPage() {
             ) : (
               <div className="card flex flex-col items-center gap-2 py-16 text-center">
                 <Hash size={24} className="text-surface-300 dark:text-surface-600" />
-                <p className="text-sm text-surface-500">Choisissez une classe, puis un canal de matière.</p>
+                <p className="text-sm text-surface-500">{t('Choose a class, then a subject channel.')}</p>
               </div>
             )}
           </div>

@@ -38,9 +38,10 @@ import { useAcademicYear } from '../academic-year';
 import { StudentPicker } from '../components/StudentPicker';
 import { AmountInput, parseAmount } from '../components/ui/AmountInput';
 import { downloadCsv } from '../utils/exportCsv';
-import { money } from '../utils/format';
+import { useI18n, msg, type TranslationKey } from '../i18n';
 import { Badge } from '../components/ui/Badge';
 import { Modal, Overlay } from '../components/ui/Modal';
+import { money } from '../utils/format';
 
 const PAGE_SIZE = 8;
 
@@ -54,19 +55,20 @@ function humanizeToken(token: string): string {
 const FORM_FEE_TYPES: PaymentFeeType[] = ['registration', 'tuition'];
 
 /** What a charge is FOR — printed on the receipt as "Objet : Frais de …". */
-const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
-  tuition: 'Tuition',
-  registration: 'Registration',
-  examination: 'Examination',
-  transport: 'Transport',
-  lab: 'Lab',
-  library: 'Library',
-  other: 'Other',
+const FEE_TYPE_LABEL: Record<PaymentFeeType, TranslationKey> = {
+  tuition: msg('Tuition'),
+  registration: msg('Registration'),
+  examination: msg('Examination'),
+  transport: msg('Transport'),
+  lab: msg('Lab'),
+  library: msg('Library'),
+  other: msg('Other'),
 };
 
 /**
  * The wording a charge's AUTOMATIC description opens with (feedback #486). French,
- * because the description lands on receipts and the school's documents.
+ * because the description lands on receipts and the school's documents — it is
+ * stored data sent to the API, not interface text, so it is not translated.
  */
 const FEE_TYPE_DESCRIPTION: Record<PaymentFeeType, string> = {
   tuition: 'Frais de scolarité',
@@ -78,19 +80,27 @@ const FEE_TYPE_DESCRIPTION: Record<PaymentFeeType, string> = {
   other: 'Autres frais',
 };
 
-/** Amounts are tracked in Tunisian dinar (matches the app's pricing copy). */
 
 const today = () => new Date().toISOString().slice(0, 10);
 const isOverdue = (p: Payment) => p.status !== 'paid' && p.status !== 'cancelled' && p.dueDate < today();
 
-const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  cash: 'Cash',
-  cheque: 'Cheque',
-  bank_transfer: 'Bank transfer',
-  versement: 'Versement',
-  western_union: 'Western Union',
-  mobile_money: 'Mobile Money',
-  card: 'Card',
+const PAYMENT_METHOD_LABEL: Record<string, TranslationKey> = {
+  cash: msg('method::Cash'),
+  cheque: msg('Cheque'),
+  bank_transfer: msg('Bank transfer'),
+  versement: msg('Bank deposit'),
+  western_union: msg('Western Union'),
+  mobile_money: msg('Mobile money'),
+  card: msg('Card'),
+};
+
+/** The stored payment statuses; an unknown one shows title-cased, as before. */
+const PAYMENT_STATUS_LABEL: Record<string, TranslationKey> = {
+  unpaid: msg('Unpaid'),
+  paid: msg('Paid'),
+  partial: msg('Partial'),
+  overdue: msg('Overdue'),
+  cancelled: msg('payment::Cancelled'),
 };
 
 /**
@@ -118,6 +128,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   // choice among their children); showing it to a Student is just confusing
   // clutter, even though the API already scopes the list to their own rows.
   const { user } = useAuth();
+  const { t, plural, formatNumber } = useI18n();
   const showStudentFilter = user?.role !== 'Student';
   // Payments are scoped to the header's selected year.
   const { academicYearId } = useAcademicYear();
@@ -205,7 +216,10 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
   /** Cancel = the fee was waived; excluded from due/overdue totals server-side. */
   async function cancelPayment(p: Payment) {
-    if (!window.confirm(`Cancel this ${money(p.amount)} fee${p.studentName ? ` for ${p.studentName}` : ''}? Use this when a fee was waived.`)) return;
+    const question = p.studentName
+      ? t('Cancel this {amount} fee for {name}? Use this when a fee was waived.', { amount: money(p.amount), name: p.studentName })
+      : t('Cancel this {amount} fee? Use this when a fee was waived.', { amount: money(p.amount) });
+    if (!window.confirm(question)) return;
     try {
       await apiUpdatePayment(p.id, { status: 'cancelled' });
       await reload();
@@ -220,20 +234,20 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
         {!embedded && (
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-          <p className="mt-1 text-surface-500">Track tuition &amp; fees. Record offline payments and follow up on overdue balances.</p>
+          <p className="mt-1 text-surface-500">{t('Track tuition & fees. Record offline payments and follow up on overdue balances.')}</p>
         </div>
         )}
         <div className="ml-auto flex items-center gap-2">
           <button
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportCsv} disabled={payments.length === 0}
-            title="Download the current list as a CSV (opens in Excel)"
+            title={t('Download the current list as a CSV (opens in Excel)')}
           >
-            <Download size={16} className="mr-1.5" /> Export
+            <Download size={16} className="mr-1.5" /> {t('Export')}
           </button>
           {mayWrite && (
             <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
-              <Plus size={16} className="mr-1.5" /> Record Payment
+              <Plus size={16} className="mr-1.5" /> {t('Record Payment')}
             </button>
           )}
         </div>
@@ -241,9 +255,9 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
       {/* Summary bar (scoped to the student filter when one is selected) */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <SummaryCard label={filterStudent ? 'Total due (student)' : 'Total due'} value={money(summary?.totalDue ?? 0)} tone="amber" />
-        <SummaryCard label={filterStudent ? 'Total paid (student)' : 'Total paid'} value={money(summary?.totalPaid ?? 0)} tone="green" />
-        <SummaryCard label="Overdue" value={String(summary?.overdueCount ?? 0)} tone="red" />
+        <SummaryCard label={filterStudent ? t('Total due (student)') : t('Total due')} value={money(summary?.totalDue ?? 0)} tone="amber" />
+        <SummaryCard label={filterStudent ? t('Total paid (student)') : t('Total paid')} value={money(summary?.totalPaid ?? 0)} tone="green" />
+        <SummaryCard label={t('Overdue')} value={String(summary?.overdueCount ?? 0)} tone="red" />
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">
@@ -253,18 +267,18 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                 iteam_university (~2 050 students) — same reasoning as the
                 Record-payment modal's StudentPicker below, just for the
                 filter instead of a form field. Empty value = "All students". */}
-            <StudentPicker students={students} value={filterStudent} onChange={setFilterStudent} placeholder="All students" />
+            <StudentPicker students={students} value={filterStudent} onChange={setFilterStudent} placeholder={t('All students')} />
           </div>
         )}
         <div className="min-w-[160px]">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
           <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as '' | PaymentStatus)}>
-            <option value="">All statuses</option>
-            <option value="unpaid">Unpaid</option>
-            <option value="overdue">Overdue</option>
-            <option value="partial">Partial</option>
-            <option value="paid">Paid</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="">{t('All statuses')}</option>
+            <option value="unpaid">{t('Unpaid')}</option>
+            <option value="overdue">{t('Overdue')}</option>
+            <option value="partial">{t('Partial')}</option>
+            <option value="paid">{t('Paid')}</option>
+            <option value="cancelled">{t('payment::Cancelled')}</option>
           </select>
         </div>
         {(filterStatus || filterStudent) && (
@@ -275,7 +289,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
               setFilterStudent('');
             }}
           >
-            Clear
+            {t('Clear')}
           </button>
         )}
       </div>
@@ -287,12 +301,12 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : payments.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Wallet size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No payments recorded.</p>
+            <p className="text-sm text-surface-500">{t('No payments recorded.')}</p>
           </div>
         ) : (
           <>
@@ -300,13 +314,13 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Student</th>
-                    <th className="px-4 py-3 font-medium">Amount</th>
-                    <th className="px-4 py-3 font-medium">Method</th>
-                    <th className="px-4 py-3 font-medium">Due date</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Paid on</th>
-                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                    <th className="px-4 py-3 font-medium">{t('Student')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Amount')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Method')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Due date')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Status')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Paid on')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -317,12 +331,12 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                         {p.description && <span className="block text-xs font-normal text-surface-400">{p.description}</span>}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {p.direction === 'out' ? <>−{money(p.amount)} <Badge tone="warning">Décaissement</Badge></> : money(p.amount)}
+                        {p.direction === 'out' ? <>−{money(p.amount)} <Badge tone="warning">{t('Disbursement')}</Badge></> : money(p.amount)}
                         {p.currency && p.currency !== 'TND' && p.originalAmount != null && (
-                          <span className="block text-xs text-surface-400">{p.originalAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {p.currency}{p.exchangeRate ? ` × ${p.exchangeRate}` : ''}</span>
+                          <span className="block text-xs text-surface-400">{formatNumber(p.originalAmount, { minimumFractionDigits: 2 })} {p.currency}{p.exchangeRate ? ` × ${p.exchangeRate}` : ''}</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ?? p.paymentMethod}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ? t(PAYMENT_METHOD_LABEL[p.paymentMethod]) : p.paymentMethod}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.dueDate}</td>
                       <td className="px-4 py-3">
                         <StatusBadge payment={p} />
@@ -332,7 +346,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                         <div className="flex items-center justify-end gap-1">
                           <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Invoice (PDF)"
+                            title={t('Invoice (PDF)')}
                             onClick={() =>
                               apiOpenDocumentPdf('invoice', { paymentId: p.id }).catch((e) => setError((e as Error).message))
                             }
@@ -342,7 +356,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                           {(p.status === 'paid' || p.status === 'partial') && (
                             <button
                               className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title="Receipt (PDF)"
+                              title={t('Receipt (PDF)')}
                               onClick={() =>
                                 apiOpenDocumentPdf('payment-receipt', { paymentId: p.id }).catch((e) => setError((e as Error).message))
                               }
@@ -355,16 +369,16 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                               {p.status !== 'paid' && p.status !== 'cancelled' && (
                                 <button
                                   className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                                  title="Record money received against this fee"
+                                  title={t('Record money received against this fee')}
                                   onClick={() => setCollecting(p)}
                                 >
-                                  Encaisser
+                                  {t('Collect')}
                                 </button>
                               )}
                               {p.status !== 'paid' && p.status !== 'cancelled' && (
                                 <button
                                   className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
-                                  title="Mark paid"
+                                  title={t('Mark paid')}
                                   onClick={() => setMarking(p)}
                                 >
                                   <CheckCircle2 size={16} />
@@ -372,7 +386,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                               )}
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title="Edit"
+                                title={t('Edit')}
                                 onClick={() => setEditing({ payment: p })}
                               >
                                 <Pencil size={15} />
@@ -380,7 +394,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                               {p.status !== 'cancelled' && (
                                 <button
                                   className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10"
-                                  title="Cancel (waive this fee)"
+                                  title={t('Cancel (waive this fee)')}
                                   onClick={() => cancelPayment(p)}
                                 >
                                   <Ban size={15} />
@@ -388,7 +402,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                               )}
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                                title="Delete"
+                                title={t('Delete')}
                                 onClick={() => setDeleting(p)}
                               >
                                 <Trash2 size={15} />
@@ -405,7 +419,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {payments.length} payment{payments.length === 1 ? '' : 's'} · page {page} of {pageCount}
+                {plural(payments.length, { one: '{count} payment · page {page} of {pages}', other: '{count} payments · page {page} of {pages}' }, { page, pages: pageCount })}
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -474,8 +488,11 @@ function SummaryCard({ label, value, tone }: { label: string; value: string; ton
 }
 
 function StatusBadge({ payment }: { payment: Payment }) {
+  const { t } = useI18n();
   const overdue = isOverdue(payment);
-  const label = overdue ? 'Overdue' : payment.status.charAt(0).toUpperCase() + payment.status.slice(1);
+  const label = overdue
+    ? t('Overdue')
+    : PAYMENT_STATUS_LABEL[payment.status] ? t(PAYMENT_STATUS_LABEL[payment.status]) : payment.status.charAt(0).toUpperCase() + payment.status.slice(1);
   const tone = overdue
     ? 'danger'
     : payment.status === 'paid'
@@ -489,13 +506,13 @@ function StatusBadge({ payment }: { payment: Payment }) {
 }
 
 /** Payment methods offered when recording a payment (feedback #501), in the admin's order. */
-const FORM_METHODS: Array<[PaymentMethod, string]> = [
-  ['cash', 'Espèce'],
-  ['cheque', 'Chèque'],
-  ['versement', 'Versement'],
-  ['bank_transfer', 'Virement'],
-  ['western_union', 'Western Union'],
-  ['card', 'TPE'],
+const FORM_METHODS: Array<[PaymentMethod, TranslationKey]> = [
+  ['cash', msg('method::Cash')],
+  ['cheque', msg('Cheque')],
+  ['versement', msg('Bank deposit')],
+  ['bank_transfer', msg('Transfer')],
+  ['western_union', msg('Western Union')],
+  ['card', msg('Card terminal')],
 ];
 
 function PaymentModal({
@@ -537,6 +554,7 @@ function PaymentModal({
    * types their own text (then it is left alone). Edit never rewrites a stored one.
    */
   const { selected: selectedYear } = useAcademicYear();
+  const { t, rich, formatNumber } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [descriptionTouched, setDescriptionTouched] = useState(!!payment);
@@ -631,9 +649,9 @@ function PaymentModal({
     setError(null);
     try {
       const amount = payment ? Number(form.amount) : amountDt;
-      if (!(amount > 0)) throw new Error('Amount must be greater than 0');
-      if (!payment && foreign && !(rateNum > 0)) throw new Error('Saisissez le taux de change (DT pour 1 ' + currency + ')');
-      if (!form.studentId) throw new Error('Please select a student');
+      if (!(amount > 0)) throw new Error(t('Amount must be greater than 0'));
+      if (!payment && foreign && !(rateNum > 0)) throw new Error(t('Enter the exchange rate (DT for 1 {currency})', { currency }));
+      if (!form.studentId) throw new Error(t('Please select a student'));
       if (payment) {
         await apiUpdatePayment(payment.id, {
           studentId: form.studentId,
@@ -680,16 +698,16 @@ function PaymentModal({
     // hand-rolling scroll/sticky CSS on a single modal.
     <Modal
       onClose={onClose}
-      title={payment ? 'Edit payment' : 'Record payment'}
+      title={payment ? t('Edit payment') : t('Record payment')}
       onSubmit={onSubmit}
       footer={
         <>
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : payment ? 'Save changes' : 'Record payment'}
+            {saving ? t('Saving…') : payment ? t('Save changes') : t('Record payment')}
           </button>
         </>
       }
@@ -703,81 +721,88 @@ function PaymentModal({
         </div>
         {!payment && (
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Filière</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
             <select className="field" value={programId} onChange={(e) => { setProgramId(e.target.value); setProgramTouched(true); }}>
-              <option value="">— Aucune —</option>
+              <option value="">{t('program::— None —')}</option>
               {yearPrograms.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
             </select>
             <p className="mt-1 text-xs text-surface-400">
-              Filières de l'année universitaire sélectionnée{selectedYear?.name ? ` (${selectedYear.name})` : ''}. Elle détermine le montant de la liste des frais et la description.
+              {selectedYear?.name
+                ? t('Programs of the selected academic year ({year}). It sets the fee-list amount and the description.', { year: selectedYear.name })
+                : t('Programs of the selected academic year. It sets the fee-list amount and the description.')}
             </p>
           </div>
         )}
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fee type</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Fee type')}</label>
           <select className="field" value={form.feeType ?? 'tuition'} onChange={(e) => set('feeType', e.target.value as PaymentFeeType)} required>
             {/* Inscription or Scolarité only (feedback #500). A legacy row of another type keeps its
                 type in the list, so opening it for edit does not silently re-type it. */}
             {[...FORM_FEE_TYPES, ...(payment && !FORM_FEE_TYPES.includes(payment.feeType) ? [payment.feeType] : [])].map((ft) => (
               <option key={ft} value={ft}>
-                {FEE_TYPE_LABEL[ft]}
+                {FEE_TYPE_LABEL[ft] ? t(FEE_TYPE_LABEL[ft]) : ft}
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Amount')}</label>
           {payment || !foreign ? (
             <AmountInput value={Number(form.amount) || 0} onChange={(n) => { setAmountTouched(true); set('amount', n); }} required />
           ) : (
             <AmountInput value={original} currency={currency} onChange={(n) => { setAmountTouched(true); setOriginal(n); }} required />
           )}
           {!payment && template && quoted != null && (
-            <p className="mt-1 text-xs text-surface-400">Liste des frais : {template.name} — {quoted.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {foreign ? currency : 'DT'}</p>
+            <p className="mt-1 text-xs text-surface-400">
+              {t('Fee list: {name} — {amount}', {
+                name: template.name,
+                amount: foreign ? `${formatNumber(quoted, { minimumFractionDigits: 2 })} ${currency}` : t('{amount} DT', { amount: formatNumber(quoted, { minimumFractionDigits: 2 }) }),
+              })}
+            </p>
           )}
           {!payment && template && quoted == null && (
-            <p className="mt-1 text-xs text-surface-400">Pas de prix en {currency} dans la liste des frais : saisissez le montant.</p>
+            <p className="mt-1 text-xs text-surface-400">{t('No {currency} price in the fee list: enter the amount.', { currency })}</p>
           )}
         </div>
         {!payment && (
           <>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Devise</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Currency')}</label>
               <select className="field" value={currency} onChange={(e) => { setAmountTouched(false); pickCurrency(e.target.value as PaymentCurrency); }}>
-                <option value="TND">DT (TND)</option>
-                <option value="EUR">Euro (EUR)</option>
-                <option value="USD">Dollar (USD)</option>
+                <option value="TND">{t('DT (TND)')}</option>
+                <option value="EUR">{t('Euro (EUR)')}</option>
+                <option value="USD">{t('Dollar (USD)')}</option>
               </select>
             </div>
             {foreign && (
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Taux de change</label>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exchange rate')}</label>
                 <AmountInput value={rateNum} onChange={(n) => setRate(n ? String(n) : '')} currency={`DT / ${currency}`} decimals={4} required />
-                <p className="mt-1 text-xs text-surface-400">Valeur en DT : <span className="font-medium tabular-nums">{money(amountDt)}</span></p>
+                <p className="mt-1 text-xs text-surface-400">{rich('Value in DT: <b>{amount}</b>', { b: (c) => <span className="font-medium tabular-nums">{c}</span>, amount: money(amountDt) })}</p>
               </div>
             )}
           </>
         )}
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Due date')}</label>
           <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
+            {rich('Description <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}
           </label>
-          <input className="field" value={form.description ?? ''} onChange={(e) => { setDescriptionTouched(true); set('description', e.target.value); }} placeholder="e.g. Term 1 tuition" />
+          <input className="field" value={form.description ?? ''} onChange={(e) => { setDescriptionTouched(true); set('description', e.target.value); }} placeholder={t('e.g. Term 1 tuition')} />
           {!payment && (
             <p className="mt-1 text-xs text-surface-400">
               {descriptionTouched && form.description !== autoDescription ? (
                 <>
-                  Texte personnalisé.{' '}
+                  {t('Custom text.')}{' '}
                   <button type="button" className="font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setDescriptionTouched(false); set('description', autoDescription); }}>
-                    Revenir à la description automatique
+                    {t('Back to the automatic description')}
                   </button>
                 </>
               ) : (
-                'Générée automatiquement : type de frais, niveau, filière, année universitaire.'
+                t('Generated automatically: fee type, level, program, academic year.')
               )}
             </p>
           )}
@@ -785,7 +810,7 @@ function PaymentModal({
         {templateSpec?.template && (customTokens.length > 0 || autoTokens.length > 0) && (
           <div className="rounded-lg border border-dashed border-surface-300 p-3 sm:col-span-2 dark:border-surface-700">
             <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">
-              Fields from the template « {templateSpec.template.name} »
+              {t('Fields from the template "{name}"', { name: templateSpec.template.name })}
             </p>
             {customTokens.length > 0 && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -797,6 +822,7 @@ function PaymentModal({
                       value={templateFields[token] ?? ''}
                       onChange={(e) => setTemplateFields((f) => ({ ...f, [token]: e.target.value }))}
                       placeholder={`{{${token}}}`}
+                      translate="no"
                     />
                   </div>
                 ))}
@@ -804,7 +830,7 @@ function PaymentModal({
             )}
             {autoTokens.length > 0 && (
               <p className="mt-2 text-xs text-surface-500">
-                Filled automatically: {autoTokens.map(humanizeToken).join(', ')}.
+                {t('Filled automatically: {fields}.', { fields: autoTokens.map(humanizeToken).join(', ') })}
               </p>
             )}
           </div>
@@ -812,28 +838,28 @@ function PaymentModal({
         {!payment && (
           <>
             <div className="sm:col-span-2">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Règlement</span>
-              <div role="radiogroup" aria-label="Règlement" className="flex gap-6 text-sm">
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Settlement')}</span>
+              <div role="radiogroup" aria-label={t('Settlement')} className="flex gap-6 text-sm">
                 <label className="flex items-center gap-2">
-                  <input type="radio" name="direction" checked={form.direction !== 'out'} onChange={() => set('direction', 'in')} /> Encaissement
+                  <input type="radio" name="direction" checked={form.direction !== 'out'} onChange={() => set('direction', 'in')} /> {t('Collection')}
                 </label>
                 <label className="flex items-center gap-2">
-                  <input type="radio" name="direction" checked={form.direction === 'out'} onChange={() => set('direction', 'out')} /> Décaissement
+                  <input type="radio" name="direction" checked={form.direction === 'out'} onChange={() => set('direction', 'out')} /> {t('Disbursement')}
                 </label>
               </div>
               {form.direction === 'out' && (
-                <p className="mt-1 text-xs text-surface-400">Remboursement versé à l'étudiant : il est enregistré comme une sortie d'argent et n'entre pas dans les sommes encaissées.</p>
+                <p className="mt-1 text-xs text-surface-400">{t('Refund paid to the student: it is recorded as money going out and is not counted in the amounts collected.')}</p>
               )}
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Mode de paiement</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Payment method')}</label>
               <select className="field" value={form.paymentMethod ?? 'cash'} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
-                {FORM_METHODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                {FORM_METHODS.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
               </select>
             </div>
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Statut</span>
-              <p className="flex h-[2.625rem] items-center"><Badge tone="success">Payé automatiquement</Badge></p>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</span>
+              <p className="flex h-[2.625rem] items-center"><Badge tone="success">{t('Paid automatically')}</Badge></p>
             </div>
           </>
         )}
@@ -843,21 +869,21 @@ function PaymentModal({
                 hand-set status/reference; keep them editable here. Once a
                 receipt exists the server derives the status itself. */}
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
               <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as PaymentStatus)}>
-                <option value="unpaid">Unpaid</option>
-                <option value="partial">Partial</option>
-                <option value="paid">Paid</option>
+                <option value="unpaid">{t('Unpaid')}</option>
+                <option value="partial">{t('Partial')}</option>
+                <option value="paid">{t('Paid')}</option>
               </select>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Reference <span className="text-surface-400">(optional)</span>
+                {rich('Reference <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}
               </label>
-              <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
+              <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder={t('e.g. bank transfer receipt id')} />
             </div>
             {payment.invoiceNumber && (
-              <p className="text-xs text-surface-500 sm:col-span-2">Invoice number: <span className="font-mono">{payment.invoiceNumber}</span></p>
+              <p className="text-xs text-surface-500 sm:col-span-2">{rich('Invoice number: <code>{number}</code>', { code: (c) => <span className="font-mono">{c}</span>, number: payment.invoiceNumber })}</p>
             )}
           </>
         ) : null}
@@ -892,6 +918,7 @@ function CollectPaymentModal({
   const [receivedOn, setReceivedOn] = useState(today());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useI18n();
 
   useEffect(() => {
     let alive = true;
@@ -909,7 +936,7 @@ function CollectPaymentModal({
     e.preventDefault();
     setError(null);
     const value = Number(amount);
-    if (!(value > 0)) { setError('Enter an amount greater than zero.'); return; }
+    if (!(value > 0)) { setError(t('Enter an amount greater than zero.')); return; }
     setSaving(true);
     try {
       await apiCreateReceipt({
@@ -928,7 +955,7 @@ function CollectPaymentModal({
   }
 
   async function removeReceipt(id: string) {
-    if (!window.confirm('Delete this receipt? The fee status will be recalculated.')) return;
+    if (!window.confirm(t('Delete this receipt? The fee status will be recalculated.'))) return;
     try {
       await apiDeleteReceipt(id);
       await onRecorded();
@@ -941,7 +968,7 @@ function CollectPaymentModal({
     <Overlay onClose={onClose}>
       <form onSubmit={submit} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div>
-          <h3 className="text-lg font-semibold">Record a payment</h3>
+          <h3 className="text-lg font-semibold">{t('Record a payment')}</h3>
           <p className="mt-1 text-sm text-surface-500">
             {payment.studentName ?? `#${payment.studentId}`} · {money(payment.amount)}
             {payment.description ? ` · ${payment.description}` : ''}
@@ -951,15 +978,15 @@ function CollectPaymentModal({
         {settlement && (
           <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-50 p-3 text-center text-sm dark:bg-surface-800/60">
             <div>
-              <p className="text-xs text-surface-500">Fee</p>
+              <p className="text-xs text-surface-500">{t('Fee')}</p>
               <p className="font-semibold">{money(settlement.amount)}</p>
             </div>
             <div>
-              <p className="text-xs text-surface-500">Already paid</p>
+              <p className="text-xs text-surface-500">{t('Already paid')}</p>
               <p className="font-semibold text-emerald-600 dark:text-emerald-400">{money(settlement.amountPaid)}</p>
             </div>
             <div>
-              <p className="text-xs text-surface-500">Remaining</p>
+              <p className="text-xs text-surface-500">{t('Remaining')}</p>
               <p className="font-semibold text-amber-600 dark:text-amber-400">{money(settlement.remaining)}</p>
             </div>
           </div>
@@ -967,38 +994,38 @@ function CollectPaymentModal({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Amount')}</label>
             <AmountInput value={parseAmount(amount)} onChange={(n) => setAmount(n ? String(n) : '')} required autoFocus />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Received on</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Received on')}</label>
             <input className="field" type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Method</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Method')}</label>
             <select className="field" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
-              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABEL[m]}</option>)}
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{t(PAYMENT_METHOD_LABEL[m])}</option>)}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Reference</label>
-            <input className="field" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Transfer id, cheque no…" />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Reference')}</label>
+            <input className="field" value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t('Transfer id, cheque no…')} />
           </div>
         </div>
 
         {settlement && settlement.receipts.length > 0 && (
           <div>
-            <p className="mb-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">Payments already recorded</p>
+            <p className="mb-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Payments already recorded')}</p>
             <ul className="divide-y divide-surface-100 rounded-xl border border-surface-200 text-sm dark:divide-surface-800 dark:border-surface-800">
               {settlement.receipts.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2">
                   <span className="min-w-0 truncate">
                     <span className="font-mono text-xs text-surface-500">{r.receiptNumber}</span>
-                    <span className="ml-2 text-surface-600 dark:text-surface-300">{r.receivedOn} · {PAYMENT_METHOD_LABEL[r.method] ?? r.method}</span>
+                    <span className="ml-2 text-surface-600 dark:text-surface-300">{r.receivedOn} · {PAYMENT_METHOD_LABEL[r.method] ? t(PAYMENT_METHOD_LABEL[r.method]) : r.method}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     <span className="font-semibold">{money(r.amount)}</span>
-                    <button type="button" className="grid h-7 w-7 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete this receipt" onClick={() => removeReceipt(r.id)}>
+                    <button type="button" className="grid h-7 w-7 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete this receipt')} onClick={() => removeReceipt(r.id)}>
                       <Trash2 size={14} />
                     </button>
                   </span>
@@ -1012,10 +1039,10 @@ function CollectPaymentModal({
 
         <div className="flex items-center justify-end gap-2">
           <button type="button" className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800" onClick={onClose}>
-            Close
+            {t('Close')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} Record payment
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} {t('Record payment')}
           </button>
         </div>
       </form>
@@ -1025,17 +1052,21 @@ function CollectPaymentModal({
 
 function ConfirmMarkPaid({ payment, onCancel, onConfirm }: { payment: Payment; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const { t, rich } = useI18n();
+  const strong = (c: React.ReactNode) => <span className="font-medium">{c}</span>;
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Mark as paid?</h2>
+        <h2 className="text-lg font-semibold">{t('Mark as paid?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          Mark <span className="font-medium">{money(payment.amount)}</span>
-          {payment.studentName ? <> for <span className="font-medium">{payment.studentName}</span></> : null} as paid today. This sets the status to Paid.
+          {payment.studentName
+            ? rich('Mark <b>{amount}</b> for <b>{name}</b> as paid today.', { b: strong, amount: money(payment.amount), name: payment.studentName })
+            : rich('Mark <b>{amount}</b> as paid today.', { b: strong, amount: money(payment.amount) })}{' '}
+          {t('This sets the status to Paid.')}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
@@ -1046,7 +1077,7 @@ function ConfirmMarkPaid({ payment, onCancel, onConfirm }: { payment: Payment; o
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <CheckCircle2 size={16} className="mr-1.5" />}
-            Mark paid
+            {t('Mark paid')}
           </button>
         </div>
       </div>
@@ -1056,19 +1087,23 @@ function ConfirmMarkPaid({ payment, onCancel, onConfirm }: { payment: Payment; o
 
 function ConfirmDelete({ payment, onCancel, onConfirm }: { payment: Payment; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const { t, rich } = useI18n();
+  const strong = (c: React.ReactNode) => <span className="font-medium">{c}</span>;
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <AlertTriangle size={18} className="text-red-500" /> Delete payment?
+          <AlertTriangle size={18} className="text-red-500" /> {t('Delete payment?')}
         </h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This permanently removes the <span className="font-medium">{money(payment.amount)}</span> payment
-          {payment.studentName ? <> for <span className="font-medium">{payment.studentName}</span></> : null}. This cannot be undone.
+          {payment.studentName
+            ? rich('This permanently removes the <b>{amount}</b> payment for <b>{name}</b>.', { b: strong, amount: money(payment.amount), name: payment.studentName })
+            : rich('This permanently removes the <b>{amount}</b> payment.', { b: strong, amount: money(payment.amount) })}{' '}
+          {t('This cannot be undone.')}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -1079,7 +1114,7 @@ function ConfirmDelete({ payment, onCancel, onConfirm }: { payment: Payment; onC
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>

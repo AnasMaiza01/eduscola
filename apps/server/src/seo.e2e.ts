@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { execSync } from 'child_process';
-import { existsSync, readFileSync, rmSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { loadDotenv } from '@eduscola/core';
 
@@ -164,12 +164,17 @@ async function main(): Promise<void> {
   check('the offers page is in French', /Offres et modèle économique/.test(read('/offres')));
   check('the migration page is in French', /Le parcours de migration/.test(read('/migration')));
 
-  // §12 forbids publishing raw machine translation. The catalogue is static, so
-  // nothing on a public page may reach the translation endpoint.
-  const catalogue = readFileSync(join(process.cwd(), 'apps/web/src/i18n/catalogue-translate.ts'), 'utf8');
-  check('the public translator never calls a translation API', !/apiTranslate|i18n\/translate|fetch\(/.test(catalogue));
+  // §12 forbids publishing raw machine translation. Translations are static
+  // catalogues (apps/web/src/i18n/locales), so nothing in the web app — public
+  // site or dashboard — may reach a translation endpoint.
+  const webSources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? webSources(join(dir, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(dir, e.name)] : []);
+  const callers = webSources(join(process.cwd(), 'apps/web/src')).filter((f) => /apiTranslate|i18n\/translate/.test(readFileSync(f, 'utf8')));
+  check('no part of the web app calls a translation API', callers.length === 0);
+  check('the DOM-rewriting machine translator is gone', !existsSync(join(process.cwd(), 'apps/web/src/autotranslate.ts')));
   const provider = readFileSync(join(process.cwd(), 'apps/web/src/i18n/MarketingLocaleProvider.tsx'), 'utf8');
-  check('the public locale provider does not import the LLM translator', !/autotranslate/.test(provider));
+  const config = readFileSync(join(process.cwd(), 'apps/web/src/i18n/config.ts'), 'utf8');
 
   // ========================================================================
   banner('8. §12 — the legal pages stay French and untranslated');
@@ -180,12 +185,12 @@ async function main(): Promise<void> {
 
   // ========================================================================
   banner('9. §12 — Arabic: the architecture permits it, honestly');
-  const ar = readFileSync(join(process.cwd(), 'apps/web/src/i18n/marketing-ar.ts'), 'utf8');
-  check('an Arabic catalogue exists', /export const AR/.test(ar));
-  check('RTL is supported by the locale layer', /rtl/i.test(readFileSync(join(process.cwd(), 'apps/web/src/i18n/marketing-locale.ts'), 'utf8')));
+  const ar = readFileSync(join(process.cwd(), 'apps/web/src/i18n/locales/ar/marketing.ts'), 'utf8');
+  check('an Arabic catalogue exists', /export default marketing/.test(ar));
+  check('RTL is supported by the locale layer', /ar:\s*\{[^}]*dir:\s*'rtl'/.test(config));
   // It must NOT be offered while it is a shell translation — that is the same
   // §12 rule about publishing unvalidated content.
-  check('Arabic is behind a flag and not offered by default', /VITE_LANG_AR/.test(provider));
+  check('Arabic is behind a flag and not offered by default', /VITE_LANG_AR/.test(config) && /languagesFor\('site'\)/.test(provider));
   check('no page is served with lang="ar" by default', !ROUTES.some((r) => /<html[^>]*lang="ar"/.test(read(r))));
 
   banner('SEO / prerender / languages E2E — summary');

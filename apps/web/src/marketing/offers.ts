@@ -25,10 +25,18 @@
  * see registration-options.ts. The parity test, not a shared import, is what
  * binds the two sides.)
  *
- * Copy is ENGLISH, like every other public page: the site renders French from
- * the reviewed static catalogue in i18n/marketing-fr.ts. Add the French for any
- * string introduced here, or the page loses translation coverage (§12).
+ * Copy is interface text: every sentence is marked with `msg()` and translated
+ * where OffersPage.tsx renders it, from the reviewed French in
+ * i18n/locales/fr/marketing.ts. Add the French for any string introduced here,
+ * or the build fails (§12).
  */
+
+/**
+ * Marks a translation key. A local twin of i18n's `msg()`, because this module may
+ * not import anything (see above). It keeps the literal type, so `t()` in
+ * OffersPage.tsx still refuses a sentence the French catalogue lacks.
+ */
+const msg = <K extends string>(key: K): K => key;
 
 /** Mirrors SUBSCRIPTION_TIERS in packages/contracts/src/subscription.ts. */
 export type OfferTier = 'starter' | 'professional' | 'enterprise';
@@ -39,26 +47,27 @@ export type OfferTier = 'starter' | 'professional' | 'enterprise';
  * bullet may name more than one key (the portals) or a key other than the module
  * it describes (deliberation needs `grades`).
  */
-export interface OfferCapability {
-  label: string;
+export interface OfferCapability<K extends string = string> {
+  label: K;
   requires: string[];
 }
 
-export interface MarketingOffer {
+/** `K` is the type of the text fields: the literal keys marked by `msg()` below. */
+export interface MarketingOffer<K extends string = string> {
   tier: OfferTier;
-  name: string;
-  audience: string;
-  positioning: string;
+  name: K;
+  audience: K;
+  positioning: K;
   /** Name of the offer whose capabilities this one also includes. */
-  inheritsFrom?: string;
+  inheritsFrom?: K;
   /** null = unlimited. Must equal TIER_LIMITS[tier]. */
   limits: { students: number | null; teachers: number | null; classes: number | null };
-  capabilities: OfferCapability[];
+  capabilities: OfferCapability<K>[];
   /** Selectable predefined themes at this tier (contracts/theme.ts `requires`). */
   themes: number;
   /** Bullets that are service/commercial, backed by no feature key. */
-  inclusions?: string[];
-  cta: { label: string; to: string };
+  inclusions?: K[];
+  cta: { label: K; to: string };
   highlight?: boolean;
 }
 
@@ -69,88 +78,88 @@ export interface MarketingOffer {
  * later "promotes" one onto a paid tier in copy without also gating it in code;
  * the parity suite asserts none of these keys appears in any tier.
  */
-export const ALL_OFFER_CAPABILITIES: string[] = [
-  'Internal messaging between staff, teachers and students',
-  'Notifications and the institution calendar',
-  'Audit trail of every change, with error reporting',
-  'Single sign-on (Google, Microsoft) and Microsoft 365 provisioning, activated per deployment',
-  'Problem reporting from inside the application',
-  'Institution branding: logo, colours and a white-labelled sign-in page',
-  'Roles and permissions, defined per institution',
-  'An isolated database schema per institution',
+export const ALL_OFFER_CAPABILITIES = [
+  msg('Internal messaging between staff, teachers and students'),
+  msg('Notifications and the institution calendar'),
+  msg('Audit trail of every change, with error reporting'),
+  msg('Single sign-on (Google, Microsoft) and Microsoft 365 provisioning, activated per deployment'),
+  msg('Problem reporting from inside the application'),
+  msg('Institution branding: logo, colours and a white-labelled sign-in page'),
+  msg('Roles and permissions, defined per institution'),
+  msg('An isolated database schema per institution'),
 ];
 
-export const MARKETING_OFFERS: MarketingOffer[] = [
+export const MARKETING_OFFERS = [
   {
     tier: 'starter',
-    name: 'Essential',
-    audience: 'Small structures',
+    name: msg('Essential'),
+    audience: msg('Small structures'),
     positioning:
-      'The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.',
+      msg('The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.'),
     limits: { students: 200, teachers: 20, classes: 50 },
     capabilities: [
-      { label: 'Student registry with the full record', requires: ['students'] },
-      { label: 'Teacher registry', requires: ['teachers'] },
-      { label: 'Classes and cohorts', requires: ['classes'] },
-      { label: 'Programmes and filières', requires: ['programs'] },
-      { label: 'Units and modules: the study plan', requires: ['modules'] },
-      { label: 'Courses', requires: ['courses'] },
-      { label: 'Student fees, receipts and invoices', requires: ['student-payments'] },
+      { label: msg('Student registry with the full record'), requires: ['students'] },
+      { label: msg('Teacher registry'), requires: ['teachers'] },
+      { label: msg('Classes and cohorts'), requires: ['classes'] },
+      { label: msg('Programmes and filières'), requires: ['programs'] },
+      { label: msg('Units and modules: the study plan'), requires: ['modules'] },
+      { label: msg('Courses'), requires: ['courses'] },
+      { label: msg('Student fees, receipts and invoices'), requires: ['student-payments'] },
     ],
     themes: 3,
-    cta: { label: 'Start your institution', to: '/register' },
+    cta: { label: msg('Start your institution'), to: '/register' },
   },
   {
     tier: 'professional',
-    name: 'Professional',
-    audience: 'Structured institutions',
+    name: msg('Professional'),
+    audience: msg('Structured institutions'),
     positioning:
-      'Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.',
-    inheritsFrom: 'Essential',
+      msg('Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.'),
+    inheritsFrom: msg('Essential'),
     limits: { students: 1000, teachers: 100, classes: 500 },
     capabilities: [
-      { label: 'Marks, averages and per-class grading formulas', requires: ['grades'] },
-      { label: 'Examinations, exam sittings and seating plans', requires: ['exams'] },
-      { label: 'Attendance registers', requires: ['attendance'] },
-      { label: 'Transcripts (relevés de notes)', requires: ['transcripts'] },
-      { label: 'Student complaints (réclamations)', requires: ['complaints'] },
-      { label: 'Institution statistics: enrolments, teaching, marks, attendance and fees', requires: ['statistics'] },
+      { label: msg('Marks, averages and per-class grading formulas'), requires: ['grades'] },
+      { label: msg('Examinations, exam sittings and seating plans'), requires: ['exams'] },
+      { label: msg('Attendance registers'), requires: ['attendance'] },
+      { label: msg('Transcripts (relevés de notes)'), requires: ['transcripts'] },
+      { label: msg('Student complaints (réclamations)'), requires: ['complaints'] },
+      { label: msg('Institution statistics: enrolments, teaching, marks, attendance and fees'), requires: ['statistics'] },
       // Jury deliberation is core platform (no feature key), but it computes on
       // marks — so it is only USABLE from the tier that owns `grades`, and it is
       // advertised from there rather than on the Essential card.
-      { label: 'Jury deliberation, decisions and printable PV', requires: ['grades'] },
+      { label: msg('Jury deliberation, decisions and printable PV'), requires: ['grades'] },
     ],
     themes: 5,
-    cta: { label: 'Request a proposal', to: '/demo' },
+    cta: { label: msg('Request a proposal'), to: '/demo' },
     highlight: true,
   },
   {
     tier: 'enterprise',
-    name: 'Institutional',
-    audience: 'Large structures and groups',
+    name: msg('Institutional'),
+    audience: msg('Large structures and groups'),
     positioning:
-      'Quality, competencies, educational intelligence, the portals and the whole finance suite, with reinforced support.',
-    inheritsFrom: 'Professional',
+      msg('Quality, competencies, educational intelligence, the portals and the whole finance suite, with reinforced support.'),
+    inheritsFrom: msg('Professional'),
     limits: { students: null, teachers: null, classes: null },
     capabilities: [
-      { label: 'Teacher, student and parent portals, grantable tab by tab', requires: ['teacher-portal', 'student-portal', 'parent-portal'] },
-      { label: 'Timetable builder with conflict detection', requires: ['timetabling'] },
-      { label: 'Admissions and the applicant pipeline', requires: ['admissions'] },
-      { label: 'Internships (stages): supervisors, reports and evaluations', requires: ['internships'] },
-      { label: 'Document catalogue, requests and parent e-signature', requires: ['documents'] },
-      { label: 'Teacher fees computed from delivered sessions', requires: ['teacher-payments'] },
-      { label: 'Caisse: expenses, cash register and instalment plans', requires: ['cash'] },
-      { label: 'Course materials', requires: ['course-materials'] },
-      { label: 'Analytics dashboards, global search and the AI assistant', requires: ['ai'] },
-      { label: 'ISO 21001 quality management', requires: ['iso'] },
-      { label: 'Competency frameworks and assessment', requires: ['competency'] },
-      { label: 'Institution blog', requires: ['blog'] },
-      { label: 'Public contact inbox', requires: ['contact'] },
+      { label: msg('Teacher, student and parent portals, grantable tab by tab'), requires: ['teacher-portal', 'student-portal', 'parent-portal'] },
+      { label: msg('Timetable builder with conflict detection'), requires: ['timetabling'] },
+      { label: msg('Admissions and the applicant pipeline'), requires: ['admissions'] },
+      { label: msg('Internships (stages): supervisors, reports and evaluations'), requires: ['internships'] },
+      { label: msg('Document catalogue, requests and parent e-signature'), requires: ['documents'] },
+      { label: msg('Teacher fees computed from delivered sessions'), requires: ['teacher-payments'] },
+      { label: msg('Caisse: expenses, cash register and instalment plans'), requires: ['cash'] },
+      { label: msg('Course materials'), requires: ['course-materials'] },
+      { label: msg('Analytics dashboards, global search and the AI assistant'), requires: ['ai'] },
+      { label: msg('ISO 21001 quality management'), requires: ['iso'] },
+      { label: msg('Competency frameworks and assessment'), requires: ['competency'] },
+      { label: msg('Institution blog'), requires: ['blog'] },
+      { label: msg('Public contact inbox'), requires: ['contact'] },
     ],
     themes: 8,
     // Not a product feature — a service level, and the only bullet on any card
     // that is deliberately backed by no feature key.
-    inclusions: ['Reinforced support and accompaniment'],
-    cta: { label: 'Request a proposal', to: '/demo' },
+    inclusions: [msg('Reinforced support and accompaniment')],
+    cta: { label: msg('Request a proposal'), to: '/demo' },
   },
-];
+] satisfies MarketingOffer[];

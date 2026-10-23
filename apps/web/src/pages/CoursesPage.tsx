@@ -7,6 +7,7 @@ import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
+import { useI18n } from '../i18n';
 
 const PAGE_SIZE = 6;
 
@@ -21,6 +22,7 @@ const PAGE_SIZE = 6;
  * that module/program.
  */
 export function CoursesPage() {
+  const { t, plural } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
@@ -117,11 +119,11 @@ export function CoursesPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-          <p className="mt-1 text-surface-500">Manage your school's course catalog.</p>
+          <p className="mt-1 text-surface-500">{t("Manage your school's course catalog.")}</p>
         </div>
         {mayWrite && (
           <button className="btn-primary" onClick={() => setEditing({ course: null })}>
-            <Plus size={16} className="mr-1.5" /> Add Course
+            <Plus size={16} className="mr-1.5" /> {t('Add Course')}
           </button>
         )}
       </div>
@@ -131,7 +133,7 @@ export function CoursesPage() {
           <Search size={16} className="text-surface-400" />
           <input
             className="field border-0 bg-transparent p-0 focus:ring-0"
-            placeholder="Search by name or code…"
+            placeholder={t('Search by name or code…')}
             value={nameFilter}
             onChange={(e) => {
               setNameFilter(e.target.value);
@@ -140,7 +142,7 @@ export function CoursesPage() {
           />
         </div>
         <select className="field max-w-[15rem]" value={moduleFilter} onChange={(e) => { setModuleFilter(e.target.value); setPage(1); }}>
-          <option value="">All modules</option>
+          <option value="">{t('All modules')}</option>
           {modules.map((m) => (
             <option key={m.id} value={m.id}>
               {m.code} — {m.name}
@@ -148,15 +150,15 @@ export function CoursesPage() {
           ))}
         </select>
         <select className="field max-w-[13rem]" value={teacherFilter} onChange={(e) => { setTeacherFilter(e.target.value); setPage(1); }}>
-          <option value="">All teachers</option>
-          {teachers.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
+          <option value="">{t('All teachers')}</option>
+          {teachers.map((tc) => (
+            <option key={tc.id} value={tc.id}>
+              {tc.name}
             </option>
           ))}
         </select>
         <select className="field max-w-[9rem]" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
-          <option value="">All types</option>
+          <option value="">{t('All types')}</option>
           <option value="CM">CM</option>
           <option value="TD">TD</option>
           <option value="TP">TP</option>
@@ -172,15 +174,15 @@ export function CoursesPage() {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : courses.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <BookMarked size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">
               {nameFilter || moduleFilter || teacherFilter || typeFilter
-                ? 'No courses match your filters.'
-                : 'No courses yet. Click “Add Course”.'}
+                ? t('No courses match your filters.')
+                : t('No courses yet. Click “Add Course”.')}
             </p>
           </div>
         ) : (
@@ -189,13 +191,13 @@ export function CoursesPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Code</th>
-                    <th className="px-4 py-3 font-medium">Name</th>
-                    <th className="px-4 py-3 font-medium">Module</th>
-                    <th className="px-4 py-3 font-medium">Type</th>
-                    <th className="px-4 py-3 font-medium">Hours</th>
-                    <th className="px-4 py-3 font-medium">Teacher</th>
-                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                    <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Module')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Type')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Hours')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -228,7 +230,7 @@ export function CoursesPage() {
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.hours_per_week ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {courseTeacherNames(c) || <span className="text-surface-400">Unassigned</span>}
+                        {courseTeacherNames(c) || <span className="text-surface-400">{t('Unassigned')}</span>}
                       </td>
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
@@ -236,14 +238,14 @@ export function CoursesPage() {
                             <>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title="Edit"
+                                title={t('Edit')}
                                 onClick={() => setEditing({ course: c })}
                               >
                                 <Pencil size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                                title="Delete"
+                                title={t('Delete')}
                                 onClick={() => setDeleting(c)}
                               >
                                 <Trash2 size={15} />
@@ -260,7 +262,7 @@ export function CoursesPage() {
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {courses.length} course{courses.length === 1 ? '' : 's'} · page {page} of {pageCount}
+                {plural(courses.length, { one: '{count} course · page {page} of {pages}', other: '{count} courses · page {page} of {pages}' }, { page, pages: pageCount })}
               </span>
               <div className="flex items-center gap-1">
                 <button

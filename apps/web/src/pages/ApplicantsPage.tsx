@@ -7,14 +7,15 @@ import {
   apiListPrograms, tenantPublicUrl,
   Applicant, ApplicantStats, ApplicantStatus, DocumentStatus, Program,
 } from '../api';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 
 const PAGE_SIZE = 8;
 
-const STATUS_LABELS: Record<ApplicantStatus, string> = {
-  submitted: 'Submitted', under_review: 'Under review', accepted: 'Accepted', rejected: 'Rejected',
+/** Interface label of each applicant status; an unknown status shows as stored. */
+const STATUS_LABELS: Record<string, TranslationKey> = {
+  submitted: msg('Submitted'), under_review: msg('Under review'), accepted: msg('Accepted'), rejected: msg('Rejected'),
 };
 const NEXT: Record<ApplicantStatus, ApplicantStatus[]> = {
   submitted: ['under_review'], under_review: ['accepted', 'rejected'], accepted: ['rejected'], rejected: [],
@@ -28,7 +29,7 @@ function StatusBadge({ status }: { status: ApplicantStatus }) {
     accepted: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
     rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
   };
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls[status]}`}>{t(STATUS_LABELS[status])}</span>;
+  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls[status]}`}>{STATUS_LABELS[status] ? t(STATUS_LABELS[status]) : status}</span>;
 }
 
 /**
@@ -37,7 +38,7 @@ function StatusBadge({ status }: { status: ApplicantStatus }) {
  * verify documents, convert an accepted applicant into a Student, or delete.
  */
 export function ApplicantsPage() {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<ApplicantStats | null>(null);
@@ -166,7 +167,7 @@ export function ApplicantsPage() {
               </table>
             </div>
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
-              <span>{total} {t(total === 1 ? 'applicant' : 'applicants')} · {t('page')} {page} {t('of')} {pageCount}</span>
+              <span>{plural(total, { one: '{count} applicant · page {page} of {pages}', other: '{count} applicants · page {page} of {pages}' }, { page, pages: pageCount })}</span>
               <div className="flex items-center gap-1">
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}><ChevronLeft size={16} /></button>
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}><ChevronRight size={16} /></button>
@@ -255,7 +256,7 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
                 <p className="text-sm text-surface-500">{applicant.email}{applicant.phone ? ` · ${applicant.phone}` : ''}</p>
                 <div className="mt-2"><StatusBadge status={applicant.status} /></div>
               </div>
-              <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+              <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
             </div>
 
             <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -297,7 +298,7 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
                 {NEXT[applicant.status].length === 0 && <span className="text-sm text-surface-400">{t('No further transitions.')}</span>}
                 {NEXT[applicant.status].map((s) => (
                   <button key={s} disabled={busy} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={() => run(() => apiUpdateApplicant(applicant.id, { status: s }))}>
-                    → {t(STATUS_LABELS[s])}
+                    → {STATUS_LABELS[s] ? t(STATUS_LABELS[s]) : s}
                   </button>
                 ))}
               </div>
@@ -368,7 +369,7 @@ function PublicFormLink() {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{t('Public application form')}</p>
         <p className="text-xs text-surface-500">{t('Share this link on your website or social media — anyone can apply from it, no account needed. Applications land here.')}</p>
-        <a href={url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-sm font-medium text-brand-600 hover:underline dark:text-brand-300" data-no-translate>
+        <a href={url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-sm font-medium text-brand-600 hover:underline dark:text-brand-300" translate="no">
           {url}
         </a>
       </div>

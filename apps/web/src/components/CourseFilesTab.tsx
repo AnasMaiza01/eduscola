@@ -8,6 +8,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
+import { useI18n } from '../i18n';
 import { ConfirmModal } from './ui/Modal';
 import { FileList } from './FileList';
 import { FileUploadModal } from './FileUploadModal';
@@ -31,6 +32,7 @@ import { PostComposerModal } from './PostComposerModal';
  * dashboard uses.
  */
 export function CourseFilesTab({ courseId, classId }: { courseId: string; classId?: string }) {
+  const { t, plural } = useI18n();
   const toast = useToast();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('course-materials');
@@ -72,7 +74,7 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
     try {
       await apiDeleteCourseMaterial(deleting.id);
       setMaterials((prev) => prev.filter((m) => m.id !== deleting.id));
-      toast(deleting.kind === 'post' ? 'Message supprimé.' : 'Fichier supprimé.', 'success');
+      toast(deleting.kind === 'post' ? t('Message deleted.') : t('File deleted.'), 'success');
       setDeleting(null);
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -88,20 +90,23 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
     <div className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Fichiers du cours</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('course-files::Course files')}</h2>
           <p className="mt-0.5 text-xs text-surface-400">
             {materials.length === 0
-              ? 'Documents et messages mis à disposition des étudiants.'
-              : `${fileCount} fichier${fileCount > 1 ? 's' : ''} · ${postCount} message${postCount > 1 ? 's' : ''} · visibles par les étudiants inscrits.`}
+              ? t('Documents and messages made available to students.')
+              : t('{files} · {posts} · visible to enrolled students.', {
+                files: plural(fileCount, { one: '{count} file', other: '{count} files' }),
+                posts: plural(postCount, { one: '{count} message', other: '{count} messages' }),
+              })}
           </p>
         </div>
         {mayWrite && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-secondary" onClick={() => setPosting(true)}>
-              <MessageSquarePlus size={15} className="mr-1.5" /> Publier un message
+              <MessageSquarePlus size={15} className="mr-1.5" /> {t('Post a message')}
             </button>
             <button type="button" className="btn-primary" onClick={() => setUploading(true)}>
-              <Plus size={15} className="mr-1.5" /> Ajouter un fichier
+              <Plus size={15} className="mr-1.5" /> {t('Add a file')}
             </button>
           </div>
         )}
@@ -126,7 +131,7 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
           onClose={() => setUploading(false)}
           onUploaded={(material) => {
             setMaterials((prev) => [material, ...prev]);
-            toast('Fichier ajouté.', 'success');
+            toast(t('File added.'), 'success');
           }}
         />
       )}
@@ -138,21 +143,21 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
           onClose={() => setPosting(false)}
           onPosted={(material) => {
             setMaterials((prev) => [material, ...prev]);
-            toast('Message publié.', 'success');
+            toast(t('Message posted.'), 'success');
           }}
         />
       )}
 
       {deleting && (
         <ConfirmModal
-          title={deleting.kind === 'post' ? 'Supprimer ce message ?' : 'Supprimer ce fichier ?'}
+          title={deleting.kind === 'post' ? t('Delete this message?') : t('Delete this file?')}
           description={
             deleting.kind === 'post'
-              ? `« ${deleting.title} » sera définitivement supprimé et ne sera plus visible par les étudiants.`
-              : `« ${deleting.title} » sera définitivement supprimé et ne sera plus accessible aux étudiants.`
+              ? t('“{title}” will be permanently deleted and no longer visible to students.', { title: deleting.title })
+              : t('“{title}” will be permanently deleted and no longer available to students.', { title: deleting.title })
           }
-          confirmLabel="Supprimer"
-          cancelLabel="Annuler"
+          confirmLabel={t('Delete')}
+          cancelLabel={t('Cancel')}
           destructive
           busy={busy}
           onConfirm={() => void confirmDelete()}

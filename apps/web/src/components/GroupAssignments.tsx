@@ -11,6 +11,8 @@ import { EntityPicker } from './EntityPicker';
 import { ConfirmModal, Modal } from './ui/Modal';
 import { InputField } from './ui/Field';
 import { Badge } from './ui/Badge';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { formatDate } from '../i18n/runtime';
 
 /**
  * Affectations de groupes (feedback #505): choose a class and a number of groups, name the
@@ -19,13 +21,14 @@ import { Badge } from './ui/Badge';
  * is picked from the rooms of the school, with a warning when the group does not fit.
  */
 
-const KIND_LABEL: Record<GroupAssignmentKind, string> = { ds: 'DS', exam: 'Examen', retake: 'Rattrapage', other: 'Autre' };
+const KIND_LABEL: Record<GroupAssignmentKind, TranslationKey> = { ds: msg('DS'), exam: msg('Exam'), retake: msg('Retake'), other: msg('Other') };
 const KINDS = Object.keys(KIND_LABEL) as GroupAssignmentKind[];
-const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('fr-FR') : null);
+const fmt = (d: string | null) => (d ? formatDate(d, { dateStyle: 'short' }) : null);
 const period = (a: { startDate: string | null; endDate: string | null }) =>
   a.startDate && a.endDate && a.endDate !== a.startDate ? `${fmt(a.startDate)} → ${fmt(a.endDate)}` : fmt(a.startDate ?? a.endDate) ?? '—';
 
 export function GroupAssignments() {
+  const { t } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [list, setList] = useState<GroupAssignmentSummary[] | null>(null);
@@ -54,39 +57,39 @@ export function GroupAssignments() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Affectations de groupes</h2>
-          <p className="text-sm text-surface-500">Répartissez une classe en groupes pour une évaluation : étudiants par groupe et salle.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{t('Group assignments')}</h2>
+          <p className="text-sm text-surface-500">{t('Split a class into groups for an evaluation: students per group and room.')}</p>
         </div>
-        <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} className="mr-1.5" /> Nouvelle affectation</button>
+        <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} className="mr-1.5" /> {t('New assignment')}</button>
       </div>
 
       <div className="card p-0 overflow-hidden">
         {list === null ? (
           <div className="flex justify-center py-10"><Loader2 size={18} className="animate-spin text-surface-400" /></div>
         ) : list.length === 0 ? (
-          <p className="py-10 text-center text-sm text-surface-400">Aucune affectation de groupes pour cette année universitaire.</p>
+          <p className="py-10 text-center text-sm text-surface-400">{t('No group assignments for this academic year.')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">Libellé</th><th className="px-4 py-2">Type</th><th className="px-4 py-2">Période</th>
-                  <th className="px-4 py-2">Classe</th><th className="px-4 py-2 text-right">Groupes</th><th className="px-4 py-2 text-right">Étudiants</th><th className="px-4 py-2" />
+                  <th className="px-4 py-2">{t('Label')}</th><th className="px-4 py-2">{t('Type')}</th><th className="px-4 py-2">{t('Period')}</th>
+                  <th className="px-4 py-2">{t('Class')}</th><th className="px-4 py-2 text-right">{t('Groups')}</th><th className="px-4 py-2 text-right">{t('Students')}</th><th className="px-4 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
                 {list.map((a) => (
                   <tr key={a.id} className={open?.id === a.id ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}>
                     <td className="px-4 py-2 font-medium">{a.label}</td>
-                    <td className="px-4 py-2"><Badge tone="neutral">{KIND_LABEL[a.kind] ?? a.kind}</Badge></td>
+                    <td className="px-4 py-2"><Badge tone="neutral">{KIND_LABEL[a.kind] ? t(KIND_LABEL[a.kind]) : a.kind}</Badge></td>
                     <td className="px-4 py-2 text-surface-500">{period(a)}</td>
                     <td className="px-4 py-2 text-surface-500">{a.className ?? '—'}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{a.groupCount}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{a.studentCount}</td>
                     <td className="px-4 py-2">
                       <div className="flex items-center justify-end gap-1">
-                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => run(() => apiGetGroupAssignment(a.id), setOpen)}>Ouvrir</button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Supprimer" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}><Trash2 size={15} /></button>
+                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => run(() => apiGetGroupAssignment(a.id), setOpen)}>{t('action::Open')}</button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} aria-label={t('Delete {name}', { name: a.label })} onClick={() => setDeleting(a)}><Trash2 size={15} /></button>
                       </div>
                     </td>
                   </tr>
@@ -129,10 +132,10 @@ export function GroupAssignments() {
       )}
       {deleting && (
         <ConfirmModal
-          title="Supprimer l'affectation ?"
-          description={`« ${deleting.label} » et la répartition de ses groupes seront supprimées. Les examens ne sont pas touchés.`}
-          confirmLabel="Supprimer"
-          cancelLabel="Annuler"
+          title={t('Delete the assignment?')}
+          description={t('“{name}” and its group split will be deleted. Exams are not affected.', { name: deleting.label })}
+          confirmLabel={t('Delete')}
+          cancelLabel={t('Cancel')}
           busy={busy}
           onClose={() => setDeleting(null)}
           onConfirm={() => run(() => apiDeleteGroupAssignment(deleting.id), () => { if (open?.id === deleting.id) setOpen(null); setDeleting(null); reload(); })}
@@ -154,6 +157,7 @@ function GroupDetail({
   onRoom: (groupId: string, roomId: string | null) => void;
   onMove: (studentId: string, groupId: string) => void;
 }) {
+  const { t, plural } = useI18n();
   const [count, setCount] = useState(String(assignment.groups.length));
   const [confirmResplit, setConfirmResplit] = useState(false);
   useEffect(() => setCount(String(assignment.groups.length)), [assignment.id, assignment.groups.length]);
@@ -167,17 +171,17 @@ function GroupDetail({
         <div>
           <h3 className="flex items-center gap-2 text-base font-semibold"><Users2 size={16} /> {assignment.label}</h3>
           <p className="text-sm text-surface-500">
-            {KIND_LABEL[assignment.kind] ?? assignment.kind} · {period(assignment)} · {assignment.className ?? '—'} · {total} étudiant{total > 1 ? 's' : ''}
+            {KIND_LABEL[assignment.kind] ? t(KIND_LABEL[assignment.kind]) : assignment.kind} · {period(assignment)} · {assignment.className ?? '—'} · {plural(total, { one: '{count} student', other: '{count} students' })}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-xs text-surface-500">
-            <span className="mb-1 block">Nombre de groupes</span>
+            <span className="mb-1 block">{t('Number of groups')}</span>
             <input className="field w-24" type="number" min={1} max={40} value={count} onChange={(e) => setCount(e.target.value)} />
           </label>
-          <button className="btn-secondary" disabled={!changed || busy} onClick={() => setConfirmResplit(true)}>Répartir à nouveau</button>
-          <button className="btn-secondary" onClick={onEdit}>Modifier</button>
-          <button className="btn-secondary" onClick={onClose}>Fermer</button>
+          <button className="btn-secondary" disabled={!changed || busy} onClick={() => setConfirmResplit(true)}>{t('Split again')}</button>
+          <button className="btn-secondary" onClick={onEdit}>{t('Edit')}</button>
+          <button className="btn-secondary" onClick={onClose}>{t('Close')}</button>
         </div>
       </div>
 
@@ -185,19 +189,19 @@ function GroupDetail({
         {assignment.groups.map((g) => (
           <div key={g.id} className="rounded-xl border border-surface-200 p-3 dark:border-surface-700">
             <div className="mb-2 flex items-center justify-between">
-              <h4 className="text-sm font-semibold">Groupe {g.position}</h4>
-              <span className="text-xs text-surface-500">{g.students.length} étudiant{g.students.length > 1 ? 's' : ''}</span>
+              <h4 className="text-sm font-semibold">{t('Group {number}', { number: g.position })}</h4>
+              <span className="text-xs text-surface-500">{plural(g.students.length, { one: '{count} student', other: '{count} students' })}</span>
             </div>
             <label className="mb-2 block text-xs text-surface-500">
-              <span className="mb-1 block">Salle</span>
+              <span className="mb-1 block">{t('Room')}</span>
               <select className="field" value={g.roomId ?? ''} disabled={busy} onChange={(e) => onRoom(g.id, e.target.value || null)}>
-                <option value="">— Aucune —</option>
-                {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.capacity} places)</option>)}
+                <option value="">{t('room::— None —')}</option>
+                {rooms.map((r) => <option key={r.id} value={r.id}>{t('{name} ({capacity} seats)', { name: r.name, capacity: r.capacity })}</option>)}
               </select>
             </label>
             {g.overCapacity && (
               <p className="mb-2 rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                {g.students.length} étudiants pour {g.roomCapacity} places : la salle est trop petite.
+                {t('{count} students for {capacity} seats: the room is too small.', { count: g.students.length, capacity: g.roomCapacity ?? '' })}
               </p>
             )}
             <ul className="max-h-72 divide-y divide-surface-100 overflow-y-auto text-sm dark:divide-surface-800">
@@ -209,11 +213,11 @@ function GroupDetail({
                       className="field h-8 w-28 shrink-0 py-0 text-xs"
                       value=""
                       disabled={busy}
-                      aria-label={`Déplacer ${s.studentName ?? s.studentId}`}
+                      aria-label={t('Move {name}', { name: s.studentName ?? s.studentId })}
                       onChange={(e) => e.target.value && onMove(s.studentId, e.target.value)}
                     >
-                      <option value="">Déplacer…</option>
-                      {assignment.groups.filter((o) => o.id !== g.id).map((o) => <option key={o.id} value={o.id}>Groupe {o.position}</option>)}
+                      <option value="">{t('Move…')}</option>
+                      {assignment.groups.filter((o) => o.id !== g.id).map((o) => <option key={o.id} value={o.id}>{t('Group {number}', { number: o.position })}</option>)}
                     </select>
                   )}
                 </li>
@@ -225,10 +229,13 @@ function GroupDetail({
 
       {confirmResplit && (
         <ConfirmModal
-          title="Répartir à nouveau ?"
-          description={`La classe sera redécoupée en ${n} groupe${n > 1 ? 's' : ''} (ordre alphabétique) : les déplacements d'étudiants faits à la main seront perdus. Les salles sont conservées par numéro de groupe.`}
-          confirmLabel="Répartir"
-          cancelLabel="Annuler"
+          title={t('Split again?')}
+          description={plural(n, {
+            one: 'The class will be split again into {count} group (alphabetical order): students moved by hand will be lost. Rooms are kept by group number.',
+            other: 'The class will be split again into {count} groups (alphabetical order): students moved by hand will be lost. Rooms are kept by group number.',
+          })}
+          confirmLabel={t('Split')}
+          cancelLabel={t('Cancel')}
           destructive={false}
           busy={busy}
           onClose={() => setConfirmResplit(false)}
@@ -249,6 +256,7 @@ function AssignmentModal({
   onClose: () => void;
   onSaved: (a: GroupAssignment) => void;
 }) {
+  const { t } = useI18n();
   const [label, setLabel] = useState(assignment?.label ?? '');
   const [kind, setKind] = useState<GroupAssignmentKind>(assignment?.kind ?? 'ds');
   const [startDate, setStartDate] = useState(assignment?.startDate ?? '');
@@ -263,10 +271,10 @@ function AssignmentModal({
     e.preventDefault();
     setError(null);
     const n = parseInt(groupCount, 10);
-    if (!label.trim()) return setError('Saisissez le libellé de l\'évaluation.');
-    if (endDate && startDate && endDate < startDate) return setError('La date de fin ne peut pas être avant la date de début.');
-    if (!assignment && !classId) return setError('Choisissez la classe.');
-    if (!assignment && !(n >= 1 && n <= 40)) return setError('Le nombre de groupes doit être compris entre 1 et 40.');
+    if (!label.trim()) return setError(t('Enter the evaluation label.'));
+    if (endDate && startDate && endDate < startDate) return setError(t('The end date cannot be before the start date.'));
+    if (!assignment && !classId) return setError(t('Choose the class.'));
+    if (!assignment && !(n >= 1 && n <= 40)) return setError(t('The number of groups must be between 1 and 40.'));
     setSaving(true);
     try {
       const saved = assignment
@@ -283,34 +291,34 @@ function AssignmentModal({
     <Modal
       onClose={onClose}
       onSubmit={submit}
-      title={assignment ? 'Modifier l\'affectation' : 'Nouvelle affectation de groupes'}
-      description="Précisez l'évaluation, sa période, la classe et le nombre de groupes."
+      title={assignment ? t('Edit the assignment') : t('New group assignment')}
+      description={t('Specify the evaluation, its period, the class and the number of groups.')}
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Annuler</button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}{assignment ? 'Enregistrer' : 'Créer les groupes'}
+            {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}{assignment ? t('Save') : t('Create the groups')}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-        <InputField label="Libellé" required value={label} onChange={(e) => setLabel(e.target.value)} placeholder="DS1 — Semestre 1" autoFocus />
+        <InputField label={t('Label')} required value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t('DS1 — Semester 1')} autoFocus />
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type d'évaluation</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Evaluation type')}</label>
           <select className="field" value={kind} onChange={(e) => setKind(e.target.value as GroupAssignmentKind)}>
-            {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+            {KINDS.map((k) => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
           </select>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <InputField label="Début de la période" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          <InputField label="Fin de la période" type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} />
+          <InputField label={t('Period start')} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <InputField label={t('Period end')} type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} />
         </div>
         {!assignment && (
           <>
-            <EntityPicker label="Classe" options={options} value={classId} onChange={setClassId} required allowClear={false} placeholder="Rechercher une classe…" />
-            <InputField label="Nombre de groupes" type="number" min="1" max="40" required value={groupCount} onChange={(e) => setGroupCount(e.target.value)} hint="Les étudiants sont répartis par ordre alphabétique, puis vous pouvez les déplacer." />
+            <EntityPicker label={t('Class')} options={options} value={classId} onChange={setClassId} required allowClear={false} placeholder={t('Search a class…')} />
+            <InputField label={t('Number of groups')} type="number" min="1" max="40" required value={groupCount} onChange={(e) => setGroupCount(e.target.value)} hint={t('Students are split in alphabetical order, then you can move them.')} />
           </>
         )}
       </div>

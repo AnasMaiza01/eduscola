@@ -29,7 +29,7 @@ import { useSubscription } from '../subscription';
 type Card = { key: string; classId: string; className: string; course: Course | null; courseId: string; courseName: string; assignment: CourseTeacherAssignment };
 
 export function TeacherCoursesView({ title }: { title: string }) {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const { academicYearId, selected } = useAcademicYear();
   const { hasFeature } = useSubscription();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
@@ -97,9 +97,9 @@ export function TeacherCoursesView({ title }: { title: string }) {
   const filesAllowed = hasFeature('course-materials');
   const loading = assignments === null;
   const hours = (c: Course | null) => [
-    c?.heures_cours ? `${t('Lecture')} ${c.heures_cours} h` : null,
-    c?.heures_tp ? `TP ${c.heures_tp} h` : null,
-    c?.heures_projet ? `${t('Project')} ${c.heures_projet} h` : null,
+    c?.heures_cours ? t('Lecture {hours} h', { hours: c.heures_cours }) : null,
+    c?.heures_tp ? t('TP {hours} h', { hours: c.heures_tp }) : null,
+    c?.heures_projet ? t('Project {hours} h', { hours: c.heures_projet }) : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -135,7 +135,9 @@ export function TeacherCoursesView({ title }: { title: string }) {
               )}
             </div>
             <span className="rounded-full bg-surface-100 px-3 py-1 text-sm font-semibold tabular-nums text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-              {q ? `${shown.length} / ${cards.length}` : cards.length} {t(cards.length === 1 ? 'subject' : 'subjects')}
+              {q
+                ? plural(cards.length, { one: '{shown} / {count} subject', other: '{shown} / {count} subjects' }, { shown: shown.length })
+                : plural(cards.length, { one: '{count} subject', other: '{count} subjects' })}
             </span>
           </div>
 
@@ -148,8 +150,8 @@ export function TeacherCoursesView({ title }: { title: string }) {
               {shown.map(({ key, classId, className, course, courseId, courseName, assignment }) => {
                 const semester = assignment.semester ?? course?.semester ?? null;
                 const facts = [
-                  course?.coefficient != null ? `${t('Coef.')} ${course.coefficient}` : null,
-                  course?.credits ? `${course.credits} ECTS` : null,
+                  course?.coefficient != null ? t('Coef. {value}', { value: course.coefficient }) : null,
+                  course?.credits ? t('{credits} ECTS', { credits: course.credits }) : null,
                   semester,
                 ].filter(Boolean);
                 const hoursText = hours(course);
@@ -158,21 +160,21 @@ export function TeacherCoursesView({ title }: { title: string }) {
                     <div className="flex items-start gap-3">
                       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300"><BookOpen size={18} /></span>
                       <div className="min-w-0">
-                        <p className="font-semibold leading-snug" data-no-translate>{courseName}</p>
+                        <p className="font-semibold leading-snug" translate="no">{courseName}</p>
                         {(course?.code || course?.module_name) && (
-                          <p className="truncate text-xs text-surface-500" data-no-translate>{[course?.code, course?.module_name].filter(Boolean).join(' · ')}</p>
+                          <p className="truncate text-xs text-surface-500" translate="no">{[course?.code, course?.module_name].filter(Boolean).join(' · ')}</p>
                         )}
                       </div>
                     </div>
                     <p className="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-300">
                       <Users size={14} className="text-surface-400" />
-                      <span data-no-translate>{className}</span>
+                      <span translate="no">{className}</span>
                     </p>
-                    {facts.length > 0 && <p className="text-xs tabular-nums text-surface-500" data-no-translate>{facts.join(' · ')}</p>}
-                    {hoursText && <p className="text-xs tabular-nums text-surface-500" data-no-translate>{hoursText}</p>}
+                    {facts.length > 0 && <p className="text-xs tabular-nums text-surface-500">{facts.join(' · ')}</p>}
+                    {hoursText && <p className="text-xs tabular-nums text-surface-500">{hoursText}</p>}
                     <p className="text-xs text-surface-500">
-                      <span className="font-medium">{t('CC formula')} : </span>
-                      {assignment.ccFormula ? <span className="font-mono" data-no-translate>{assignment.ccFormula}</span> : <span className="text-surface-400">{t('Not set')}</span>}
+                      <span className="font-medium">{t('CC formula:')} </span>
+                      {assignment.ccFormula ? <span className="font-mono" translate="no">{assignment.ccFormula}</span> : <span className="text-surface-400">{t('Not set')}</span>}
                     </p>
                     <div className="mt-auto flex flex-wrap gap-2">
                       <Link

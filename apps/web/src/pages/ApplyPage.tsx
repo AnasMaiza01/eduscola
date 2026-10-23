@@ -4,6 +4,7 @@ import { Loader2, CheckCircle2, Send } from 'lucide-react';
 import { apiSubmitApplication, apiGetPrograms, apiGetPublicBranding, getTenantCode, Program, PublicApplicantInput } from '../api';
 import { Logo } from '../components/Logo';
 import { Seo } from '../components/Seo';
+import { useI18n } from '../i18n';
 
 /**
  * PUBLIC application form (route "/apply", no auth). A prospective student
@@ -21,6 +22,7 @@ import { Seo } from '../components/Seo';
  * "institution code" they have no way of knowing.
  */
 export function ApplyPage() {
+  const { t, rich } = useI18n();
   const [params] = useSearchParams();
   const [programs, setPrograms] = useState<Program[]>([]);
   // The host wins over ?org= — X-Tenant-Code outranks Host server-side too.
@@ -88,7 +90,7 @@ export function ApplyPage() {
 
   return (
     <div className="min-h-full bg-surface-50 dark:bg-surface-950">
-      <Seo title="Apply" description="Apply for admission — submit your application in a few minutes." url="/apply" />
+      <Seo title={t('Apply')} description={t('Apply for admission — submit your application in a few minutes.')} url="/apply" />
       <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
         <div className="mb-8 flex items-center">
           {!schoolCode ? (
@@ -96,7 +98,7 @@ export function ApplyPage() {
           ) : school?.logoUrl ? (
             <img src={school.logoUrl} alt={school.name} className="h-8 w-auto" draggable={false} />
           ) : school ? (
-            <span className="text-lg font-bold tracking-tight" data-no-translate>{school.name}</span>
+            <span className="text-lg font-bold tracking-tight" translate="no">{school.name}</span>
           ) : null}
         </div>
 
@@ -105,25 +107,28 @@ export function ApplyPage() {
             <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10">
               <CheckCircle2 size={30} />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight">Application submitted 🎉</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{t('Application submitted 🎉')}</h1>
             <p className="max-w-md text-surface-500">
-              Thank you, {form.firstName}. Your application has been received and will be reviewed by the admissions team. You'll be contacted at {form.email}.
+              {t("Thank you, {name}. Your application has been received and will be reviewed by the admissions team. You'll be contacted at {email}.", { name: form.firstName, email: form.email })}
             </p>
             <button className="btn-primary mt-2" onClick={() => { setDone(false); setForm((f) => ({ ...f, firstName: '', lastName: '', email: '', phone: '', programId: '', preferredStartDate: '', notes: '' })); }}>
-              Submit another application
+              {t('Submit another application')}
             </button>
           </div>
         ) : (
           <div className="card">
             <div className="mb-6 flex items-center gap-3">
               <div>
-                <h1 className="text-xl font-bold tracking-tight">Apply for admission</h1>
+                <h1 className="text-xl font-bold tracking-tight">{t('Apply for admission')}</h1>
                 {schoolCode ? (
                   <p className="text-sm text-surface-500">
-                    <span>Applying to</span> <span className="font-semibold text-surface-800 dark:text-surface-100" data-no-translate>{school?.name ?? schoolCode}</span>
+                    {rich('Applying to <school>{name}</school>', {
+                      school: (c) => <span className="font-semibold text-surface-800 dark:text-surface-100" translate="no">{c}</span>,
+                      name: school?.name ?? schoolCode,
+                    })}
                   </p>
                 ) : (
-                  <p className="text-sm text-surface-500">Fill in your details to submit an application.</p>
+                  <p className="text-sm text-surface-500">{t('Fill in your details to submit an application.')}</p>
                 )}
               </div>
             </div>
@@ -131,49 +136,49 @@ export function ApplyPage() {
             <form onSubmit={onSubmit} className="space-y-4">
               {!schoolCode && (
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Institution code</label>
-                  <input className="field" value={form.tenantId} onChange={(e) => set('tenantId', e.target.value)} placeholder="e.g. acme" required />
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Institution code')}</label>
+                  <input className="field" value={form.tenantId} onChange={(e) => set('tenantId', e.target.value)} placeholder={t('e.g. acme')} required />
                 </div>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">First name</label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('First name')}</label>
                   <input className="field" value={form.firstName} onChange={(e) => set('firstName', e.target.value)} required />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Last name</label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Last name')}</label>
                   <input className="field" value={form.lastName} onChange={(e) => set('lastName', e.target.value)} required />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Email')}</label>
                   <input className="field" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} required />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Phone <span className="text-surface-400">(optional)</span></label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Phone')} <span className="text-surface-400">{t('(optional)')}</span></label>
                   <input className="field" value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
                   {programs.length > 0 ? (
                     <select className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} required>
-                      <option value="" disabled>Select a program…</option>
+                      <option value="" disabled>{t('Select a program…')}</option>
                       {programs.map((p) => (
                         <option key={p.id} value={p.code}>{p.name}</option>
                       ))}
                     </select>
                   ) : (
-                    <input className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} placeholder="e.g. CS" required />
+                    <input className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} placeholder={t('e.g. CS')} required />
                   )}
                 </div>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Notes <span className="text-surface-400">(optional)</span></label>
-                <textarea className="field min-h-[72px]" value={form.notes ?? ''} onChange={(e) => set('notes', e.target.value)} placeholder="Anything you'd like the admissions team to know" />
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Notes')} <span className="text-surface-400">{t('(optional)')}</span></label>
+                <textarea className="field min-h-[72px]" value={form.notes ?? ''} onChange={(e) => set('notes', e.target.value)} placeholder={t("Anything you'd like the admissions team to know")} />
               </div>
               {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
               <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
-                {submitting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />}
-                {submitting ? 'Submitting…' : 'Submit application'}
+                {submitting ? <Loader2 size={16} className="me-1.5 animate-spin" /> : <Send size={16} className="me-1.5" />}
+                {submitting ? t('Submitting…') : t('Submit application')}
               </button>
             </form>
           </div>
@@ -188,11 +193,11 @@ export function ApplyPage() {
           className="mx-auto mt-8 flex flex-col items-center gap-1.5 text-center text-surface-500 transition hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
         >
           <span className="flex items-center gap-2 text-sm">
-            <span>Powered by</span>
+            <span>{t('Powered by')}</span>
             <Logo mark to={null} className="h-5 w-auto" />
-            <span className="font-semibold text-surface-800 dark:text-surface-100" data-no-translate>EduScola</span>
+            <span className="font-semibold text-surface-800 dark:text-surface-100" translate="no">EduScola</span>
           </span>
-          <span className="text-xs">The management platform for schools and universities.</span>
+          <span className="text-xs">{t('The management platform for schools and universities.')}</span>
         </a>
       </div>
     </div>

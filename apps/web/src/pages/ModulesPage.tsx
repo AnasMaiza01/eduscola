@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Boxes, Plus, Loader2, Pencil, Trash2, Search, BookMarked } from 'lucide-react';
 import { apiListModules, apiDeleteModule, apiListPrograms, Module, Program } from '../api';
 import { useAcademicYear } from '../academic-year';
+import { useI18n } from '../i18n';
 import { ModuleModal } from '../components/ModuleModal';
 import { Overlay } from '../components/ui/Modal';
 
@@ -17,6 +18,7 @@ import { Overlay } from '../components/ui/Modal';
  * program detail page) auto-opens the create modal pre-filled with that program.
  */
 export function ModulesPage() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Modules are scoped to the header's selected year.
@@ -91,17 +93,17 @@ export function ModulesPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Modules</h1>
-          <p className="mt-1 text-surface-500">Unités d'enseignement — groups of courses within a program.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Modules')}</h1>
+          <p className="mt-1 text-surface-500">{t('Teaching units — groups of courses within a program.')}</p>
         </div>
         <button className="btn-primary" onClick={() => setEditing({ module: null })} disabled={programs.length === 0}>
-          <Plus size={16} className="mr-1.5" /> Add Module
+          <Plus size={16} className="mr-1.5" /> {t('Add Module')}
         </button>
       </div>
 
       {programs.length === 0 && !loading && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-          Create a program first — every module belongs to one.
+          {t('Create a program first — every module belongs to one.')}
         </p>
       )}
 
@@ -110,13 +112,13 @@ export function ModulesPage() {
           <Search size={16} className="text-surface-400" />
           <input
             className="field border-0 bg-transparent p-0 focus:ring-0"
-            placeholder="Search modules by name or code…"
+            placeholder={t('Search modules by name or code…')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <select className="field max-w-[16rem]" value={programFilter} onChange={(e) => setProgramFilter(e.target.value)}>
-          <option value="">All programs</option>
+          <option value="">{t('All programs')}</option>
           {programs.map((p) => (
             <option key={p.id} value={p.id}>
               {p.code} — {p.name}
@@ -124,12 +126,12 @@ export function ModulesPage() {
           ))}
         </select>
         <select className="field max-w-[10rem]" value={semesterFilter} onChange={(e) => setSemesterFilter(e.target.value)}>
-          <option value="">All semesters</option>
+          <option value="">{t('All semesters')}</option>
           {/* Two semesters per année d'études (feedback #381) — the year is a
               property of the module row, not of this filter. */}
           {[1, 2].map((s) => (
             <option key={s} value={s}>
-              Semester {s}
+              {t('Semester {semester}', { semester: s })}
             </option>
           ))}
         </select>
@@ -142,13 +144,13 @@ export function ModulesPage() {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : modules.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Boxes size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">
-              {search || programFilter || semesterFilter ? 'No modules match your filters.' : 'No modules yet. Click “Add Module”.'}
+              {search || programFilter || semesterFilter ? t('No modules match your filters.') : t('No modules yet. Click “Add Module”.')}
             </p>
           </div>
         ) : (
@@ -156,14 +158,14 @@ export function ModulesPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Code</th>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Program</th>
-                  <th className="px-4 py-3 font-medium">Semester</th>
-                  <th className="px-4 py-3 font-medium">Coef</th>
-                  <th className="px-4 py-3 font-medium">Regime</th>
-                  <th className="px-4 py-3 font-medium">Courses</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Program')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Semester')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Coef')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Regime')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Courses')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -188,7 +190,7 @@ export function ModulesPage() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {m.programName ?? <span className="text-surface-400">—</span>}
                     </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">Y{m.studyYear} · S{m.semester}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t('Y{year} · S{semester}', { year: m.studyYear, semester: m.semester })}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.coefficient ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {m.regime ? (
@@ -208,14 +210,14 @@ export function ModulesPage() {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Edit"
+                          title={t('Edit')}
                           onClick={() => setEditing({ module: m })}
                         >
                           <Pencil size={15} />
                         </button>
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
+                          title={t('Delete')}
                           onClick={() => setDeleting(m)}
                         >
                           <Trash2 size={15} />
@@ -251,17 +253,21 @@ export function ModulesPage() {
 
 function ModuleDeleteConfirm({ module, onCancel, onConfirm }: { module: Module; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const { t, rich } = useI18n();
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete module?</h2>
+        <h2 className="text-lg font-semibold">{t('Delete module?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This removes <span className="font-medium">{module.name}</span> ({module.code}). Its courses are kept but
-          detached. This cannot be undone.
+          {rich('This removes <name>{module}</name> ({code}). Its courses are kept but detached. This cannot be undone.', {
+            name: (c) => <span className="font-medium">{c}</span>,
+            module: module.name,
+            code: module.code,
+          })}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -272,7 +278,7 @@ function ModuleDeleteConfirm({ module, onCancel, onConfirm }: { module: Module; 
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>

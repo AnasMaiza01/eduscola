@@ -6,9 +6,9 @@ import { ConsentCheckbox, Field } from '../../components/ContactSection';
 import { useAntiSpam, HoneypotField, TurnstileWidget } from '../../components/FormProtection';
 import { apiSubmitLead, LeadInput, LeadModuleKey, LeadTimeframe, LEAD_TIMEFRAMES } from '../../api';
 import { ORG_TYPE_OPTIONS, countryOptions } from '../../registration-options';
-import { useMarketingLocale } from '../../i18n/MarketingLocaleProvider';
 import { readUtm, currentPagePath } from '../../utm';
 import { formTracker } from '../../analytics';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
  * PUBLIC /demo — the qualification form behind "Demander une démonstration"
@@ -34,34 +34,34 @@ import { formTracker } from '../../analytics';
  * student count is still a prospect; a form that refuses them is not
  * qualification, it is attrition.
  *
- * Copy is ENGLISH on purpose — see the note in ContactSection.tsx.
+ * Copy goes through `t()`; what the prospect types is sent as typed.
  */
 
 /** Module keys ↔ the wording used on the landing page's module cards. */
-const MODULE_OPTIONS: { value: LeadModuleKey; label: string }[] = [
-  { value: 'dashboard', label: 'Dashboard' },
-  { value: 'analytics', label: 'Analytics' },
-  { value: 'student-records', label: 'Student records' },
-  { value: 'courses-programs', label: 'Courses & programs' },
-  { value: 'planning', label: 'Planning & timetables' },
-  { value: 'assessment', label: 'Assessment & deliberation' },
-  { value: 'finance', label: 'Finance' },
-  { value: 'documents', label: 'Documents' },
-  { value: 'e-learning', label: 'Course materials' },
-  { value: 'competency', label: 'Competency framework' },
-  { value: 'quality', label: 'Quality & accreditation' },
-  { value: 'educational-intelligence', label: 'Educational intelligence' },
-  { value: 'internships', label: 'Internships' },
-  { value: 'alumni', label: 'Alumni & employability' },
-  { value: 'administration', label: 'Administration' },
+const MODULE_OPTIONS: { value: LeadModuleKey; label: TranslationKey }[] = [
+  { value: 'dashboard', label: msg('Dashboard') },
+  { value: 'analytics', label: msg('Analytics') },
+  { value: 'student-records', label: msg('Student records') },
+  { value: 'courses-programs', label: msg('Courses & programs') },
+  { value: 'planning', label: msg('Planning & timetables') },
+  { value: 'assessment', label: msg('Assessment & deliberation') },
+  { value: 'finance', label: msg('Finance') },
+  { value: 'documents', label: msg('Documents') },
+  { value: 'e-learning', label: msg('Course materials') },
+  { value: 'competency', label: msg('Competency framework') },
+  { value: 'quality', label: msg('Quality & accreditation') },
+  { value: 'educational-intelligence', label: msg('Educational intelligence') },
+  { value: 'internships', label: msg('Internships') },
+  { value: 'alumni', label: msg('Alumni & employability') },
+  { value: 'administration', label: msg('Administration') },
 ];
 
-const TIMEFRAME_LABELS: Record<LeadTimeframe, string> = {
-  immediate: 'As soon as possible',
-  under_3_months: 'Within 3 months',
-  '3_to_6_months': 'In 3 to 6 months',
-  over_6_months: 'In more than 6 months',
-  undecided: 'Not decided yet',
+const TIMEFRAME_LABELS: Record<LeadTimeframe, TranslationKey> = {
+  immediate: msg('As soon as possible'),
+  under_3_months: msg('Within 3 months'),
+  '3_to_6_months': msg('In 3 to 6 months'),
+  over_6_months: msg('In more than 6 months'),
+  undecided: msg('Not decided yet'),
 };
 
 /** Empty string → undefined, so an untouched optional field is simply omitted. */
@@ -78,6 +78,7 @@ function optNum(v: string): number | undefined {
 }
 
 export function DemoPage() {
+  const { t, lang } = useI18n();
   const [form, setForm] = useState({
     organization: '',
     orgType: '',
@@ -100,11 +101,10 @@ export function DemoPage() {
   const [done, setDone] = useState(false);
   const antiSpam = useAntiSpam();
 
-  const { locale } = useMarketingLocale();
   // Country names come from Intl.DisplayNames, so they follow the SITE language
   // rather than a hard-coded 'en' — 245 English country names on a French form
   // were the largest single block of untranslated text on the site.
-  const countries = useMemo(() => countryOptions(locale), [locale]);
+  const countries = useMemo(() => countryOptions(lang), [lang]);
 
   // §16: this is the form whose abandonment matters most — ten fields is where
   // prospects give up, and knowing how often is the point of measuring it.
@@ -161,15 +161,14 @@ export function DemoPage() {
   return (
     <MarketingLayout>
       <Seo
-        title="Request a demonstration"
-        description="Tell us about your institution and we will prepare a demonstration of EduScola around the modules you actually need."
+        title={t('Request a demonstration')}
+        description={t('Tell us about your institution and we will prepare a demonstration of EduScola around the modules you actually need.')}
         url="/demo"
       />
       <div className="mx-auto max-w-3xl px-4 py-16">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Request a demonstration</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{t('Request a demonstration')}</h1>
         <p className="mt-3 text-surface-500 dark:text-surface-400">
-          A demonstration is only useful if it shows your institution's own reality. The more of this we know beforehand,
-          the more precise the session will be. Only your name and email are required.
+          {t("A demonstration is only useful if it shows your institution's own reality. The more of this we know beforehand, the more precise the session will be. Only your name and email are required.")}
         </p>
 
         {done ? (
@@ -177,38 +176,40 @@ export function DemoPage() {
             <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10">
               <CheckCircle2 size={30} />
             </div>
-            <h2 className="text-2xl font-bold tracking-tight">Request received</h2>
+            <h2 className="text-2xl font-bold tracking-tight">{t('Request received')}</h2>
             <p className="max-w-md text-surface-500 dark:text-surface-400">
-              Thank you, {form.name}. We have sent a confirmation to {form.email} and our team will contact you to agree
-              on a slot.
+              {t('Thank you, {name}. We have sent a confirmation to {email} and our team will contact you to agree on a slot.', {
+                name: form.name,
+                email: form.email,
+              })}
             </p>
           </div>
         ) : (
           <form onSubmit={onSubmit} className="card relative mt-10 space-y-6">
             <HoneypotField {...antiSpam.honeypot} />
 
-            <Section title="Your institution">
+            <Section title={t('Your institution')}>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Institution name" optional>
+                <Field label={t('Institution name')} optional>
                   <input
                     className="field"
                     value={form.organization}
                     onChange={(e) => set('organization', e.target.value)}
                   />
                 </Field>
-                <Field label="Type of institution" optional>
+                <Field label={t('Type of institution')} optional>
                   <select className="field" value={form.orgType} onChange={(e) => set('orgType', e.target.value)}>
-                    <option value="">Select…</option>
+                    <option value="">{t('Select…')}</option>
                     {ORG_TYPE_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>
-                        {o.label}
+                        {t(o.label)}
                       </option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Country" optional>
+                <Field label={t('Country')} optional>
                   <select className="field" value={form.country} onChange={(e) => set('country', e.target.value)}>
-                    <option value="">Select…</option>
+                    <option value="">{t('Select…')}</option>
                     {countries.map((c) => (
                       <option key={c.value} value={c.value}>
                         {c.label}
@@ -216,7 +217,7 @@ export function DemoPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Approximate number of students" optional>
+                <Field label={t('Approximate number of students')} optional>
                   <input
                     className="field"
                     type="number"
@@ -225,7 +226,7 @@ export function DemoPage() {
                     onChange={(e) => set('studentCount', e.target.value)}
                   />
                 </Field>
-                <Field label="Number of sites" optional>
+                <Field label={t('Number of sites')} optional>
                   <input
                     className="field"
                     type="number"
@@ -234,21 +235,21 @@ export function DemoPage() {
                     onChange={(e) => set('siteCount', e.target.value)}
                   />
                 </Field>
-                <Field label="System currently used" optional>
+                <Field label={t('System currently used')} optional>
                   <input
                     className="field"
                     value={form.currentSystem}
                     onChange={(e) => set('currentSystem', e.target.value)}
-                    placeholder="Spreadsheets, in-house tool, another ERP…"
+                    placeholder={t('Spreadsheets, in-house tool, another ERP…')}
                   />
                 </Field>
               </div>
             </Section>
 
-            <Section title="What you are looking for">
+            <Section title={t('What you are looking for')}>
               <fieldset>
                 <legend className="mb-2 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                  Modules of interest <span className="text-surface-400">(optional)</span>
+                  {t('Modules of interest')} <span className="text-surface-400">{t('(optional)')}</span>
                 </legend>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {MODULE_OPTIONS.map((m) => (
@@ -262,30 +263,30 @@ export function DemoPage() {
                         checked={modules.includes(m.value)}
                         onChange={() => toggleModule(m.value)}
                       />
-                      {m.label}
+                      {t(m.label)}
                     </label>
                   ))}
                 </div>
               </fieldset>
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Field label="Do you need to migrate existing data?" optional>
+                <Field label={t('Do you need to migrate existing data?')} optional>
                   <select
                     className="field"
                     value={form.migrationNeeded}
                     onChange={(e) => set('migrationNeeded', e.target.value)}
                   >
-                    <option value="">Select…</option>
-                    <option value="yes">Yes</option>
-                    <option value="no">No</option>
+                    <option value="">{t('Select…')}</option>
+                    <option value="yes">{t('Yes')}</option>
+                    <option value="no">{t('No')}</option>
                   </select>
                 </Field>
-                <Field label="When would you like to go live?" optional>
+                <Field label={t('When would you like to go live?')} optional>
                   <select className="field" value={form.timeframe} onChange={(e) => set('timeframe', e.target.value)}>
-                    <option value="">Select…</option>
-                    {LEAD_TIMEFRAMES.map((t) => (
-                      <option key={t} value={t}>
-                        {TIMEFRAME_LABELS[t]}
+                    <option value="">{t('Select…')}</option>
+                    {LEAD_TIMEFRAMES.map((tf) => (
+                      <option key={tf} value={tf}>
+                        {t(TIMEFRAME_LABELS[tf])}
                       </option>
                     ))}
                   </select>
@@ -293,9 +294,9 @@ export function DemoPage() {
               </div>
             </Section>
 
-            <Section title="Your details">
+            <Section title={t('Your details')}>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Name">
+                <Field label={t('Name')}>
                   <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
                 </Field>
                 {/* «Fonction» — who is asking is what decides who should be in
@@ -303,15 +304,15 @@ export function DemoPage() {
                     need different halves of the same demonstration. The lead
                     contract already carries `jobTitle` (the contact form uses
                     it), so this stores nothing new. */}
-                <Field label="Role in the institution" optional>
+                <Field label={t('Role in the institution')} optional>
                   <input
                     className="field"
                     value={form.jobTitle}
                     onChange={(e) => set('jobTitle', e.target.value)}
-                    placeholder="Director, registrar, IT manager…"
+                    placeholder={t('Director, registrar, IT manager…')}
                   />
                 </Field>
-                <Field label="Professional email">
+                <Field label={t('Professional email')}>
                   <input
                     className="field"
                     type="email"
@@ -320,7 +321,7 @@ export function DemoPage() {
                     required
                   />
                 </Field>
-                <Field label="Phone" optional>
+                <Field label={t('Phone')} optional>
                   <input
                     className="field"
                     type="tel"
@@ -330,7 +331,7 @@ export function DemoPage() {
                 </Field>
               </div>
               <div className="mt-4">
-                <Field label="Anything else we should know?" optional>
+                <Field label={t('Anything else we should know?')} optional>
                   <textarea
                     className="field min-h-[110px]"
                     value={form.message}
@@ -348,8 +349,8 @@ export function DemoPage() {
               </p>
             )}
             <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
-              {submitting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />}
-              {submitting ? 'Sending…' : 'Request a demonstration'}
+              {submitting ? <Loader2 size={16} className="me-1.5 animate-spin" /> : <Send size={16} className="me-1.5" />}
+              {submitting ? t('Sending…') : t('Request a demonstration')}
             </button>
           </form>
         )}

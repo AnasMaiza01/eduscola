@@ -9,8 +9,9 @@ import { test, expect } from '../fixtures/auth';
  * where a state has to be forced, so the UI checks never depend on seed data.
  */
 
+/** The switcher's buttons are named after the language (aria-label "Français" / "English"). */
 function langButton(page: import('@playwright/test').Page, code: 'en' | 'fr') {
-  return page.getByRole('button', { name: code, exact: true }).locator('visible=true');
+  return page.getByRole('button', { name: code === 'fr' ? 'Français' : 'English', exact: true }).locator('visible=true');
 }
 
 const period = { academicYearId: '1', academicYearName: '2025/2026', previousAcademicYearId: null, previousAcademicYearName: null };

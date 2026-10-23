@@ -50,6 +50,7 @@ import { SiteHeader } from '../components/marketing/SiteHeader';
 import { FaqStructuredData, SiteStructuredData } from '../components/StructuredData';
 import { ProgramCard } from '../components/ProgramCard';
 import { apiGetPrograms, apiGetBlogPosts, Program, BlogPost } from '../api';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
  * Public marketing landing page (route "/") — no auth required. A faithful
@@ -72,14 +73,14 @@ const fadeUp = {
 
 export function LandingPage() {
   useHashScroll();
+  const { t } = useI18n();
   return (
     <div className="min-h-full bg-white text-surface-900">
       {/* Positioning mirrors index.html — EduScola is an ERP, never "an LMS" or
-          a generic "platform". These land in <head>, which the auto-translator
-          does not touch (it only walks <main>), so they stay French. */}
+          a generic "platform". */}
       <Seo
-        title="EduScola : ERP éducatif pour l’enseignement supérieur et la formation professionnelle"
-        description="EduScola est un ERP éducatif SaaS qui centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision. Chaque établissement dispose d’un environnement totalement isolé, de sa propre identité visuelle et de son sous-domaine dédié."
+        title={t('EduScola: Educational ERP for higher education and vocational training')}
+        description={t('EduScola is a SaaS educational ERP that centralises student administration, teaching, online learning, quality, competencies and decision support. Each institution has a fully isolated environment, its own visual identity and its own dedicated subdomain.')}
         url="/"
       />
       <SiteHeader />
@@ -140,6 +141,7 @@ function useHashScroll(): void {
 // marketing pages). Items with `to` render as <Link>; `href` as an anchor.
 // ── Featured programs (live from the API) ────────────────────────────────────
 function FeaturedPrograms() {
+  const { t } = useI18n();
   const [programs, setPrograms] = useState<Program[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -163,11 +165,11 @@ function FeaturedPrograms() {
       <div className="mx-auto max-w-6xl px-4 py-20 lg:px-6">
         <motion.div {...fadeUp} className="flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Explore our programs</h2>
-            <p className="mt-2 max-w-lg text-surface-500">Find the academic track that fits your goals.</p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t('Explore our programs')}</h2>
+            <p className="mt-2 max-w-lg text-surface-500">{t('Find the academic track that fits your goals.')}</p>
           </div>
           <Link to="/programs" className="hidden shrink-0 items-center gap-1 text-sm font-medium text-brand-600 hover:gap-2 sm:inline-flex">
-            View all <ArrowRight className="h-4 w-4" />
+            {t('View all')} <ArrowRight className="h-4 w-4" />
           </Link>
         </motion.div>
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -177,7 +179,7 @@ function FeaturedPrograms() {
         </div>
         <div className="mt-8 text-center sm:hidden">
           <Link to="/programs" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600">
-            View all programs <ArrowRight className="h-4 w-4" />
+            {t('View all programs')} <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
       </div>
@@ -187,6 +189,7 @@ function FeaturedPrograms() {
 
 // ── Latest blog posts (live from the API) ────────────────────────────────────
 function LatestPosts() {
+  const { t, formatDate } = useI18n();
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -208,11 +211,11 @@ function LatestPosts() {
       <div className="mx-auto max-w-6xl px-4 py-20 lg:px-6">
         <motion.div {...fadeUp} className="flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">From our blog</h2>
-            <p className="mt-2 max-w-lg text-surface-500">News, stories, and updates from our community.</p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t('From our blog')}</h2>
+            <p className="mt-2 max-w-lg text-surface-500">{t('News, stories, and updates from our community.')}</p>
           </div>
           <Link to="/blog" className="hidden shrink-0 items-center gap-1 text-sm font-medium text-brand-600 hover:gap-2 sm:inline-flex">
-            Read more <ArrowRight className="h-4 w-4" />
+            {t('Read more')} <ArrowRight className="h-4 w-4" />
           </Link>
         </motion.div>
         <div className="mt-10 grid gap-8 md:grid-cols-3">
@@ -232,13 +235,13 @@ function LatestPosts() {
               <div className="flex flex-1 flex-col p-5">
                 {post.publishedAt && (
                   <span className="text-xs text-surface-400">
-                    {new Date(post.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+                    {formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
                   </span>
                 )}
                 <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-tight">{post.title}</h3>
                 {post.excerpt && <p className="mt-2 line-clamp-2 flex-1 text-sm text-surface-500">{post.excerpt}</p>}
                 <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 group-hover:gap-2">
-                  Read more <ArrowRight className="h-4 w-4" />
+                  {t('Read more')} <ArrowRight className="h-4 w-4" />
                 </span>
               </div>
             </Link>
@@ -251,6 +254,7 @@ function LatestPosts() {
 
 // ── Hero ────────────────────────────────────────────────────────────────────
 function Hero() {
+  const { t, rich } = useI18n();
   // Only mount the three.js scene on desktop — keeps the heavy chunk off mobile entirely.
   const showScene = useMediaQuery('(min-width: 1024px)');
   return (
@@ -273,13 +277,13 @@ function Hero() {
                 surface tones keep this pill visually subordinate to the
                 product slogan below it. */}
             <span className="inline-flex items-center rounded-full border border-surface-200 bg-white px-2.5 py-1 text-xs font-medium text-surface-600">
-              <NeivosLogo wordmark={false} markClassName="mr-1.5 h-3 w-3" /> Engineered by Neivos Groupe
+              <NeivosLogo wordmark={false} markClassName="me-1.5 h-3 w-3" /> {t('Engineered by Neivos Groupe')}
             </span>
             {/* The cahier des charges' own slogan, on the cover of the document
                 itself. It was nowhere on the site — which is what the Annexe A
                 "Identité" control asks about. */}
             <Badge>
-              <Building2 className="mr-1 h-3 w-3" /> More than an ERP, an intelligent assistant for education
+              <Building2 className="me-1 h-3 w-3" /> {t('More than an ERP, an intelligent assistant for education')}
             </Badge>
           </div>
           {/* §7 Zone 2 gives a proposed title and body text. Both are used
@@ -298,14 +302,14 @@ function Hero() {
               single orphaned word on the last one. Unsupported browsers simply
               wrap as before — there is nothing to fall back to. */}
           <h1 className="text-balance text-4xl font-bold leading-[1.06] tracking-tight text-surface-900 sm:text-5xl lg:text-[3.4rem]">
-            Run your institution on{' '}
-            <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">
-              one unified educational platform
-            </span>
+            {rich('Run your institution on <accent>one unified educational platform</accent>', {
+              accent: (c) => (
+                <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">{c}</span>
+              ),
+            })}
           </h1>
           <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-surface-500">
-            EduScola brings student administration, teaching, online learning, quality, competencies and
-            decision support together in an ERP designed for higher education and vocational training.
+            {t('EduScola brings student administration, teaching, online learning, quality, competencies and decision support together in an ERP designed for higher education and vocational training.')}
           </p>
           {/* A SEPARATE paragraph, not appended to the sentence above — that one
               is the CDC's own §7 Zone 2 wording and stays verbatim so a future
@@ -314,8 +318,7 @@ function Hero() {
               already use for the gateway/core split over the internal bus, not
               marketing inflation. */}
           <p className="mt-2 max-w-xl text-pretty text-sm text-surface-400">
-            Built on Neivos Groupe's own microservices architecture and AI practice, from the ground up for
-            enterprise-scale institutions.
+            {t("Built on Neivos Groupe's own microservices architecture and AI practice, from the ground up for enterprise-scale institutions.")}
           </p>
           {/* §7 Zone 2 names three buttons, in this order of prominence:
               "Demander une démonstration", "Découvrir la solution",
@@ -325,7 +328,7 @@ function Hero() {
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link to="/demo" className="block">
               <Button size="lg" className="w-full sm:w-auto">
-                Request a demonstration <ArrowRight className="h-4 w-4" />
+                {t('Request a demonstration')} <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
             {/* ADDED as the secondary button, ahead of "Découvrir la solution":
@@ -335,7 +338,7 @@ function Hero() {
                 demonstration first, sign-in last. */}
             <Link to="/explorer" className="block">
               <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                Explore the platform
+                {t('Explore the platform')}
               </Button>
             </Link>
             <div className="flex items-center gap-4">
@@ -343,18 +346,18 @@ function Hero() {
                 to="/solution"
                 className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
               >
-                Discover the solution
+                {t('Discover the solution')}
               </Link>
               <Link
                 to="/acceder"
                 className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
               >
-                Sign in to EduScola
+                {t('Sign in to EduScola')}
               </Link>
             </div>
           </div>
           <p className="mt-4 text-sm text-surface-400">
-            Higher education and vocational training · One isolated space per institution · 14 modules in production
+            {t('Higher education and vocational training · One isolated space per institution · 14 modules in production')}
           </p>
         </motion.div>
 
@@ -379,23 +382,23 @@ function Hero() {
 const TENANCY = [
   {
     icon: Building2,
-    title: 'True multi-tenancy',
-    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.net). Complete data isolation: your data stays yours.',
+    title: msg('True multi-tenancy'),
+    body: msg('Each institution gets its own database schema and subdomain ({school}.eduscola.net). Complete data isolation: your data stays yours.'),
   },
   {
     icon: Palette,
-    title: 'White-label ready',
-    body: 'Every institution gets custom branding, logos and colours. Your platform, your identity.',
+    title: msg('White-label ready'),
+    body: msg('Every institution gets custom branding, logos and colours. Your platform, your identity.'),
   },
   {
     icon: Rocket,
-    title: 'Instant onboarding',
-    body: 'Register, set up your institution and start managing students in minutes, with no complex deployment required.',
+    title: msg('Instant onboarding'),
+    body: msg('Register, set up your institution and start managing students in minutes, with no complex deployment required.'),
   },
   {
     icon: Lock,
-    title: 'Enterprise-grade security',
-    body: 'MFA, field-level encryption, SSO and role-based permissions, built for the highest education standards.',
+    title: msg('Enterprise-grade security'),
+    body: msg('MFA, field-level encryption, SSO and role-based permissions, built for the highest education standards.'),
   },
 ];
 
@@ -405,29 +408,30 @@ const TENANCY = [
  * product does; §7 asks it to open on what the reader recognises.
  */
 const PROBLEMS = [
-  'Data scattered across spreadsheets, with no authoritative copy',
-  'No visibility on performance or on the risks building up',
-  'Coordination between services done by email and corridor',
-  'Teaching tools disconnected from the academic record',
-  'A competency approach that is documented but not operated',
-  'Quality follow-up assembled by hand before each audit',
-  'The fear of losing years of data in a migration',
+  msg('Data scattered across spreadsheets, with no authoritative copy'),
+  msg('No visibility on performance or on the risks building up'),
+  msg('Coordination between services done by email and corridor'),
+  msg('Teaching tools disconnected from the academic record'),
+  msg('A competency approach that is documented but not operated'),
+  msg('Quality follow-up assembled by hand before each audit'),
+  msg('The fear of losing years of data in a migration'),
 ];
 
 function Problems() {
+  const { t } = useI18n();
   return (
     <section id="problems" className="scroll-mt-16 border-y border-surface-200 bg-surface-50/70 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
-          eyebrow="The starting point"
-          title="What institutions tell us"
-          subtitle="Seven problems, in almost every conversation. They are symptoms of one cause: the information lives in as many places as there are services."
+          eyebrow={t('The starting point')}
+          title={t('What institutions tell us')}
+          subtitle={t('Seven problems, in almost every conversation. They are symptoms of one cause: the information lives in as many places as there are services.')}
         />
         <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {PROBLEMS.map((p) => (
             <div key={p} className="flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-              <span className="text-sm text-surface-600">{p}</span>
+              <span className="text-sm text-surface-600">{t(p)}</span>
             </div>
           ))}
         </div>
@@ -436,34 +440,42 @@ function Problems() {
   );
 }
 
+const MIGRATION_STEPS = [
+  msg('Analysis of the existing data'),
+  msg('Preparation and cleaning'),
+  msg('Migration tests'),
+  msg('Validation by the institution'),
+  msg('Progressive deployment'),
+  msg('Training and support'),
+];
+
 /** §7 Zone 7 — «Migration», with the message the CDC proposes. */
 function MigrationTeaser() {
+  const { t } = useI18n();
   return (
     <section className="py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <div className="rounded-2xl border border-surface-200 bg-gradient-to-br from-brand-50/70 to-white p-8 sm:p-10">
           <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:items-center">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Migration</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">{t('Migration')}</p>
               <h2 className="mt-3 text-2xl font-semibold tracking-tight text-surface-900 sm:text-3xl">
-                Your existing data should not become an obstacle to your digital transformation
+                {t('Your existing data should not become an obstacle to your digital transformation')}
               </h2>
               <p className="mt-4 text-surface-500">
-                Migration is treated as a project with its own stages and its own acceptance, not as a data load
-                performed the weekend before go-live. The previous system stays available until your teams have
-                validated the result.
+                {t('Migration is treated as a project with its own stages and its own acceptance, not as a data load performed the weekend before go-live. The previous system stays available until your teams have validated the result.')}
               </p>
               <Link to="/migration" className="mt-6 inline-flex items-center text-sm font-semibold text-brand-600 hover:text-brand-700">
-                See the migration journey <ArrowRight className="ml-1.5 h-4 w-4" />
+                {t('See the migration journey')} <ArrowRight className="ms-1.5 h-4 w-4" />
               </Link>
             </div>
             <ol className="space-y-2.5">
-              {['Analysis of the existing data', 'Preparation and cleaning', 'Migration tests', 'Validation by the institution', 'Progressive deployment', 'Training and support'].map((step, i) => (
+              {MIGRATION_STEPS.map((step, i) => (
                 <li key={step} className="flex items-center gap-3 rounded-lg bg-white/80 px-3 py-2 text-sm text-surface-600 ring-1 ring-surface-200">
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">
                     {i + 1}
                   </span>
-                  {step}
+                  {t(step)}
                 </li>
               ))}
             </ol>
@@ -484,21 +496,21 @@ function MigrationTeaser() {
  * itself is the honest form of this zone until Neivos supplies authorisations.
  */
 function References() {
+  const { t } = useI18n();
   return (
     <section className="border-t border-surface-200 bg-surface-50/70 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
-          eyebrow="Proof"
-          title="References and partners"
-          subtitle="Institutions and partners are named here once they have authorised it in writing."
+          eyebrow={t('Proof')}
+          title={t('References and partners')}
+          subtitle={t('Institutions and partners are named here once they have authorised it in writing.')}
         />
         <div className="mx-auto mt-10 max-w-2xl rounded-xl border border-dashed border-surface-300 bg-white p-6 text-center">
           <p className="text-sm text-surface-600">
-            No reference is published yet. Rather than fill this section with placeholder logos, it stays empty until
-            there is something real to put in it.
+            {t('No reference is published yet. Rather than fill this section with placeholder logos, it stays empty until there is something real to put in it.')}
           </p>
           <Link to="/partenaires" className="mt-4 inline-flex items-center text-sm font-semibold text-brand-600 hover:text-brand-700">
-            About our partnerships <ArrowRight className="ml-1.5 h-4 w-4" />
+            {t('About our partnerships')} <ArrowRight className="ms-1.5 h-4 w-4" />
           </Link>
         </div>
       </div>
@@ -507,13 +519,14 @@ function References() {
 }
 
 function MultiTenancy() {
+  const { t } = useI18n();
   return (
     <section id="multitenancy" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
-          eyebrow="Built for multi-tenancy"
-          title="Designed for scale & isolation"
-          subtitle="One platform serving many institutions, each in its own fully isolated space, never sharing data."
+          eyebrow={t('Built for multi-tenancy')}
+          title={t('Designed for scale & isolation')}
+          subtitle={t('One platform serving many institutions, each in its own fully isolated space, never sharing data.')}
         />
         <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-4">
           {TENANCY.map((f, i) => (
@@ -522,15 +535,15 @@ function MultiTenancy() {
                 <span className="grid h-11 w-11 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 text-white">
                   <f.icon className="h-5 w-5" />
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-surface-900">{f.title}</h3>
-                <p className="mt-2 text-sm text-surface-500">{f.body}</p>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{t(f.title)}</h3>
+                <p className="mt-2 text-sm text-surface-500">{t(f.body)}</p>
               </div>
             </motion.div>
           ))}
         </div>
         <motion.p {...fadeUp} className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-surface-500">
           <Globe className="h-4 w-4 shrink-0 text-brand-500" />
-          Designed for universities, faculties, schools and training centers, each fully independent.
+          {t('Designed for universities, faculties, schools and training centers, each fully independent.')}
         </motion.p>
       </div>
     </section>
@@ -548,43 +561,43 @@ function MultiTenancy() {
 // Stated as a word ("Isolated" → «Isolé») it asserts the property instead of
 // counting it.
 //
-// Copy here stays ENGLISH, like the rest of this file: the public site serves
-// French from the validated catalogue in i18n/marketing-fr.ts, keyed on these
-// exact English strings. A French literal in this array would leak French into
-// the English site AND be unreachable as a catalogue key.
-const STATS = [
+// Copy here stays ENGLISH, like the rest of this file: every label is an i18n key,
+// translated from the validated catalogue where it is rendered. `figure` is shown
+// as written (a count, a standard's name); `word` is a value that is translated.
+const STATS: { icon: typeof Layers; figure?: string; word?: TranslationKey; label: TranslationKey; detail: TranslationKey }[] = [
   {
     icon: Layers,
-    value: '14',
-    label: 'Integrated modules',
-    detail: 'Student records, finance, planning, communication and more',
+    figure: '14',
+    label: msg('Integrated modules'),
+    detail: msg('Student records, finance, planning, communication and more'),
   },
   {
     icon: Database,
-    value: 'Isolated',
-    label: 'Per institution',
-    detail: 'A dedicated database schema, never shared with another establishment',
+    word: msg('Isolated'),
+    label: msg('Per institution'),
+    detail: msg('A dedicated database schema, never shared with another establishment'),
   },
   {
     icon: Users,
-    value: '5',
-    label: 'Built-in roles',
-    detail: 'Admin, Manager, Teacher, Parent and Student, customisable screen by screen',
+    figure: '5',
+    label: msg('Built-in roles'),
+    detail: msg('Admin, Manager, Teacher, Parent and Student, customisable screen by screen'),
   },
   {
     icon: BadgeCheck,
-    value: 'ISO 21001',
-    label: 'Quality management ready',
+    figure: 'ISO 21001',
+    label: msg('Quality management ready'),
     // Each noun here maps to something the iso-competency plugin actually
     // stores: iso_requirement (clause/title), its `evidence` JSONB, the
     // `audit` table, and the `status` + `kpi` columns. "Improvement plans" was
     // deliberately NOT included — no table, column or handler backs it, and
     // this section is the page's trust signal.
-    detail: 'Requirements, supporting evidence, audits and compliance status',
+    detail: msg('Requirements, supporting evidence, audits and compliance status'),
   },
 ];
 
 function Stats() {
+  const { t } = useI18n();
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 lg:px-6">
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -601,9 +614,9 @@ function Stats() {
                   values are mixed words and numbers ("Isolated", "ISO 21001"),
                   and the longest of them has to fit a quarter-width card
                   without wrapping mid-word. */}
-              <p className="mt-4 text-3xl font-bold tracking-tight text-surface-900">{s.value}</p>
-              <p className="mt-1 text-sm font-semibold text-surface-700">{s.label}</p>
-              <p className="mt-2 text-sm text-surface-500">{s.detail}</p>
+              <p className="mt-4 text-3xl font-bold tracking-tight text-surface-900">{s.word ? t(s.word) : s.figure}</p>
+              <p className="mt-1 text-sm font-semibold text-surface-700">{t(s.label)}</p>
+              <p className="mt-2 text-sm text-surface-500">{t(s.detail)}</p>
             </div>
           </motion.div>
         ))}
@@ -631,95 +644,96 @@ function Stats() {
 // ends up with a gap in it. Three double-wide cards give 18 column-units = 6
 // clean rows. If you add, remove or re-flag a module, re-check that the total
 // (cards + one per `feature`) stays divisible by 3.
-const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: boolean; feature?: boolean }[] = [
+const MODULES: { icon: typeof Building2; title: TranslationKey; body: TranslationKey; roadmap?: boolean; feature?: boolean }[] = [
   {
     icon: LayoutDashboard,
-    title: 'Dashboard',
-    body: 'A live overview of enrolment, attendance, results and revenue the moment you sign in.',
+    title: msg('Dashboard'),
+    body: msg('A live overview of enrolment, attendance, results and revenue the moment you sign in.'),
     feature: true,
   },
   {
     icon: BarChart3,
-    title: 'Analytics',
-    body: 'Cohort performance, attendance trends and financial reporting across your whole institution.',
+    title: msg('Analytics'),
+    body: msg('Cohort performance, attendance trends and financial reporting across your whole institution.'),
   },
   {
     icon: GraduationCap,
-    title: 'Student records',
-    body: 'Students, teachers, classes and parents: the complete registry, with role-scoped access to every record.',
+    title: msg('Student records'),
+    body: msg('Students, teachers, classes and parents: the complete registry, with role-scoped access to every record.'),
   },
   {
     icon: BookOpen,
-    title: 'Courses & programs',
-    body: 'Subjects, modules, programs and credit structures, organised per institution.',
+    title: msg('Courses & programs'),
+    body: msg('Subjects, modules, programs and credit structures, organised per institution.'),
   },
   {
     icon: CalendarDays,
-    title: 'Planning',
-    body: 'Drag-and-drop timetables with live conflict detection, room allocation and a shared academic calendar.',
+    title: msg('Planning'),
+    body: msg('Drag-and-drop timetables with live conflict detection, room allocation and a shared academic calendar.'),
   },
   {
     icon: ClipboardCheck,
-    title: 'Assessment',
-    body: 'Grades, exams with seating plans, attendance, transcripts and full jury deliberations with PV export.',
+    title: msg('Assessment'),
+    body: msg('Grades, exams with seating plans, attendance, transcripts and full jury deliberations with PV export.'),
     feature: true,
   },
   {
     icon: Wallet,
-    title: 'Finance',
-    body: 'Student payments, invoicing and overdue tracking, plus teacher fees calculated from taught sessions.',
+    title: msg('Finance'),
+    body: msg('Student payments, invoicing and overdue tracking, plus teacher fees calculated from taught sessions.'),
   },
   {
     icon: FileText,
-    title: 'Documents',
-    body: 'Certificates, attestations and transcripts: requested, approved, e-signed by parents and issued as PDF.',
+    title: msg('Documents'),
+    body: msg('Certificates, attestations and transcripts: requested, approved, e-signed by parents and issued as PDF.'),
   },
   {
     icon: FolderOpen,
-    title: 'Course materials',
-    body: 'Course documents published by the teacher and downloaded by the students enrolled in that course.',
+    title: msg('Course materials'),
+    body: msg('Course documents published by the teacher and downloaded by the students enrolled in that course.'),
   },
   {
     icon: Target,
-    title: 'Competency framework',
-    body: 'Reference frameworks, course mapping, competency assessment and per-student progress tracking.',
+    title: msg('Competency framework'),
+    body: msg('Reference frameworks, course mapping, competency assessment and per-student progress tracking.'),
   },
   {
     icon: BadgeCheck,
-    title: 'Quality & accreditation',
-    body: 'ISO 21001 requirements, compliance indicators, audits and improvement plans, accreditation-ready.',
+    title: msg('Quality & accreditation'),
+    body: msg('ISO 21001 requirements, compliance indicators, audits and improvement plans, accreditation-ready.'),
   },
   {
     icon: Brain,
-    title: 'Educational intelligence',
-    body: 'AI over your own data: performance analysis, at-risk student detection and actionable recommendations.',
+    title: msg('Educational intelligence'),
+    body: msg('AI over your own data: performance analysis, at-risk student detection and actionable recommendations.'),
     feature: true,
   },
   {
     icon: Briefcase,
-    title: 'Internships',
-    body: 'Internship tracking end to end: company supervisors, student reports and graded evaluations with validation.',
+    title: msg('Internships'),
+    body: msg('Internship tracking end to end: company supervisors, student reports and graded evaluations with validation.'),
   },
   {
     icon: Network,
-    title: 'Alumni & employability',
-    body: 'Graduate network, employment surveys and professional insertion statistics.',
+    title: msg('Alumni & employability'),
+    body: msg('Graduate network, employment surveys and professional insertion statistics.'),
     roadmap: true,
   },
   {
     icon: Settings,
-    title: 'Administration',
-    body: 'Users, roles with granular view/write permissions, institution settings and subscription management.',
+    title: msg('Administration'),
+    body: msg('Users, roles with granular view/write permissions, institution settings and subscription management.'),
   },
 ];
 
 function Modules() {
+  const { t } = useI18n();
   return (
     <section id="features" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
-        eyebrow="Platform modules"
-        title="Everything your institution runs on"
-        subtitle="Fourteen integrated modules in production, from admissions to accreditation, each institution with its own structure and data. Module availability depends on the chosen offer."
+        eyebrow={t('Platform modules')}
+        title={t('Everything your institution runs on')}
+        subtitle={t('Fourteen integrated modules in production, from admissions to accreditation, each institution with its own structure and data. Module availability depends on the chosen offer.')}
       />
       <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3">
         {MODULES.map((f, i) => (
@@ -751,19 +765,18 @@ function Modules() {
                 >
                   <f.icon className={f.feature ? 'h-6 w-6' : 'h-5 w-5'} />
                 </span>
-                {f.roadmap && <Badge className="whitespace-nowrap">On the roadmap</Badge>}
+                {f.roadmap && <Badge className="whitespace-nowrap">{t('On the roadmap')}</Badge>}
               </div>
               <h3 className={'mt-4 font-semibold text-surface-900 ' + (f.feature ? 'text-lg' : 'text-base')}>
-                {f.title}
+                {t(f.title)}
               </h3>
-              <p className={'mt-2 text-surface-500 ' + (f.feature ? 'max-w-xl text-base' : 'text-sm')}>{f.body}</p>
+              <p className={'mt-2 text-surface-500 ' + (f.feature ? 'max-w-xl text-base' : 'text-sm')}>{t(f.body)}</p>
             </div>
           </motion.div>
         ))}
       </div>
       <motion.p {...fadeUp} className="mt-8 text-center text-sm text-surface-500">
-        Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the
-        Institutional offer; messaging, import and the audit trail are available on every offer.
+        {t('Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the Institutional offer; messaging, import and the audit trail are available on every offer.')}
       </motion.p>
     </section>
   );
@@ -780,29 +793,30 @@ function Modules() {
 const NEIVOS_PILLARS = [
   {
     icon: ShieldCheck,
-    title: 'Enterprise infrastructure',
-    body: 'Every institution runs in its own isolated database, behind the same security hardening and high-availability practices Neivos Groupe builds for its enterprise clients.',
+    title: msg('Enterprise infrastructure'),
+    body: msg('Every institution runs in its own isolated database, behind the same security hardening and high-availability practices Neivos Groupe builds for its enterprise clients.'),
   },
   {
     icon: Brain,
-    title: 'AI intelligence',
-    body: "The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe's own AI practice, the same one behind its wider portfolio of AI and digital solutions.",
+    title: msg('AI intelligence'),
+    body: msg("The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe's own AI practice, the same one behind its wider portfolio of AI and digital solutions."),
   },
   {
     icon: Rocket,
-    title: 'Scalable architecture',
-    body: 'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.',
+    title: msg('Scalable architecture'),
+    body: msg('A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.'),
   },
 ];
 
 function NeivosEcosystem() {
+  const { t, rich } = useI18n();
   return (
     <section className="border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
-          eyebrow="Powered by the Neivos ecosystem"
-          title="Engineered on Neivos Groupe's enterprise foundation"
-          subtitle="EduScola is Neivos Groupe's flagship product, the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement."
+          eyebrow={t('Powered by the Neivos ecosystem')}
+          title={t("Engineered on Neivos Groupe's enterprise foundation")}
+          subtitle={t("EduScola is Neivos Groupe's flagship product, the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement.")}
         />
         <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-3">
           {NEIVOS_PILLARS.map((p, i) => (
@@ -811,24 +825,26 @@ function NeivosEcosystem() {
                 <span className="grid h-11 w-11 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 text-white">
                   <p.icon className="h-5 w-5" />
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-surface-900">{p.title}</h3>
-                <p className="mt-2 text-sm text-surface-500">{p.body}</p>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{t(p.title)}</h3>
+                <p className="mt-2 text-sm text-surface-500">{t(p.body)}</p>
               </div>
             </motion.div>
           ))}
         </div>
         <motion.p {...fadeUp} className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-surface-500">
           <NeivosLogo wordmark={false} markClassName="h-4 w-4 shrink-0" />
-          Learn more about{' '}
-          <a
-            href={NEIVOS_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
-          >
-            Neivos Groupe
-          </a>
-          .
+          {rich('Learn more about <link>Neivos Groupe</link>.', {
+            link: (c) => (
+              <a
+                href={NEIVOS_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
+              >
+                {c}
+              </a>
+            ),
+          })}
         </motion.p>
       </div>
     </section>
@@ -839,37 +855,38 @@ function NeivosEcosystem() {
 const HOW_STEPS = [
   {
     n: '01',
-    t: 'Register your institution',
-    b: 'Sign up and your workspace is provisioned automatically: its own database schema, its own subdomain, isolated from every other institution.',
+    t: msg('Register your institution'),
+    b: msg('Sign up and your workspace is provisioned automatically: its own database schema, its own subdomain, isolated from every other institution.'),
   },
   {
     n: '02',
-    t: 'Customise branding & invite users',
-    b: 'Add your logo and colours, then invite admins, teachers, students and parents, each with exactly the permissions their role needs.',
+    t: msg('Customise branding & invite users'),
+    b: msg('Add your logo and colours, then invite admins, teachers, students and parents, each with exactly the permissions their role needs.'),
   },
   {
     n: '03',
-    t: 'Run your educational activities',
-    b: 'Admissions, academics, planning, assessment, finance and accreditation, all from your own space, from day one.',
+    t: msg('Run your educational activities'),
+    b: msg('Admissions, academics, planning, assessment, finance and accreditation, all from your own space, from day one.'),
   },
 ];
 
 function HowItWorks() {
+  const { t } = useI18n();
   return (
     <section id="how" className="scroll-mt-16 bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
-          eyebrow="How it works"
-          title="From sign-up to a live workspace in minutes"
-          subtitle="Self-service onboarding: no deployment, no infrastructure, no waiting on IT."
+          eyebrow={t('How it works')}
+          title={t('From sign-up to a live workspace in minutes')}
+          subtitle={t('Self-service onboarding: no deployment, no infrastructure, no waiting on IT.')}
         />
         <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
           {HOW_STEPS.map((s, i) => (
             <motion.div key={s.n} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.06 }}>
               <div className="card h-full">
                 <span className="font-mono text-sm text-brand-500">{s.n}</span>
-                <h3 className="mt-3 text-base font-semibold text-surface-900">{s.t}</h3>
-                <p className="mt-2 text-sm text-surface-500">{s.b}</p>
+                <h3 className="mt-3 text-base font-semibold text-surface-900">{t(s.t)}</h3>
+                <p className="mt-2 text-sm text-surface-500">{t(s.b)}</p>
               </div>
             </motion.div>
           ))}
@@ -896,104 +913,111 @@ function HowItWorks() {
  * deliberately last: §5 notes they are important USERS but not the commercial
  * target of the site — while still needing an obvious route to their space.
  */
-const AUDIENCES: { icon: typeof GraduationCap; title: string; expects: string; message: string; points: string[] }[] = [
+const AUDIENCES: {
+  icon: typeof GraduationCap;
+  title: TranslationKey;
+  expects: TranslationKey;
+  message: TranslationKey;
+  points: TranslationKey[];
+}[] = [
   {
     icon: Building2,
-    title: 'Executive management',
-    expects: 'Consolidated vision and steering',
-    message: 'Decide on reliable data',
+    title: msg('Executive management'),
+    expects: msg('Consolidated vision and steering'),
+    message: msg('Decide on reliable data'),
     points: [
-      'One current picture of enrolment, results, attendance and revenue',
-      'Indicators consolidated across programmes, sites and academic years',
-      'Evidence ready for boards, ministries and accreditation bodies',
+      msg('One current picture of enrolment, results, attendance and revenue'),
+      msg('Indicators consolidated across programmes, sites and academic years'),
+      msg('Evidence ready for boards, ministries and accreditation bodies'),
     ],
   },
   {
     icon: Layers,
-    title: 'Academic management',
-    expects: 'Pedagogical coordination',
-    message: 'Unify programmes, assessment and competencies',
+    title: msg('Academic management'),
+    expects: msg('Pedagogical coordination'),
+    message: msg('Unify programmes, assessment and competencies'),
     points: [
-      'Programmes, modules and credit structures held in one place',
-      'Grading rules applied consistently, per programme and per class',
-      'Competency frameworks mapped onto the teaching that develops them',
+      msg('Programmes, modules and credit structures held in one place'),
+      msg('Grading rules applied consistently, per programme and per class'),
+      msg('Competency frameworks mapped onto the teaching that develops them'),
     ],
   },
   {
     icon: ClipboardList,
-    title: 'Registrar',
-    expects: 'Smooth day-to-day operations',
-    message: 'Cut duplicate entry and manual work',
+    title: msg('Registrar'),
+    expects: msg('Smooth day-to-day operations'),
+    message: msg('Cut duplicate entry and manual work'),
     points: [
-      'One student record instead of a copy per service',
-      'Timetables built by drag and drop, with conflicts refused',
-      'Certificates and attestations issued from a tracked request',
+      msg('One student record instead of a copy per service'),
+      msg('Timetables built by drag and drop, with conflicts refused'),
+      msg('Certificates and attestations issued from a tracked request'),
     ],
   },
   {
     icon: BadgeCheck,
-    title: 'Quality officer',
-    expects: 'Traceability and improvement',
-    message: 'Structure quality follow-up and action plans',
+    title: msg('Quality officer'),
+    expects: msg('Traceability and improvement'),
+    message: msg('Structure quality follow-up and action plans'),
     points: [
-      'ISO 21001 requirements with their compliance state and evidence',
-      'Internal audit preparation and non-conformity tracking',
-      'Improvement plans with owners, dates and a history of actions',
+      msg('ISO 21001 requirements with their compliance state and evidence'),
+      msg('Internal audit preparation and non-conformity tracking'),
+      msg('Improvement plans with owners, dates and a history of actions'),
     ],
   },
   {
     icon: ShieldCheck,
-    title: 'IT management',
-    expects: 'Security and integration',
-    message: 'Migrate and connect without disruption',
+    title: msg('IT management'),
+    expects: msg('Security and integration'),
+    message: msg('Migrate and connect without disruption'),
     points: [
-      'A staged migration validated by the institution before switch-over',
-      'Single sign-on and Microsoft 365 account provisioning',
-      'Per-institution data isolation, encryption at rest and a full audit trail',
+      msg('A staged migration validated by the institution before switch-over'),
+      msg('Single sign-on and Microsoft 365 account provisioning'),
+      msg('Per-institution data isolation, encryption at rest and a full audit trail'),
     ],
   },
   {
     icon: Wallet,
-    title: 'Finance',
-    expects: 'Control of the flows',
-    message: 'Connect financial management to academic life',
+    title: msg('Finance'),
+    expects: msg('Control of the flows'),
+    message: msg('Connect financial management to academic life'),
     points: [
-      'Fees, instalments and outstanding balances per student and programme',
-      'Receipts issued and recorded against the student file',
-      'Teacher fees computed from the sessions actually delivered',
+      msg('Fees, instalments and outstanding balances per student and programme'),
+      msg('Receipts issued and recorded against the student file'),
+      msg('Teacher fees computed from the sessions actually delivered'),
     ],
   },
   {
     icon: GraduationCap,
-    title: 'Teachers',
-    expects: 'Useful teaching tools',
-    message: 'Plan, assess and follow attainment',
+    title: msg('Teachers'),
+    expects: msg('Useful teaching tools'),
+    message: msg('Plan, assess and follow attainment'),
     points: [
-      'Attendance and marks entered once, in the session',
-      'Competency assessment alongside conventional grading',
-      'Taught hours recorded automatically from the session clock',
+      msg('Attendance and marks entered once, in the session'),
+      msg('Competency assessment alongside conventional grading'),
+      msg('Taught hours recorded automatically from the session clock'),
     ],
   },
   {
     icon: BookOpen,
-    title: 'Students and parents',
-    expects: 'Centralised access',
-    message: 'Timetable, results, documents and fees in one place',
+    title: msg('Students and parents'),
+    expects: msg('Centralised access'),
+    message: msg('Timetable, results, documents and fees in one place'),
     points: [
-      'Timetable, marks and attendance from any device',
-      'Documents requested and tracked without queuing at a counter',
-      'Parents see their own children, and only their own children',
+      msg('Timetable, marks and attendance from any device'),
+      msg('Documents requested and tracked without queuing at a counter'),
+      msg('Parents see their own children, and only their own children'),
     ],
   },
 ];
 
 function Audiences() {
+  const { t } = useI18n();
   return (
     <section id="solutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
-        eyebrow="Solutions"
-        title="What each role gets out of it"
-        subtitle="An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question: these are the answers."
+        eyebrow={t('Solutions')}
+        title={t('What each role gets out of it')}
+        subtitle={t('An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question: these are the answers.')}
       />
       <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-2 lg:grid-cols-4">
         {AUDIENCES.map((a, i) => (
@@ -1002,13 +1026,13 @@ function Audiences() {
               <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
                 <a.icon className="h-5 w-5" />
               </span>
-              <h3 className="mt-4 text-base font-semibold text-surface-900">{a.title}</h3>
-              <p className="mt-1 text-xs font-medium uppercase tracking-wide text-surface-400">{a.expects}</p>
-              <p className="mt-2 text-sm font-medium text-brand-700">{a.message}</p>
+              <h3 className="mt-4 text-base font-semibold text-surface-900">{t(a.title)}</h3>
+              <p className="mt-1 text-xs font-medium uppercase tracking-wide text-surface-400">{t(a.expects)}</p>
+              <p className="mt-2 text-sm font-medium text-brand-700">{t(a.message)}</p>
               <ul className="mt-4 space-y-2.5">
                 {a.points.map((p) => (
                   <li key={p} className="flex items-start gap-2.5 text-sm text-surface-600">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" /> {p}
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" /> {t(p)}
                   </li>
                 ))}
               </ul>
@@ -1041,100 +1065,101 @@ function Audiences() {
  * SLA commitment until Neivos has validated it commercially.
  */
 const PLANS: {
-  name: string;
-  audience: string;
-  price: string;
-  period: string | null;
-  cta: string;
+  name: TranslationKey;
+  audience: TranslationKey;
+  price: TranslationKey;
+  period: TranslationKey | null;
+  cta: TranslationKey;
   to?: string;
   href?: string;
   highlight: boolean;
-  features: string[];
+  features: TranslationKey[];
 }[] = [
   {
-    name: 'Essential',
-    audience: 'Small structures',
-    price: 'Sur devis',
+    name: msg('Essential'),
+    audience: msg('Small structures'),
+    price: msg('On quote'),
     period: null,
-    cta: 'Start Your Institution',
+    cta: msg('Start Your Institution'),
     to: '/register',
     highlight: false,
     features: [
-      'Up to 200 students, 20 teachers, 50 classes',
-      'Students, teachers, courses and classes',
-      'Programs and modules',
-      'Your own subdomain and custom branding',
+      msg('Up to 200 students, 20 teachers, 50 classes'),
+      msg('Students, teachers, courses and classes'),
+      msg('Programs and modules'),
+      msg('Your own subdomain and custom branding'),
     ],
   },
   {
-    name: 'Professional',
-    audience: 'Structured institutions',
-    price: 'Sur devis',
+    name: msg('Professional'),
+    audience: msg('Structured institutions'),
+    price: msg('On quote'),
     period: null,
-    cta: 'Request a proposal',
+    cta: msg('Request a proposal'),
     href: '#contact',
     highlight: true,
     features: [
-      'Up to 1,000 students, 100 teachers, 500 classes',
-      'Grades, exams, attendance and transcripts',
-      'Programs, modules and student payments',
+      msg('Up to 1,000 students, 100 teachers, 500 classes'),
+      msg('Grades, exams, attendance and transcripts'),
+      msg('Programs, modules and student payments'),
     ],
   },
   {
-    name: 'Institutional',
-    audience: 'Large structures and groups',
-    price: 'Sur devis',
+    name: msg('Institutional'),
+    audience: msg('Large structures and groups'),
+    price: msg('On quote'),
     period: null,
-    cta: 'Request a proposal',
+    cta: msg('Request a proposal'),
     href: '#contact',
     highlight: false,
     features: [
-      'Unlimited students, teachers and classes',
-      'Teacher, student and parent spaces',
-      'Timetabling, admissions, internships and documents',
-      'Quality (ISO 21001), competencies and educational intelligence',
-      'Microsoft Teams integration, SSO and MFA',
+      msg('Unlimited students, teachers and classes'),
+      msg('Teacher, student and parent spaces'),
+      msg('Timetabling, admissions, internships and documents'),
+      msg('Quality (ISO 21001), competencies and educational intelligence'),
+      msg('Microsoft Teams integration, SSO and MFA'),
     ],
   },
 ];
 
 function Pricing() {
+  const { t } = useI18n();
   return (
     <section id="pricing" className="bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
-          eyebrow="Offers"
-          title="An offer for every size of institution"
-          subtitle="Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote."
+          eyebrow={t('Offers')}
+          title={t('An offer for every size of institution')}
+          subtitle={t('Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote.')}
         />
         <div className="mt-10 grid gap-6 sm:mt-12 lg:grid-cols-3">
           {PLANS.map((p) => (
             <motion.div key={p.name} {...fadeUp}>
               <div className={`card flex h-full flex-col ${p.highlight ? 'ring-2 ring-brand-500 shadow-glow' : ''}`}>
-                {p.highlight && <Badge className="mb-3 w-fit">Most popular</Badge>}
-                <h3 className="text-base font-semibold text-surface-900">{p.name}</h3>
-                <p className="mt-1 text-sm text-surface-500">{p.audience}</p>
+                {p.highlight && <Badge className="mb-3 w-fit">{t('Most popular')}</Badge>}
+                <h3 className="text-base font-semibold text-surface-900">{t(p.name)}</h3>
+                <p className="mt-1 text-sm text-surface-500">{t(p.audience)}</p>
                 <div className="mt-3 flex items-baseline gap-1">
-                  <span className="text-3xl font-semibold text-surface-900">{p.price}</span>
-                  {p.period && <span className="text-sm text-surface-400">{p.period}</span>}
+                  <span className="text-3xl font-semibold text-surface-900">{t(p.price)}</span>
+                  {p.period && <span className="text-sm text-surface-400">{t(p.period)}</span>}
                 </div>
                 <ul className="mt-5 flex-1 space-y-3">
                   {p.features.map((f) => (
                     <li key={f} className="flex items-center gap-2 text-sm text-surface-600">
-                      <Check className="h-4 w-4 text-brand-500" /> {f}
+                      <Check className="h-4 w-4 text-brand-500" /> {t(f)}
                     </li>
                   ))}
                 </ul>
                 {p.to ? (
                   <Link to={p.to} className="mt-6">
                     <Button className="w-full" variant={p.highlight ? 'primary' : 'outline'}>
-                      {p.cta}
+                      {t(p.cta)}
                     </Button>
                   </Link>
                 ) : (
                   <a href={p.href} className="mt-6">
                     <Button className="w-full" variant={p.highlight ? 'primary' : 'outline'}>
-                      {p.cta}
+                      {t(p.cta)}
                     </Button>
                   </a>
                 )}
@@ -1143,8 +1168,7 @@ function Pricing() {
           ))}
         </div>
         <motion.p {...fadeUp} className="mt-8 text-center text-sm text-surface-500">
-          Implementation, support and specific developments are quoted separately. Contact us for a proposal tailored
-          to your institution.
+          {t('Implementation, support and specific developments are quoted separately. Contact us for a proposal tailored to your institution.')}
         </motion.p>
       </div>
     </section>
@@ -1168,51 +1192,52 @@ function Pricing() {
 // ── FAQ ─────────────────────────────────────────────────────────────────────
 const FAQS = [
   {
-    q: 'How isolated is each institution’s data?',
-    a: 'Completely. Every institution gets its own database schema and a dedicated subdomain: data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
+    q: msg('How isolated is each institution’s data?'),
+    a: msg('Completely. Every institution gets its own database schema and a dedicated subdomain: data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.'),
   },
   {
-    q: 'Can several institutions really run on the same platform?',
-    a: 'Yes, that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.',
+    q: msg('Can several institutions really run on the same platform?'),
+    a: msg('Yes, that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.'),
   },
   {
-    q: 'How long does onboarding take?',
-    a: 'Minutes. Registration provisions your workspace automatically: schema, modules and default roles included. There is no deployment step and nothing to install.',
+    q: msg('How long does onboarding take?'),
+    a: msg('Minutes. Registration provisions your workspace automatically: schema, modules and default roles included. There is no deployment step and nothing to install.'),
   },
   {
-    q: 'Can I bring my existing courses?',
-    a: 'Yes. Build courses from scratch or import your materials (PDFs, slides and videos) into modules and lessons.',
+    q: msg('Can I bring my existing courses?'),
+    a: msg('Yes. Build courses from scratch or import your materials (PDFs, slides and videos) into modules and lessons.'),
   },
   {
-    q: 'Does it work on phones and tablets?',
-    a: 'Yes. EduScola is fully responsive, so students and teachers can learn and teach from any device.',
+    q: msg('Does it work on phones and tablets?'),
+    a: msg('Yes. EduScola is fully responsive, so students and teachers can learn and teach from any device.'),
   },
   {
-    q: 'How does grading work?',
-    a: 'Set assignments and quizzes with due dates. Students submit online, you grade and give feedback in one place, and grades roll up automatically.',
+    q: msg('How does grading work?'),
+    a: msg('Set assignments and quizzes with due dates. Students submit online, you grade and give feedback in one place, and grades roll up automatically.'),
   },
   {
-    q: 'How does billing work?',
-    a: 'Plans are based on the number of active students. Start on a free trial and upgrade in-product whenever you’re ready.',
+    q: msg('How does billing work?'),
+    a: msg('Plans are based on the number of active students. Start on a free trial and upgrade in-product whenever you’re ready.'),
   },
 ];
 
 function FAQ() {
+  const { t } = useI18n();
   return (
     <section id="faq" className="bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-3xl px-4 lg:px-6">
-        <SectionHeading eyebrow="FAQ" title="Questions, answered" />
+        <SectionHeading eyebrow={t('FAQ')} title={t('Questions, answered')} />
         {/* §15 structured data: a FAQPage is declared ONLY here, where the
             questions and answers are genuinely rendered on the page. */}
-        <FaqStructuredData items={FAQS.map((f) => ({ question: f.q, answer: f.a }))} />
+        <FaqStructuredData items={FAQS.map((f) => ({ question: t(f.q), answer: t(f.a) }))} />
         <div className="mt-10 divide-y divide-surface-200 overflow-hidden rounded-xl border border-surface-200 bg-white">
           {FAQS.map((f) => (
             <details key={f.q} className="group p-5">
               <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-surface-900">
-                {f.q}
+                {t(f.q)}
                 <span className="text-surface-400 transition group-open:rotate-45">+</span>
               </summary>
-              <p className="mt-3 text-sm text-surface-500">{f.a}</p>
+              <p className="mt-3 text-sm text-surface-500">{t(f.a)}</p>
             </details>
           ))}
         </div>
@@ -1224,39 +1249,39 @@ function FAQ() {
 // ── CTA ─────────────────────────────────────────────────────────────────────
 // ── About ───────────────────────────────────────────────────────────────────
 // Folded in from the old /about route so the story lives on the one page.
-// Copy stays ENGLISH — autotranslate renders French and restores English from
-// the DOM, so a French literal here would make English unreachable.
+// Copy stays ENGLISH: every string is an i18n key, translated where it is rendered.
 const VALUES = [
   {
     icon: <Target size={22} />,
-    title: 'Purpose-built for schools',
-    body: 'Every feature is designed around how institutions actually run: admissions, academics, and administration in one connected platform.',
+    title: msg('Purpose-built for schools'),
+    body: msg('Every feature is designed around how institutions actually run: admissions, academics, and administration in one connected platform.'),
   },
   {
     icon: <Heart size={22} />,
-    title: 'Student-first',
-    body: 'We measure success by student outcomes. Our tools free educators from busywork so they can focus on teaching.',
+    title: msg('Student-first'),
+    body: msg('We measure success by student outcomes. Our tools free educators from busywork so they can focus on teaching.'),
   },
   {
     icon: <ShieldCheck size={22} />,
-    title: 'Secure and private',
-    body: 'Complete isolation between institutions, role-based access, and data protection are built into the foundation, not bolted on.',
+    title: msg('Secure and private'),
+    body: msg('Complete isolation between institutions, role-based access, and data protection are built into the foundation, not bolted on.'),
   },
   {
     icon: <Sparkles size={22} />,
-    title: 'Always improving',
-    body: 'A modular, plugin-based architecture means new capabilities ship continuously without disrupting your workflow.',
+    title: msg('Always improving'),
+    body: msg('A modular, plugin-based architecture means new capabilities ship continuously without disrupting your workflow.'),
   },
 ];
 
 function About() {
+  const { t } = useI18n();
   return (
     <section id="about" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
-          eyebrow="About us"
-          title="Built in Tunisia, for schools everywhere"
-          subtitle="EduScola brings admissions, academics, and administration together in one place, so your team spends less time on paperwork and more time on students."
+          eyebrow={t('About us')}
+          title={t('Built in Tunisia, for schools everywhere')}
+          subtitle={t('EduScola brings admissions, academics, and administration together in one place, so your team spends less time on paperwork and more time on students.')}
         />
         {/* The mission in one sentence — the line to remember if a visitor reads
             nothing else here. Same wording as the /a-propos page, deliberately. */}
@@ -1264,14 +1289,14 @@ function About() {
           {...fadeUp}
           className="mx-auto mt-10 max-w-3xl rounded-2xl border border-brand-200 bg-white p-6 text-center text-lg text-surface-700"
         >
-          Simplify the daily running of institutions, so that their teams can devote more of their time to teaching.
+          {t('Simplify the daily running of institutions, so that their teams can devote more of their time to teaching.')}
         </motion.p>
         <div className="mt-12 grid gap-6 sm:grid-cols-2">
           {VALUES.map((v) => (
             <motion.div key={v.title} {...fadeUp} className="rounded-2xl border border-surface-200 bg-white p-6">
               <div className="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-600">{v.icon}</div>
-              <h3 className="mt-4 text-lg font-semibold">{v.title}</h3>
-              <p className="mt-2 text-sm text-surface-500">{v.body}</p>
+              <h3 className="mt-4 text-lg font-semibold">{t(v.title)}</h3>
+              <p className="mt-2 text-sm text-surface-500">{t(v.body)}</p>
             </motion.div>
           ))}
         </div>
@@ -1294,20 +1319,20 @@ function Contact() {
 }
 
 function CTA() {
+  const { t } = useI18n();
   return (
     <section className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 to-accent-600 px-6 py-12 text-center text-white sm:px-8 sm:py-14">
         <div className="bg-grid absolute inset-0 opacity-20" />
         <div className="relative">
-          <h2 className="text-3xl font-semibold tracking-tight">Launch your institution on EduScola</h2>
+          <h2 className="text-3xl font-semibold tracking-tight">{t('Launch your institution on EduScola')}</h2>
           <p className="mx-auto mt-3 max-w-xl text-white/80">
-            Create your tenant, brand it as your own and start managing students, in a single afternoon, with your
-            data fully isolated from every other institution on the platform.
+            {t('Create your tenant, brand it as your own and start managing students, in a single afternoon, with your data fully isolated from every other institution on the platform.')}
           </p>
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <Link to="/register" className="block">
               <Button size="lg" className="w-full bg-white text-brand-700 hover:bg-white/90 sm:w-auto">
-                Start Your Institution
+                {t('Start Your Institution')}
               </Button>
             </Link>
             <a href="#contact" className="block">
@@ -1316,7 +1341,7 @@ function CTA() {
                 variant="outline"
                 className="w-full border-white/40 bg-transparent text-white hover:bg-white/10 sm:w-auto"
               >
-                Request a Demo
+                {t('Request a Demo')}
               </Button>
             </a>
           </div>
@@ -1355,14 +1380,15 @@ function demoVideo(): DemoVideo | null {
 }
 
 function InAction() {
+  const { t } = useI18n();
   const video = demoVideo();
   return (
     <section id="in-action" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
-          eyebrow="See it working"
-          title="Discover EduScola in action"
-          subtitle="One platform to centralise the academic, administrative and financial management of your institution."
+          eyebrow={t('See it working')}
+          title={t('Discover EduScola in action')}
+          subtitle={t('One platform to centralise the academic, administrative and financial management of your institution.')}
         />
         <motion.div
           {...fadeUp}
@@ -1375,7 +1401,7 @@ function InAction() {
               <source type="image/webp" srcSet="/screenshots/dashboard.webp" />
               <img
                 src="/screenshots/dashboard.png"
-                alt="The EduScola dashboard, captured in the running application"
+                alt={t('The EduScola dashboard, captured in the running application')}
                 loading="lazy"
                 className="w-full border-b border-surface-200"
               />
@@ -1383,24 +1409,19 @@ function InAction() {
           )}
           <div className="p-6 text-center">
             <p className="mx-auto max-w-2xl text-sm text-surface-500">
-              {/* Two separate text nodes on purpose: the catalogue translates a
-                  whole text node, so a template literal carrying the running
-                  time would be untranslatable as a single string. */}
-              {video ? (
-                <>Guided walkthrough of the platform: {video.length}</>
-              ) : (
-                'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person, no slideware.'
-              )}
+              {video
+                ? t('Guided walkthrough of the platform: {length}', { length: video.length })
+                : t('The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person, no slideware.')}
             </p>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to="/explorer" className="block">
                 <Button size="lg" className="w-full sm:w-auto">
-                  <PlayCircle className="h-4 w-4" /> Explore the platform
+                  <PlayCircle className="h-4 w-4" /> {t('Explore the platform')}
                 </Button>
               </Link>
               <Link to="/demo" className="block">
                 <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                  Request a demonstration
+                  {t('Request a demonstration')}
                 </Button>
               </Link>
             </div>
@@ -1418,48 +1439,49 @@ function InAction() {
 const INSTITUTION_TYPES = [
   {
     icon: GraduationCap,
-    title: 'Universities and higher education schools',
-    body: 'Several faculties or specialities, juries and deliberation, transcripts and accreditation obligations.',
+    title: msg('Universities and higher education schools'),
+    body: msg('Several faculties or specialities, juries and deliberation, transcripts and accreditation obligations.'),
   },
   {
     icon: Building2,
-    title: 'Private institutions',
-    body: 'Enrolment, tuition and instalments followed alongside the academic record rather than in a separate ledger.',
+    title: msg('Private institutions'),
+    body: msg('Enrolment, tuition and instalments followed alongside the academic record rather than in a separate ledger.'),
   },
   {
     icon: MonitorPlay,
-    title: 'IT training centres',
-    body: 'Short cohorts starting all year, trainers paid by delivered session, and course documents shared with each cohort.',
+    title: msg('IT training centres'),
+    body: msg('Short cohorts starting all year, trainers paid by delivered session, and course documents shared with each cohort.'),
   },
   {
     icon: Briefcase,
-    title: 'Vocational training centres',
-    body: 'Competency frameworks, internships in companies and the paperwork each of them produces.',
+    title: msg('Vocational training centres'),
+    body: msg('Competency frameworks, internships in companies and the paperwork each of them produces.'),
   },
   {
     icon: Network,
-    title: 'Training organisations',
-    body: 'Several sites and programmes under one roof, each needing its own planning, attendance and reporting.',
+    title: msg('Training organisations'),
+    body: msg('Several sites and programmes under one roof, each needing its own planning, attendance and reporting.'),
   },
 ];
 
 function InstitutionTypes() {
+  const { t } = useI18n();
   return (
     <section id="institutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
-        eyebrow="Who it is built for"
-        title="A platform designed for different kinds of institution"
-        subtitle="The five profiles below are examples of the establishments EduScola is designed for. They are not customers, and no institution is named on this site without its written authorisation."
+        eyebrow={t('Who it is built for')}
+        title={t('A platform designed for different kinds of institution')}
+        subtitle={t('The five profiles below are examples of the establishments EduScola is designed for. They are not customers, and no institution is named on this site without its written authorisation.')}
       />
       <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {INSTITUTION_TYPES.map((t, i) => (
-          <motion.div key={t.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+        {INSTITUTION_TYPES.map((it, i) => (
+          <motion.div key={it.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
             <div className="card h-full transition hover:shadow-elevated">
               <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
-                <t.icon className="h-5 w-5" />
+                <it.icon className="h-5 w-5" />
               </span>
-              <h3 className="mt-4 text-base font-semibold text-surface-900">{t.title}</h3>
-              <p className="mt-2 text-sm text-surface-500">{t.body}</p>
+              <h3 className="mt-4 text-base font-semibold text-surface-900">{t(it.title)}</h3>
+              <p className="mt-2 text-sm text-surface-500">{t(it.body)}</p>
             </div>
           </motion.div>
         ))}
@@ -1482,44 +1504,45 @@ function InstitutionTypes() {
 const SECURITY = [
   {
     icon: KeyRound,
-    title: 'Access control',
-    body: 'Each user holds only the permissions their role requires. Roles are defined by the institution, screen by screen, in viewing and in writing.',
+    title: msg('Access control'),
+    body: msg('Each user holds only the permissions their role requires. Roles are defined by the institution, screen by screen, in viewing and in writing.'),
   },
   {
     icon: Building2,
-    title: 'Institution isolation',
-    body: 'Each institution keeps its data in its own database schema. One establishment never reads another’s records.',
+    title: msg('Institution isolation'),
+    body: msg('Each institution keeps its data in its own database schema. One establishment never reads another’s records.'),
   },
   {
     icon: Lock,
-    title: 'Secure authentication',
-    body: 'Passwords are hashed, sessions expire, and two-factor authentication can be required. Single sign-on is available where the institution already uses it.',
+    title: msg('Secure authentication'),
+    body: msg('Passwords are hashed, sessions expire, and two-factor authentication can be required. Single sign-on is available where the institution already uses it.'),
   },
   {
     icon: ShieldCheck,
-    title: 'Data protection',
-    body: 'Personal information is handled with protection mechanisms appropriate to its sensitivity, including encryption of the most sensitive fields.',
+    title: msg('Data protection'),
+    body: msg('Personal information is handled with protection mechanisms appropriate to its sensitivity, including encryption of the most sensitive fields.'),
   },
   {
     icon: ListChecks,
-    title: 'Traceability',
-    body: 'Significant operations are recorded so they can be reviewed afterwards: who changed what, and when.',
+    title: msg('Traceability'),
+    body: msg('Significant operations are recorded so they can be reviewed afterwards: who changed what, and when.'),
   },
   {
     icon: HardDrive,
-    title: 'Backups',
-    body: 'A backup strategy with regular rotation protects against data loss, and restoration is part of the operating procedure.',
+    title: msg('Backups'),
+    body: msg('A backup strategy with regular rotation protects against data loss, and restoration is part of the operating procedure.'),
   },
 ];
 
 function Security() {
+  const { t } = useI18n();
   return (
     <section id="security" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
-          eyebrow="Trust"
-          title="Security and data protection"
-          subtitle="What the platform does with the data an institution entrusts to it, described precisely."
+          eyebrow={t('Trust')}
+          title={t('Security and data protection')}
+          subtitle={t('What the platform does with the data an institution entrusts to it, described precisely.')}
         />
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {SECURITY.map((s, i) => (
@@ -1528,16 +1551,15 @@ function Security() {
                 <span className="grid h-11 w-11 place-items-center rounded-lg bg-white text-brand-600 ring-1 ring-surface-200">
                   <s.icon className="h-5 w-5" />
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-surface-900">{s.title}</h3>
-                <p className="mt-2 text-sm text-surface-500">{s.body}</p>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{t(s.title)}</h3>
+                <p className="mt-2 text-sm text-surface-500">{t(s.body)}</p>
               </div>
             </motion.div>
           ))}
         </div>
         {/* The honest counterweight to a security section: what is NOT claimed. */}
         <motion.p {...fadeUp} className="mx-auto mt-8 max-w-3xl text-center text-sm text-surface-500">
-          EduScola claims no security certification and publishes no availability figure it does not measure. What is
-          described here is what the platform implements, and it can be reviewed in detail with your technical teams.
+          {t('EduScola claims no security certification and publishes no availability figure it does not measure. What is described here is what the platform implements, and it can be reviewed in detail with your technical teams.')}
         </motion.p>
       </div>
     </section>
@@ -1551,56 +1573,59 @@ function Security() {
 // institution agrees to be written up, that becomes a different section with a
 // name on it.
 const USE_CASE_BEFORE = [
-  'Spreadsheets passed between services, each with its own version',
-  'Paper files for enrolment, attendance and justifications',
-  'Instant messaging for anything urgent, with no trace afterwards',
-  'Separate tools for marks, timetables and payments',
+  msg('Spreadsheets passed between services, each with its own version'),
+  msg('Paper files for enrolment, attendance and justifications'),
+  msg('Instant messaging for anything urgent, with no trace afterwards'),
+  msg('Separate tools for marks, timetables and payments'),
 ];
 const USE_CASE_AFTER = [
-  'Students, classes and programmes in one record',
-  'Attendance and marks entered where they are produced',
-  'Timetables built with conflicts detected as you go',
-  'Tuition, instalments and receipts against the same student file',
-  'Reports read from the data instead of rebuilt from it',
+  msg('Students, classes and programmes in one record'),
+  msg('Attendance and marks entered where they are produced'),
+  msg('Timetables built with conflicts detected as you go'),
+  msg('Tuition, instalments and receipts against the same student file'),
+  msg('Reports read from the data instead of rebuilt from it'),
 ];
 
 function UseCase() {
+  const { t, rich } = useI18n();
   return (
     <section className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
-        eyebrow="Use case"
-        title="What changes, concretely"
-        subtitle="An illustrative example of a situation institutions describe to us. It is not a customer case study and reports no measured result."
+        eyebrow={t('Use case')}
+        title={t('What changes, concretely')}
+        subtitle={t('An illustrative example of a situation institutions describe to us. It is not a customer case study and reports no measured result.')}
       />
       <div className="mt-10 rounded-2xl border border-surface-200 bg-white p-6 sm:p-8">
         <Badge>
-          <Sparkles className="mr-1 h-3 w-3" /> Example: a training centre
+          <Sparkles className="me-1 h-3 w-3" /> {t('Example: a training centre')}
         </Badge>
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-surface-200 bg-surface-50 p-5">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Before</h3>
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Before')}</h3>
             <ul className="mt-3 space-y-2">
               {USE_CASE_BEFORE.map((b) => (
                 <li key={b} className="flex items-start gap-2 text-sm text-surface-600">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> {b}
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> {t(b)}
                 </li>
               ))}
             </ul>
           </div>
           <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-5">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-brand-700">With EduScola</h3>
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-brand-700">{t('With EduScola')}</h3>
             <ul className="mt-3 space-y-2">
               {USE_CASE_AFTER.map((b) => (
                 <li key={b} className="flex items-start gap-2 text-sm text-surface-600">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> {b}
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> {t(b)}
                 </li>
               ))}
             </ul>
           </div>
         </div>
         <p className="mt-6 text-sm text-surface-500">
-          <span className="font-semibold text-surface-900">Intended outcome:</span> management centralised in one
-          place, and a clearer view of what is actually happening in the institution.
+          {rich(
+            '<strong>Intended outcome:</strong> management centralised in one place, and a clearer view of what is actually happening in the institution.',
+            { strong: (c) => <span className="font-semibold text-surface-900">{c}</span> },
+          )}
         </p>
       </div>
     </section>
@@ -1609,27 +1634,26 @@ function UseCase() {
 
 // ── Pilot institutions ───────────────────────────────────────────────────────
 function PartnerProgram() {
+  const { t } = useI18n();
   return (
     <section id="pilot" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
       <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:py-20 lg:px-6">
         <Badge>
-          <Handshake className="mr-1 h-3 w-3" /> Pilot programme
+          <Handshake className="me-1 h-3 w-3" /> {t('Pilot programme')}
         </Badge>
-        <h2 className="mt-4 text-3xl font-semibold tracking-tight text-surface-900">Become a partner institution</h2>
+        <h2 className="mt-4 text-3xl font-semibold tracking-tight text-surface-900">{t('Become a partner institution')}</h2>
         <p className="mx-auto mt-4 max-w-2xl text-surface-500">
-          We are looking for institutions willing to take part in the first deployment phases of EduScola and to
-          contribute to how it evolves. You get close support throughout, and a say in building the platform around
-          what your establishment actually needs.
+          {t('We are looking for institutions willing to take part in the first deployment phases of EduScola and to contribute to how it evolves. You get close support throughout, and a say in building the platform around what your establishment actually needs.')}
         </p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link to="/demo" className="block">
             <Button size="lg" className="w-full sm:w-auto">
-              Become a partner institution <ArrowRight className="h-4 w-4" />
+              {t('Become a partner institution')} <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
           <Link to="/partenaires" className="block">
             <Button size="lg" variant="outline" className="w-full sm:w-auto">
-              How partnerships work
+              {t('How partnerships work')}
             </Button>
           </Link>
         </div>
@@ -1642,53 +1666,56 @@ function PartnerProgram() {
 // Every entry resolves to something real: an in-page anchor, a route, or a
 // mailto. The previous version rendered all twelve as href="#" dead links —
 // don't reintroduce a link here without a destination that exists.
-const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: string }[] }[] = [
+// A link has a `label` (an i18n key) or a `text` shown exactly as written in every
+// language (an address; the legal pages' French titles).
+const FOOTER_COLS: { title: TranslationKey; links: { label?: TranslationKey; text?: string; to?: string; href?: string }[] }[] = [
   {
-    title: 'Product',
+    title: msg('Product'),
     links: [
-      { label: 'Solution', to: '/solution' },
-      { label: 'Modules', to: '/modules' },
-      { label: 'Intelligence, quality & competencies', to: '/intelligence-qualite-competences' },
-      { label: 'Migration & integration', to: '/migration' },
-      { label: 'Offers', to: '/offres' },
-      { label: 'FAQ', href: '#faq' },
+      { label: msg('Solution'), to: '/solution' },
+      { label: msg('Modules'), to: '/modules' },
+      { label: msg('Intelligence, quality & competencies'), to: '/intelligence-qualite-competences' },
+      { label: msg('Migration & integration'), to: '/migration' },
+      { label: msg('Offers'), to: '/offres' },
+      { label: msg('FAQ'), href: '#faq' },
     ],
   },
   {
-    title: 'Company',
+    title: msg('Company'),
     links: [
-      { label: 'About Neivos', to: '/a-propos' },
-      { label: 'Partners & references', to: '/partenaires' },
-      { label: 'Resources', to: '/ressources' },
-      { label: 'Blog', to: '/blog' },
-      { label: 'Contact', href: '#contact' },
+      { label: msg('About Neivos'), to: '/a-propos' },
+      { label: msg('Partners & references'), to: '/partenaires' },
+      { label: msg('Resources'), to: '/ressources' },
+      { label: msg('Blog'), to: '/blog' },
+      { label: msg('Contact'), href: '#contact' },
     ],
   },
   {
-    title: 'Get started',
+    title: msg('Get started'),
     links: [
-      { label: 'Request a demonstration', to: '/demo' },
-      { label: 'Sign in', to: '/acceder' },
-      { label: 'Apply now', to: '/apply' },
-      { label: 'Create institution', to: '/register' },
-      { label: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
+      { label: msg('Request a demonstration'), to: '/demo' },
+      { label: msg('Sign in'), to: '/acceder' },
+      { label: msg('Apply now'), to: '/apply' },
+      { label: msg('Create institution'), to: '/register' },
+      { text: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
     ],
   },
   // Legal notices are a §11 requirement and must be reachable from every page.
-  // Titles stay French: these pages are published in French and are not
-  // auto-translated (see LegalNoticePage.tsx).
+  // Titles stay French in every language: these pages are published in French
+  // only (see LegalNoticePage.tsx).
   {
-    title: 'Legal',
+    title: msg('Legal'),
     links: [
-      { label: 'Mentions légales', to: '/mentions-legales' },
-      { label: 'Politique de confidentialité', to: '/confidentialite' },
-      { label: 'Conditions générales', to: '/conditions-generales' },
-      { label: 'Politique de cookies', to: '/politique-cookies' },
+      { text: 'Mentions légales', to: '/mentions-legales' },
+      { text: 'Politique de confidentialité', to: '/confidentialite' },
+      { text: 'Conditions générales', to: '/conditions-generales' },
+      { text: 'Politique de cookies', to: '/politique-cookies' },
     ],
   },
 ];
 
 function MarketingFooter() {
+  const { t, rich } = useI18n();
   return (
     <footer className="border-t border-surface-200 bg-surface-50">
       {/* The homepage uses its own chrome rather than MarketingLayout, so the
@@ -1697,31 +1724,36 @@ function MarketingFooter() {
       <div className="mx-auto max-w-6xl px-4 py-12 lg:grid lg:grid-cols-4 lg:gap-8 lg:px-6">
         <div className="max-w-xs">
           <Logo />
-          {/* Same positioning as <head>: ERP first. The footer sits OUTSIDE
-              <main>, so the auto-translator never reaches it — keep it in the
-              surrounding language (English) rather than mixing. */}
+          {/* Same positioning as <head>: ERP first. */}
           <p className="mt-3 text-sm font-medium text-surface-700">
-            EduScola: Educational ERP for higher education and vocational training
+            {t('EduScola: Educational ERP for higher education and vocational training')}
           </p>
           <p className="mt-2 text-sm text-surface-500">
-            One secure, isolated space per institution: your own data, your own branding, your own subdomain, for
-            universities, faculties, schools and training centers.
+            {t('One secure, isolated space per institution: your own data, your own branding, your own subdomain, for universities, faculties, schools and training centers.')}
           </p>
         </div>
         <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-3 lg:mt-0">
           {FOOTER_COLS.map((col) => (
             <div key={col.title}>
-              <p className="text-sm font-semibold text-surface-900">{col.title}</p>
+              <p className="text-sm font-semibold text-surface-900">{t(col.title)}</p>
               <ul className="mt-3 space-y-1">
                 {col.links.map((l) => (
-                  <li key={l.label}>
+                  <li key={l.label ?? l.text}>
                     {l.to ? (
-                      <Link to={l.to} className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900">
-                        {l.label}
+                      <Link
+                        to={l.to}
+                        className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900"
+                        translate={l.label ? undefined : 'no'}
+                      >
+                        {l.label ? t(l.label) : l.text}
                       </Link>
                     ) : (
-                      <a href={l.href} className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900">
-                        {l.label}
+                      <a
+                        href={l.href}
+                        className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900"
+                        translate={l.label ? undefined : 'no'}
+                      >
+                        {l.label ? t(l.label) : l.text}
                       </a>
                     )}
                   </li>
@@ -1736,20 +1768,22 @@ function MarketingFooter() {
           and this is the positioning statement the site exists to make. */}
       <div className="border-t border-surface-200">
         <div className="mx-auto max-w-6xl px-4 pt-8 lg:px-6">
-          <div className="flex flex-col items-center gap-4 rounded-xl border border-surface-200 bg-white px-6 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
+          <div className="flex flex-col items-center gap-4 rounded-xl border border-surface-200 bg-white px-6 py-5 text-center sm:flex-row sm:justify-between sm:text-start">
             <div className="flex items-center gap-3">
               <NeivosLogo wordmark={false} markClassName="h-8 w-8" />
               <p className="text-sm text-surface-600">
-                EduScola is an enterprise product designed and engineered by{' '}
-                <a
-                  href={NEIVOS_URL}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="font-semibold text-surface-900 underline-offset-2 hover:text-brand-600 hover:underline"
-                >
-                  Neivos Groupe
-                </a>
-                .
+                {rich('EduScola is an enterprise product designed and engineered by <link>Neivos Groupe</link>.', {
+                  link: (c) => (
+                    <a
+                      href={NEIVOS_URL}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="font-semibold text-surface-900 underline-offset-2 hover:text-brand-600 hover:underline"
+                    >
+                      {c}
+                    </a>
+                  ),
+                })}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-4 text-sm font-medium">
@@ -1758,6 +1792,7 @@ function MarketingFooter() {
                 target="_blank"
                 rel="noreferrer noopener"
                 className="text-surface-600 transition hover:text-brand-600"
+                translate="no"
               >
                 neivos-group.com
               </a>
@@ -1770,14 +1805,14 @@ function MarketingFooter() {
                 rel="noreferrer noopener"
                 className="text-surface-600 transition hover:text-brand-600"
               >
-                Neivos services
+                {t('Neivos services')}
               </a>
             </div>
           </div>
         </div>
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-4 py-6 text-xs text-surface-400 sm:flex-row sm:justify-between lg:px-6">
-          <p>© 2025 EduScola. All rights reserved.</p>
-          <p>Engineered in Tunisia</p>
+          <p>{t('© 2025 EduScola. All rights reserved.')}</p>
+          <p>{t('Engineered in Tunisia')}</p>
         </div>
       </div>
     </footer>

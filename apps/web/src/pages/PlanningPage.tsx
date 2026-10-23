@@ -4,7 +4,7 @@ import { modalHost } from '../components/ui/Modal';
 import { CalendarDays, CalendarRange, CalendarPlus, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useAcademicYear } from '../academic-year';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useToast } from '../toast';
 import { DailyPlanningPage } from './DailyPlanningPage';
 import { RoomsPage } from './RoomsPage';
@@ -44,14 +44,14 @@ import { PageTabs } from '../components/ui/Tabs';
 
 type Tab = 'seances' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
 
-const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'seances', label: 'Séances', icon: <CalendarPlus size={16} /> },
-  { key: 'daily', label: 'Planning journalier', icon: <CalendarDays size={16} /> },
-  { key: 'rooms', label: 'Salles', icon: <DoorOpen size={16} /> },
-  { key: 'calendar', label: 'Calendrier', icon: <CalendarRange size={16} /> },
-  { key: 'sessions', label: 'Séances enseignants', icon: <Timer size={16} /> },
-  { key: 'evaluation', label: 'Évaluation', icon: <FileSpreadsheet size={16} /> },
-  { key: 'supervision', label: 'Surveillance', icon: <ShieldCheck size={16} /> },
+const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
+  { key: 'seances', label: msg('Sessions'), icon: <CalendarPlus size={16} /> },
+  { key: 'daily', label: msg('Daily planning'), icon: <CalendarDays size={16} /> },
+  { key: 'rooms', label: msg('Rooms'), icon: <DoorOpen size={16} /> },
+  { key: 'calendar', label: msg('Calendar'), icon: <CalendarRange size={16} /> },
+  { key: 'sessions', label: msg('Teacher Sessions'), icon: <Timer size={16} /> },
+  { key: 'evaluation', label: msg('Evaluation'), icon: <FileSpreadsheet size={16} /> },
+  { key: 'supervision', label: msg('Supervision'), icon: <ShieldCheck size={16} /> },
 ];
 
 export function PlanningPage() {
@@ -64,7 +64,7 @@ export function PlanningPage() {
         <p className="mt-1 text-surface-500">{t('Sessions, rooms, calendar, daily planning, teacher sessions, exams and supervision — in one place.')}</p>
       </div>
       <PageTabs
-        label="Planning"
+        label={t('Planning')}
         value={tab}
         onChange={setTab}
         tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
@@ -98,7 +98,7 @@ function overlaps(a: TimeRange, b: TimeRange): boolean {
  * shading — Admin/Manager still decide how to resolve it.
  */
 function SupervisionTab() {
-  const { t } = useI18n();
+  const { t, plural, formatDate } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [exams, setExams] = useState<Exam[]>([]);
@@ -169,7 +169,7 @@ function SupervisionTab() {
         </div>
         {conflictCount > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
-            <AlertTriangle size={13} /> {conflictCount} {t('exam(s) with a double-booked supervisor')}
+            <AlertTriangle size={13} /> {plural(conflictCount, { one: '{count} exam with a double-booked supervisor', other: '{count} exams with a double-booked supervisor' })}
           </span>
         )}
       </div>
@@ -200,7 +200,7 @@ function SupervisionTab() {
                   return (
                     <tr key={e.id} className={'border-b border-surface-100 last:border-0 dark:border-surface-800/60' + (conflicted ? ' bg-red-50/60 dark:bg-red-500/5' : '')}>
                       <td className="px-4 py-3 font-medium">{e.name}<span className="block text-xs font-normal text-surface-400">{e.className ?? e.courseName ?? '—'}</span></td>
-                      <td className="px-4 py-3">{e.date}</td>
+                      <td className="px-4 py-3">{formatDate(e.date)}</td>
                       <td className="px-4 py-3 text-surface-500">{e.startTime}–{e.endTime}</td>
                       <td className="px-4 py-3 text-surface-500">{e.roomName ?? e.room ?? '—'}</td>
                       <td className="px-4 py-3">
@@ -209,7 +209,7 @@ function SupervisionTab() {
                             ? <span className="text-surface-400">—</span>
                             : e.invigilatorNames.map((n) => <span key={n} className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{n}</span>)}
                           {conflicted && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400" title={`Also supervising: ${(conflictsByTeacher.detail.get(e.id) ?? []).join(', ')}`}>
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400" title={t('Also supervising: {exams}', { exams: (conflictsByTeacher.detail.get(e.id) ?? []).join(', ') })}>
                               <AlertTriangle size={12} /> {t('conflict')}
                             </span>
                           )}
@@ -240,7 +240,7 @@ function SupervisionTab() {
 }
 
 function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; teachers: Teacher[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [selectedIds, setSelectedIds] = useState<string[]>(exam.invigilators);
   const [supervisorQuery, setSupervisorQuery] = useState('');
   const [saving, setSaving] = useState(false);
@@ -271,10 +271,10 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('Supervisors')} — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Supervisors — {exam}', { exam: exam.name })}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
-        <p className="text-xs text-surface-500">{exam.date} · {exam.startTime}–{exam.endTime} · {exam.roomName ?? exam.room ?? t('no room')}</p>
+        <p className="text-xs text-surface-500">{formatDate(exam.date)} · {exam.startTime}–{exam.endTime} · {exam.roomName ?? exam.room ?? t('no room')}</p>
           {/*
             Same defect as feedback #432 on the exams invigilator picker: every
             teacher rendered as a chip in an unbounded flex-wrap, which on a

@@ -4,6 +4,7 @@ import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
  * Floating "Report a problem" widget (bottom-right; stacked above the AI
@@ -29,10 +30,10 @@ import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
  * visibility so the user can actually select it as the capture region.
  */
 
-const TYPES: { value: FeedbackType; label: string; icon: typeof Bug }[] = [
-  { value: 'bug', label: 'Something is broken', icon: Bug },
-  { value: 'display', label: 'Display / layout issue', icon: ImageIcon },
-  { value: 'other', label: 'Other problem', icon: Wrench },
+const TYPES: { value: FeedbackType; label: TranslationKey; icon: typeof Bug }[] = [
+  { value: 'bug', label: msg('Something is broken'), icon: Bug },
+  { value: 'display', label: msg('Display / layout issue'), icon: ImageIcon },
+  { value: 'other', label: msg('Other problem'), icon: Wrench },
 ];
 
 type ScreenshotMode = 'full' | 'area' | 'none';
@@ -74,6 +75,7 @@ async function capturePage(): Promise<string> {
  *   (right-24), all sharing bottom-6 — see DevEditor.tsx's placement comment.
  */
 export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?: boolean }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType>('bug');
   const [description, setDescription] = useState('');
@@ -158,7 +160,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
       setDescription('');
       setAreaImage(null);
       setScreenshotMode('full');
-      setToast('Thanks — your report was sent to the team.');
+      setToast(t('Thanks — your report was sent to the team.'));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -183,7 +185,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         // stack vertically (bottom-24); in dev, DevEditor + MistralChat extend
         // the same corner into a horizontal row instead (right-24) — see
         // DevEditor.tsx's placement comment.
-        <button onClick={() => setOpen(true)} title="Report a problem"
+        <button onClick={() => setOpen(true)} title={t('Report a problem')}
           className={
             'fixed z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
             (import.meta.env.DEV
@@ -202,8 +204,8 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
           <div className="fixed inset-0 z-[65] bg-black/40" onClick={closePanel} />
           <div className="fixed bottom-6 right-6 z-[70] flex max-h-[36rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900">
             <div className="flex items-center justify-between border-b border-surface-200 bg-accent-600 px-4 py-3 text-white dark:border-surface-700">
-              <div className="flex items-center gap-2 font-semibold"><MessageSquareWarning size={18} /> Report a problem</div>
-              <button onClick={closePanel} className="text-white/80 hover:text-white"><X size={18} /></button>
+              <div className="flex items-center gap-2 font-semibold"><MessageSquareWarning size={18} /> {t('Report a problem')}</div>
+              <button onClick={closePanel} className="text-white/80 hover:text-white" aria-label={t('Close')}><X size={18} /></button>
             </div>
 
             <form onSubmit={submit} className="space-y-3 overflow-y-auto p-4">
@@ -214,18 +216,18 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
                       (type === value
                         ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
                         : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
-                    <Icon size={14} /> {label}
+                    <Icon size={14} /> {t(label)}
                   </button>
                 ))}
               </div>
 
               <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
-                placeholder="What went wrong? What did you expect to happen? Where did you see it?"
+                placeholder={t('What went wrong? What did you expect to happen? Where did you see it?')}
                 className="field w-full resize-none" />
 
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-sm font-medium text-surface-600 dark:text-surface-300">
-                  <Camera size={14} /> Screenshot
+                  <Camera size={14} /> {t('Screenshot')}
                 </div>
                 <div className="flex gap-1.5">
                   <button type="button" onClick={() => chooseMode('full')}
@@ -233,30 +235,30 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
                       (screenshotMode === 'full'
                         ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
                         : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
-                    Full page
+                    {t('Full page')}
                   </button>
                   <button type="button" onClick={startSelection}
                     className={'flex flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
                       (screenshotMode === 'area'
                         ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
                         : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
-                    <Crop size={12} /> Select area
+                    <Crop size={12} /> {t('Select area')}
                   </button>
                   <button type="button" onClick={() => chooseMode('none')}
                     className={'flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
                       (screenshotMode === 'none'
                         ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
                         : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
-                    None
+                    {t('screenshot::None')}
                   </button>
                 </div>
 
                 {screenshotMode === 'area' && areaImage && (
                   <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
-                    <img src={areaImage} alt="Selected area preview" className="max-h-40 w-full bg-surface-50 object-contain dark:bg-surface-800" />
+                    <img src={areaImage} alt={t('Selected area preview')} className="max-h-40 w-full bg-surface-50 object-contain dark:bg-surface-800" />
                     <button type="button" onClick={startSelection}
                       className="absolute right-1.5 top-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white hover:bg-black/80">
-                      Reselect
+                      {t('Reselect')}
                     </button>
                   </div>
                 )}
@@ -266,7 +268,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
 
               <button type="submit" className="btn-primary w-full justify-center" disabled={sending || !description.trim()}>
                 {sending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} />}
-                {sending ? (capturingShot ? 'Capturing screenshot…' : 'Sending…') : 'Submit report'}
+                {sending ? (capturingShot ? t('Capturing screenshot…') : t('Sending…')) : t('Submit report')}
               </button>
             </form>
           </div>

@@ -9,7 +9,11 @@
  *
  * There is deliberately no role list: registering creates an organization, and
  * its creator is always its Admin.
+ *
+ * Labels and messages are i18n keys (`msg()`): translate them where they are rendered.
  */
+import { msg, type TranslationKey } from './i18n';
+import { getLanguage, intlLocaleOf } from './i18n/runtime';
 
 /**
  * Slugify an org name into a schema-safe code: lowercase, letters/digits/underscore.
@@ -29,35 +33,35 @@ export function toCode(name: string): string {
 /** Mirrors TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts. */
 const CODE_RE = /^[a-z][a-z0-9_]*$/;
 
-/** Client-side echo of the server's code rules — null when the code is valid. */
-export function codeError(code: string): string | null {
-  if (!code) return 'An organization code is required.';
-  if (code.length < 2) return 'Too short — use at least 2 characters.';
-  if (code.length > 40) return 'Too long — use at most 40 characters.';
-  if (!CODE_RE.test(code)) return 'Lowercase letters, digits and underscores only, starting with a letter.';
+/** Client-side echo of the server's code rules — null when the code is valid (a key: render it with `t()`). */
+export function codeError(code: string): TranslationKey | null {
+  if (!code) return msg('An organization code is required.');
+  if (code.length < 2) return msg('Too short — use at least 2 characters.');
+  if (code.length > 40) return msg('Too long — use at most 40 characters.');
+  if (!CODE_RE.test(code)) return msg('Lowercase letters, digits and underscores only, starting with a letter.');
   // The code's public slug (`_` → `-`) is a DNS label; a trailing underscore
   // would make it end in `-`, which is not a valid hostname.
-  if (code.endsWith('_')) return 'The code must not end with an underscore.';
+  if (code.endsWith('_')) return msg('The code must not end with an underscore.');
   return null;
 }
 
-export const ORG_TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'university', label: 'University' },
-  { value: 'faculty', label: 'Faculty' },
-  { value: 'school', label: 'School' },
-  { value: 'training_center', label: 'Training Center' },
-  { value: 'institute', label: 'Institute' },
-  { value: 'college', label: 'College' },
-  { value: 'language_school', label: 'Language School' },
-  { value: 'online_academy', label: 'Online Academy' },
-  { value: 'research_center', label: 'Research Center' },
-  { value: 'other', label: 'Other' },
+export const ORG_TYPE_OPTIONS: { value: string; label: TranslationKey }[] = [
+  { value: 'university', label: msg('University') },
+  { value: 'faculty', label: msg('Faculty') },
+  { value: 'school', label: msg('School') },
+  { value: 'training_center', label: msg('Training Center') },
+  { value: 'institute', label: msg('Institute') },
+  { value: 'college', label: msg('College') },
+  { value: 'language_school', label: msg('Language School') },
+  { value: 'online_academy', label: msg('Online Academy') },
+  { value: 'research_center', label: msg('Research Center') },
+  { value: 'other', label: msg('Other') },
 ];
 
 // Mirrors REGISTRATION_LANGUAGES in @eduscola/contracts — English + French only.
-export const LANGUAGE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'en', label: 'English' },
-  { value: 'fr', label: 'Français' },
+export const LANGUAGE_OPTIONS: { value: string; label: TranslationKey }[] = [
+  { value: 'en', label: msg('English') },
+  { value: 'fr', label: msg('French') },
 ];
 
 /** ISO 3166-1 alpha-2. Packed to keep this a single source line — see contracts. */
@@ -77,9 +81,10 @@ const COUNTRY_CODES: string[] = (
  * Names come from Intl.DisplayNames so they arrive already localized and we
  * don't ship 249 hand-written English strings. Where ICU has no name for a code
  * (or DisplayNames is unavailable at all) we fall back to the bare code, which
- * still submits correctly — the value posted is always the alpha-2 code.
+ * still submits correctly — the value posted is always the alpha-2 code. With
+ * no `locale`, the names follow the interface language.
  */
-export function countryOptions(locale = 'en'): { value: string; label: string }[] {
+export function countryOptions(locale: string = intlLocaleOf(getLanguage())): { value: string; label: string }[] {
   let display: Intl.DisplayNames | null = null;
   try {
     display = new Intl.DisplayNames([locale], { type: 'region' });

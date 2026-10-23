@@ -1,42 +1,56 @@
 import type { SeanceConflictKind } from '../../api';
+import { formatDate, msg } from '../../i18n/runtime';
+import type { TranslationKey } from '../../i18n/locales/keys';
 
 /**
- * Shared labels for the Planning surface.
+ * Shared labels for the Planning surface (keys — render them with `t()`).
  *
  * `DAY_LABELS` is indexed by `dayOfWeek - 1` — a séance's dayOfWeek is
  * 1 = Monday … 7 = Sunday, unlike the timetable module's 0-6 slots.
  */
-export const DAY_LABELS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'] as const;
+export const DAY_LABELS: readonly TranslationKey[] = [msg('Monday'), msg('Tuesday'), msg('Wednesday'), msg('Thursday'), msg('Friday'), msg('Saturday'), msg('Sunday')];
 
-export const PARITY_LABELS: Record<'all' | 'even' | 'odd', string> = {
-  all: 'Toutes les semaines',
-  even: 'Semaines paires',
-  odd: 'Semaines impaires',
+export const PARITY_LABELS: Record<'all' | 'even' | 'odd', TranslationKey> = {
+  all: msg('Every week'),
+  even: msg('Even weeks'),
+  odd: msg('Odd weeks'),
 };
 
 /** Short form for the grid chips, where "Toutes les semaines" is the silent default. */
-export const PARITY_BADGES: Record<'all' | 'even' | 'odd', string | null> = {
+export const PARITY_BADGES: Record<'all' | 'even' | 'odd', TranslationKey | null> = {
   all: null,
-  even: 'Paires',
-  odd: 'Impaires',
+  even: msg('parity::Even'),
+  odd: msg('parity::Odd'),
 };
 
-export const CONFLICT_LABELS: Record<SeanceConflictKind, string> = {
-  professeur: 'Professeur déjà occupé',
-  classe: 'Classe déjà en cours',
-  salle: 'Salle déjà réservée',
+export const CONFLICT_LABELS: Record<SeanceConflictKind, TranslationKey> = {
+  professeur: msg('Teacher already busy'),
+  classe: msg('Class already in session'),
+  salle: msg('Room already booked'),
 };
 
-/** Format a YYYY-MM-DD as "15/09". */
+/** An exam's session (feedback #506): the first sitting or the retake. Unknown → shown raw. */
+export const EXAM_SESSION_LABELS: Record<string, TranslationKey> = {
+  normal: msg('Main session'),
+  retake: msg('Retake session'),
+};
+
+/** An exam's status. Unknown → shown raw. */
+export const EXAM_STATUS_LABELS: Record<string, TranslationKey> = {
+  scheduled: msg('Scheduled'),
+  in_progress: msg('In progress'),
+  completed: msg('Completed'),
+  cancelled: msg('exam::Cancelled'),
+};
+
+/** Format a YYYY-MM-DD as "15/09" (in the interface language's order). */
 export function shortDate(date: string): string {
-  const [, m, d] = date.split('-');
-  return `${d}/${m}`;
+  return formatDate(date, { day: '2-digit', month: '2-digit' });
 }
 
-/** Format a YYYY-MM-DD as "15/09/2026". */
+/** Format a YYYY-MM-DD as "15/09/2026" (in the interface language's order). */
 export function longDate(date: string): string {
-  const [y, m, d] = date.split('-');
-  return `${d}/${m}/${y}`;
+  return formatDate(date, { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** Today as YYYY-MM-DD, in local time (the user's week, not UTC's). */

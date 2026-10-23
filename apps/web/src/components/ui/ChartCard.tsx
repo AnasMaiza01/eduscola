@@ -7,9 +7,9 @@ import { useI18n } from '../../i18n';
  * A titled card around a chart — the Dashboard's analytics block and the
  * Statistics module share it.
  *
- * The body is data (axis ticks, class names, grade letters), not prose: left to
- * the runtime machine translator, the SVG tick "2025-08" came out as "Dim Aug",
- * so it is marked `data-no-translate`. Callers translate the title themselves.
+ * The body is data (axis ticks, class names, grade letters), not prose — a
+ * browser's page translator once turned the SVG tick "2025-08" into "Dim Aug" —
+ * so it is marked `translate="no"`. Callers translate the title themselves.
  */
 export function ChartCard({
   icon,
@@ -38,7 +38,7 @@ export function ChartCard({
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>
-      <div data-no-translate>{children}</div>
+      <div translate="no">{children}</div>
     </div>
   );
 }

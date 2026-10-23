@@ -30,7 +30,7 @@ import {
   Module,
   CourseTeacherAssignment,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -38,7 +38,7 @@ import { ConfirmModal, Modal, Overlay } from '../components/ui/Modal';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
-import { semesterKey, semesterLabel, studyYearLabel } from '../utils/studyYear';
+import { semesterKey, semesterLabel, storedStudyYear, studyYearLabel } from '../utils/studyYear';
 import { matchPlanToCourses } from '../utils/planMatch';
 
 const PAGE_SIZE = 5;
@@ -56,7 +56,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
   // Students/parents reach this page read-only: the API filters their rows,
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('classes');
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const navigate = useNavigate();
   // Scopes the cohort fallback to the header's selected year; real classes have
   // no year column and are returned regardless (they scope by start/end date).
@@ -190,7 +190,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 }}
                 tabIndex={0}
                 role="link"
-                aria-label={`${t('Open')} ${c.name}`}
+                aria-label={t('Open {name}', { name: c.name })}
                 className="card flex cursor-pointer flex-col gap-3 transition hover:bg-surface-50 focus:outline-none focus-visible:bg-surface-50 dark:hover:bg-surface-800/50 dark:focus-visible:bg-surface-800/50"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -242,7 +242,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
                     aria-valuenow={c.capacity ? Math.round((c.student_count / c.capacity) * 100) : 0}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-label={`${c.name} — ${c.student_count} ${t('of')} ${c.capacity} ${t('enrolled')}`}
+                    aria-label={t('{name} — {count} of {capacity} enrolled', { name: c.name, count: c.student_count, capacity: c.capacity })}
                   >
                     <div
                       className={
@@ -263,7 +263,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
 
           <div className="card flex items-center justify-between py-3 text-sm text-surface-500">
             <span>
-              {filtered.length} {filtered.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
+              {plural(filtered.length, { one: '{count} class · page {page} of {pages}', other: '{count} classes · page {page} of {pages}' }, { page, pages: pageCount })}
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -328,7 +328,7 @@ export function ClassModal({
   onSaved: () => void | Promise<void>;
   academicYearId?: string;
 }) {
-  const { t, lang } = useI18n();
+  const { t, rich, lang } = useI18n();
   /*
    * No Course, no Teacher, no dates. A class is a GROUP following a programme:
    * its subjects — each with the teacher responsible for it, and for that
@@ -410,17 +410,23 @@ export function ClassModal({
   // Feedback #392: the available "Level" years are bounded by the selected
   // filière's own duration — no filière (or a filière with no known duration
   // yet, e.g. still loading) falls back to the old fixed 5-year range.
+  //
+  // The stored value is the class's level as the school writes it — « 2ème année », the form
+  // every existing class carries — whatever the interface language; only the option's visible
+  // text follows the language. Storing the translated label saved "Year 2" for an English
+  // session, and made a language switch look like a change of filière (the level was cleared).
   const levelOptions = useMemo(() => {
     const years = program?.durationYears && program.durationYears > 0 ? program.durationYears : MAX_CLASS_LEVEL_YEARS;
-    return Array.from({ length: years }, (_, i) => studyYearLabel(i + 1, lang));
+    return Array.from({ length: years }, (_, i) => ({ value: storedStudyYear(i + 1), label: studyYearLabel(i + 1, lang) }));
   }, [program, lang]);
+  const levelValues = useMemo(() => levelOptions.map((o) => o.value), [levelOptions]);
   useEffect(() => {
     // A level stored on the class (free text from an import, e.g. 'Première
     // année') is kept — it is listed as its own option below — only a level the
     // user picked under a previous filière is dropped when the new one is shorter.
-    if (form.level && form.level !== item?.level && !levelOptions.includes(String(form.level))) set('level', '');
+    if (form.level && form.level !== item?.level && !levelValues.includes(String(form.level))) set('level', '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [levelOptions]);
+  }, [levelValues.join('|')]);
   // Feedback #388: the filière's own weekly hours (set in Académique) win;
   // only when it has none are the subjects added up (#384).
   const inherited: { hours: number; bySemester: Array<{ semester: number; hours: number }>; source: 'program' | 'subjects' } | null =
@@ -470,7 +476,7 @@ export function ClassModal({
         : await apiSetGradingFormula(item.id, Number(ccW), Number(exW));
       setCcW(f.ccWeight === null ? '' : String(f.ccWeight));
       setExW(f.examWeight === null ? '' : String(f.examWeight));
-      setFormulaMsg(clear ? 'Using the program formula.' : 'Grading formula saved.');
+      setFormulaMsg(clear ? t('Using the program formula.') : t('Grading formula saved.'));
     } catch (e) {
       setFormulaMsg((e as Error).message);
     } finally {
@@ -490,7 +496,7 @@ export function ClassModal({
     // listed has been deleted; the class still names it (the server resolves
     // deleted filières) and says so.
     if (program) return program.name;
-    if (item?.program_name) return `${item.program_name} (${t('deleted filière')})`;
+    if (item?.program_name) return t('{name} (deleted filière)', { name: item.program_name });
     return t('Unknown filière');
   })();
 
@@ -554,7 +560,7 @@ export function ClassModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              {t('Program')} <span className="text-surface-400">({t('optional')})</span>
+              {t('Program')} <span className="text-surface-400">{t('(optional)')}</span>
             </label>
             {/*
               Independent of Course — a class is not tied to a single subject,
@@ -573,14 +579,14 @@ export function ClassModal({
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              {t('Level')} <span className="text-surface-400">({t('optional')})</span>
+              {t('Level')} <span className="text-surface-400">{t('(optional)')}</span>
             </label>
             <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
               <option value="">{t('No level')}</option>
-              {form.level && !levelOptions.includes(String(form.level)) && <option value={String(form.level)}>{String(form.level)}</option>}
+              {form.level && !levelValues.includes(String(form.level)) && <option value={String(form.level)}>{String(form.level)}</option>}
               {levelOptions.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  {lvl}
+                <option key={lvl.value} value={lvl.value}>
+                  {lvl.label}
                 </option>
               ))}
             </select>
@@ -635,14 +641,14 @@ export function ClassModal({
             </div>
             {program.ccGradeFormula && (
               <p className="mt-1 text-xs text-surface-500">
-                {t('CC rule')} : <span className="font-mono">{program.ccGradeFormula}</span>
+                {rich('CC rule: <code>{formula}</code>', { code: (c) => <span className="font-mono">{c}</span>, formula: program.ccGradeFormula })}
               </p>
             )}
             <p className="mt-1 text-xs text-surface-500">{t("Inherited from the filière — change it in the Académique module.")}</p>
             {item && hasOverride && (
               <div className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
                 <p>
-                  {t('This class still has its own formula, which overrides the filière\'s')} : {t('CC')} {ccW || '—'} % · {t('Exam')} {exW || '—'} %.
+                  {t("This class still has its own formula, which overrides the filière's: CC {cc} % · Exam {exam} %.", { cc: ccW || '—', exam: exW || '—' })}
                 </p>
                 <button
                   type="button"
@@ -680,7 +686,7 @@ export function ClassModal({
                 className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
                 onClick={() => saveFormula(false)}
                 disabled={formulaSaving || ccW === '' || exW === '' || Number(ccW) + Number(exW) !== 100}
-                title={ccW === '' || exW === '' ? 'Enter both weights' : Number(ccW) + Number(exW) !== 100 ? 'The weights must total 100' : ''}
+                title={ccW === '' || exW === '' ? t('Enter both weights') : Number(ccW) + Number(exW) !== 100 ? t('The weights must total 100') : ''}
               >
                 {formulaSaving ? t('Saving…') : t('Save formula')}
               </button>
@@ -768,9 +774,9 @@ function inheritedWeeklyHours(subjects: Course[], moduleById: Map<string, Module
 }
 
 /** 'CC_30_EX_70' → 'CC 30 % · Examen 70 %'; anything else is shown as stored. */
-function formatGradeFormula(f: string, t: (s: string) => string): string {
+function formatGradeFormula(f: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string): string {
   const m = /^CC_(\d+)_EX_(\d+)$/.exec(f);
-  return m ? `${t('CC')} ${m[1]} % · ${t('Exam')} ${m[2]} %` : f;
+  return m ? t('CC {cc} % · Exam {exam} %', { cc: m[1], exam: m[2] }) : f;
 }
 
 /**
@@ -799,7 +805,7 @@ function formatGradeFormula(f: string, t: (s: string) => string): string {
  *    under its own heading, and can be removed. Files and grades hang off it.
  */
 export function ClassTeachersSection({ klass, academicYearId, readOnly = false }: { klass: ClassItem; academicYearId?: string; readOnly?: boolean }) {
-  const { t, lang } = useI18n();
+  const { t, rich, lang } = useI18n();
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -947,7 +953,7 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
             <p className="mt-0.5 truncate text-xs text-surface-400">
               {subject?.module_name ?? ''}
               {subject?.module_name && subject?.hours_per_week != null ? ' · ' : ''}
-              {subject?.hours_per_week != null ? `${subject.hours_per_week} ${t('h/week')}` : ''}
+              {subject?.hours_per_week != null ? t('{hours} h/week', { hours: subject.hours_per_week }) : ''}
             </p>
           )}
         </div>
@@ -1029,10 +1035,9 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
       {/* Feedback #445: read-only here, so say where the change is actually made. */}
       {readOnly && (
         <p className="text-xs text-surface-500">
-          {t('Teacher assignments are managed in')}{' '}
-          <Link to="/dashboard/pedagogiques?tab=affectation" className="font-medium text-brand-700 hover:underline dark:text-brand-300">
-            {t('Pédagogiques → Affectation')}
-          </Link>.
+          {rich('Teacher assignments are managed in <link>Pédagogiques → Affectation</link>.', {
+            link: (c) => <Link to="/dashboard/pedagogiques?tab=affectation" className="font-medium text-brand-700 hover:underline dark:text-brand-300">{c}</Link>,
+          })}
         </p>
       )}
 
@@ -1045,11 +1050,11 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
           {!manual && (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-surface-200 px-3 py-2 text-xs text-surface-600 dark:border-surface-800 dark:text-surface-300">
               <span>
-                <span className="font-semibold">{staffed}/{programmeCourses.length}</span> {t('subjects have a teacher')}
+                {rich('<b>{staffed}/{total}</b> subjects have a teacher', { b: (c) => <span className="font-semibold">{c}</span>, staffed, total: programmeCourses.length })}
               </span>
               {programmeFormula && (
                 <span>
-                  {t('Programme grading formula')} : <span className="font-mono">{programmeFormula}</span>
+                  {rich('Programme grading formula: <code>{formula}</code>', { code: (c) => <span className="font-mono">{c}</span>, formula: programmeFormula })}
                 </span>
               )}
             </div>
@@ -1130,8 +1135,8 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
           title={removingInProgramme ? t('Unassign this teacher?') : t('Remove this subject from the class?')}
           description={
             removingInProgramme
-              ? `${removing.teacherName ?? removing.teacherId} ${t('will no longer teach')} ${removing.courseName ?? removing.courseId} ${t('to this class. The subject stays on the class.')}`
-              : `${removing.courseName ?? removing.courseId} ${t('will be removed from the subjects of this class.')}`
+              ? t('{teacher} will no longer teach {subject} to this class. The subject stays on the class.', { teacher: removing.teacherName ?? removing.teacherId, subject: removing.courseName ?? removing.courseId })
+              : t('{subject} will be removed from the subjects of this class.', { subject: removing.courseName ?? removing.courseId })
           }
           confirmLabel={removingInProgramme ? t('Unassign') : t('Remove')}
           cancelLabel={t('Cancel')}
@@ -1159,7 +1164,7 @@ export function ClassStudentsSection({
   academicYearId?: string;
   readOnly?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   // A class roster is a bounded set, so ask for every id — the endpoint only
   // answers with the students that actually have a photo.
@@ -1223,16 +1228,15 @@ export function ClassStudentsSection({
   return (
     <div className="space-y-4">
       <p className="text-sm text-surface-500">
-        {roster.length}/{klass.capacity} {t('enrolled')}
+        {t('{count}/{capacity} enrolled', { count: roster.length, capacity: klass.capacity })}
       </p>
 
       {/* Feedback #445: read-only here — the roster is changed from its own surface. */}
       {readOnly && (
         <p className="text-xs text-surface-500">
-          {t('The class record and its roster are managed in')}{' '}
-          <Link to="/dashboard/scolarite?tab=classes" className="font-medium text-brand-700 hover:underline dark:text-brand-300">
-            {t('Scolarité → Classes')}
-          </Link>.
+          {rich('The class record and its roster are managed in <link>Scolarité → Classes</link>.', {
+            link: (c) => <Link to="/dashboard/scolarite?tab=classes" className="font-medium text-brand-700 hover:underline dark:text-brand-300">{c}</Link>,
+          })}
         </p>
       )}
 
@@ -1293,7 +1297,7 @@ export function ClassStudentsSection({
       {removing && (
         <ConfirmModal
           title={t('Remove this student from the class?')}
-          description={`${removing.name ?? `#${removing.id}`} ${t('will be removed from')} ${klass.name}. ${t('The student record itself is kept.')}`}
+          description={t('{student} will be removed from {class}. The student record itself is kept.', { student: removing.name ?? `#${removing.id}`, class: klass.name })}
           confirmLabel={t('Remove')}
           cancelLabel={t('Cancel')}
           busy={busy}
@@ -1306,14 +1310,14 @@ export function ClassStudentsSection({
 }
 
 export function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">{t('Delete class?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          {t('This permanently removes')} <span className="font-medium">{klass.name}</span> {t('and its enrollments. This cannot be undone.')}
+          {rich('This permanently removes <b>{name}</b> and its enrollments. This cannot be undone.', { b: (c) => <span className="font-medium">{c}</span>, name: klass.name })}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>

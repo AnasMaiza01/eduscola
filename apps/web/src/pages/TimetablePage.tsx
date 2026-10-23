@@ -9,10 +9,11 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
+import { dirOf } from '../i18n/config';
 import { useBranding } from '../branding';
 import { EntityPicker } from '../components/EntityPicker';
 import { Modal } from '../components/ui/Modal';
-import { DAY_LABELS, PARITY_LABELS, longDate, shiftDays, shortDate, todayIso } from './planning/constants';
+import { DAY_LABELS, EXAM_SESSION_LABELS, EXAM_STATUS_LABELS, PARITY_LABELS, longDate, shiftDays, shortDate, todayIso } from './planning/constants';
 import { PeriodPicker, weekPeriod, weeksOfPeriod } from './planning/PeriodPicker';
 import { periodNote, runsInPeriod } from './planning/period';
 
@@ -121,7 +122,7 @@ const toMin = (t: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 const fmtMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-/** Monday-first weekday label of a YYYY-MM-DD. */
+/** Monday-first weekday label (a key) of a YYYY-MM-DD. */
 const dayLabelOf = (date: string) => {
   const js = new Date(`${date}T00:00:00`).getDay();
   return DAY_LABELS[js === 0 ? 6 : js - 1];
@@ -165,7 +166,7 @@ function placeItems(items: CalItem[]): Placed[] {
 }
 
 export function TimetablePage() {
-  const { t } = useI18n();
+  const { t, plural, lang } = useI18n();
   const moduleTitle = useModuleLabel('timetable');
   const { user } = useAuth();
   const learner = user?.role === 'Student' || user?.role === 'Parent';
@@ -372,7 +373,7 @@ export function TimetablePage() {
 
   const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })), [classes]);
   const className = classes.find((c) => String(c.id) === classeId)?.name ?? null;
-  const periodText = `${t('Period')} : ${t('From (date)')} ${longDate(periodStart)} ${t('To (date)')} ${longDate(periodEnd)}`;
+  const periodText = t('Period: from {from} to {to}', { from: longDate(periodStart), to: longDate(periodEnd) });
   /** Typical-week days carry stand-in dates, so "today" and real dates must not be shown. */
   const isTodayDay = (date: string) => !multiWeek && date === today;
 
@@ -407,12 +408,12 @@ export function TimetablePage() {
         return `<div class="item${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px);background:${fill};border-color:${accent}">
           <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}${it.cancelled ? ` <span class="tag grey">${esc(t('Cancelled'))}</span>` : ''}</div>
           <div class="title">${esc(it.title)}</div>
-          ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${it.online ? '' : `${esc(t('Room'))} `}${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
+          ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(it.online ? it.room : t('Room {room}', { room: it.room }))}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
         </div>`;
       }).join('');
       return `<div class="day">${hourLines}${blocks}</div>`;
     };
-    const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(t('Timetable'))} — ${esc(title)}</title><style>
+    const html = `<!doctype html><html lang="${lang}" dir="${dirOf(lang)}"><head><meta charset="utf-8"><title>${esc(t('Timetable — {name}', { name: title }))}</title><style>
       *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;color:#0f172a}
       .grid{display:grid;grid-template-columns:54px repeat(${days.length},1fr);border:1px solid #94a3b8;border-radius:6px;overflow:hidden}
@@ -437,14 +438,14 @@ export function TimetablePage() {
     </style></head><body>
       <div class="doc-head">
         ${logo ? `<img class="doc-logo" src="${esc(logo)}" alt="">` : ''}
-        <div><p class="doc-title">${esc(t('Timetable'))} — ${esc(title)}</p>
+        <div><p class="doc-title">${esc(t('Timetable — {name}', { name: title }))}</p>
         <p class="doc-period">${esc(periodText)}${multiWeek ? ` · ${esc(t('Typical week'))}` : ''}</p></div>
       </div>
       <div class="grid">
-        <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}${multiWeek ? '' : `<small>${shortDate(d.date)}</small>`}</div>`).join('')}
+        <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${esc(t(DAY_LABELS[d.dayOfWeek - 1]))}${multiWeek ? '' : `<small>${shortDate(d.date)}</small>`}</div>`).join('')}
         <div class="axis">${hourLabels}</div>${days.map(col).join('')}
       </div>
-      ${partial.length ? `<ul class="notes">${partial.map((i) => `<li><b>${esc(i.title)}</b> (${DAY_LABELS[(new Date(`${i.date}T00:00:00`).getDay() + 6) % 7]} ${fmtMin(i.start)}–${fmtMin(i.end)}) — ${esc(i.note ?? '')}</li>`).join('')}</ul>` : ''}
+      ${partial.length ? `<ul class="notes">${partial.map((i) => `<li><b>${esc(i.title)}</b> (${esc(t(dayLabelOf(i.date)))} ${fmtMin(i.start)}–${fmtMin(i.end)}) — ${esc(i.note ?? '')}</li>`).join('')}</ul>` : ''}
     </body></html>`;
     const w = window.open('', '_blank', 'width=1100,height=750');
     if (!w) { setError(t('The browser blocked the print window. Allow pop-ups for this site and try again.')); return; }
@@ -503,8 +504,8 @@ export function TimetablePage() {
             {week && (
               <span className="text-sm text-surface-500">
                 {loading && <Loader2 size={13} className="mr-1 inline animate-spin" />}
-                {sessionCount} {t(sessionCount === 1 ? 'session' : 'sessions')}
-                {examCount > 0 && <> · {examCount} {t(examCount === 1 ? 'exam' : 'exams')}</>}
+                {plural(sessionCount, { one: '{count} session', other: '{count} sessions' })}
+                {examCount > 0 && <> · {plural(examCount, { one: '{count} exam', other: '{count} exams' })}</>}
               </span>
             )}
             <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="group" aria-label={t('Layout')}>
@@ -556,7 +557,7 @@ export function TimetablePage() {
         <div className={'space-y-3 transition-opacity ' + (loading ? 'opacity-60' : '')}>
           {/* Class and period (feedback #482) — on screen as on the printout. */}
           <div className="px-1">
-            <p className="text-base font-semibold">{t('Timetable')}{className ? ` — ${className}` : ''}</p>
+            <p className="text-base font-semibold">{className ? t('Timetable — {name}', { name: className }) : t('Timetable')}</p>
             <p className="text-sm text-surface-600 dark:text-surface-400">
               {periodText}{multiWeek ? ` · ${t('Typical week')}` : ''}
             </p>
@@ -565,7 +566,7 @@ export function TimetablePage() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-surface-300 px-4 py-3 text-sm text-surface-600 dark:border-surface-700 dark:text-surface-400">
               <span className="flex items-center gap-2">
                 <CalendarClock size={16} className="text-surface-400" />
-                {className ? `${t('No session or exam in this period for')} ${className}.` : t('No session or exam in this period.')}
+                {className ? t('No session or exam in this period for {name}.', { name: className }) : t('No session or exam in this period.')}
               </span>
               {mayEdit && <Link to="/dashboard/planning" className="font-semibold text-brand-600 hover:underline">{t('Plan sessions')}</Link>}
             </div>
@@ -588,7 +589,7 @@ export function TimetablePage() {
                   <div />
                   {days.map((d) => (
                     <div key={d.date} className={'border-l border-surface-300/70 px-2 py-2 text-center dark:border-surface-700 ' + (isTodayDay(d.date) ? 'bg-brand-100 dark:bg-brand-500/20' : '')}>
-                      <p className={'text-sm font-semibold ' + (isTodayDay(d.date) ? 'text-brand-700 dark:text-brand-300' : 'text-surface-800 dark:text-surface-100')}>{DAY_LABELS[d.dayOfWeek - 1]}</p>
+                      <p className={'text-sm font-semibold ' + (isTodayDay(d.date) ? 'text-brand-700 dark:text-brand-300' : 'text-surface-800 dark:text-surface-100')}>{t(DAY_LABELS[d.dayOfWeek - 1])}</p>
                       {!multiWeek && <p className="text-xs text-surface-500">{shortDate(d.date)}</p>}
                     </div>
                   ))}
@@ -671,7 +672,7 @@ export function TimetablePage() {
                 return (
                   <div key={d.date} className={'card-tight overflow-hidden p-0 ' + (isToday ? 'ring-1 ring-brand-500' : '')}>
                     <div className={'flex items-baseline gap-2 border-b border-surface-200 px-4 py-2 dark:border-surface-800 ' + (isToday ? 'bg-brand-50 dark:bg-brand-500/10' : '')}>
-                      <span className={'text-sm font-semibold ' + (isToday ? 'text-brand-700 dark:text-brand-300' : '')}>{DAY_LABELS[d.dayOfWeek - 1]}</span>
+                      <span className={'text-sm font-semibold ' + (isToday ? 'text-brand-700 dark:text-brand-300' : '')}>{t(DAY_LABELS[d.dayOfWeek - 1])}</span>
                       {!multiWeek && <span className="text-xs text-surface-500">{longDate(d.date)}</span>}
                       {isToday && <span className="ml-auto rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">{t('Today')}</span>}
                     </div>
@@ -740,14 +741,14 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
   const s = item.occurrence?.seance;
   const e = item.exam;
   const rows: Array<[string, string | null | undefined]> = [
-    [item.typical ? t('Day') : t('Date'), item.typical ? dayLabelOf(item.date) : `${dayLabelOf(item.date)} ${longDate(item.date)}`],
+    [item.typical ? t('Day') : t('Date'), item.typical ? t(dayLabelOf(item.date)) : `${t(dayLabelOf(item.date))} ${longDate(item.date)}`],
     [t('Time'), `${fmtMin(item.start)} – ${fmtMin(item.end)}`],
     [t('Teacher'), item.teacher],
     [t('Class'), item.klass],
     [t('Room'), item.room],
   ];
   if (s) {
-    if (s.weekParity !== 'all') rows.push([t('Weeks'), PARITY_LABELS[s.weekParity]]);
+    if (s.weekParity !== 'all') rows.push([t('Weeks'), t(PARITY_LABELS[s.weekParity])]);
     if (item.note) rows.push([t('Period'), item.note]);
     if (s.validFrom || s.validTo) rows.push([t('Valid'), `${s.validFrom ? longDate(s.validFrom) : '…'} → ${s.validTo ? longDate(s.validTo) : '…'}`]);
     if (s.notes && !s.notes.startsWith('[DEMO]')) rows.push([t('Notes'), s.notes]);
@@ -755,11 +756,11 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
   }
   if (e) {
     if (e.name && e.name !== item.title) rows.push([t('Exam'), e.name]);
-    if (e.session) rows.push([t('Session'), e.session]);
+    if (e.session) rows.push([t('Exam session'), EXAM_SESSION_LABELS[e.session] ? t(EXAM_SESSION_LABELS[e.session]) : e.session]);
     if (e.semester) rows.push([t('Semester'), e.semester]);
     if (e.coefficient) rows.push([t('Coefficient'), String(e.coefficient)]);
     if (e.invigilatorNames?.length) rows.push([t('Invigilators'), e.invigilatorNames.join(', ')]);
-    if (e.status) rows.push([t('Status'), e.status]);
+    if (e.status) rows.push([t('Status'), EXAM_STATUS_LABELS[e.status] ? t(EXAM_STATUS_LABELS[e.status]) : e.status]);
     if (e.description) rows.push([t('Description'), e.description]);
   }
   return (

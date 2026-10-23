@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { reportClientError } from './api';
+// The runtime's translate, not the hook: this renders when the app itself has crashed.
+import { translate } from './i18n/runtime';
 
 /**
  * Recovery from "stale bundle after deploy" errors.
@@ -173,12 +175,12 @@ export function ErrorFallback({ error }: { error: unknown }) {
   }, [error, recovering]);
 
   if (recovering) {
-    return <p style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>Updating to the latest version…</p>;
+    return <p style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>{translate('Updating to the latest version…')}</p>;
   }
   const detail = (error as { message?: unknown } | null)?.message;
   return (
     <div style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
-      <p style={{ margin: 0 }}>Something went wrong. Please reload.</p>
+      <p style={{ margin: 0 }}>{translate('Something went wrong. Please reload.')}</p>
       {/* The message was hidden, so a report of this page could only ever say
           "it happened again". Showing it costs nothing and is the difference
           between a reproducible bug and an anecdote. */}
@@ -189,7 +191,7 @@ export function ErrorFallback({ error }: { error: unknown }) {
         onClick={() => window.location.reload()}
         style={{ marginTop: 12, padding: '6px 16px', cursor: 'pointer', borderRadius: 6, border: '1px solid #cbd5e1' }}
       >
-        Reload
+        {translate('Reload')}
       </button>
     </div>
   );

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, ChangeEvent, FormEvent } from 're
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { useI18n as useNotesI18n } from '../i18n';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
   Camera, Mail, Phone, GraduationCap, Users, CalendarDays, User, Contact, BookOpen, Globe, Wallet, Info,
@@ -28,8 +27,8 @@ import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { ImpersonateButton } from '../components/ImpersonateButton';
-import { useI18n } from '../i18n';
-import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { NATIONALITIES, canonicalNationality, nationalityLabel } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { formatDateFr, money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
@@ -54,17 +53,17 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * hidden for being empty.
  */
 
-/** The kinds whose read-mode value is OUR wording ('Yes', 'Female'…), hence translatable. */
-const TRANSLATED_KINDS = new Set<string>(['bool', 'gender', 'languageLevel']);
+/** The kinds whose read-mode value is OUR wording ('Yes', 'Female'…); every other value is stored data. */
+const TRANSLATED_KINDS = new Set<string>(['bool', 'gender', 'languageLevel', 'nationality']);
 
 type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality' | 'academicYear' | 'languageLevel';
 interface FieldDef {
   key: keyof StudentDetail;
-  label: string;
+  label: TranslationKey;
   kind?: Kind;
 }
 interface Section {
-  title: string;
+  title: TranslationKey;
   fields: FieldDef[];
 }
 
@@ -75,71 +74,71 @@ interface Section {
  */
 const SECTIONS: Section[] = [
   {
-    title: 'Identity',
+    title: msg('Identity'),
     fields: [
-      { key: 'first_name', label: 'First name' },
-      { key: 'last_name', label: 'Last name' },
-      { key: 'gender', label: 'Gender', kind: 'gender' },
-      { key: 'nationality', label: 'Nationality', kind: 'nationality' },
-      { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
-      { key: 'place_of_birth', label: 'Place of birth' },
-      { key: 'cin', label: 'CIN' },
-      { key: 'passport', label: 'Passport' },
+      { key: 'first_name', label: msg('First name') },
+      { key: 'last_name', label: msg('Last name') },
+      { key: 'gender', label: msg('Gender'), kind: 'gender' },
+      { key: 'nationality', label: msg('Nationality'), kind: 'nationality' },
+      { key: 'date_of_birth', label: msg('Date of birth'), kind: 'date' },
+      { key: 'place_of_birth', label: msg('Place of birth') },
+      { key: 'cin', label: msg('CIN') },
+      { key: 'passport', label: msg('Passport') },
     ],
   },
   {
-    title: 'Contact',
+    title: msg('Contact'),
     fields: [
-      { key: 'email', label: 'Email', kind: 'email' },
-      { key: 'email_pro', label: 'Professional email', kind: 'email' },
-      { key: 'phone1', label: 'Phone' },
-      { key: 'phone2', label: 'Phone (alternate)' },
-      { key: 'address', label: 'Address' },
+      { key: 'email', label: msg('Email'), kind: 'email' },
+      { key: 'email_pro', label: msg('Professional email'), kind: 'email' },
+      { key: 'phone1', label: msg('Phone') },
+      { key: 'phone2', label: msg('Phone (alternate)') },
+      { key: 'address', label: msg('Address') },
     ],
   },
   {
-    title: 'Enrolment',
+    title: msg('record::Enrolment'),
     fields: [
-      { key: 'program_id', label: 'Program', kind: 'program' },
-      { key: 'class_id', label: 'Class', kind: 'cohort' },
-      { key: 'academic_year_id', label: 'Academic year', kind: 'academicYear' },
-      { key: 'pre_registration_date', label: 'Pre-registration date', kind: 'date' },
-      { key: 'is_definitive', label: 'Definitive', kind: 'bool' },
-      { key: 'is_complete', label: 'File complete', kind: 'bool' },
-      { key: 'is_scholarship', label: 'Scholarship', kind: 'bool' },
-      { key: 'is_redoublant', label: 'Repeating year', kind: 'bool' },
-      { key: 'has_professional_activity', label: 'Professional activity', kind: 'bool' },
+      { key: 'program_id', label: msg('Program'), kind: 'program' },
+      { key: 'class_id', label: msg('Class'), kind: 'cohort' },
+      { key: 'academic_year_id', label: msg('Academic year'), kind: 'academicYear' },
+      { key: 'pre_registration_date', label: msg('Pre-registration date'), kind: 'date' },
+      { key: 'is_definitive', label: msg('Definitive'), kind: 'bool' },
+      { key: 'is_complete', label: msg('File complete'), kind: 'bool' },
+      { key: 'is_scholarship', label: msg('Scholarship'), kind: 'bool' },
+      { key: 'is_redoublant', label: msg('Repeating year'), kind: 'bool' },
+      { key: 'has_professional_activity', label: msg('Professional activity'), kind: 'bool' },
     ],
   },
   {
-    title: 'International student',
+    title: msg('International student'),
     fields: [
-      { key: 'visa_type', label: 'Visa type' },
-      { key: 'visa_expiry', label: 'Visa expiry', kind: 'date' },
-      { key: 'equivalence_assessment', label: 'Equivalence assessment' },
-      { key: 'language_proficiency', label: 'French language proficiency', kind: 'languageLevel' },
-      { key: 'previous_student_id', label: 'Previous enrolment (id)' },
+      { key: 'visa_type', label: msg('Visa type') },
+      { key: 'visa_expiry', label: msg('Visa expiry'), kind: 'date' },
+      { key: 'equivalence_assessment', label: msg('Equivalence assessment') },
+      { key: 'language_proficiency', label: msg('French language proficiency'), kind: 'languageLevel' },
+      { key: 'previous_student_id', label: msg('Previous enrolment (id)') },
     ],
   },
   {
-    title: 'Family',
+    title: msg('Family'),
     fields: [
-      { key: 'father_name', label: "Father's name" },
-      { key: 'mother_name', label: "Mother's name" },
-      { key: 'parent_phone', label: 'Parent phone' },
-      { key: 'parent_email', label: 'Parent email', kind: 'email' },
+      { key: 'father_name', label: msg("Father's name") },
+      { key: 'mother_name', label: msg("Mother's name") },
+      { key: 'parent_phone', label: msg('Parent phone') },
+      { key: 'parent_email', label: msg('Parent email'), kind: 'email' },
     ],
   },
   {
-    title: 'Prior education',
+    title: msg('Prior education'),
     fields: [
-      { key: 'bac_type', label: 'Baccalaureate type' },
-      { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
-      { key: 'bac_mention', label: 'Mention' },
-      { key: 'previous_school', label: 'Previous institution' },
-      { key: 'previous_diploma', label: 'Diploma obtained' },
-      { key: 'previous_diploma_year', label: 'Year obtained', kind: 'number' },
-      { key: 'previous_level', label: 'Previous level' },
+      { key: 'bac_type', label: msg('Baccalaureate type') },
+      { key: 'bac_year', label: msg('Baccalaureate year'), kind: 'number' },
+      { key: 'bac_mention', label: msg('Mention') },
+      { key: 'previous_school', label: msg('Previous institution') },
+      { key: 'previous_diploma', label: msg('Diploma obtained') },
+      { key: 'previous_diploma_year', label: msg('Year obtained'), kind: 'number' },
+      { key: 'previous_level', label: msg('Previous level') },
     ],
   },
   // No "Fees" section (feedback #451): total_due/total_paid on the record are
@@ -160,37 +159,50 @@ function normalizeGender(v: unknown): 'M' | 'F' | '' {
 }
 
 
-const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
-  tuition: 'Tuition',
-  registration: 'Registration',
-  examination: 'Examination',
-  transport: 'Transport',
-  lab: 'Lab',
-  library: 'Library',
-  other: 'Other',
+const FEE_TYPE_LABEL: Record<PaymentFeeType, TranslationKey> = {
+  tuition: msg('Tuition'),
+  registration: msg('Registration'),
+  examination: msg('Examination'),
+  transport: msg('Transport'),
+  lab: msg('Lab'),
+  library: msg('Library'),
+  other: msg('Other'),
 };
 
-const REQUEST_TYPE_LABEL: Record<StudentRequestType, string> = {
-  document: 'Document',
-  change: 'Change',
-  other: 'Other',
+const REQUEST_TYPE_LABEL: Record<StudentRequestType, TranslationKey> = {
+  document: msg('Document'),
+  change: msg('request::Change'),
+  other: msg('Other'),
 };
+
+/** Upload categories of a student file; an unknown one shows as stored. */
+const DOCUMENT_CATEGORY_LABEL: Record<string, TranslationKey> = {
+  photo: msg('Photo'),
+  cin: msg('CIN'),
+  bac_certificate: msg('Baccalaureate certificate'),
+  transcript: msg('Transcript'),
+  certificate: msg('Certificate'),
+  visa: msg('Visa'),
+  other: msg('Other'),
+};
+const documentCategoryLabel = (c: string, t: (k: TranslationKey) => string) =>
+  DOCUMENT_CATEGORY_LABEL[c] ? t(DOCUMENT_CATEGORY_LABEL[c]) : c.replace('_', ' ');
 
 type Tab = 'info' | 'requests' | 'payments' | 'documents' | 'notes';
 
-const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
-  { id: 'info', label: 'Informations', icon: Info },
-  { id: 'requests', label: 'Demandes', icon: MessageSquare },
-  { id: 'payments', label: 'Paiements', icon: Wallet },
-  { id: 'documents', label: 'Documents', icon: FileText },
-  { id: 'notes', label: 'Notes', icon: ClipboardList },
+const TABS: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> = [
+  { id: 'info', label: msg('Information'), icon: Info },
+  { id: 'requests', label: msg('Requests'), icon: MessageSquare },
+  { id: 'payments', label: msg('Payments'), icon: Wallet },
+  { id: 'documents', label: msg('Documents'), icon: FileText },
+  { id: 'notes', label: msg('Grades'), icon: ClipboardList },
 ];
 
 /** One icon per record section, so the long Informations tab can be scanned (feedback #409). */
-const SECTION_ICON: Record<string, LucideIcon> = {
+const SECTION_ICON: Partial<Record<TranslationKey, LucideIcon>> = {
   Identity: User,
   Contact: Contact,
-  Enrolment: GraduationCap,
+  'record::Enrolment': GraduationCap,
   'International student': Globe,
   Family: Users,
   'Prior education': BookOpen,
@@ -204,10 +216,10 @@ export function StudentDetailPage() {
   // Every call behind the Documents tab (student files, the type catalogue and
   // the request workflow) is a /documents route, and `documents` is an
   // enterprise feature — so the tab is hidden rather than shown and then 403ing.
-  const tabs = TABS.filter((t) => t.id !== 'documents' || hasFeature('documents'));
   const { user } = useAuth();
   const toast = useToast();
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
+  const tabs = TABS.filter((tb) => tb.id !== 'documents' || hasFeature('documents')).map((tb) => ({ ...tb, label: t(tb.label) }));
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
 
   // ?tab=notes (etc.) opens a section directly — the grades grid links here (#464).
@@ -319,7 +331,7 @@ export function StudentDetailPage() {
       const prepared = await prepareStudentPhoto(file);
       const saved = await apiSetStudentPhoto(id, prepared);
       setPhoto(saved.photo);
-      toast('Photo updated.', 'success');
+      toast(t('Photo updated.'), 'success');
     } catch (err) {
       setPhotoError((err as Error).message);
     } finally {
@@ -333,7 +345,7 @@ export function StudentDetailPage() {
     try {
       await apiDeleteStudentPhoto(id);
       setPhoto(null);
-      toast('Photo removed.', 'success');
+      toast(t('Photo removed.'), 'success');
     } catch (err) {
       setPhotoError((err as Error).message);
     } finally {
@@ -347,7 +359,8 @@ export function StudentDetailPage() {
     setError(null);
     try {
       await apiDeleteStudent(student.id);
-      navigate('/dashboard/students');
+      // Back to the Scolarité Students tab (its tabs and filters), not the bare standalone list (feedback #566).
+      navigate('/dashboard/scolarite?tab=students');
     } catch (e) {
       setError((e as Error).message);
       setDeleting(false);
@@ -370,7 +383,7 @@ export function StudentDetailPage() {
     setError(null);
     try {
       const res = await apiAssignStudentsBatch({ studentIds: [String(student.id)], classId: classTarget });
-      if (res.succeeded === 0) throw new Error(res.results[0]?.error ?? 'Assignment failed');
+      if (res.succeeded === 0) throw new Error(res.results[0]?.error ?? t('Assignment failed'));
       setShowClassMove(false);
       setStudent(await apiGetStudent(String(student.id)));
     } catch (e) {
@@ -467,12 +480,16 @@ export function StudentDetailPage() {
     const v = s[f.key];
     if (f.kind === 'academicYear') return academicYearName(v);
     if (v == null || v === '') return '';
-    if (f.kind === 'bool') return v ? 'Yes' : 'No';
+    if (f.kind === 'bool') return v ? t('Yes') : t('No');
     if (f.kind === 'gender') {
       const g = normalizeGender(v);
-      return g === 'M' ? 'Male' : g === 'F' ? 'Female' : String(v);
+      return g === 'M' ? t('Male') : g === 'F' ? t('Female') : String(v);
     }
-    if (f.kind === 'nationality') return canonicalNationality(String(v)) ?? String(v);
+    if (f.kind === 'nationality') return nationalityLabel(canonicalNationality(String(v)) ?? String(v));
+    if (f.kind === 'languageLevel') {
+      const level = LANGUAGE_LEVELS.find((l) => l.value === v);
+      return level ? t(level.label) : String(v);
+    }
     if (f.kind === 'date') return formatDateFr(toDateInput(v));
     if (f.kind === 'program') return (student?.class_id ? classProgramName(student.class_id) : null) ?? programName(v);
     if (f.kind === 'cohort') return cohortName(v);
@@ -482,7 +499,7 @@ export function StudentDetailPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading…
+        <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
       </div>
     );
   }
@@ -518,8 +535,8 @@ export function StudentDetailPage() {
                     className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-brand-600 text-white shadow-md transition hover:bg-brand-700 disabled:opacity-60 dark:border-surface-900"
                     onClick={() => photoInput.current?.click()}
                     disabled={photoBusy}
-                    title={photo ? 'Change photo' : 'Add a photo'}
-                    aria-label={photo ? 'Change photo' : 'Add a photo'}
+                    title={photo ? t('Change photo') : t('Add a photo')}
+                    aria-label={photo ? t('Change photo') : t('Add a photo')}
                   >
                     {photoBusy ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
                   </button>
@@ -532,10 +549,10 @@ export function StudentDetailPage() {
           <>
                 <StudentStatusBadge status={student.status} />
                 {student.is_redoublant && (
-                  <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">Redoublant</span>
+                  <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Repeating student')}</span>
                 )}
                 {student.is_scholarship && (
-                  <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Scholarship</span>
+                  <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">{t('Scholarship')}</span>
                 )}
           </>
         }
@@ -556,7 +573,7 @@ export function StudentDetailPage() {
           <>
               {photo && mayEditPhoto && !photoBusy && (
                 <button className="mt-1 text-xs text-surface-500 hover:text-red-600 hover:underline" onClick={onRemovePhoto}>
-                  Remove photo
+                  {t('Remove photo')}
                 </button>
               )}
               {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
@@ -586,9 +603,9 @@ export function StudentDetailPage() {
                   <button
                     className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
                     onClick={() => { setEnrollYear(''); setShowEnroll(true); }}
-                    title="Copy this student into another academic year"
+                    title={t('Copy this student into another academic year')}
                   >
-                    <Repeat size={15} className="mr-1.5" /> Re-enrol
+                    <Repeat size={15} className="mr-1.5" /> {t('Re-enrol')}
                   </button>
                 )}
                 {isStaff && mayWrite && (
@@ -604,22 +621,22 @@ export function StudentDetailPage() {
                       apiListClasses(student.academic_year_id != null ? String(student.academic_year_id) : undefined)
                         .then(setClassOptions).catch(() => setClassOptions([]));
                     }}
-                    title="Assign this student to a class"
+                    title={t('Assign this student to a class')}
                   >
-                    <ArrowRightLeft size={15} className="mr-1.5" /> Changer de classe
+                    <ArrowRightLeft size={15} className="mr-1.5" /> {t('Change class')}
                   </button>
                 )}
                 {mayWrite && (
                   <button key="edit" type="button" className="btn-primary" onClick={startEdit}>
-                    <Pencil size={15} className="mr-1.5" /> Edit student
+                    <Pencil size={15} className="mr-1.5" /> {t('Edit student')}
                   </button>
                 )}
                 {mayWrite && (
                   <button
                     className="grid h-10 w-10 place-items-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
                     onClick={() => setConfirmingDelete(true)}
-                    title="Permanently delete this student"
-                    aria-label="Delete"
+                    title={t('Permanently delete this student')}
+                    aria-label={t('Delete')}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -633,17 +650,17 @@ export function StudentDetailPage() {
           <HeaderFact
             raw
             icon={GraduationCap}
-            label="Program"
+            label={t('Program')}
             value={classProgramName(student.class_id) ?? (student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : '')}
           />
-          <HeaderFact raw icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
+          <HeaderFact raw icon={Users} label={t('Class')} value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
           {/* From the year's id — `year` holds a year NAME on some records and the
               level of study ("1", "2", "3") on others, so it cannot be shown as the year. */}
-          <HeaderFact raw icon={CalendarDays} label="Academic year" value={academicYearName(student.academic_year_id)} />
+          <HeaderFact raw icon={CalendarDays} label={t('Academic year')} value={academicYearName(student.academic_year_id)} />
           {/* Not a balance: total_due/total_paid on the record are frozen import
               figures the payments ledger never updates, so a header "balance"
               would contradict the Paiements tab. */}
-          <HeaderFact raw icon={Globe} label="Nationality" value={canonicalNationality(student.nationality) ?? student.nationality ?? ''} />
+          <HeaderFact raw icon={Globe} label={t('Nationality')} value={student.nationality ? nationalityLabel(canonicalNationality(student.nationality) ?? student.nationality) : ''} />
           </>
         }
       />
@@ -657,11 +674,12 @@ export function StudentDetailPage() {
         >
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <AlertTriangle size={18} className="text-red-500" /> Delete student?
+              <AlertTriangle size={18} className="text-red-500" /> {t('Delete student?')}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              This permanently removes <span className="font-medium">{student.name}</span>
-              {student.email ? <> ({student.email})</> : null} and every record linked to them. This cannot be undone.
+              {student.email
+                ? rich('This permanently removes <b>{name}</b> ({email}) and every record linked to them. This cannot be undone.', { b: (c) => <span className="font-medium">{c}</span>, name: student.name, email: student.email })
+                : rich('This permanently removes <b>{name}</b> and every record linked to them. This cannot be undone.', { b: (c) => <span className="font-medium">{c}</span>, name: student.name })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -669,7 +687,7 @@ export function StudentDetailPage() {
                 onClick={() => setConfirmingDelete(false)}
                 disabled={deleting}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -677,7 +695,7 @@ export function StudentDetailPage() {
                 disabled={deleting}
               >
                 {deleting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-                {deleting ? 'Deleting…' : 'Delete'}
+                {deleting ? t('Deleting…') : t('Delete')}
               </button>
             </div>
           </div>
@@ -694,20 +712,20 @@ export function StudentDetailPage() {
         >
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <ArrowRightLeft size={18} className="text-brand-600" /> Changer de classe
+              <ArrowRightLeft size={18} className="text-brand-600" /> {t('Change class')}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              Classe actuelle :{' '}
-              <span className="font-medium text-surface-800 dark:text-surface-100">
-                {student.class_id ? cohortName(String(student.class_id)) || `#${student.class_id}` : 'aucune'}
-              </span>
+              {rich('Current class: <b>{class}</b>', {
+                b: (c) => <span className="font-medium text-surface-800 dark:text-surface-100">{c}</span>,
+                class: student.class_id ? cohortName(String(student.class_id)) || `#${student.class_id}` : t('class::none'),
+              })}
             </p>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Nouvelle classe
+                {t('New class')}
               </label>
               <select className="field" value={classTarget} onChange={(e) => setClassTarget(e.target.value)} required>
-                <option value="">Sélectionner une classe…</option>
+                <option value="">{t('Select a class…')}</option>
                 {classOptions.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -719,7 +737,7 @@ export function StudentDetailPage() {
                 onClick={() => setShowClassMove(false)}
                 disabled={movingClass}
               >
-                Annuler
+                {t('Cancel')}
               </button>
               <button
                 className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
@@ -727,7 +745,7 @@ export function StudentDetailPage() {
                 disabled={movingClass || !classTarget || classTarget === String(student.class_id ?? '')}
               >
                 {movingClass ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ArrowRightLeft size={16} className="mr-1.5" />}
-                {movingClass ? 'Affectation…' : 'Affecter'}
+                {movingClass ? t('Assigning…') : t('Assign')}
               </button>
             </div>
           </div>
@@ -744,18 +762,17 @@ export function StudentDetailPage() {
         >
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <Repeat size={18} className="text-brand-600" /> Re-enrol {student.name}
+              <Repeat size={18} className="text-brand-600" /> {t('Re-enrol {name}', { name: student.name })}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              Copies the personal record into the chosen academic year as a new
-              enrolment (marked as repeating). The current record is untouched.
+              {t('Copies the personal record into the chosen academic year as a new enrolment (marked as repeating). The current record is untouched.')}
             </p>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Target academic year
+                {t('Target academic year')}
               </label>
               <select className="field" value={enrollYear} onChange={(e) => setEnrollYear(e.target.value)} required>
-                <option value="">Select a year…</option>
+                <option value="">{t('Select a year…')}</option>
                 {academicYears.map((y) => (
                   <option key={y.id} value={y.id}>{y.name}</option>
                 ))}
@@ -767,7 +784,7 @@ export function StudentDetailPage() {
                 onClick={() => setShowEnroll(false)}
                 disabled={enrolling}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
@@ -775,7 +792,7 @@ export function StudentDetailPage() {
                 disabled={enrolling || !enrollYear}
               >
                 {enrolling ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Repeat size={16} className="mr-1.5" />}
-                {enrolling ? 'Re-enrolling…' : 'Re-enrol'}
+                {enrolling ? t('Re-enrolling…') : t('Re-enrol')}
               </button>
             </div>
           </div>
@@ -879,7 +896,7 @@ export function StudentDetailPage() {
                       {/* Stored data (names, places, dates…) is shown as written: the machine
                           translator once turned "Jouini" / "La Marsa" into Arabic (feedback #489).
                           Only the words WE produce (Yes/No, Male/Female) are translated. */}
-                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(TRANSLATED_KINDS.has(f.kind ?? 'text') ? {} : { 'data-no-translate': true })}>
+                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(TRANSLATED_KINDS.has(f.kind ?? 'text') ? {} : { translate: 'no' as const })}>
                         {display(f, student)}
                       </dd>
                     </div>
@@ -890,8 +907,8 @@ export function StudentDetailPage() {
           })}
           {SECTIONS.every((s) => s.fields.every((f) => display(f, student) === '')) && (
             <div className="card py-10 text-center text-sm text-surface-500 lg:col-span-2">
-              This student record has no details beyond a name and email.
-              {mayWrite && ' Use “Edit student” to fill it in.'}
+              {t('This student record has no details beyond a name and email.')}
+              {mayWrite && <> {t('Use “Edit student” to fill it in.')}</>}
             </div>
           )}
         </div>
@@ -910,20 +927,22 @@ export function StudentDetailPage() {
   function BackLink() {
     return (
       <button
-        onClick={() => navigate('/dashboard/students')}
+        onClick={() => navigate('/dashboard/scolarite?tab=students')}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
       >
-        <ArrowLeft size={15} /> Back to students
+        <ArrowLeft size={15} /> {t('Back to students')}
       </button>
     );
   }
 }
 
-function SectionTitle({ title }: { title: string }) {
-  return <ProfileSectionTitle title={title} icon={SECTION_ICON[title] ?? Info} />;
+function SectionTitle({ title }: { title: TranslationKey }) {
+  const { t } = useI18n();
+  return <ProfileSectionTitle title={t(title)} icon={SECTION_ICON[title] ?? Info} />;
 }
 
 function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }) {
+  const { t, formatDate } = useI18n();
   const [requests, setRequests] = useState<StudentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [type, setType] = useState<StudentRequestType>('document');
@@ -973,58 +992,58 @@ function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }
   }
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
 
   return (
     <div className="space-y-4">
       <form onSubmit={submit} className="card space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">New request</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('New request')}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
             <select className="field" value={type} onChange={(e) => setType(e.target.value as StudentRequestType)}>
               {Object.entries(REQUEST_TYPE_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+                <option key={k} value={k}>{t(v)}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Message</label>
-            <input className="field" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Why / what is needed…" />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Message')}</label>
+            <input className="field" value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t('Why / what is needed…')} />
           </div>
         </div>
         <button type="submit" className="btn-primary" disabled={busy}>
-          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} Submit request
+          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} {t('Submit request')}
         </button>
       </form>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
       {requests.length === 0 ? (
-        <div className="card py-10 text-center text-sm text-surface-500">No requests yet.</div>
+        <div className="card py-10 text-center text-sm text-surface-500">{t('No requests yet.')}</div>
       ) : (
         <div className="space-y-3">
           {requests.map((r) => (
             <div key={r.id} className="card space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-surface-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                  {REQUEST_TYPE_LABEL[r.type]}
+                  {REQUEST_TYPE_LABEL[r.type] ? t(REQUEST_TYPE_LABEL[r.type]) : r.type}
                 </span>
                 <StatusBadge status={r.status} />
-                <span className="ml-auto text-xs text-surface-400">{new Date(r.createdAt).toLocaleDateString()}</span>
+                <span className="ml-auto text-xs text-surface-400">{formatDate(r.createdAt)}</span>
               </div>
               {r.message && <p className="text-sm text-surface-700 dark:text-surface-200">{r.message}</p>}
               {r.adminResponse && (
                 <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-600 dark:bg-surface-800/60 dark:text-surface-300">
-                  <span className="font-medium">Answer:</span> {r.adminResponse}
+                  <span className="font-medium">{t('Answer:')}</span> {r.adminResponse}
                 </p>
               )}
               {staff && r.status === 'pending' && (
                 <div className="space-y-2 border-t border-surface-100 pt-3 dark:border-surface-800">
                   <input
                     className="field"
-                    placeholder="Your answer (optional)"
+                    placeholder={t('Your answer (optional)')}
                     value={responses[r.id] ?? ''}
                     onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))}
                   />
@@ -1034,14 +1053,14 @@ function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }
                       onClick={() => respond(r, 'approved')}
                       disabled={acting === r.id}
                     >
-                      {acting === r.id ? <Loader2 size={14} className="mr-1 animate-spin" /> : null} Approve
+                      {acting === r.id ? <Loader2 size={14} className="mr-1 animate-spin" /> : null} {t('Approve')}
                     </button>
                     <button
                       className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-500/30 dark:hover:bg-red-500/10"
                       onClick={() => respond(r, 'rejected')}
                       disabled={acting === r.id}
                     >
-                      Reject
+                      {t('Reject')}
                     </button>
                   </div>
                 </div>
@@ -1057,6 +1076,7 @@ function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }
 // ----------------------------------------------------------------- Payments --
 
 function PaymentsTab({ studentId, staff, studentName }: { studentId: string; staff: boolean; studentName: string }) {
+  const { t } = useI18n();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
   const [balance, setBalance] = useState<StudentBalance | null>(null);
@@ -1096,7 +1116,7 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
     setError(null);
     try {
       const value = Number(scholarshipAmount);
-      if (!(value >= 0)) throw new Error('Scholarship amount must be 0 or more');
+      if (!(value >= 0)) throw new Error(t('Scholarship amount must be 0 or more'));
       await apiSetScholarship({
         studentId,
         amount: value,
@@ -1171,27 +1191,27 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
   }
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
 
   return (
     <div className="space-y-4">
       {summary && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">Total due</p><p className="mt-1 text-xl font-semibold">{money(summary.totalDue)}</p></div>
-          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">Total paid</p><p className="mt-1 text-xl font-semibold text-emerald-600 dark:text-emerald-400">{money(summary.totalPaid)}</p></div>
-          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">Overdue</p><p className="mt-1 text-xl font-semibold text-red-600 dark:text-red-400">{summary.overdueCount}</p></div>
+          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Total due')}</p><p className="mt-1 text-xl font-semibold">{money(summary.totalDue)}</p></div>
+          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Total paid')}</p><p className="mt-1 text-xl font-semibold text-emerald-600 dark:text-emerald-400">{money(summary.totalPaid)}</p></div>
+          <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Overdue')}</p><p className="mt-1 text-xl font-semibold text-red-600 dark:text-red-400">{summary.overdueCount}</p></div>
         </div>
       )}
 
       {balance && (
         <div className="card">
-          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Balance due (net of scholarship)</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Balance due (net of scholarship)')}</p>
           <p className="mt-1 text-xl font-semibold">
             {money(balance.balance)}
             {balance.scholarship > 0 && (
               <span className="ml-2 align-middle text-xs font-normal text-surface-400">
-                scholarship −{money(balance.scholarship)}
+                {t('scholarship −{amount}', { amount: money(balance.scholarship) })}
               </span>
             )}
           </p>
@@ -1201,21 +1221,21 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
       {staff && (
         <form onSubmit={saveScholarship} className="card space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-            Scholarship {scholarship ? <span className="normal-case text-emerald-600 dark:text-emerald-400">(active)</span> : null}
+            {t('Scholarship')} {scholarship ? <span className="normal-case text-emerald-600 dark:text-emerald-400">{t('(active)')}</span> : null}
           </h2>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Amount (DT)')}</label>
               <input className="field" type="number" min="0" step="any" value={scholarshipAmount} onChange={(e) => setScholarshipAmount(e.target.value)} required />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description</label>
-              <input className="field" value={scholarshipDescription} onChange={(e) => setScholarshipDescription(e.target.value)} placeholder="e.g. Merit scholarship, term 1" />
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Description')}</label>
+              <input className="field" value={scholarshipDescription} onChange={(e) => setScholarshipDescription(e.target.value)} placeholder={t('e.g. Merit scholarship, term 1')} />
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button type="submit" className="btn-primary" disabled={scholarshipBusy}>
-              {scholarshipBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} Save scholarship
+              {scholarshipBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} {t('Save scholarship')}
             </button>
             {scholarship && (
               <button
@@ -1224,39 +1244,39 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
                 onClick={clearScholarship}
                 disabled={scholarshipBusy}
               >
-                Remove
+                {t('Remove')}
               </button>
             )}
           </div>
-          <p className="text-xs text-surface-400">An amount of 0 clears the scholarship. The balance is total due minus scholarship, never below 0.</p>
+          <p className="text-xs text-surface-400">{t('An amount of 0 clears the scholarship. The balance is total due minus scholarship, never below 0.')}</p>
         </form>
       )}
 
       {staff && (
         <form onSubmit={add} className="card space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Record a payment</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Record a payment')}</h2>
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Amount (DT)')}</label>
               <input className="field" type="number" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} required />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Due date')}</label>
               <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fee type</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Fee type')}</label>
               <select className="field" value={feeType} onChange={(e) => setFeeType(e.target.value as PaymentFeeType)}>
-                {PAYMENT_FEE_TYPES.map((f) => <option key={f} value={f}>{FEE_TYPE_LABEL[f]}</option>)}
+                {PAYMENT_FEE_TYPES.map((f) => <option key={f} value={f}>{t(FEE_TYPE_LABEL[f])}</option>)}
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description</label>
-              <input className="field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Description')}</label>
+              <input className="field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('Optional')} />
             </div>
           </div>
           <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} Add payment
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} {t('Add payment')}
           </button>
         </form>
       )}
@@ -1265,7 +1285,7 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
 
       {payments.length === 0 ? (
         <div className="card py-10 text-center text-sm text-surface-500">
-          No payments for {studentName} yet.
+          {t('No payments for {name} yet.', { name: studentName })}
         </div>
       ) : (
         <div className="card overflow-hidden p-0">
@@ -1273,19 +1293,19 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Due</th>
-                  <th className="px-4 py-3 font-medium">Fee</th>
-                  <th className="px-4 py-3 font-medium">Description</th>
-                  <th className="px-4 py-3 font-medium text-right">Amount</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  {staff && <th className="px-4 py-3 font-medium text-right">Actions</th>}
+                  <th className="px-4 py-3 font-medium">{t('Due')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Fee')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Description')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Amount')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Status')}</th>
+                  {staff && <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>}
                 </tr>
               </thead>
               <tbody>
                 {payments.map((p) => (
                   <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3">{p.dueDate}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{FEE_TYPE_LABEL[p.feeType]}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{FEE_TYPE_LABEL[p.feeType] ? t(FEE_TYPE_LABEL[p.feeType]) : p.feeType}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.description || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
                     <td className="px-4 py-3 text-right font-medium">{money(p.amount)}</td>
                     <td className="px-4 py-3">
@@ -1301,14 +1321,14 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
                               onClick={() => markPaid(p)}
                               disabled={acting === p.id}
                             >
-                              {acting === p.id ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null} Mark paid
+                              {acting === p.id ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null} {t('Mark paid')}
                             </button>
                           )}
                           <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
                             onClick={() => remove(p)}
                             disabled={acting === p.id}
-                            title="Delete payment"
+                            title={t('Delete payment')}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -1329,6 +1349,7 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
 // ---------------------------------------------------------------- Documents --
 
 function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean }) {
+  const { t, formatDate, formatNumber } = useI18n();
   const [files, setFiles] = useState<StudentDocument[]>([]);
   const [types, setTypes] = useState<Array<{ id: string; name: string }>>([]);
   const [docRequests, setDocRequests] = useState<Array<{ id: string; typeName: string; status: string; createdAt: string }>>([]);
@@ -1347,7 +1368,7 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
       apiListDocumentTypes(),
       apiListDocumentRequests({ studentId }),
     ])
-      .then(([f, t, r]) => { setFiles(f); setTypes(t); setDocRequests(r); })
+      .then(([f, ty, r]) => { setFiles(f); setTypes(ty); setDocRequests(r); })
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
   };
@@ -1357,7 +1378,7 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-      reader.onerror = () => reject(new Error('Could not read the file'));
+      reader.onerror = () => reject(new Error(t('Could not read the file')));
       reader.readAsDataURL(f);
     });
   }
@@ -1411,7 +1432,7 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
   }
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
 
   return (
@@ -1420,16 +1441,16 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
 
       {staff && (
         <form onSubmit={upload} className="card space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Upload a file</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Upload a file')}</h2>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Category</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label>
               <select className="field" value={category} onChange={(e) => setCategory(e.target.value as StudentDocumentCategory)}>
-                {STUDENT_DOCUMENT_CATEGORIES.map((c) => <option key={c} value={c}>{c.replace('_', ' ')}</option>)}
+                {STUDENT_DOCUMENT_CATEGORIES.map((c) => <option key={c} value={c}>{documentCategoryLabel(c, t)}</option>)}
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">File (max 5 MB)</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('File (max 5 MB)')}</label>
               <input
                 type="file"
                 className="field"
@@ -1439,38 +1460,38 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
             </div>
           </div>
           <button type="submit" className="btn-primary" disabled={busy || !file}>
-            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} Upload
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} {t('Upload')}
           </button>
         </form>
       )}
 
       {files.length === 0 ? (
-        <div className="card py-8 text-center text-sm text-surface-500">No uploaded files.</div>
+        <div className="card py-8 text-center text-sm text-surface-500">{t('No uploaded files.')}</div>
       ) : (
         <div className="card overflow-hidden p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Category</th>
-                  <th className="px-4 py-3 font-medium">Size</th>
-                  <th className="px-4 py-3 font-medium">Uploaded</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Category')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Size')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Uploaded')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {files.map((f) => (
                   <tr key={f.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{f.originalName}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{f.category.replace('_', ' ')}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{(f.sizeBytes / 1024).toFixed(1)} KB</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{new Date(f.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 font-medium" translate="no">{f.originalName}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{documentCategoryLabel(f.category, t)}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t('{size} KB', { size: formatNumber(f.sizeBytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{formatDate(f.createdAt)}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Download"
+                          title={t('Download')}
                           onClick={() => { apiDownloadStudentDocument(f.id).catch((e) => setError((e as Error).message)); }}
                         >
                           <Download size={15} />
@@ -1478,7 +1499,7 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
                         {staff && (
                           <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                            title="Delete"
+                            title={t('Delete')}
                             onClick={async () => {
                               try { await apiDeleteStudentDocument(f.id); await reload(); }
                               catch (e) { setError((e as Error).message); }
@@ -1498,24 +1519,24 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
       )}
 
       <div className="card space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Document requests</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Document requests')}</h2>
         {docRequests.length === 0 ? (
-          <p className="text-sm text-surface-500">No document requests.</p>
+          <p className="text-sm text-surface-500">{t('No document requests.')}</p>
         ) : (
           <div className="space-y-2">
             {docRequests.map((r) => (
               <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-100 px-3 py-2 text-sm dark:border-surface-800">
-                <span className="font-medium">{r.typeName}</span>
+                <span className="font-medium" translate="no">{r.typeName}</span>
                 <StatusBadge status={r.status === 'requested' ? 'pending' : r.status === 'ready' || r.status === 'delivered' ? 'approved' : 'rejected'} />
-                <span className="text-xs text-surface-400">{new Date(r.createdAt).toLocaleDateString()}</span>
+                <span className="text-xs text-surface-400">{formatDate(r.createdAt)}</span>
                 {staff && r.status === 'requested' && (
                   <span className="ml-auto flex gap-1">
-                    <button className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700" onClick={() => advanceDoc(r.id, 'ready')}>Ready</button>
-                    <button className="rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10" onClick={() => advanceDoc(r.id, 'rejected')}>Reject</button>
+                    <button className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700" onClick={() => advanceDoc(r.id, 'ready')}>{t('Ready')}</button>
+                    <button className="rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10" onClick={() => advanceDoc(r.id, 'rejected')}>{t('Reject')}</button>
                   </span>
                 )}
                 {staff && r.status === 'ready' && (
-                  <button className="ml-auto rounded bg-brand-600 px-2 py-1 text-xs font-semibold text-white hover:bg-brand-700" onClick={() => advanceDoc(r.id, 'delivered')}>Delivered</button>
+                  <button className="ml-auto rounded bg-brand-600 px-2 py-1 text-xs font-semibold text-white hover:bg-brand-700" onClick={() => advanceDoc(r.id, 'delivered')}>{t('Delivered')}</button>
                 )}
               </div>
             ))}
@@ -1524,13 +1545,13 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
         {staff && types.length > 0 && (
           <form onSubmit={requestDoc} className="flex flex-wrap items-end gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
             <div className="min-w-48 flex-1">
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Request a document</label>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Request a document')}</label>
               <select className="field" value={docType} onChange={(e) => setDocType(e.target.value)}>
-                <option value="">Select a type…</option>
-                {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <option value="">{t('Select a type…')}</option>
+                {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>)}
               </select>
             </div>
-            <button type="submit" className="btn-primary" disabled={busy || !docType}>Request</button>
+            <button type="submit" className="btn-primary" disabled={busy || !docType}>{t('Request')}</button>
           </form>
         )}
       </div>
@@ -1549,18 +1570,19 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
  * mean of the subject's marks — the same figure the grades grid shows — not
  * the deliberation formula (CC/EX weights), which is the jury's computation.
  */
-const NOTE_COLUMNS: Array<{ key: string; label: string; match: (c: string) => boolean }> = [
-  { key: 'cc', label: 'CC', match: (c) => c === 'cc' || c === 'project' },
-  { key: 'tp', label: 'TP', match: (c) => c === 'tp' },
-  { key: 'exam', label: 'Examen', match: (c) => c === 'exam' },
-  { key: 'rattrapage', label: 'Rattrapage', match: (c) => c === 'rattrapage' },
+const NOTE_COLUMNS: Array<{ key: string; label: TranslationKey; match: (c: string) => boolean }> = [
+  { key: 'cc', label: msg('CC'), match: (c) => c === 'cc' || c === 'project' },
+  { key: 'tp', label: msg('TP'), match: (c) => c === 'tp' },
+  { key: 'exam', label: msg('Exam'), match: (c) => c === 'exam' },
+  { key: 'rattrapage', label: msg('Rattrapage'), match: (c) => c === 'rattrapage' },
+  { key: 'final', label: msg('PV mark'), match: (c) => c === 'final' },
 ];
 
 function NotesTab({ studentId, academicYearId }: { studentId: string; academicYearId?: string }) {
   // The RECORD's own year, not the header's: a student row is one academic year
   // (re-enrolment copies it forward), so the header year would show an empty
   // table for every record of another year.
-  const { t } = useNotesI18n();
+  const { t } = useI18n();
   const [grades, setGrades] = useState<Grade[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1637,7 +1659,7 @@ function NotesTab({ studentId, academicYearId }: { studentId: string; academicYe
                 <tr className="border-b border-surface-200 bg-surface-50 text-left text-surface-500 dark:border-surface-800 dark:bg-surface-800/40">
                   <th className="px-4 py-3 font-medium">{t('Graded subject')}</th>
                   {NOTE_COLUMNS.map((c) => (
-                    <th key={c.key} className="px-4 py-3 font-medium">{c.label}</th>
+                    <th key={c.key} className="px-4 py-3 font-medium">{t(c.label)}</th>
                   ))}
                   <th className="whitespace-nowrap px-4 py-3 text-right font-medium">{t('Average')}</th>
                   <th className="whitespace-nowrap px-4 py-3 font-medium">{t('Entered by')}</th>
@@ -1648,7 +1670,7 @@ function NotesTab({ studentId, academicYearId }: { studentId: string; academicYe
                   const avg = weightedAverage(r.grades);
                   return (
                     <tr key={r.name + r.grades[0]?.id} className="border-b border-surface-100 align-top last:border-0 dark:border-surface-800/60">
-                      <td className="px-4 py-3 font-medium" data-no-translate>{r.name}</td>
+                      <td className="px-4 py-3 font-medium" translate="no">{r.name}</td>
                       {NOTE_COLUMNS.map((c) => {
                         const marks = r.grades.filter((g) => c.match(g.category));
                         return (
@@ -1674,7 +1696,7 @@ function NotesTab({ studentId, academicYearId }: { studentId: string; academicYe
                         );
                       })}
                       <td className={`px-4 py-3 text-right font-semibold tabular-nums ${avgClass(avg)}`}>{avg === null ? '—' : avg.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300" data-no-translate>{[...r.teachers].join(', ') || '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300" translate="no">{[...r.teachers].join(', ') || '—'}</td>
                     </tr>
                   );
                 })}
@@ -1707,12 +1729,12 @@ function NotesTab({ studentId, academicYearId }: { studentId: string; academicYe
                   <tbody>
                     {shown.map((g) => (
                       <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                        <td className="px-4 py-3 font-medium" data-no-translate>{g.course_name ?? g.class_name ?? '—'}</td>
+                        <td className="px-4 py-3 font-medium" translate="no">{g.course_name ?? g.class_name ?? '—'}</td>
                         <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.type ?? g.category}</td>
                         <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.semester ?? '—'}</td>
                         <td className="px-4 py-3 text-right tabular-nums text-surface-600 dark:text-surface-300">{g.coefficient}</td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums">{g.value.toFixed(2)}</td>
-                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300" data-no-translate>{g.teacher_name ?? '—'}</td>
+                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300" translate="no">{g.teacher_name ?? '—'}</td>
                         <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.date?.slice(0, 10)}</td>
                       </tr>
                     ))}
@@ -1727,7 +1749,14 @@ function NotesTab({ studentId, academicYearId }: { studentId: string; academicYe
   );
 }
 
+const BADGE_LABEL: Record<'pending' | 'approved' | 'rejected', TranslationKey> = {
+  pending: msg('Pending'),
+  approved: msg('Approved'),
+  rejected: msg('Rejected'),
+};
+
 function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
+  const { t } = useI18n();
   const styles: Record<string, string> = {
     pending: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
     approved: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
@@ -1735,7 +1764,7 @@ function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }
   };
   return (
     <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${styles[status]}`}>
-      {status}
+      {t(BADGE_LABEL[status])}
     </span>
   );
 }
@@ -1754,12 +1783,13 @@ function FieldInput({
   academicYearId: string;
   onChange: (v: string) => void;
 }) {
+  const { t } = useI18n();
   if (def.kind === 'bool') {
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">—</option>
-        <option value="true">Yes</option>
-        <option value="false">No</option>
+        <option value="true">{t('Yes')}</option>
+        <option value="false">{t('No')}</option>
       </select>
     );
   }
@@ -1771,8 +1801,8 @@ function FieldInput({
       <select className="field" value={g || value} onChange={(e) => onChange(e.target.value)}>
         <option value="">—</option>
         {!g && value !== '' && <option value={value}>{value}</option>}
-        <option value="M">Male</option>
-        <option value="F">Female</option>
+        <option value="M">{t('Male')}</option>
+        <option value="F">{t('Female')}</option>
       </select>
     );
   }
@@ -1783,11 +1813,11 @@ function FieldInput({
     const canonical = canonicalNationality(value);
     const shown = canonical ?? value;
     return (
-      <select className="field" value={shown} onChange={(e) => onChange(e.target.value)} data-no-translate>
+      <select className="field" value={shown} onChange={(e) => onChange(e.target.value)}>
         <option value="">—</option>
-        {!canonical && value !== '' && <option value={value}>{value}</option>}
+        {!canonical && value !== '' && <option value={value} translate="no">{value}</option>}
         {NATIONALITIES.map((n) => (
-          <option key={n} value={n}>{n}</option>
+          <option key={n} value={n}>{nationalityLabel(n)}</option>
         ))}
       </select>
     );
@@ -1801,7 +1831,7 @@ function FieldInput({
         <option value="">—</option>
         {!known && value !== '' && <option value={value}>{value}</option>}
         {LANGUAGE_LEVELS.map((l) => (
-          <option key={l.value} value={l.value}>{l.label}</option>
+          <option key={l.value} value={l.value}>{t(l.label)}</option>
         ))}
       </select>
     );
@@ -1823,7 +1853,7 @@ function FieldInput({
   if (def.kind === 'program') {
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">None</option>
+        <option value="">{t('None')}</option>
         {programs.map((p) => (
           <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
         ))}
@@ -1845,10 +1875,10 @@ function FieldInput({
     const known = cohorts.some((c) => String(c.id) === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">None</option>
-        {!known && value !== '' && <option value={value}>#{value} (unknown)</option>}
+        <option value="">{t('None')}</option>
+        {!known && value !== '' && <option value={value}>{t('#{id} (unknown)', { id: value })}</option>}
         {offered.map((c) => (
-          <option key={c.id} value={c.id}>{c.name}{c.deleted_at ? ' (archived)' : ''}</option>
+          <option key={c.id} value={c.id}>{c.deleted_at ? t('{name} (archived)', { name: c.name }) : c.name}</option>
         ))}
       </select>
     );

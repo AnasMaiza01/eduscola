@@ -1,5 +1,12 @@
 // Tiny API helper — the only file that knows the gateway's address.
 // The frontend talks to the backend ONLY through these HTTP calls.
+//
+// Error messages: a message the SERVER sends (`body.message`) is shown as sent. The fallbacks
+// below are interface text — translated when thrown (`translate`), public endpoints' from the
+// common catalogue, dashboard endpoints' from the `errors` namespace.
+
+import { msg, translate } from './i18n/runtime';
+import type { TranslationKey } from './i18n';
 
 const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
 const TOKEN_KEY = 'eduscola.token';
@@ -102,7 +109,7 @@ export async function apiImpersonateUser(target: { userId?: string; email?: stri
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? 'Could not open this session');
+    throw new Error(body.message ?? translate('Could not open this session'));
   }
   return (await res.json()) as { token: string; user: ImpersonatedUser };
 }
@@ -111,7 +118,7 @@ export async function apiImpersonateUser(target: { userId?: string; email?: stri
 export function startImpersonation(result: { token: string; user: ImpersonatedUser }): void {
   const token = getToken();
   const user = loadUser();
-  if (!token || !user) throw new Error('No session to return to');
+  if (!token || !user) throw new Error(translate('No session to return to'));
   localStorage.setItem(IMPERSONATOR_KEY, JSON.stringify({ token, user, viewing: result.user } satisfies ParkedSession));
   saveSession(result.token, { userId: result.user.userId, tenantId: result.user.tenantId, school: result.user.school, role: result.user.role });
   window.location.assign('/dashboard');
@@ -172,14 +179,14 @@ export async function apiLogin(username: string, password: string): Promise<Logi
     });
   } catch {
     // fetch only rejects on a network-level failure (server down, CORS, offline).
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     // 401 is the common case: bad username/password. Surface a clear message and
     // fall back to the server's message (or a generic one) for anything else.
-    if (res.status === 401) throw new Error(body.message ?? 'Wrong username or password');
-    throw new Error(body.message ?? `Login failed (${res.status})`);
+    if (res.status === 401) throw new Error(body.message ?? translate('Wrong username or password'));
+    throw new Error(body.message ?? translate('Login failed ({status})', { status: res.status }));
   }
   return res.json();
 }
@@ -202,11 +209,11 @@ async function mfaComplete(path: string, payload: Record<string, unknown>): Prom
       body: JSON.stringify(payload),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? 'Verification failed');
+    throw new Error(body.message ?? translate('Verification failed'));
   }
   return res.json();
 }
@@ -227,7 +234,7 @@ export function ssoLoginUrl(provider: 'google' | 'microsoft'): string {
 /** POST /auth/mfa/setup — begin enrolment; returns a QR data URL + the secret. */
 export async function apiMfaSetup(): Promise<{ qrDataUrl: string; secret: string; otpauthUrl: string }> {
   const res = await fetch(`${BASE}/auth/mfa/setup`, { method: 'POST', headers: authHeader(), credentials: 'include' });
-  if (!res.ok) throw new Error('Could not start MFA setup');
+  if (!res.ok) throw new Error(translate('Could not start MFA setup'));
   return res.json();
 }
 /** POST /auth/mfa/verify — confirm the first OTP; returns the recovery codes (once). */
@@ -238,7 +245,7 @@ export async function apiMfaVerify(otp: string): Promise<{ enabled: boolean; rec
     credentials: 'include',
     body: JSON.stringify({ otp }),
   });
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Invalid code');
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? translate('Invalid code'));
   return res.json();
 }
 /** POST /auth/mfa/disable — turn MFA off (requires a current OTP). */
@@ -249,7 +256,7 @@ export async function apiMfaDisable(otp: string): Promise<void> {
     credentials: 'include',
     body: JSON.stringify({ otp }),
   });
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Invalid code');
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? translate('Invalid code'));
 }
 /** POST /auth/logout — revoke the session server-side and clear the cookie. */
 export async function apiLogout(): Promise<void> {
@@ -305,12 +312,12 @@ export async function apiRegister(input: RegisterInput): Promise<RegisterResult>
       body: JSON.stringify(input),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    if (res.status === 409) throw new Error(body.message ?? 'That organization code or email is already taken');
-    throw new Error(body.message ?? `Registration failed (${res.status})`);
+    if (res.status === 409) throw new Error(body.message ?? translate('That organization code or email is already taken'));
+    throw new Error(body.message ?? translate('Registration failed ({status})', { status: res.status }));
   }
   return res.json();
 }
@@ -325,11 +332,11 @@ export async function apiVerifyEmail(token: string): Promise<{ result: 'verified
       body: JSON.stringify({ token }),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? `Verification failed (${res.status})`);
+    throw new Error(body.message ?? translate('Verification failed ({status})', { status: res.status }));
   }
   return res.json();
 }
@@ -343,7 +350,7 @@ export async function apiResendVerification(email: string): Promise<void> {
       body: JSON.stringify({ email }),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
 }
 
@@ -600,13 +607,13 @@ export async function apiChangePassword(currentPassword: string, newPassword: st
       body: JSON.stringify({ currentPassword, newPassword }),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     // A 401 here means "wrong CURRENT password", NOT a dead session — deliberately
     // do NOT clear the token or redirect; just surface the message.
-    throw new Error(body.message ?? `Change failed (${res.status})`);
+    throw new Error(body.message ?? translate('Change failed ({status})', { status: res.status }));
   }
 }
 
@@ -634,12 +641,12 @@ export async function apiAdminSetPassword(
       body: JSON.stringify({ email, newPassword, role, ...(fullName ? { fullName } : {}) }),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     handleUnauthorized(res);
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? `Could not set the password (${res.status})`);
+    throw new Error(body.message ?? translate('Could not set the password ({status})', { status: res.status }));
   }
   return res.json();
 }
@@ -653,11 +660,11 @@ export async function apiAdminResetPassword(email: string, newPassword: string):
       body: JSON.stringify({ email, newPassword }),
     });
   } catch {
-    throw new Error('Cannot reach the server. Please try again.');
+    throw new Error(translate('Cannot reach the server. Please try again.'));
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? `Reset failed (${res.status})`);
+    throw new Error(body.message ?? translate('Reset failed ({status})', { status: res.status }));
   }
   const body = (await res.json().catch(() => ({}))) as { emailed?: boolean };
   return { emailed: !!body.emailed };
@@ -668,7 +675,7 @@ export async function apiMe(): Promise<MeResponse> {
   const res = await fetch(`${BASE}/me`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Not authenticated');
+    throw new Error(translate('Not authenticated'));
   }
   return res.json();
 }
@@ -678,7 +685,7 @@ export async function apiAuthMe(): Promise<AuthMeResponse> {
   const res = await fetch(`${BASE}/auth/me`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Not authenticated');
+    throw new Error(translate('Not authenticated'));
   }
   return res.json();
 }
@@ -710,7 +717,7 @@ export async function apiListMyMemberships(): Promise<{ current: string; members
   // hiccup on a decorative widget would throw the user out of a page they are
   // working in — or, worse, out of a screenshot/e2e render. Just fail; the
   // switcher swallows it and shows the plain school badge.
-  if (!res.ok) throw new Error('Failed to load your schools');
+  if (!res.ok) throw new Error(translate('Failed to load your schools'));
   const body = (await res.json()) as { current: string; memberships: SchoolMembership[] };
   return { current: body.current, memberships: body.memberships ?? [] };
 }
@@ -738,7 +745,7 @@ export async function apiSwitchSchool(tenantCode: string): Promise<SessionUser> 
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? 'Could not switch school');
+    throw new Error(body.message ?? translate('Could not switch school'));
   }
   const { token, user } = (await res.json()) as { token: string; user: SessionUser };
   saveSession(token, user);
@@ -772,7 +779,7 @@ export async function apiCreateSchool(input: CreateSchoolInput): Promise<{ tenan
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? 'Could not create the organisation');
+    throw new Error(body.message ?? translate('Could not create the organisation'));
   }
   return (await res.json()) as { tenantId: string; role: string };
 }
@@ -813,11 +820,12 @@ export interface Student {
 
 export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dropped_out'] as const;
 export type StudentStatus = (typeof STUDENT_STATUSES)[number];
-export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
-  pre_enrolled: 'Pre-enrolled',
-  registered: 'Registered',
-  graduated: 'Graduated',
-  dropped_out: 'Dropped out',
+/** Interface text — translate where rendered: `t(STUDENT_STATUS_LABELS[s])`. */
+export const STUDENT_STATUS_LABELS: Record<StudentStatus, TranslationKey> = {
+  pre_enrolled: msg('Pre-enrolled'),
+  registered: msg('Registered'),
+  graduated: msg('Graduated'),
+  dropped_out: msg('Dropped out'),
 };
 
 /**
@@ -898,7 +906,7 @@ export async function apiGetStudent(id: string): Promise<StudentDetail> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to load student');
+    throw new Error(body.message ?? translate('Failed to load student'));
   }
   return (await res.json()).student as StudentDetail;
 }
@@ -916,7 +924,7 @@ export async function apiUpdateStudent(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to save student');
+    throw new Error(body.message ?? translate('Failed to save student'));
   }
   return (await res.json()).student as StudentDetail;
 }
@@ -930,7 +938,7 @@ export async function apiExportStudents(): Promise<StudentDetail[]> {
   const res = await fetch(`${BASE}/students/export`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to export students');
+    throw new Error(translate('Failed to export students'));
   }
   return (await res.json()).students as StudentDetail[];
 }
@@ -946,7 +954,7 @@ export async function apiGetGradingFormula(classId: string): Promise<GradingForm
   const res = await fetch(`${BASE}/classes/${encodeURIComponent(classId)}/grading-formula`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load the grading formula');
+    throw new Error(translate('Failed to load the grading formula'));
   }
   return (await res.json()) as GradingFormula;
 }
@@ -961,7 +969,7 @@ export async function apiSetGradingFormula(classId: string, ccWeight: number | n
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to save the grading formula');
+    throw new Error(body.message ?? translate('Failed to save the grading formula'));
   }
   return (await res.json()) as GradingFormula;
 }
@@ -972,7 +980,7 @@ export async function apiListCohorts(academicYearId?: string): Promise<Cohort[]>
   const res = await fetch(`${BASE}/classes/cohorts${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load cohorts');
+    throw new Error(translate('Failed to load cohorts'));
   }
   return (await res.json()).cohorts as Cohort[];
 }
@@ -986,7 +994,7 @@ export async function apiDeleteCohort(id: string): Promise<void> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to delete the cohort');
+    throw new Error(body.message ?? translate('Failed to delete the cohort'));
   }
 }
 
@@ -1015,7 +1023,7 @@ export async function apiListStudents(filters?: string | {
   const res = await fetch(`${BASE}/students${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load students');
+    throw new Error(translate('Failed to load students'));
   }
   const data = await res.json();
   return data.students as Student[];
@@ -1041,7 +1049,7 @@ export async function apiCreateStudent(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to create student');
+    throw new Error(body.message ?? translate('Failed to create student'));
   }
   return res.json();
 }
@@ -1055,7 +1063,7 @@ export async function apiDeleteStudent(id: string): Promise<void> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to delete student');
+    throw new Error(body.message ?? translate('Failed to delete student'));
   }
 }
 
@@ -1080,7 +1088,7 @@ export async function apiGetStudentPhoto(id: string): Promise<StudentPhoto> {
   const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/photo`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load the photo');
+    throw new Error(translate('Failed to load the photo'));
   }
   return (await res.json()).photo as StudentPhoto;
 }
@@ -1099,7 +1107,7 @@ export async function apiListStudentPhotos(ids: string[]): Promise<Record<string
   });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load photos');
+    throw new Error(translate('Failed to load photos'));
   }
   const { photos } = (await res.json()) as { photos: { studentId: string; thumbnail: string }[] };
   return Object.fromEntries(photos.map((p) => [String(p.studentId), p.thumbnail]));
@@ -1123,7 +1131,7 @@ export async function apiSetStudentPhoto(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to save the photo');
+    throw new Error(body.message ?? translate('Failed to save the photo'));
   }
   return (await res.json()).photo as StudentPhoto;
 }
@@ -1137,7 +1145,7 @@ export async function apiDeleteStudentPhoto(id: string): Promise<void> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to remove the photo');
+    throw new Error(body.message ?? translate('Failed to remove the photo'));
   }
 }
 
@@ -1156,7 +1164,7 @@ export async function apiPreEnroll(fields: {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to submit the pre-enrollment');
+    throw new Error(body.message ?? translate('Failed to submit the pre-enrollment'));
   }
   return res.json();
 }
@@ -1174,7 +1182,7 @@ export async function apiRegisterStudent(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to register the student');
+    throw new Error(body.message ?? translate('Failed to register the student'));
   }
   return res.json();
 }
@@ -1196,7 +1204,7 @@ export async function apiBatchReEnroll(input: { studentIds: string[]; targetAcad
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to re-enroll students');
+    throw new Error(body.message ?? translate('Failed to re-enroll students'));
   }
   return res.json();
 }
@@ -1218,7 +1226,7 @@ export async function apiAssignStudentsBatch(input: { studentIds: string[]; clas
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to assign students');
+    throw new Error(body.message ?? translate('Failed to assign students'));
   }
   return res.json();
 }
@@ -1257,7 +1265,7 @@ export async function apiListStudentRequests(filters?: {
   const res = await fetch(`${BASE}/students/requests${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load student requests');
+    throw new Error(translate('Failed to load student requests'));
   }
   return (await res.json()).requests as StudentRequest[];
 }
@@ -1267,7 +1275,7 @@ export async function apiStudentRequests(studentId: string): Promise<StudentRequ
   const res = await fetch(`${BASE}/students/${encodeURIComponent(studentId)}/requests`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load requests');
+    throw new Error(translate('Failed to load requests'));
   }
   return (await res.json()).requests as StudentRequest[];
 }
@@ -1282,7 +1290,7 @@ export async function apiCreateStudentRequest(studentId: string, type: StudentRe
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to submit the request');
+    throw new Error(body.message ?? translate('Failed to submit the request'));
   }
   return (await res.json()).request as StudentRequest;
 }
@@ -1300,7 +1308,7 @@ export async function apiUpdateStudentRequest(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to update the request');
+    throw new Error(body.message ?? translate('Failed to update the request'));
   }
   return (await res.json()).request as StudentRequest;
 }
@@ -1334,10 +1342,10 @@ export interface Complaint {
   updatedAt: string;
 }
 
-async function complaintError(res: Response, fallback: string): Promise<never> {
+async function complaintError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /complaints — Admin/Manager/Teacher see all (optionally filtered); a Student sees only their own. */
@@ -1348,21 +1356,21 @@ export async function apiListComplaints(filters?: { status?: ComplaintStatus; ty
   if (filters?.recipient) qs.set('recipient', filters.recipient);
   const q = qs.toString();
   const res = await fetch(`${BASE}/complaints${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return complaintError(res, 'Failed to load complaints');
+  if (!res.ok) return complaintError(res, msg('Failed to load complaints'));
   return (await res.json()).complaints as Complaint[];
 }
 
 /** POST /complaints — a Student submits their own (studentId is derived server-side for a Student caller); staff may pass studentId explicitly. */
 export async function apiCreateComplaint(input: { studentId?: string; type: ComplaintType; subject: string; message: string; courseId?: string; teacherId?: string; recipient?: ComplaintRecipient }): Promise<Complaint> {
   const res = await fetch(`${BASE}/complaints`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return complaintError(res, 'Failed to submit the complaint');
+  if (!res.ok) return complaintError(res, msg('Failed to submit the complaint'));
   return (await res.json()).complaint as Complaint;
 }
 
 /** PATCH /complaints/:id — Admin/Manager/Teacher respond and/or change status. respondedBy is stamped server-side. */
 export async function apiUpdateComplaint(id: string, patch: { status?: ComplaintStatus; response?: string | null; recipient?: ComplaintRecipient }): Promise<Complaint> {
   const res = await fetch(`${BASE}/complaints/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return complaintError(res, 'Failed to update the complaint');
+  if (!res.ok) return complaintError(res, msg('Failed to update the complaint'));
   return (await res.json()).complaint as Complaint;
 }
 
@@ -1378,7 +1386,7 @@ export async function apiReenrollStudent(studentId: string, academicYearId: stri
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to re-enrol the student');
+    throw new Error(body.message ?? translate('Failed to re-enrol the student'));
   }
   return (await res.json()).student as Student;
 }
@@ -1388,7 +1396,7 @@ export async function apiStudentEnrollments(studentId: string): Promise<Student[
   const res = await fetch(`${BASE}/students/${encodeURIComponent(studentId)}/enrollments`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load the enrolment history');
+    throw new Error(translate('Failed to load the enrolment history'));
   }
   return (await res.json()).enrollments as Student[];
 }
@@ -1407,10 +1415,10 @@ export interface Teacher {
 }
 
 /** Shared error unwrap for the teacher calls (also clears the session on 401). */
-async function teacherError(res: Response, fallback: string): Promise<never> {
+async function teacherError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** Server-side filters for GET /teachers (narrowed in the plugin's WHERE clause). */
@@ -1433,7 +1441,7 @@ export async function apiListTeachers(filters?: TeacherListQuery): Promise<Teach
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/teachers${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return teacherError(res, 'Failed to load teachers');
+  if (!res.ok) return teacherError(res, msg('Failed to load teachers'));
   return (await res.json()).teachers as Teacher[];
 }
 
@@ -1444,7 +1452,7 @@ export async function apiCreateTeacher(name: string, email: string, subject: str
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ name, email, subject: subject || undefined, ...(type ? { type } : {}), ...(academicYearId ? { academicYearId } : {}) }),
   });
-  if (!res.ok) return teacherError(res, 'Failed to create teacher');
+  if (!res.ok) return teacherError(res, msg('Failed to create teacher'));
   return (await res.json()).teacher as Teacher;
 }
 
@@ -1455,14 +1463,14 @@ export async function apiEnrollTeachersInYear(input: { teacherIds: string[]; aca
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return teacherError(res, 'Failed to carry teachers over');
+  if (!res.ok) return teacherError(res, msg('Failed to carry teachers over'));
   return (await res.json()) as { enrolled: number; alreadyEnrolled: number };
 }
 
 /** DELETE /teachers/:id/years/:yearId — take a teacher off a year's file (the record stays). */
 export async function apiUnenrollTeacherFromYear(id: string, academicYearId: string): Promise<void> {
   const res = await fetch(`${BASE}/teachers/${id}/years/${academicYearId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await teacherError(res, 'Failed to remove the teacher from this year');
+  if (!res.ok) await teacherError(res, msg('Failed to remove the teacher from this year'));
 }
 
 /** PATCH /teachers/:id — update the given fields of a teacher. */
@@ -1491,14 +1499,14 @@ export interface TeacherDetail extends Teacher {
 /** GET /teachers/:id — the full record for the detail page. */
 export async function apiGetTeacher(id: string): Promise<TeacherDetail> {
   const res = await fetch(`${BASE}/teachers/${id}`, { headers: authHeader() });
-  if (!res.ok) return teacherError(res, 'Failed to load teacher');
+  if (!res.ok) return teacherError(res, msg('Failed to load teacher'));
   return (await res.json()).teacher as TeacherDetail;
 }
 
 /** GET /teachers/export — every column for every teacher (Admin/Manager only). */
 export async function apiExportTeachers(): Promise<TeacherDetail[]> {
   const res = await fetch(`${BASE}/teachers/export`, { headers: authHeader() });
-  if (!res.ok) return teacherError(res, 'Failed to export teachers');
+  if (!res.ok) return teacherError(res, msg('Failed to export teachers'));
   return (await res.json()).teachers as TeacherDetail[];
 }
 
@@ -1511,14 +1519,14 @@ export async function apiUpdateTeacher(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return teacherError(res, 'Failed to update teacher');
+  if (!res.ok) return teacherError(res, msg('Failed to update teacher'));
   return (await res.json()).teacher as TeacherDetail;
 }
 
 /** DELETE /teachers/:id — remove a teacher. */
 export async function apiDeleteTeacher(id: string): Promise<void> {
   const res = await fetch(`${BASE}/teachers/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await teacherError(res, 'Failed to delete teacher');
+  if (!res.ok) await teacherError(res, msg('Failed to delete teacher'));
 }
 
 // --- Courses ----------------------------------------------------------------
@@ -1600,10 +1608,10 @@ export interface CourseInput {
   bibliography?: string | null;
 }
 
-async function courseError(res: Response, fallback: string): Promise<never> {
+async function courseError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /courses — this tenant's courses (teacher + module names resolved via the bus). */
@@ -1616,14 +1624,14 @@ export async function apiListCourses(filters?: { academicYearId?: string; name?:
   if (filters?.teacherId) qs.set('teacherId', filters.teacherId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/courses${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return courseError(res, 'Failed to load courses');
+  if (!res.ok) return courseError(res, msg('Failed to load courses'));
   return (await res.json()).courses as Course[];
 }
 
 /** GET /courses/:id — one course (with the teacher name resolved via the bus). */
 export async function apiGetCourse(id: string): Promise<Course> {
   const res = await fetch(`${BASE}/courses/${id}`, { headers: authHeader() });
-  if (!res.ok) return courseError(res, 'Failed to load course');
+  if (!res.ok) return courseError(res, msg('Failed to load course'));
   return (await res.json()).course as Course;
 }
 
@@ -1634,7 +1642,7 @@ export async function apiCreateCourse(input: CourseInput): Promise<Course> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return courseError(res, 'Failed to create course');
+  if (!res.ok) return courseError(res, msg('Failed to create course'));
   return (await res.json()).course as Course;
 }
 
@@ -1645,14 +1653,14 @@ export async function apiUpdateCourse(id: string, patch: Partial<CourseInput>): 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return courseError(res, 'Failed to update course');
+  if (!res.ok) return courseError(res, msg('Failed to update course'));
   return (await res.json()).course as Course;
 }
 
 /** DELETE /courses/:id — remove a course. */
 export async function apiDeleteCourse(id: string): Promise<void> {
   const res = await fetch(`${BASE}/courses/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await courseError(res, 'Failed to delete course');
+  if (!res.ok) await courseError(res, msg('Failed to delete course'));
 }
 
 // --- Classes ----------------------------------------------------------------
@@ -1717,24 +1725,24 @@ export interface RosterStudent {
   last_name?: string | null;
 }
 
-async function classError(res: Response, fallback: string): Promise<never> {
+async function classError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /classes — this tenant's classes (course + teacher names + roster count resolved server-side). */
 export async function apiListClasses(academicYearId?: string): Promise<ClassItem[]> {
   const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
   const res = await fetch(`${BASE}/classes${qs}`, { headers: authHeader() });
-  if (!res.ok) return classError(res, 'Failed to load classes');
+  if (!res.ok) return classError(res, msg('Failed to load classes'));
   return (await res.json()).classes as ClassItem[];
 }
 
 /** GET /classes/:id — a single class (course + teacher names + roster count resolved server-side). */
 export async function apiGetClass(id: string): Promise<ClassItem> {
   const res = await fetch(`${BASE}/classes/${id}`, { headers: authHeader() });
-  if (!res.ok) return classError(res, 'Failed to load class');
+  if (!res.ok) return classError(res, msg('Failed to load class'));
   return (await res.json()).class as ClassItem;
 }
 
@@ -1745,7 +1753,7 @@ export async function apiCreateClass(input: ClassInput): Promise<ClassItem> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return classError(res, 'Failed to create class');
+  if (!res.ok) return classError(res, msg('Failed to create class'));
   return (await res.json()).class as ClassItem;
 }
 
@@ -1756,20 +1764,20 @@ export async function apiUpdateClass(id: string, patch: Partial<ClassInput>): Pr
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return classError(res, 'Failed to update class');
+  if (!res.ok) return classError(res, msg('Failed to update class'));
   return (await res.json()).class as ClassItem;
 }
 
 /** DELETE /classes/:id — remove a class (and its enrollments). */
 export async function apiDeleteClass(id: string): Promise<void> {
   const res = await fetch(`${BASE}/classes/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await classError(res, 'Failed to delete class');
+  if (!res.ok) await classError(res, msg('Failed to delete class'));
 }
 
 /** GET /classes/:id/students — the roster (student names resolved via the bus). */
 export async function apiGetClassStudents(id: string): Promise<RosterStudent[]> {
   const res = await fetch(`${BASE}/classes/${id}/students`, { headers: authHeader() });
-  if (!res.ok) return classError(res, 'Failed to load roster');
+  if (!res.ok) return classError(res, msg('Failed to load roster'));
   return (await res.json()).students as RosterStudent[];
 }
 
@@ -1780,7 +1788,7 @@ export async function apiEnrollStudent(id: string, studentId: string): Promise<v
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ studentId }),
   });
-  if (!res.ok) await classError(res, 'Failed to enroll student');
+  if (!res.ok) await classError(res, msg('Failed to enroll student'));
 }
 
 /** DELETE /classes/:id/students/:studentId — unenroll a student. */
@@ -1789,7 +1797,7 @@ export async function apiUnenrollStudent(id: string, studentId: string): Promise
     method: 'DELETE',
     headers: authHeader(),
   });
-  if (!res.ok) await classError(res, 'Failed to unenroll student');
+  if (!res.ok) await classError(res, msg('Failed to unenroll student'));
 }
 
 // Course-teacher assignments — who teaches which course for a class/cohort,
@@ -1814,14 +1822,14 @@ export interface CourseTeacherAssignment {
  */
 export async function apiListAllCourseTeachers(): Promise<CourseTeacherAssignment[]> {
   const res = await fetch(`${BASE}/classes/course-teachers`, { headers: authHeader() });
-  if (!res.ok) return classError(res, 'Failed to load course assignments');
+  if (!res.ok) return classError(res, msg('Failed to load course assignments'));
   return (await res.json()).assignments as CourseTeacherAssignment[];
 }
 
 /** GET /classes/:id/course-teachers — this class/cohort's course-teacher assignments. */
 export async function apiListCourseTeachers(id: string): Promise<CourseTeacherAssignment[]> {
   const res = await fetch(`${BASE}/classes/${id}/course-teachers`, { headers: authHeader() });
-  if (!res.ok) return classError(res, 'Failed to load course assignments');
+  if (!res.ok) return classError(res, msg('Failed to load course assignments'));
   return (await res.json()).assignments as CourseTeacherAssignment[];
 }
 
@@ -1832,7 +1840,7 @@ export async function apiAssignCourseTeacher(id: string, input: { courseId: stri
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return classError(res, 'Failed to assign teacher');
+  if (!res.ok) return classError(res, msg('Failed to assign teacher'));
   return (await res.json()).assignment as CourseTeacherAssignment;
 }
 
@@ -1843,19 +1851,19 @@ export async function apiSetSubjectCcFormula(id: string, courseId: string, ccFor
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ ccFormula }),
   });
-  if (!res.ok) return classError(res, 'Failed to save the CC formula');
+  if (!res.ok) return classError(res, msg('Failed to save the CC formula'));
   return (await res.json()).assignment as CourseTeacherAssignment;
 }
 
 /** DELETE /classes/:id/course-teachers/:courseId — remove a course-teacher assignment. */
 export async function apiRemoveCourseTeacher(id: string, courseId: string): Promise<void> {
   const res = await fetch(`${BASE}/classes/${id}/course-teachers/${courseId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await classError(res, 'Failed to remove assignment');
+  if (!res.ok) await classError(res, msg('Failed to remove assignment'));
 }
 
 // --- Grades -----------------------------------------------------------------
 
-export type GradeCategory = 'cc' | 'tp' | 'ds' | 'exam' | 'rattrapage' | 'project';
+export type GradeCategory = 'cc' | 'tp' | 'ds' | 'exam' | 'rattrapage' | 'project' | 'final';
 export interface Grade {
   id: string;
   class_id: string;
@@ -1889,17 +1897,17 @@ export interface BulkGradeItem {
   coefficient?: number;
 }
 
-async function gradeError(res: Response, fallback: string): Promise<never> {
+async function gradeError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /grades/class/:classId — all grades for a class (names resolved via bus). */
 export async function apiGradesByClass(classId: string, academicYearId?: string): Promise<Grade[]> {
   const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
   const res = await fetch(`${BASE}/grades/class/${classId}${qs}`, { headers: authHeader() });
-  if (!res.ok) return gradeError(res, 'Failed to load class grades');
+  if (!res.ok) return gradeError(res, msg('Failed to load class grades'));
   return (await res.json()).grades as Grade[];
 }
 
@@ -1907,7 +1915,7 @@ export async function apiGradesByClass(classId: string, academicYearId?: string)
 export async function apiGradesByStudent(studentId: string, academicYearId?: string): Promise<Grade[]> {
   const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
   const res = await fetch(`${BASE}/grades/student/${studentId}${qs}`, { headers: authHeader() });
-  if (!res.ok) return gradeError(res, 'Failed to load student grades');
+  if (!res.ok) return gradeError(res, msg('Failed to load student grades'));
   return (await res.json()).grades as Grade[];
 }
 
@@ -1928,7 +1936,7 @@ export async function apiBulkCreateGrades(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return gradeError(res, 'Failed to save grades');
+  if (!res.ok) return gradeError(res, msg('Failed to save grades'));
   return res.json();
 }
 
@@ -1942,14 +1950,14 @@ export async function apiUpdateGrade(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return gradeError(res, 'Failed to update grade');
+  if (!res.ok) return gradeError(res, msg('Failed to update grade'));
   return (await res.json()).grade as Grade;
 }
 
 /** DELETE /grades/:id — remove a grade. */
 export async function apiDeleteGrade(id: string): Promise<void> {
   const res = await fetch(`${BASE}/grades/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await gradeError(res, 'Failed to delete grade');
+  if (!res.ok) await gradeError(res, msg('Failed to delete grade'));
 }
 
 export interface AverageEntry {
@@ -2006,7 +2014,7 @@ export async function apiListGrades(filters?: { studentId?: string; courseId?: s
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/grades${suffix}`, { headers: authHeader() });
-  if (!res.ok) return gradeError(res, 'Failed to load grades');
+  if (!res.ok) return gradeError(res, msg('Failed to load grades'));
   return (await res.json()).grades as Grade[];
 }
 
@@ -2017,7 +2025,7 @@ export async function apiStudentAverages(input: { studentId: string; academicYea
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return gradeError(res, 'Failed to compute averages');
+  if (!res.ok) return gradeError(res, msg('Failed to compute averages'));
   return (await res.json()).averages as StudentAverages;
 }
 
@@ -2028,7 +2036,7 @@ export async function apiClassAverage(classId: string, academicYearId?: string):
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ ...(academicYearId ? { academicYearId } : {}) }),
   });
-  if (!res.ok) return gradeError(res, 'Failed to compute class average');
+  if (!res.ok) return gradeError(res, msg('Failed to compute class average'));
   return (await res.json()).classAverage as ClassAverage;
 }
 
@@ -2039,7 +2047,7 @@ export async function apiPublishResults(classId: string, published: boolean): Pr
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ classId, published }),
   });
-  if (!res.ok) return gradeError(res, 'Failed to update publication');
+  if (!res.ok) return gradeError(res, msg('Failed to update publication'));
   return (await res.json()).publication as Publication;
 }
 
@@ -2047,7 +2055,7 @@ export async function apiPublishResults(classId: string, published: boolean): Pr
 export async function apiGetPublication(classId?: string): Promise<Publication[]> {
   const qs = classId ? `?classId=${encodeURIComponent(classId)}` : '';
   const res = await fetch(`${BASE}/grades/publication${qs}`, { headers: authHeader() });
-  if (!res.ok) return gradeError(res, 'Failed to load publication state');
+  if (!res.ok) return gradeError(res, msg('Failed to load publication state'));
   return (await res.json()).publications as Publication[];
 }
 
@@ -2098,30 +2106,30 @@ export interface Transcript {
   downloadUrl?: string | null;
 }
 
-async function transcriptError(res: Response, fallback: string): Promise<never> {
+async function transcriptError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /transcripts — all transcripts (admin). */
 export async function apiListTranscripts(): Promise<Transcript[]> {
   const res = await fetch(`${BASE}/transcripts`, { headers: authHeader() });
-  if (!res.ok) return transcriptError(res, 'Failed to load transcripts');
+  if (!res.ok) return transcriptError(res, msg('Failed to load transcripts'));
   return (await res.json()).transcripts as Transcript[];
 }
 
 /** GET /transcripts/student/:studentId — a student's transcripts. */
 export async function apiTranscriptsByStudent(studentId: string): Promise<Transcript[]> {
   const res = await fetch(`${BASE}/transcripts/student/${studentId}`, { headers: authHeader() });
-  if (!res.ok) return transcriptError(res, 'Failed to load transcripts');
+  if (!res.ok) return transcriptError(res, msg('Failed to load transcripts'));
   return (await res.json()).transcripts as Transcript[];
 }
 
 /** GET /transcripts/:id — one transcript. */
 export async function apiGetTranscript(id: string): Promise<Transcript> {
   const res = await fetch(`${BASE}/transcripts/${id}`, { headers: authHeader() });
-  if (!res.ok) return transcriptError(res, 'Failed to load transcript');
+  if (!res.ok) return transcriptError(res, msg('Failed to load transcript'));
   return (await res.json()).transcript as Transcript;
 }
 
@@ -2136,14 +2144,14 @@ export async function apiGenerateTranscript(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return transcriptError(res, 'Failed to generate transcript');
+  if (!res.ok) return transcriptError(res, msg('Failed to generate transcript'));
   return (await res.json()).transcript as Transcript;
 }
 
 /** DELETE /transcripts/:id — remove a transcript. */
 export async function apiDeleteTranscript(id: string): Promise<void> {
   const res = await fetch(`${BASE}/transcripts/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await transcriptError(res, 'Failed to delete transcript');
+  if (!res.ok) await transcriptError(res, msg('Failed to delete transcript'));
 }
 
 // --- Attendance -------------------------------------------------------------
@@ -2187,10 +2195,10 @@ export interface AttendanceSession {
   absentCount: number;
 }
 
-async function attendanceError(res: Response, fallback: string): Promise<never> {
+async function attendanceError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /attendance/sessions?classId= — sessions (optionally for one class). */
@@ -2203,7 +2211,7 @@ export async function apiListSessions(filters?: { classId?: string; academicYear
   if (filters?.to) qs.set('to', filters.to);
   const q = qs.toString();
   const res = await fetch(`${BASE}/attendance/sessions${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load sessions');
+  if (!res.ok) return attendanceError(res, msg('Failed to load sessions'));
   return (await res.json()).sessions as AttendanceSession[];
 }
 
@@ -2211,7 +2219,7 @@ export async function apiListSessions(filters?: { classId?: string; academicYear
 export async function apiTodaySessions(teacherId?: string): Promise<AttendanceSession[]> {
   const qs = teacherId ? `?teacherId=${encodeURIComponent(teacherId)}` : '';
   const res = await fetch(`${BASE}/attendance/sessions/today${qs}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load today');
+  if (!res.ok) return attendanceError(res, msg('Failed to load today'));
   return (await res.json()).sessions as AttendanceSession[];
 }
 
@@ -2230,14 +2238,14 @@ export async function apiCreateSession(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return attendanceError(res, 'Failed to create session');
+  if (!res.ok) return attendanceError(res, msg('Failed to create session'));
   return (await res.json()).session as AttendanceSession;
 }
 
 /** GET /attendance/sessions/:id — one session with its records. */
 export async function apiGetSession(id: string): Promise<AttendanceSession> {
   const res = await fetch(`${BASE}/attendance/sessions/${id}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load session');
+  if (!res.ok) return attendanceError(res, msg('Failed to load session'));
   return (await res.json()).session as AttendanceSession;
 }
 
@@ -2248,7 +2256,7 @@ export async function apiMarkAttendance(id: string, presentStudentIds: string[])
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ presentStudentIds }),
   });
-  if (!res.ok) return attendanceError(res, 'Failed to save attendance');
+  if (!res.ok) return attendanceError(res, msg('Failed to save attendance'));
   return (await res.json()).session as AttendanceSession;
 }
 
@@ -2263,7 +2271,7 @@ export async function apiUpdateRecord(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return attendanceError(res, 'Failed to update record');
+  if (!res.ok) return attendanceError(res, msg('Failed to update record'));
   return (await res.json()).session as AttendanceSession;
 }
 
@@ -2273,7 +2281,7 @@ export async function apiAttendanceByStudent(studentId: string, filters?: { acad
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/attendance/students/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load history');
+  if (!res.ok) return attendanceError(res, msg('Failed to load history'));
   return (await res.json()).sessions as AttendanceSession[];
 }
 
@@ -2299,7 +2307,7 @@ export async function apiAttendanceStats(filters?: { from?: string; to?: string;
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/attendance/stats${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load attendance analytics');
+  if (!res.ok) return attendanceError(res, msg('Failed to load attendance analytics'));
   return (await res.json()).stats as AttendanceStats;
 }
 
@@ -2313,7 +2321,7 @@ export async function apiAttendanceHistory(filters?: { from?: string; to?: strin
   if (filters?.justified !== undefined) qs.set('justified', String(filters.justified));
   const q = qs.toString();
   const res = await fetch(`${BASE}/attendance/history${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return attendanceError(res, 'Failed to load attendance history');
+  if (!res.ok) return attendanceError(res, msg('Failed to load attendance history'));
   return (await res.json()).entries as AttendanceHistoryEntry[];
 }
 
@@ -2376,10 +2384,10 @@ export interface ExamInput {
   status?: string;
 }
 
-async function examError(res: Response, fallback: string): Promise<never> {
+async function examError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 // --- Affectations de groupes (feedback #505) ----------------------------------
@@ -2420,7 +2428,7 @@ export interface GroupAssignmentInput {
   academicYearId?: string;
 }
 
-async function groupApi<T>(method: string, path: string, body: unknown, key: string, fallback: string): Promise<T> {
+async function groupApi<T>(method: string, path: string, body: unknown, key: string, fallback: TranslationKey): Promise<T> {
   const res = await fetch(`${BASE}/exam-groups${path}`, {
     method,
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeader() },
@@ -2430,18 +2438,18 @@ async function groupApi<T>(method: string, path: string, body: unknown, key: str
   return (await res.json())[key] as T;
 }
 export const apiListGroupAssignments = (academicYearId?: string) =>
-  groupApi<GroupAssignmentSummary[]>('GET', academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '', undefined, 'assignments', 'Failed to load the group assignments');
-export const apiGetGroupAssignment = (id: string) => groupApi<GroupAssignment>('GET', `/${id}`, undefined, 'assignment', 'Failed to load the group assignment');
-export const apiCreateGroupAssignment = (input: GroupAssignmentInput) => groupApi<GroupAssignment>('POST', '', input, 'assignment', 'Failed to create the group assignment');
+  groupApi<GroupAssignmentSummary[]>('GET', academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '', undefined, 'assignments', msg('Failed to load the group assignments'));
+export const apiGetGroupAssignment = (id: string) => groupApi<GroupAssignment>('GET', `/${id}`, undefined, 'assignment', msg('Failed to load the group assignment'));
+export const apiCreateGroupAssignment = (input: GroupAssignmentInput) => groupApi<GroupAssignment>('POST', '', input, 'assignment', msg('Failed to create the group assignment'));
 export const apiUpdateGroupAssignment = (id: string, patch: Partial<Pick<GroupAssignmentInput, 'label' | 'kind' | 'startDate' | 'endDate'>>) =>
-  groupApi<GroupAssignment>('PATCH', `/${id}`, patch, 'assignment', 'Failed to update the group assignment');
-export const apiDeleteGroupAssignment = (id: string) => groupApi<string>('DELETE', `/${id}`, undefined, 'id', 'Failed to delete the group assignment');
+  groupApi<GroupAssignment>('PATCH', `/${id}`, patch, 'assignment', msg('Failed to update the group assignment'));
+export const apiDeleteGroupAssignment = (id: string) => groupApi<string>('DELETE', `/${id}`, undefined, 'id', msg('Failed to delete the group assignment'));
 export const apiResplitGroupAssignment = (id: string, groupCount: number) =>
-  groupApi<GroupAssignment>('POST', `/${id}/resplit`, { groupCount }, 'assignment', 'Failed to re-split the groups');
+  groupApi<GroupAssignment>('POST', `/${id}/resplit`, { groupCount }, 'assignment', msg('Failed to re-split the groups'));
 export const apiSetGroupRoom = (id: string, groupId: string, roomId: string | null) =>
-  groupApi<GroupAssignment>('PUT', `/${id}/groups/${groupId}/room`, { roomId }, 'assignment', 'Failed to set the room');
+  groupApi<GroupAssignment>('PUT', `/${id}/groups/${groupId}/room`, { roomId }, 'assignment', msg('Failed to set the room'));
 export const apiMoveGroupStudent = (id: string, studentId: string, groupId: string) =>
-  groupApi<GroupAssignment>('PUT', `/${id}/students/${studentId}`, { groupId }, 'assignment', 'Failed to move the student');
+  groupApi<GroupAssignment>('PUT', `/${id}/students/${studentId}`, { groupId }, 'assignment', msg('Failed to move the student'));
 
 // --- Complete grade sheet (feedback #511) ----------------------------------------
 
@@ -2476,7 +2484,7 @@ export async function apiGetSubjectSheet(classId: string, courseId?: string, aca
   if (courseId) qs.set('courseId', courseId);
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const res = await fetch(`${BASE}/grades/subject-sheet?${qs}`, { headers: authHeader() });
-  if (!res.ok) return gradeError(res, 'Failed to load the grade sheet');
+  if (!res.ok) return gradeError(res, msg('Failed to load the grade sheet'));
   return (await res.json()).sheet as SubjectSheet;
 }
 
@@ -2496,7 +2504,7 @@ export async function apiListExams(
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/exams${suffix}`, { headers: authHeader() });
-  if (!res.ok) return examError(res, 'Failed to load exams');
+  if (!res.ok) return examError(res, msg('Failed to load exams'));
   return (await res.json()).exams as Exam[];
 }
 
@@ -2507,7 +2515,7 @@ export async function apiCreateExam(input: ExamInput): Promise<Exam> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return examError(res, 'Failed to create exam');
+  if (!res.ok) return examError(res, msg('Failed to create exam'));
   return (await res.json()).exam as Exam;
 }
 
@@ -2525,7 +2533,7 @@ export async function apiPlanExams(items: ExamInput[]): Promise<ExamPlanResult> 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ items }),
   });
-  if (!res.ok) return examError(res, 'Failed to plan exams');
+  if (!res.ok) return examError(res, msg('Failed to plan exams'));
   return res.json();
 }
 
@@ -2536,14 +2544,14 @@ export async function apiUpdateExam(id: string, patch: Partial<ExamInput>): Prom
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return examError(res, 'Failed to update exam');
+  if (!res.ok) return examError(res, msg('Failed to update exam'));
   return (await res.json()).exam as Exam;
 }
 
 /** DELETE /exams/:id — remove an exam. */
 export async function apiDeleteExam(id: string): Promise<void> {
   const res = await fetch(`${BASE}/exams/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await examError(res, 'Failed to delete exam');
+  if (!res.ok) await examError(res, msg('Failed to delete exam'));
 }
 
 /** POST /exams/:id/rooms — assign a room to one exam (link and/or free-text). */
@@ -2553,7 +2561,7 @@ export async function apiAssignExamRoom(id: string, patch: { roomId?: string | n
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return examError(res, 'Failed to assign room');
+  if (!res.ok) return examError(res, msg('Failed to assign room'));
   return (await res.json()).exams?.[0] as Exam;
 }
 
@@ -2564,7 +2572,7 @@ export async function apiAssignInvigilators(id: string, invigilators: string[]):
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ invigilators }),
   });
-  if (!res.ok) return examError(res, 'Failed to assign invigilators');
+  if (!res.ok) return examError(res, msg('Failed to assign invigilators'));
   return (await res.json()).exam as Exam;
 }
 
@@ -2575,21 +2583,21 @@ export async function apiMarkExamAbsence(id: string, studentId: string, reason?:
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ studentId, ...(reason !== undefined ? { reason } : {}) }),
   });
-  if (!res.ok) return examError(res, 'Failed to mark absence');
+  if (!res.ok) return examError(res, msg('Failed to mark absence'));
   return (await res.json()).absence as ExamAbsence;
 }
 
 /** GET /exams/:id/absences — the exam's absence ledger. */
 export async function apiGetExamAbsences(id: string): Promise<ExamAbsence[]> {
   const res = await fetch(`${BASE}/exams/${id}/absences`, { headers: authHeader() });
-  if (!res.ok) return examError(res, 'Failed to load absences');
+  if (!res.ok) return examError(res, msg('Failed to load absences'));
   return (await res.json()).absences as ExamAbsence[];
 }
 
 /** DELETE /exams/:id/absences/:studentId — remove a marked absence. */
 export async function apiRemoveExamAbsence(id: string, studentId: string): Promise<void> {
   const res = await fetch(`${BASE}/exams/${id}/absences/${studentId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await examError(res, 'Failed to remove absence');
+  if (!res.ok) await examError(res, msg('Failed to remove absence'));
 }
 
 // --- Programs (Filières) ----------------------------------------------------
@@ -2626,10 +2634,10 @@ export interface ProgramInput {
   academicYearId?: string;
 }
 
-async function programError(res: Response, fallback: string): Promise<never> {
+async function programError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /programs?search=&level= — programs (with student/course counts resolved server-side). */
@@ -2640,14 +2648,14 @@ export async function apiListPrograms(search?: string, academicYearId?: string, 
   if (level) qs.set('level', level);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/programs${suffix}`, { headers: authHeader() });
-  if (!res.ok) return programError(res, 'Failed to load programs');
+  if (!res.ok) return programError(res, msg('Failed to load programs'));
   return (await res.json()).programs as Program[];
 }
 
 /** GET /programs/:id — one program WITH its modules nested (merged at the gateway). */
 export async function apiGetProgram(id: string): Promise<{ program: Program; modules: Module[] }> {
   const res = await fetch(`${BASE}/programs/${id}`, { headers: authHeader() });
-  if (!res.ok) return programError(res, 'Failed to load program');
+  if (!res.ok) return programError(res, msg('Failed to load program'));
   const body = (await res.json()) as { program: Program; modules: Module[] };
   return { program: body.program, modules: body.modules ?? [] };
 }
@@ -2659,7 +2667,7 @@ export async function apiCreateProgram(input: ProgramInput): Promise<Program> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return programError(res, 'Failed to create program');
+  if (!res.ok) return programError(res, msg('Failed to create program'));
   return (await res.json()).program as Program;
 }
 
@@ -2670,14 +2678,14 @@ export async function apiUpdateProgram(id: string, patch: Partial<ProgramInput>)
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return programError(res, 'Failed to update program');
+  if (!res.ok) return programError(res, msg('Failed to update program'));
   return (await res.json()).program as Program;
 }
 
 /** DELETE /programs/:id — remove a program. */
 export async function apiDeleteProgram(id: string): Promise<void> {
   const res = await fetch(`${BASE}/programs/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await programError(res, 'Failed to delete program');
+  if (!res.ok) await programError(res, msg('Failed to delete program'));
 }
 
 // --- Modules (Unités d'Enseignement) ----------------------------------------
@@ -2733,10 +2741,10 @@ export interface ModuleInput {
   academicYearIds?: string[] | null;
 }
 
-async function moduleError(res: Response, fallback: string): Promise<never> {
+async function moduleError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /modules?search=&programId=&studyYear=&semester= — modules (program name + course count resolved server-side). */
@@ -2749,14 +2757,14 @@ export async function apiListModules(filters?: { search?: string; programId?: st
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/modules${suffix}`, { headers: authHeader() });
-  if (!res.ok) return moduleError(res, 'Failed to load modules');
+  if (!res.ok) return moduleError(res, msg('Failed to load modules'));
   return (await res.json()).modules as Module[];
 }
 
 /** GET /modules/program/:programId — all modules belonging to a program. */
 export async function apiModulesByProgram(programId: string): Promise<Module[]> {
   const res = await fetch(`${BASE}/modules/program/${programId}`, { headers: authHeader() });
-  if (!res.ok) return moduleError(res, 'Failed to load modules');
+  if (!res.ok) return moduleError(res, msg('Failed to load modules'));
   return (await res.json()).modules as Module[];
 }
 
@@ -2800,14 +2808,14 @@ export interface Curriculum {
 /** GET /academics/:programId — the program's study plan grouped semester → unit → module. */
 export async function apiGetCurriculum(programId: string): Promise<Curriculum> {
   const res = await fetch(`${BASE}/academics/${programId}`, { headers: authHeader() });
-  if (!res.ok) return moduleError(res, 'Failed to load curriculum');
+  if (!res.ok) return moduleError(res, msg('Failed to load curriculum'));
   return (await res.json()) as Curriculum;
 }
 
 /** GET /modules/:id — one module WITH its courses nested (merged at the gateway). */
 export async function apiGetModule(id: string): Promise<{ module: Module; courses: Course[] }> {
   const res = await fetch(`${BASE}/modules/${id}`, { headers: authHeader() });
-  if (!res.ok) return moduleError(res, 'Failed to load module');
+  if (!res.ok) return moduleError(res, msg('Failed to load module'));
   const body = (await res.json()) as { module: Module; courses: Course[] };
   return { module: body.module, courses: body.courses ?? [] };
 }
@@ -2819,7 +2827,7 @@ export async function apiCreateModule(input: ModuleInput): Promise<Module> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return moduleError(res, 'Failed to create module');
+  if (!res.ok) return moduleError(res, msg('Failed to create module'));
   return (await res.json()).module as Module;
 }
 
@@ -2830,14 +2838,14 @@ export async function apiUpdateModule(id: string, patch: Partial<ModuleInput>): 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return moduleError(res, 'Failed to update module');
+  if (!res.ok) return moduleError(res, msg('Failed to update module'));
   return (await res.json()).module as Module;
 }
 
 /** DELETE /modules/:id — remove a module. */
 export async function apiDeleteModule(id: string): Promise<void> {
   const res = await fetch(`${BASE}/modules/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await moduleError(res, 'Failed to delete module');
+  if (!res.ok) await moduleError(res, msg('Failed to delete module'));
 }
 
 // --- Roles (RBAC, Admin-only) -----------------------------------------------
@@ -2906,58 +2914,54 @@ export const PORTAL_TABS = {
 export type PortalName = keyof typeof PORTAL_TABS;
 export const portalTabFeature = (portal: PortalName, tab: string): string => `portal.${portal}.${tab}`;
 
-const PORTAL_TAB_LABELS: Record<string, string> = {
-  classes: 'Classes', schedule: 'Schedule', students: 'Students', exams: 'Exams', grades: 'Grades',
-  attendance: 'Attendance', honoraires: 'Honoraires', internships: 'Internships', sessions: 'Sessions',
-  payments: 'Payments', documents: 'Documents', competencies: 'Competencies',
+const PORTAL_TAB_LABELS: Record<(typeof PORTAL_TABS)[PortalName][number], TranslationKey> = {
+  classes: msg('Classes'), schedule: msg('Schedule'), students: msg('Students'), exams: msg('Exams'), grades: msg('Grades'),
+  attendance: msg('Attendance'), honoraires: msg('Teacher pay'), internships: msg('Internships'), sessions: msg('Sessions'),
+  payments: msg('Payments'), documents: msg('Documents'), competencies: msg('Competencies'),
+};
+const PORTAL_TABS_GROUP: Record<PortalName, TranslationKey> = {
+  teacher: msg('Teacher Portal Tabs'),
+  student: msg('Student Portal Tabs'),
+  parent: msg('Parent Portal Tabs'),
 };
 
-export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[] = [
-  { key: 'students', label: 'Students', group: 'Academics' },
-  { key: 'teachers', label: 'Teachers', group: 'Academics' },
-  { key: 'courses', label: 'Courses', group: 'Academics' },
-  { key: 'classes', label: 'Classes', group: 'Academics' },
-  { key: 'programs', label: 'Programs', group: 'Academics' },
-  { key: 'modules', label: 'Modules', group: 'Academics' },
-  { key: 'grades', label: 'Grades', group: 'Academics' },
-  { key: 'exams', label: 'Exams', group: 'Academics' },
-  { key: 'attendance', label: 'Attendance', group: 'Academics' },
-  { key: 'transcripts', label: 'Transcripts', group: 'Academics' },
-  { key: 'admissions', label: 'Admissions', group: 'People' },
-  { key: 'cash', label: 'Cash (Caisse)', group: 'Finance' },
-  { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
-  { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },
-  { key: 'timetabling', label: 'Timetabling', group: 'Planning' },
-  { key: 'teacher-portal', label: 'Teacher Portal', group: 'Portals' },
-  { key: 'student-portal', label: 'Student Portal', group: 'Portals' },
-  { key: 'parent-portal', label: 'Parent Portal', group: 'Portals' },
-  { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
-  { key: 'statistics', label: 'Statistics', group: 'Insights' },
-  { key: 'iso', label: 'ISO 21001', group: 'Insights' },
-  { key: 'competency', label: 'Competencies', group: 'Insights' },
-  { key: 'internships', label: 'Internships', group: 'People' },
-  { key: 'documents', label: 'Documents', group: 'People' },
-  { key: 'blog', label: 'Blog', group: 'Website' },
-  { key: 'contact', label: 'Contact Inbox', group: 'Website' },
-  ...Object.entries(PORTAL_TABS).flatMap(([portal, tabs]) =>
+/** `label` and `group` are interface text — translate them where they are rendered (`t(f.label)`). */
+export const MANAGEABLE_FEATURES: { key: string; label: TranslationKey; group: TranslationKey }[] = [
+  { key: 'students', label: msg('Students'), group: msg('Academics') },
+  { key: 'teachers', label: msg('Teachers'), group: msg('Academics') },
+  { key: 'courses', label: msg('Courses'), group: msg('Academics') },
+  { key: 'classes', label: msg('Classes'), group: msg('Academics') },
+  { key: 'programs', label: msg('Programs'), group: msg('Academics') },
+  { key: 'modules', label: msg('Modules'), group: msg('Academics') },
+  { key: 'grades', label: msg('Grades'), group: msg('Academics') },
+  { key: 'exams', label: msg('Exams'), group: msg('Academics') },
+  { key: 'attendance', label: msg('Attendance'), group: msg('Academics') },
+  { key: 'transcripts', label: msg('Transcripts'), group: msg('Academics') },
+  { key: 'admissions', label: msg('Admissions'), group: msg('People') },
+  { key: 'cash', label: msg('Cash (Caisse)'), group: msg('Finance') },
+  { key: 'student-payments', label: msg('Student Payments'), group: msg('Finance') },
+  { key: 'teacher-payments', label: msg('Teacher Payments'), group: msg('Finance') },
+  { key: 'timetabling', label: msg('Timetabling'), group: msg('Planning') },
+  { key: 'teacher-portal', label: msg('Teacher Portal'), group: msg('Portals') },
+  { key: 'student-portal', label: msg('Student Portal'), group: msg('Portals') },
+  { key: 'parent-portal', label: msg('Parent Portal'), group: msg('Portals') },
+  { key: 'ai', label: msg('AI & Analytics'), group: msg('Insights') },
+  { key: 'statistics', label: msg('Statistics'), group: msg('Insights') },
+  { key: 'iso', label: msg('ISO 21001'), group: msg('Insights') },
+  { key: 'competency', label: msg('Competencies'), group: msg('Insights') },
+  { key: 'internships', label: msg('Internships'), group: msg('People') },
+  { key: 'documents', label: msg('Documents'), group: msg('People') },
+  { key: 'blog', label: msg('Blog'), group: msg('Website') },
+  { key: 'contact', label: msg('Contact Inbox'), group: msg('Website') },
+  ...(Object.entries(PORTAL_TABS) as [PortalName, readonly (typeof PORTAL_TABS)[PortalName][number][]][]).flatMap(([portal, tabs]) =>
     tabs.map((tab) => ({
-      key: portalTabFeature(portal as PortalName, tab),
-      label: PORTAL_TAB_LABELS[tab] ?? tab,
-      group: `${portal.charAt(0).toUpperCase()}${portal.slice(1)} Portal Tabs`,
+      key: portalTabFeature(portal, tab),
+      label: PORTAL_TAB_LABELS[tab],
+      group: PORTAL_TABS_GROUP[portal],
     })),
   ),
 ];
 
-/** POST /i18n/translate — machine-translate a batch of UI strings (LLM-backed, cached). */
-export async function apiTranslate(texts: string[], target: string): Promise<string[]> {
-  const res = await fetch(`${BASE}/i18n/translate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ texts, target }),
-  });
-  if (!res.ok) return texts; // fail open: keep originals
-  return ((await res.json()) as { translations: string[] }).translations ?? texts;
-}
 
 /** GET /auth/my-features — the caller's role view/write grants (null = unrestricted). */
 export async function apiMyFeatures(): Promise<RolePermissions | null> {
@@ -2966,17 +2970,17 @@ export async function apiMyFeatures(): Promise<RolePermissions | null> {
   return normalizeRolePermissions(((await res.json()) as { permissions: unknown }).permissions);
 }
 
-async function roleError(res: Response, fallback: string): Promise<never> {
+async function roleError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /roles?search= — this tenant's roles (Admin only; user counts resolved server-side). */
 export async function apiListRoles(search?: string): Promise<Role[]> {
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
   const res = await fetch(`${BASE}/roles${qs}`, { headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to load roles');
+  if (!res.ok) return roleError(res, msg('Failed to load roles'));
   const roles = (await res.json()).roles as Role[];
   return roles.map((r) => ({ ...r, permissions: normalizeRolePermissions(r.permissions) }));
 }
@@ -2988,7 +2992,7 @@ export async function apiCreateRole(input: RoleInput): Promise<Role> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return roleError(res, 'Failed to create role');
+  if (!res.ok) return roleError(res, msg('Failed to create role'));
   return (await res.json()).role as Role;
 }
 
@@ -2999,14 +3003,14 @@ export async function apiUpdateRole(id: string, patch: RoleInput): Promise<Role>
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return roleError(res, 'Failed to update role');
+  if (!res.ok) return roleError(res, msg('Failed to update role'));
   return (await res.json()).role as Role;
 }
 
 /** DELETE /roles/:id — remove a role (rejected if it's a default role or has users). */
 export async function apiDeleteRole(id: string): Promise<void> {
   const res = await fetch(`${BASE}/roles/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await roleError(res, 'Failed to delete role');
+  if (!res.ok) await roleError(res, msg('Failed to delete role'));
 }
 
 /** PATCH /users/:userId/role — assign (or clear, with null) a user's role. */
@@ -3016,7 +3020,7 @@ export async function apiAssignUserRole(userId: string, roleId: string | null): 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ roleId }),
   });
-  if (!res.ok) await roleError(res, 'Failed to assign role');
+  if (!res.ok) await roleError(res, msg('Failed to assign role'));
 }
 
 // --- My profile (any authenticated role) -------------------------------------
@@ -3043,7 +3047,7 @@ export async function apiProfile(): Promise<MyProfile> {
   const res = await fetch(`${BASE}/auth/profile`, { headers: authHeader(), credentials: 'include' });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load your profile');
+    throw new Error(translate('Failed to load your profile'));
   }
   return (await res.json()) as MyProfile;
 }
@@ -3084,7 +3088,7 @@ export interface TeamsSyncSummary {
 /** GET /users — this tenant's user accounts + whether Teams provisioning is configured (Admin only). */
 export async function apiListUsers(): Promise<{ users: UserAccount[]; teamsConfigured: boolean }> {
   const res = await fetch(`${BASE}/users`, { headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to load users');
+  if (!res.ok) return roleError(res, msg('Failed to load users'));
   const body = (await res.json()) as { users: UserAccount[]; teamsConfigured: boolean };
   return { users: body.users ?? [], teamsConfigured: Boolean(body.teamsConfigured) };
 }
@@ -3092,14 +3096,14 @@ export async function apiListUsers(): Promise<{ users: UserAccount[]; teamsConfi
 /** GET /users/teams/config — whether the platform's Teams integration is configured, without loading the whole user list. */
 export async function apiTeamsConfig(): Promise<boolean> {
   const res = await fetch(`${BASE}/users/teams/config`, { headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to load Teams configuration');
+  if (!res.ok) return roleError(res, msg('Failed to load Teams configuration'));
   return Boolean(((await res.json()) as { configured: boolean }).configured);
 }
 
 /** GET /users/:userId — one account as seen from this school. Powers /dashboard/profile/:id. */
 export async function apiGetUser(userId: string): Promise<UserAccount> {
   const res = await fetch(`${BASE}/users/${userId}`, { headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to load this user');
+  if (!res.ok) return roleError(res, msg('Failed to load this user'));
   return ((await res.json()) as { user: UserAccount }).user;
 }
 
@@ -3122,7 +3126,7 @@ export async function apiCreateUser(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return roleError(res, 'Failed to create user');
+  if (!res.ok) return roleError(res, msg('Failed to create user'));
   const body = (await res.json()) as { user: UserAccount | null; verificationSent: boolean };
   return { user: body.user ?? null, verificationSent: Boolean(body.verificationSent) };
 }
@@ -3142,7 +3146,7 @@ export async function apiAddExistingUser(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ email, roleId }),
   });
-  if (!res.ok) return roleError(res, 'Failed to add the account to this school');
+  if (!res.ok) return roleError(res, msg('Failed to add the account to this school'));
   const body = (await res.json()) as { user: UserAccount | null; alreadyMember: boolean };
   return { user: body.user ?? null, alreadyMember: Boolean(body.alreadyMember) };
 }
@@ -3150,20 +3154,20 @@ export async function apiAddExistingUser(
 /** DELETE /users/:userId/membership — remove someone from THIS school only. */
 export async function apiRemoveUserFromSchool(userId: string): Promise<void> {
   const res = await fetch(`${BASE}/users/${userId}/membership`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to remove the account from this school');
+  if (!res.ok) return roleError(res, msg('Failed to remove the account from this school'));
 }
 
 /** POST /users/:userId/teams/retry — (re-)provision one user's Teams account now. */
 export async function apiRetryTeamsProvisioning(userId: string): Promise<UserAccount | null> {
   const res = await fetch(`${BASE}/users/${userId}/teams/retry`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to retry Teams provisioning');
+  if (!res.ok) return roleError(res, msg('Failed to retry Teams provisioning'));
   return ((await res.json()) as { user: UserAccount | null }).user ?? null;
 }
 
 /** POST /users/teams/sync — bulk-provision every not-yet-active user to Teams. */
 export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
   const res = await fetch(`${BASE}/users/teams/sync`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to sync users to Teams');
+  if (!res.ok) return roleError(res, msg('Failed to sync users to Teams'));
   return ((await res.json()) as { summary: TeamsSyncSummary }).summary;
 }
 
@@ -3180,13 +3184,13 @@ export async function apiSuspendUser(userId: string, reason?: string): Promise<S
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ reason }),
   });
-  if (!res.ok) return roleError(res, 'Failed to suspend the user');
+  if (!res.ok) return roleError(res, msg('Failed to suspend the user'));
   return ((await res.json()) as { user: SuspendResult }).user;
 }
 /** POST /users/:userId/unsuspend */
 export async function apiUnsuspendUser(userId: string): Promise<SuspendResult> {
   const res = await fetch(`${BASE}/users/${userId}/unsuspend`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return roleError(res, 'Failed to unsuspend the user');
+  if (!res.ok) return roleError(res, msg('Failed to unsuspend the user'));
   return ((await res.json()) as { user: SuspendResult }).user;
 }
 
@@ -3265,7 +3269,7 @@ export interface TemplateFieldsResponse {
 /** GET /documents/template-fields/:kind — what the selected template of this kind needs, token by token. */
 export async function apiGetTemplateFields(kind: string): Promise<TemplateFieldsResponse> {
   const res = await fetch(`${BASE}/documents/template-fields/${kind}`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load the template fields');
+  if (!res.ok) return documentError(res, msg('Failed to load the template fields'));
   return (await res.json()) as TemplateFieldsResponse;
 }
 
@@ -3400,10 +3404,10 @@ export interface FeeTemplateInput {
   isRequired?: boolean;
 }
 
-async function paymentError(res: Response, fallback: string): Promise<never> {
+async function paymentError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /payments?status=&studentId= — payments (studentName resolved server-side). */
@@ -3414,14 +3418,14 @@ export async function apiListPayments(filters?: { status?: PaymentStatus; studen
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/payments${suffix}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load payments');
+  if (!res.ok) return paymentError(res, msg('Failed to load payments'));
   return (await res.json()).payments as Payment[];
 }
 
 /** GET /payments/overdue — unsettled payments past their due date. */
 export async function apiOverduePayments(): Promise<Payment[]> {
   const res = await fetch(`${BASE}/payments/overdue`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load overdue payments');
+  if (!res.ok) return paymentError(res, msg('Failed to load overdue payments'));
   return (await res.json()).payments as Payment[];
 }
 
@@ -3432,7 +3436,7 @@ export async function apiPaymentSummary(studentId?: string, academicYearId?: str
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/summary${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load summary');
+  if (!res.ok) return paymentError(res, msg('Failed to load summary'));
   return (await res.json()).summary as PaymentSummary;
 }
 
@@ -3442,7 +3446,7 @@ export async function apiPaymentsByStudent(studentId: string, filters?: { academ
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/student/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load payments');
+  if (!res.ok) return paymentError(res, msg('Failed to load payments'));
   return (await res.json()).payments as Payment[];
 }
 
@@ -3453,7 +3457,7 @@ export async function apiCreatePayment(input: PaymentInput): Promise<Payment> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to create payment');
+  if (!res.ok) return paymentError(res, msg('Failed to create payment'));
   return (await res.json()).payment as Payment;
 }
 
@@ -3464,7 +3468,7 @@ export async function apiUpdatePayment(id: string, patch: Partial<PaymentInput> 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return paymentError(res, 'Failed to update payment');
+  if (!res.ok) return paymentError(res, msg('Failed to update payment'));
   return (await res.json()).payment as Payment;
 }
 
@@ -3475,14 +3479,14 @@ export async function apiMarkPaymentPaid(id: string, status: 'paid' | 'partial' 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ status, ...(paymentDate ? { paymentDate } : {}) }),
   });
-  if (!res.ok) return paymentError(res, 'Failed to mark payment');
+  if (!res.ok) return paymentError(res, msg('Failed to mark payment'));
   return (await res.json()).payment as Payment;
 }
 
 /** DELETE /payments/:id — remove a payment. */
 export async function apiDeletePayment(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await paymentError(res, 'Failed to delete payment');
+  if (!res.ok) await paymentError(res, msg('Failed to delete payment'));
 }
 
 /** GET /payments/balance/:studentId — what a student still owes for a year. */
@@ -3491,7 +3495,7 @@ export async function apiStudentBalance(studentId: string, academicYearId?: stri
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/balance/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load balance');
+  if (!res.ok) return paymentError(res, msg('Failed to load balance'));
   return (await res.json()).balance as StudentBalance;
 }
 
@@ -3501,7 +3505,7 @@ export async function apiGetScholarship(studentId: string, academicYearId?: stri
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/scholarship/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load scholarship');
+  if (!res.ok) return paymentError(res, msg('Failed to load scholarship'));
   return (await res.json()).scholarship as Scholarship | null;
 }
 
@@ -3511,7 +3515,7 @@ export async function apiListScholarships(studentId?: string): Promise<Scholarsh
   if (studentId) qs.set('studentId', studentId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/payments/scholarship${suffix}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load scholarships');
+  if (!res.ok) return paymentError(res, msg('Failed to load scholarships'));
   return (await res.json()).scholarships as Scholarship[];
 }
 
@@ -3534,7 +3538,7 @@ export async function apiSetScholarship(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to set scholarship');
+  if (!res.ok) return paymentError(res, msg('Failed to set scholarship'));
   return (await res.json()).scholarship as Scholarship | null;
 }
 
@@ -3542,7 +3546,7 @@ export async function apiSetScholarship(input: {
 export async function apiDeleteScholarship(studentId: string, academicYearId?: string): Promise<void> {
   const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
   const res = await fetch(`${BASE}/payments/scholarship/${studentId}${qs}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await paymentError(res, 'Failed to delete scholarship');
+  if (!res.ok) await paymentError(res, msg('Failed to delete scholarship'));
 }
 
 // --- Fee templates -----------------------------------------------------------
@@ -3551,7 +3555,7 @@ export async function apiDeleteScholarship(studentId: string, academicYearId?: s
 export async function apiListFeeTemplates(programId?: string): Promise<FeeTemplate[]> {
   const qs = programId ? `?programId=${encodeURIComponent(programId)}` : '';
   const res = await fetch(`${BASE}/payments/fee-templates${qs}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load fee templates');
+  if (!res.ok) return paymentError(res, msg('Failed to load fee templates'));
   return (await res.json()).templates as FeeTemplate[];
 }
 
@@ -3562,7 +3566,7 @@ export async function apiCreateFeeTemplate(input: FeeTemplateInput): Promise<Fee
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to create fee template');
+  if (!res.ok) return paymentError(res, msg('Failed to create fee template'));
   return (await res.json()).template as FeeTemplate;
 }
 
@@ -3573,14 +3577,14 @@ export async function apiUpdateFeeTemplate(id: string, patch: Partial<FeeTemplat
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return paymentError(res, 'Failed to update fee template');
+  if (!res.ok) return paymentError(res, msg('Failed to update fee template'));
   return (await res.json()).template as FeeTemplate;
 }
 
 /** DELETE /payments/fee-templates/:id — remove a fee template. */
 export async function apiDeleteFeeTemplate(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/fee-templates/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await paymentError(res, 'Failed to delete fee template');
+  if (!res.ok) await paymentError(res, msg('Failed to delete fee template'));
 }
 
 /** POST /payments/fee-templates/:id/assign — stamp out one payment per student. */
@@ -3590,7 +3594,7 @@ export async function apiAssignFeeTemplate(id: string, input: { studentIds: stri
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to assign the fee template');
+  if (!res.ok) return paymentError(res, msg('Failed to assign the fee template'));
   return res.json();
 }
 
@@ -3611,7 +3615,7 @@ export async function apiPaymentReport(filters?: { from?: string; to?: string })
   if (filters?.to) qs.set('to', filters.to);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/report${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load the cash report');
+  if (!res.ok) return paymentError(res, msg('Failed to load the cash report'));
   return (await res.json()).report as PaymentReport;
 }
 
@@ -3629,7 +3633,7 @@ export async function apiListReceipts(filters?: {
   for (const [k, v] of Object.entries(filters ?? {})) if (v) qs.set(k, String(v));
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/receipts${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load receipts');
+  if (!res.ok) return paymentError(res, msg('Failed to load receipts'));
   return (await res.json()).receipts as Receipt[];
 }
 
@@ -3647,20 +3651,20 @@ export async function apiCreateReceipt(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to record the payment');
+  if (!res.ok) return paymentError(res, msg('Failed to record the payment'));
   return (await res.json()).receipt as Receipt;
 }
 
 /** DELETE /payments/receipts/:id — reverses a mistyped receipt and re-derives the charge. */
 export async function apiDeleteReceipt(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/receipts/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to delete the receipt');
+  if (!res.ok) return paymentError(res, msg('Failed to delete the receipt'));
 }
 
 /** GET /payments/:id/settlement — a charge plus every receipt against it. */
 export async function apiPaymentSettlement(paymentId: string): Promise<PaymentSettlement> {
   const res = await fetch(`${BASE}/payments/${paymentId}/settlement`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load the settlement');
+  if (!res.ok) return paymentError(res, msg('Failed to load the settlement'));
   return (await res.json()).settlement as PaymentSettlement;
 }
 
@@ -3672,7 +3676,7 @@ export async function apiListInvoices(filters?: { studentId?: string; status?: I
   if (filters?.status) qs.set('status', filters.status);
   const q = qs.toString();
   const res = await fetch(`${BASE}/payments/invoices${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to load invoices');
+  if (!res.ok) return paymentError(res, msg('Failed to load invoices'));
   return (await res.json()).invoices as Invoice[];
 }
 
@@ -3682,7 +3686,7 @@ export async function apiCreateInvoice(input: InvoiceInput): Promise<Invoice> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to create the invoice');
+  if (!res.ok) return paymentError(res, msg('Failed to create the invoice'));
   return (await res.json()).invoice as Invoice;
 }
 
@@ -3695,13 +3699,13 @@ export async function apiUpdateInvoice(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return paymentError(res, 'Failed to update the invoice');
+  if (!res.ok) return paymentError(res, msg('Failed to update the invoice'));
   return (await res.json()).invoice as Invoice;
 }
 
 export async function apiDeleteInvoice(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/invoices/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return paymentError(res, 'Failed to delete the invoice');
+  if (!res.ok) return paymentError(res, msg('Failed to delete the invoice'));
 }
 
 // --- Cash (Caisse) ----------------------------------------------------------
@@ -3745,9 +3749,9 @@ export interface InstallmentItem {
   notes: string | null; createdAt: string; updatedAt: string;
 }
 
-async function cashError(res: Response, fallback: string): Promise<never> {
+async function cashError(res: Response, fallback: TranslationKey): Promise<never> {
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /cash/expenses */
@@ -3756,14 +3760,14 @@ export async function apiListExpenses(filters?: { category?: string; status?: st
   if (filters) { Object.entries(filters).forEach(([k, v]) => v && sp.set(k, v)); }
   const s = sp.toString();
   const res = await fetch(`${BASE}/cash/expenses${s ? '?' + s : ''}`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load expenses');
+  if (!res.ok) return cashError(res, msg('Failed to load expenses'));
   return (await res.json()).expenses as ExpenseItem[];
 }
 
 /** GET /cash/expenses/summary */
 export async function apiExpenseSummary(): Promise<ExpenseSummary> {
   const res = await fetch(`${BASE}/cash/expenses/summary`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load summary');
+  if (!res.ok) return cashError(res, msg('Failed to load summary'));
   return (await res.json()).summary as ExpenseSummary;
 }
 
@@ -3773,7 +3777,7 @@ export async function apiCreateExpense(input: { description: string; amount: num
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return cashError(res, 'Failed to create expense');
+  if (!res.ok) return cashError(res, msg('Failed to create expense'));
   return (await res.json()).expense as ExpenseItem;
 }
 
@@ -3783,14 +3787,14 @@ export async function apiUpdateExpense(id: string, input: Record<string, unknown
     method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return cashError(res, 'Failed to update expense');
+  if (!res.ok) return cashError(res, msg('Failed to update expense'));
   return (await res.json()).expense as ExpenseItem;
 }
 
 /** POST /cash/expenses/:id/approve */
 export async function apiApproveExpense(id: string): Promise<ExpenseItem> {
   const res = await fetch(`${BASE}/cash/expenses/${id}/approve`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to approve expense');
+  if (!res.ok) return cashError(res, msg('Failed to approve expense'));
   return (await res.json()).expense as ExpenseItem;
 }
 
@@ -3800,21 +3804,21 @@ export async function apiPayExpense(id: string, paidBy?: string): Promise<Expens
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ paidBy: paidBy ?? '' }),
   });
-  if (!res.ok) return cashError(res, 'Failed to pay expense');
+  if (!res.ok) return cashError(res, msg('Failed to pay expense'));
   return (await res.json()).expense as ExpenseItem;
 }
 
 /** POST /cash/expenses/:id/reject */
 export async function apiRejectExpense(id: string): Promise<ExpenseItem> {
   const res = await fetch(`${BASE}/cash/expenses/${id}/reject`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to reject expense');
+  if (!res.ok) return cashError(res, msg('Failed to reject expense'));
   return (await res.json()).expense as ExpenseItem;
 }
 
 /** DELETE /cash/expenses/:id */
 export async function apiDeleteExpense(id: string): Promise<void> {
   const res = await fetch(`${BASE}/cash/expenses/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await cashError(res, 'Failed to delete expense');
+  if (!res.ok) await cashError(res, msg('Failed to delete expense'));
 }
 
 /** GET /cash/transactions */
@@ -3823,21 +3827,21 @@ export async function apiListTransactions(filters?: { dateFrom?: string; dateTo?
   if (filters) { Object.entries(filters).forEach(([k, v]) => v && sp.set(k, v)); }
   const s = sp.toString();
   const res = await fetch(`${BASE}/cash/transactions${s ? '?' + s : ''}`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load transactions');
+  if (!res.ok) return cashError(res, msg('Failed to load transactions'));
   return (await res.json()).transactions as TransactionItem[];
 }
 
 /** GET /cash/transactions/balance */
 export async function apiCashBalance(): Promise<CashBalance> {
   const res = await fetch(`${BASE}/cash/transactions/balance`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load balance');
+  if (!res.ok) return cashError(res, msg('Failed to load balance'));
   return (await res.json()) as CashBalance;
 }
 
 /** GET /cash/transactions/summary?period= */
 export async function apiPeriodSummary(period: 'day' | 'week' | 'month'): Promise<PeriodSummary> {
   const res = await fetch(`${BASE}/cash/transactions/summary?period=${period}`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load summary');
+  if (!res.ok) return cashError(res, msg('Failed to load summary'));
   return (await res.json()).summary as PeriodSummary;
 }
 
@@ -3847,14 +3851,14 @@ export async function apiCreateTransaction(input: { type: TransactionType; amoun
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return cashError(res, 'Failed to create transaction');
+  if (!res.ok) return cashError(res, msg('Failed to create transaction'));
   return (await res.json()).transaction as TransactionItem;
 }
 
 /** GET /cash/plans */
 export async function apiListPlans(): Promise<PlanItem[]> {
   const res = await fetch(`${BASE}/cash/plans`, { headers: authHeader() });
-  if (!res.ok) return cashError(res, 'Failed to load plans');
+  if (!res.ok) return cashError(res, msg('Failed to load plans'));
   return (await res.json()).plans as PlanItem[];
 }
 
@@ -3868,14 +3872,14 @@ export async function apiCreatePlan(input: {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return cashError(res, 'Failed to create plan');
+  if (!res.ok) return cashError(res, msg('Failed to create plan'));
   return (await res.json()).plan as PlanItem;
 }
 
 /** DELETE /cash/plans/:id */
 export async function apiDeletePlan(id: string): Promise<void> {
   const res = await fetch(`${BASE}/cash/plans/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await cashError(res, 'Failed to delete plan');
+  if (!res.ok) await cashError(res, msg('Failed to delete plan'));
 }
 
 /** POST /cash/installments/:id/mark-paid */
@@ -3884,7 +3888,7 @@ export async function apiMarkInstallmentPaid(id: string, notes?: string): Promis
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ notes: notes ?? '' }),
   });
-  if (!res.ok) return cashError(res, 'Failed to mark installment paid');
+  if (!res.ok) return cashError(res, msg('Failed to mark installment paid'));
   return (await res.json()).installment as InstallmentItem;
 }
 
@@ -3956,10 +3960,10 @@ export interface TeacherPaymentSummary {
   pendingCount: number;
 }
 
-async function tpError(res: Response, fallback: string): Promise<never> {
+async function tpError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 // Rates
@@ -3970,21 +3974,21 @@ export async function apiSetTeacherRate(input: { teacherId: string; ratePerHour:
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return tpError(res, 'Failed to set rate');
+  if (!res.ok) return tpError(res, msg('Failed to set rate'));
   return (await res.json()).rate as TeacherRate;
 }
 
 /** GET /teacher-payments/rates/:teacherId/current — the rate in effect (or null). */
 export async function apiTeacherCurrentRate(teacherId: string): Promise<TeacherRate | null> {
   const res = await fetch(`${BASE}/teacher-payments/rates/${teacherId}/current`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load rate');
+  if (!res.ok) return tpError(res, msg('Failed to load rate'));
   return (await res.json()).rate as TeacherRate | null;
 }
 
 /** GET /teacher-payments/rates/:teacherId/history — a teacher's rate history. */
 export async function apiTeacherRateHistory(teacherId: string): Promise<TeacherRate[]> {
   const res = await fetch(`${BASE}/teacher-payments/rates/${teacherId}/history`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load rate history');
+  if (!res.ok) return tpError(res, msg('Failed to load rate history'));
   return (await res.json()).rates as TeacherRate[];
 }
 
@@ -3996,7 +4000,7 @@ export async function apiCalculateTeacherPayment(input: { teacherId: string; per
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return tpError(res, 'Failed to calculate');
+  if (!res.ok) return tpError(res, msg('Failed to calculate'));
   return (await res.json()).calculation as PaymentCalculation;
 }
 
@@ -4009,14 +4013,14 @@ export async function apiListTeacherPayments(filters?: { status?: TeacherPayment
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/teacher-payments${suffix}`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load teacher payments');
+  if (!res.ok) return tpError(res, msg('Failed to load teacher payments'));
   return (await res.json()).payments as TeacherPayment[];
 }
 
 /** GET /teacher-payments/pending — unpaid teacher payments. */
 export async function apiPendingTeacherPayments(): Promise<TeacherPayment[]> {
   const res = await fetch(`${BASE}/teacher-payments/pending`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load pending payments');
+  if (!res.ok) return tpError(res, msg('Failed to load pending payments'));
   return (await res.json()).payments as TeacherPayment[];
 }
 
@@ -4027,7 +4031,7 @@ export async function apiTeacherPaymentSummary(teacherId?: string, academicYearI
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/teacher-payments/summary${q ? `?${q}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load summary');
+  if (!res.ok) return tpError(res, msg('Failed to load summary'));
   return (await res.json()).summary as TeacherPaymentSummary;
 }
 
@@ -4038,7 +4042,7 @@ export async function apiCreateTeacherPayment(input: TeacherPaymentInput): Promi
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return tpError(res, 'Failed to create payment');
+  if (!res.ok) return tpError(res, msg('Failed to create payment'));
   return (await res.json()).payment as TeacherPayment;
 }
 
@@ -4049,7 +4053,7 @@ export async function apiUpdateTeacherPayment(id: string, patch: Partial<Teacher
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return tpError(res, 'Failed to update payment');
+  if (!res.ok) return tpError(res, msg('Failed to update payment'));
   return (await res.json()).payment as TeacherPayment;
 }
 
@@ -4060,14 +4064,14 @@ export async function apiMarkTeacherPaymentPaid(id: string, paymentDate?: string
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(paymentDate ? { paymentDate } : {}),
   });
-  if (!res.ok) return tpError(res, 'Failed to mark payment');
+  if (!res.ok) return tpError(res, msg('Failed to mark payment'));
   return (await res.json()).payment as TeacherPayment;
 }
 
 /** DELETE /teacher-payments/:id — remove a teacher payment. */
 export async function apiDeleteTeacherPayment(id: string): Promise<void> {
   const res = await fetch(`${BASE}/teacher-payments/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await tpError(res, 'Failed to delete payment');
+  if (!res.ok) await tpError(res, msg('Failed to delete payment'));
 }
 
 // Fee configurations — reusable named pay-rate templates.
@@ -4106,7 +4110,7 @@ export interface TeacherFeeConfigurationInput {
 /** GET /teacher-payments/fee-configurations — the pay-rate template catalogue. */
 export async function apiListFeeConfigurations(): Promise<TeacherFeeConfiguration[]> {
   const res = await fetch(`${BASE}/teacher-payments/fee-configurations`, { headers: authHeader() });
-  if (!res.ok) return tpError(res, 'Failed to load fee configurations');
+  if (!res.ok) return tpError(res, msg('Failed to load fee configurations'));
   return (await res.json()).feeConfigurations as TeacherFeeConfiguration[];
 }
 
@@ -4117,7 +4121,7 @@ export async function apiCreateFeeConfiguration(input: TeacherFeeConfigurationIn
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return tpError(res, 'Failed to create fee configuration');
+  if (!res.ok) return tpError(res, msg('Failed to create fee configuration'));
   return (await res.json()).feeConfiguration as TeacherFeeConfiguration;
 }
 
@@ -4128,14 +4132,14 @@ export async function apiUpdateFeeConfiguration(id: string, patch: Partial<Teach
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return tpError(res, 'Failed to update fee configuration');
+  if (!res.ok) return tpError(res, msg('Failed to update fee configuration'));
   return (await res.json()).feeConfiguration as TeacherFeeConfiguration;
 }
 
 /** DELETE /teacher-payments/fee-configurations/:id — remove a fee configuration template. */
 export async function apiDeleteFeeConfiguration(id: string): Promise<void> {
   const res = await fetch(`${BASE}/teacher-payments/fee-configurations/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await tpError(res, 'Failed to delete fee configuration');
+  if (!res.ok) await tpError(res, msg('Failed to delete fee configuration'));
 }
 
 // --- Admissions -------------------------------------------------------------
@@ -4184,10 +4188,10 @@ export interface PublicApplicantInput {
   notes?: string;
 }
 
-async function admissionsError(res: Response, fallback: string, publicRoute = false): Promise<never> {
+async function admissionsError(res: Response, fallback: TranslationKey, publicRoute = false): Promise<never> {
   if (!publicRoute) handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** POST /applicants/public — submit an application. PUBLIC (no auth). */
@@ -4197,7 +4201,7 @@ export async function apiSubmitApplication(input: PublicApplicantInput): Promise
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return admissionsError(res, 'Failed to submit application', true);
+  if (!res.ok) return admissionsError(res, msg('Failed to submit application'), true);
   return (await res.json()).applicant as Applicant;
 }
 
@@ -4211,7 +4215,7 @@ export async function apiListApplicants(filters?: { search?: string; programId?:
   if (filters?.offset !== undefined) qs.set('offset', String(filters.offset));
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/applicants${suffix}`, { headers: authHeader() });
-  if (!res.ok) return admissionsError(res, 'Failed to load applicants');
+  if (!res.ok) return admissionsError(res, msg('Failed to load applicants'));
   const data = await res.json();
   return { applicants: data.applicants as Applicant[], total: data.total as number };
 }
@@ -4219,14 +4223,14 @@ export async function apiListApplicants(filters?: { search?: string; programId?:
 /** GET /applicants/stats — admissions dashboard roll-up. */
 export async function apiApplicantStats(): Promise<ApplicantStats> {
   const res = await fetch(`${BASE}/applicants/stats`, { headers: authHeader() });
-  if (!res.ok) return admissionsError(res, 'Failed to load stats');
+  if (!res.ok) return admissionsError(res, msg('Failed to load stats'));
   return (await res.json()).stats as ApplicantStats;
 }
 
 /** GET /applicants/:id — one applicant. */
 export async function apiGetApplicant(id: string): Promise<Applicant> {
   const res = await fetch(`${BASE}/applicants/${id}`, { headers: authHeader() });
-  if (!res.ok) return admissionsError(res, 'Failed to load applicant');
+  if (!res.ok) return admissionsError(res, msg('Failed to load applicant'));
   return (await res.json()).applicant as Applicant;
 }
 
@@ -4237,14 +4241,14 @@ export async function apiUpdateApplicant(id: string, patch: Partial<{ status: Ap
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return admissionsError(res, 'Failed to update applicant');
+  if (!res.ok) return admissionsError(res, msg('Failed to update applicant'));
   return (await res.json()).applicant as Applicant;
 }
 
 /** DELETE /applicants/:id — remove an applicant. */
 export async function apiDeleteApplicant(id: string): Promise<void> {
   const res = await fetch(`${BASE}/applicants/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await admissionsError(res, 'Failed to delete applicant');
+  if (!res.ok) await admissionsError(res, msg('Failed to delete applicant'));
 }
 
 /** POST /applicants/:id/verify-document — set a document's verification status. */
@@ -4254,7 +4258,7 @@ export async function apiVerifyDocument(id: string, documentName: string, status
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ documentName, status }),
   });
-  if (!res.ok) return admissionsError(res, 'Failed to verify document');
+  if (!res.ok) return admissionsError(res, msg('Failed to verify document'));
   return (await res.json()).applicant as Applicant;
 }
 
@@ -4265,7 +4269,7 @@ export async function apiConvertApplicant(id: string): Promise<{ student: { id: 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({}),
   });
-  if (!res.ok) return admissionsError(res, 'Failed to convert applicant');
+  if (!res.ok) return admissionsError(res, msg('Failed to convert applicant'));
   return res.json();
 }
 
@@ -4295,10 +4299,10 @@ export interface RoomInput {
   isActive?: boolean;
 }
 
-async function schedulingError(res: Response, fallback: string): Promise<never> {
+async function schedulingError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 // --- Scheduling: Academic years ---------------------------------------------
@@ -4323,14 +4327,14 @@ export interface AcademicYearInput {
 /** GET /academic-years — this tenant's academic years. */
 export async function apiListAcademicYears(): Promise<AcademicYear[]> {
   const res = await fetch(`${BASE}/academic-years`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load academic years');
+  if (!res.ok) return schedulingError(res, msg('Failed to load academic years'));
   return (await res.json()).years as AcademicYear[];
 }
 
 /** GET /academic-years/active — the active year (or null). */
 export async function apiActiveAcademicYear(): Promise<AcademicYear | null> {
   const res = await fetch(`${BASE}/academic-years/active`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load active year');
+  if (!res.ok) return schedulingError(res, msg('Failed to load active year'));
   return (await res.json()).year as AcademicYear | null;
 }
 
@@ -4341,7 +4345,7 @@ export async function apiCreateAcademicYear(input: AcademicYearInput): Promise<A
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to create academic year');
+  if (!res.ok) return schedulingError(res, msg('Failed to create academic year'));
   return (await res.json()).year as AcademicYear;
 }
 
@@ -4352,14 +4356,14 @@ export async function apiUpdateAcademicYear(id: string, patch: Partial<AcademicY
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to update academic year');
+  if (!res.ok) return schedulingError(res, msg('Failed to update academic year'));
   return (await res.json()).year as AcademicYear;
 }
 
 /** DELETE /academic-years/:id — remove a year. */
 export async function apiDeleteAcademicYear(id: string): Promise<void> {
   const res = await fetch(`${BASE}/academic-years/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await schedulingError(res, 'Failed to delete academic year');
+  if (!res.ok) await schedulingError(res, msg('Failed to delete academic year'));
 }
 
 /** GET /rooms — this tenant's rooms. */
@@ -4369,7 +4373,7 @@ export async function apiListRooms(filters?: { search?: string; minCapacity?: nu
   if (filters?.minCapacity !== undefined) qs.set('minCapacity', String(filters.minCapacity));
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/rooms${suffix}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load rooms');
+  if (!res.ok) return schedulingError(res, msg('Failed to load rooms'));
   return (await res.json()).rooms as Room[];
 }
 
@@ -4380,7 +4384,7 @@ export async function apiCreateRoom(input: RoomInput): Promise<Room> {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to create room');
+  if (!res.ok) return schedulingError(res, msg('Failed to create room'));
   return (await res.json()).room as Room;
 }
 
@@ -4391,14 +4395,14 @@ export async function apiUpdateRoom(id: string, patch: Partial<RoomInput>): Prom
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to update room');
+  if (!res.ok) return schedulingError(res, msg('Failed to update room'));
   return (await res.json()).room as Room;
 }
 
 /** DELETE /rooms/:id — remove a room. */
 export async function apiDeleteRoom(id: string): Promise<void> {
   const res = await fetch(`${BASE}/rooms/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await schedulingError(res, 'Failed to delete room');
+  if (!res.ok) await schedulingError(res, msg('Failed to delete room'));
 }
 
 // --- Scheduling: Calendar events --------------------------------------------
@@ -4444,7 +4448,7 @@ export async function apiListCalendarEvents(filters?: { from?: string; to?: stri
   if (academicYearId) qs.set('academicYearId', academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/calendar/events${suffix}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load calendar');
+  if (!res.ok) return schedulingError(res, msg('Failed to load calendar'));
   return (await res.json()).events as CalendarEvent[];
 }
 
@@ -4455,7 +4459,7 @@ export async function apiCreateCalendarEvent(input: CalendarEventInput): Promise
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to create event');
+  if (!res.ok) return schedulingError(res, msg('Failed to create event'));
   return (await res.json()).event as CalendarEvent;
 }
 
@@ -4466,14 +4470,14 @@ export async function apiUpdateCalendarEvent(id: string, patch: Partial<Calendar
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to update event');
+  if (!res.ok) return schedulingError(res, msg('Failed to update event'));
   return (await res.json()).event as CalendarEvent;
 }
 
 /** DELETE /calendar/events/:id — remove a calendar event. */
 export async function apiDeleteCalendarEvent(id: string): Promise<void> {
   const res = await fetch(`${BASE}/calendar/events/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await schedulingError(res, 'Failed to delete event');
+  if (!res.ok) await schedulingError(res, msg('Failed to delete event'));
 }
 
 // --- Scheduling: Timetable --------------------------------------------------
@@ -4577,7 +4581,7 @@ export async function apiListTimetable(filters?: {
   }
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/timetable${suffix}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load timetable');
+  if (!res.ok) return schedulingError(res, msg('Failed to load timetable'));
   return (await res.json()) as TimetableGrid;
 }
 
@@ -4585,7 +4589,7 @@ export async function apiListTimetable(filters?: {
 export async function apiTimetableBy(kind: 'class' | 'teacher' | 'room', id: string, term?: string): Promise<TimetableGrid> {
   const qs = term ? `?term=${encodeURIComponent(term)}` : '';
   const res = await fetch(`${BASE}/timetable/${kind}/${id}${qs}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load timetable');
+  if (!res.ok) return schedulingError(res, msg('Failed to load timetable'));
   return (await res.json()) as TimetableGrid;
 }
 
@@ -4606,7 +4610,7 @@ export async function apiCheckConflicts(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to check conflicts');
+  if (!res.ok) return schedulingError(res, msg('Failed to check conflicts'));
   return (await res.json()) as ConflictCheck;
 }
 
@@ -4617,7 +4621,7 @@ export async function apiGenerateTimetable(options: TimetableGenerationOptions):
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(options),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to generate timetable');
+  if (!res.ok) return schedulingError(res, msg('Failed to generate timetable'));
   return (await res.json()) as TimetableGenerationResult;
 }
 
@@ -4635,7 +4639,7 @@ export async function apiGetRoomAvailability(
   if (input.specificDate) qs.set('specificDate', input.specificDate);
   if (input.excludeSlotId) qs.set('excludeSlotId', input.excludeSlotId);
   const res = await fetch(`${BASE}/rooms/${roomId}/availability?${qs}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to check room availability');
+  if (!res.ok) return schedulingError(res, msg('Failed to check room availability'));
   return (await res.json()) as RoomAvailability;
 }
 
@@ -4643,7 +4647,7 @@ export async function apiGetRoomAvailability(
 export async function apiExportTimetable(kind: 'class' | 'teacher' | 'room', id: string, format: 'ical' | 'csv' | 'pdf' | 'xlsx'): Promise<void> {
   const suffix = format === 'pdf' ? '/pdf' : `?format=${format}`;
   const res = await fetch(`${BASE}/timetable/export/${kind}/${id}${suffix}`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to export timetable');
+  if (!res.ok) return schedulingError(res, msg('Failed to export timetable'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -4662,7 +4666,7 @@ export async function apiCreateSlot(input: TimetableSlotInput): Promise<Timetabl
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to create slot');
+  if (!res.ok) return schedulingError(res, msg('Failed to create slot'));
   return (await res.json()).slot as TimetableSlot;
 }
 
@@ -4673,14 +4677,14 @@ export async function apiUpdateSlot(id: string, patch: Partial<TimetableSlotInpu
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return schedulingError(res, 'Failed to update slot');
+  if (!res.ok) return schedulingError(res, msg('Failed to update slot'));
   return (await res.json()).slot as TimetableSlot;
 }
 
 /** DELETE /timetable/:id — remove a slot. */
 export async function apiDeleteSlot(id: string): Promise<void> {
   const res = await fetch(`${BASE}/timetable/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await schedulingError(res, 'Failed to delete slot');
+  if (!res.ok) await schedulingError(res, msg('Failed to delete slot'));
 }
 
 // --- Subscription -----------------------------------------------------------
@@ -4709,7 +4713,7 @@ export async function apiGetSubscription(): Promise<Subscription> {
   const res = await fetch(`${BASE}/subscription`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load subscription');
+    throw new Error(translate('Failed to load subscription'));
   }
   return (await res.json()) as Subscription;
 }
@@ -4719,7 +4723,7 @@ export async function apiSubscriptionUsage(): Promise<SubscriptionUsage> {
   const res = await fetch(`${BASE}/subscription/limits`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load usage');
+    throw new Error(translate('Failed to load usage'));
   }
   return (await res.json()) as SubscriptionUsage;
 }
@@ -4740,7 +4744,7 @@ export async function apiUpdateSubscription(tier: SubscriptionTier): Promise<Sub
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to update subscription');
+    throw new Error(body.message ?? translate('Failed to update subscription'));
   }
   return (await res.json()) as Subscription;
 }
@@ -4771,7 +4775,7 @@ export async function apiListSubscriptionRequests(): Promise<SubscriptionRequest
   const res = await fetch(`${BASE}/subscription/requests`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load plan requests');
+    throw new Error(translate('Failed to load plan requests'));
   }
   return ((await res.json()) as { requests: SubscriptionRequest[] }).requests ?? [];
 }
@@ -4789,7 +4793,7 @@ export async function apiRequestSubscriptionChange(
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to submit the request');
+    throw new Error(body.message ?? translate('Failed to submit the request'));
   }
   return ((await res.json()) as { request: SubscriptionRequest }).request;
 }
@@ -4803,7 +4807,7 @@ export async function apiCancelSubscriptionRequest(id: string): Promise<Subscrip
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to withdraw the request');
+    throw new Error(body.message ?? translate('Failed to withdraw the request'));
   }
   return ((await res.json()) as { request: SubscriptionRequest }).request;
 }
@@ -4825,49 +4829,49 @@ export interface ParentChild {
   email: string | null;
 }
 
-async function parentError(res: Response, fallback: string): Promise<never> {
+async function parentError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiListParents(): Promise<Parent[]> {
   const res = await fetch(`${BASE}/parents`, { headers: authHeader() });
-  if (!res.ok) return parentError(res, 'Failed to load parents');
+  if (!res.ok) return parentError(res, msg('Failed to load parents'));
   return (await res.json()).parents as Parent[];
 }
 /** GET /parents/:id — one parent, for the detail page. */
 export async function apiGetParent(id: string): Promise<Parent> {
   const res = await fetch(`${BASE}/parents/${id}`, { headers: authHeader() });
-  if (!res.ok) return parentError(res, 'Failed to load parent');
+  if (!res.ok) return parentError(res, msg('Failed to load parent'));
   return (await res.json()).parent as Parent;
 }
 export async function apiCreateParent(input: { name: string; email: string; phone?: string; studentIds: string[] }): Promise<Parent> {
   const res = await fetch(`${BASE}/parents`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return parentError(res, 'Failed to create parent');
+  if (!res.ok) return parentError(res, msg('Failed to create parent'));
   return (await res.json()).parent as Parent;
 }
 export async function apiUpdateParent(id: string, patch: { name?: string; email?: string; phone?: string | null }): Promise<Parent> {
   const res = await fetch(`${BASE}/parents/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return parentError(res, 'Failed to update parent');
+  if (!res.ok) return parentError(res, msg('Failed to update parent'));
   return (await res.json()).parent as Parent;
 }
 export async function apiDeleteParent(id: string): Promise<void> {
   const res = await fetch(`${BASE}/parents/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await parentError(res, 'Failed to delete parent');
+  if (!res.ok) await parentError(res, msg('Failed to delete parent'));
 }
 export async function apiParentChildren(id: string): Promise<ParentChild[]> {
   const res = await fetch(`${BASE}/parents/${id}/students`, { headers: authHeader() });
-  if (!res.ok) return parentError(res, 'Failed to load children');
+  if (!res.ok) return parentError(res, msg('Failed to load children'));
   return (await res.json()).children as ParentChild[];
 }
 export async function apiLinkParentStudent(id: string, studentId: string): Promise<void> {
   const res = await fetch(`${BASE}/parents/${id}/students`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ studentId }) });
-  if (!res.ok) await parentError(res, 'Failed to link student');
+  if (!res.ok) await parentError(res, msg('Failed to link student'));
 }
 export async function apiUnlinkParentStudent(id: string, studentId: string): Promise<void> {
   const res = await fetch(`${BASE}/parents/${id}/students/${studentId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await parentError(res, 'Failed to unlink student');
+  if (!res.ok) await parentError(res, msg('Failed to unlink student'));
 }
 
 // --- Portals ----------------------------------------------------------------
@@ -4877,7 +4881,7 @@ async function portalGet<T>(path: string): Promise<T> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? `Failed to load ${path}`);
+    throw new Error(body.message ?? translate('Failed to load {path}', { path }));
   }
   return (await res.json()) as T;
 }
@@ -4887,7 +4891,7 @@ async function portalPost<T>(path: string): Promise<T> {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? `Failed to ${path}`);
+    throw new Error(body.message ?? translate('Failed to {path}', { path }));
   }
   return (await res.json()) as T;
 }
@@ -4989,7 +4993,7 @@ export async function apiBroadcastNotification(input: { title: string; message?:
     credentials: 'include',
     body: JSON.stringify(input),
   });
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Broadcast failed');
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? translate('Broadcast failed'));
   return res.json();
 }
 
@@ -5032,7 +5036,7 @@ export async function apiUploadCourseMaterial(payload: {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Upload failed');
+    throw new Error(body.message ?? translate('Upload failed'));
   }
   return (await res.json()) as { material: CourseMaterial };
 }
@@ -5040,7 +5044,7 @@ export async function apiOpenMaterialFile(id: string, originalName: string): Pro
   const res = await fetch(`${BASE}/materials/${encodeURIComponent(id)}/file`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load the file');
+    throw new Error(translate('Failed to load the file'));
   }
   const { material } = (await res.json()) as { material: CourseMaterial & { dataBase64: string } };
   const bytes = Uint8Array.from(atob(material.dataBase64), (c) => c.charCodeAt(0));
@@ -5065,7 +5069,7 @@ export async function apiPostCourseMessage(payload: {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Post failed');
+    throw new Error(body.message ?? translate('Post failed'));
   }
   return (await res.json()) as { material: CourseMaterial };
 }
@@ -5073,7 +5077,7 @@ export async function apiDeleteCourseMaterial(id: string): Promise<{ id: string;
   const res = await fetch(`${BASE}/materials/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to delete the material');
+    throw new Error(translate('Failed to delete the material'));
   }
   return (await res.json()) as { id: string; deleted: boolean };
 }
@@ -5097,7 +5101,7 @@ export async function apiSearch(query: string, opts?: { limit?: number; types?: 
   const res = await fetch(`${BASE}/search?${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Search failed');
+    throw new Error(translate('Search failed'));
   }
   return (await res.json()) as { results: SearchResultItem[]; total: number };
 }
@@ -5118,7 +5122,7 @@ export async function apiGetAnalytics(academicYearId?: string): Promise<Analytic
   const res = await fetch(`${BASE}/analytics${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load analytics');
+    throw new Error(translate('Failed to load analytics'));
   }
   return (await res.json()) as Analytics;
 }
@@ -5129,7 +5133,7 @@ export async function apiExportAnalyticsCsv(academicYearId?: string): Promise<vo
   const res = await fetch(`${BASE}/analytics/export?format=csv${year}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Export failed');
+    throw new Error(translate('Export failed'));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -5203,7 +5207,7 @@ export async function apiStatistics<S extends StatisticsSection>(section: S, aca
   const res = await fetch(`${BASE}/statistics/${section}${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new StatisticsError(`Failed to load statistics (${section})`, res.status);
+    throw new StatisticsError(translate('Failed to load statistics ({section})', { section }), res.status);
   }
   return (await res.json()) as StatisticsBySection[S];
 }
@@ -5225,7 +5229,7 @@ export async function apiGetDashboardStats(academicYearId?: string): Promise<Das
   const res = await fetch(`${BASE}/dashboard/stats${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load dashboard statistics');
+    throw new Error(translate('Failed to load dashboard statistics'));
   }
   return (await res.json()) as DashboardStats;
 }
@@ -5250,7 +5254,7 @@ export async function apiGetDashboardUpcomingEvents(params?: { academicYearId?: 
   const res = await fetch(`${BASE}/dashboard/upcoming-events${suffix}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load upcoming events');
+    throw new Error(translate('Failed to load upcoming events'));
   }
   return (await res.json()).events as DashboardUpcomingEvent[];
 }
@@ -5281,7 +5285,7 @@ export async function apiSendConvocation(input: SendConvocationInput): Promise<S
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to send convocation');
+    throw new Error(body.message ?? translate('Failed to send convocation'));
   }
   return (await res.json()) as SendConvocationResult;
 }
@@ -5305,7 +5309,7 @@ export async function apiAskAssistant(question: string, context?: AiContext): Pr
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'The assistant could not answer right now.');
+    throw new Error(body.message ?? translate('The assistant could not answer right now.'));
   }
   return (await res.json()) as AssistantAnswer;
 }
@@ -5329,19 +5333,19 @@ export interface MappedCourse { courseId: string; courseName: string | null; wei
 export type StudentCompetencyLevel = 'not-assessed' | 'beginner' | 'intermediate' | 'advanced' | 'expert';
 export interface StudentCompetency { studentId: string; studentName: string | null; competencyId: string; competencyName: string | null; level: StudentCompetencyLevel; notes: string | null; assessedBy: string | null; assessedAt: string }
 
-async function isoErr(res: Response, fallback: string): Promise<never> {
+async function isoErr(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 async function isoGet<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { headers: authHeader() });
-  if (!res.ok) return isoErr(res, 'Failed to load');
+  if (!res.ok) return isoErr(res, msg('Failed to load'));
   return (await res.json()) as T;
 }
 async function isoSend<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method, headers: { 'Content-Type': 'application/json', ...authHeader() }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  if (!res.ok) return isoErr(res, 'Request failed');
+  if (!res.ok) return isoErr(res, msg('Request failed'));
   return (await res.json().catch(() => ({}))) as T;
 }
 
@@ -5448,7 +5452,7 @@ export async function apiGetPublicBranding(tenantCode?: string): Promise<PublicB
   // "nothing here". Anything else — 429, 5xx, a gateway restart — is a TRANSIENT
   // failure and must not be shown as "Institution not found", so it throws.
   if (res.status === 404 || res.status === 400) return null;
-  if (!res.ok) throw new Error(`Branding unavailable (${res.status})`);
+  if (!res.ok) throw new Error(translate('Branding unavailable ({status})', { status: res.status }));
   return (await res.json()) as PublicBranding;
 }
 
@@ -5457,7 +5461,7 @@ export async function apiGetBranding(): Promise<Branding> {
   const res = await fetch(`${BASE}/branding`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load branding');
+    throw new Error(translate('Failed to load branding'));
   }
   return (await res.json()).branding as Branding;
 }
@@ -5480,7 +5484,7 @@ export async function apiUpdateBranding(patch: {
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to save branding');
+    throw new Error(body.message ?? translate('Failed to save branding'));
   }
   return (await res.json()).branding as Branding;
 }
@@ -5523,7 +5527,7 @@ export async function apiListThemes(): Promise<ThemeListResponse> {
   const res = await fetch(`${BASE}/tenants/themes`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
-    throw new Error('Failed to load themes');
+    throw new Error(translate('Failed to load themes'));
   }
   return (await res.json()) as ThemeListResponse;
 }
@@ -5538,7 +5542,7 @@ export async function apiSetTheme(themeId: string): Promise<{ current: string; m
   if (!res.ok) {
     handleUnauthorized(res);
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? 'Failed to apply theme');
+    throw new Error(body.message ?? translate('Failed to apply theme'));
   }
   return (await res.json()) as { current: string; mode: ThemeMode; colors: ThemeColors };
 }
@@ -5571,17 +5575,17 @@ export interface BlogPostInput {
   tags?: string[];
 }
 
-async function blogError(res: Response, fallback: string): Promise<never> {
+async function blogError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /blog/admin/posts — ALL posts incl. drafts (Admin). */
 export async function apiListBlogPosts(search?: string): Promise<BlogPost[]> {
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
   const res = await fetch(`${BASE}/blog/admin/posts${qs}`, { headers: authHeader() });
-  if (!res.ok) return blogError(res, 'Failed to load posts');
+  if (!res.ok) return blogError(res, msg('Failed to load posts'));
   return (await res.json()).posts as BlogPost[];
 }
 
@@ -5592,7 +5596,7 @@ export async function apiCreateBlogPost(input: BlogPostInput): Promise<BlogPost>
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return blogError(res, 'Failed to create post');
+  if (!res.ok) return blogError(res, msg('Failed to create post'));
   return (await res.json()).post as BlogPost;
 }
 
@@ -5603,14 +5607,14 @@ export async function apiUpdateBlogPost(id: string, patch: Partial<BlogPostInput
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return blogError(res, 'Failed to update post');
+  if (!res.ok) return blogError(res, msg('Failed to update post'));
   return (await res.json()).post as BlogPost;
 }
 
 /** DELETE /blog/posts/:id — remove a post (Admin). */
 export async function apiDeleteBlogPost(id: string): Promise<void> {
   const res = await fetch(`${BASE}/blog/posts/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await blogError(res, 'Failed to delete post');
+  if (!res.ok) await blogError(res, msg('Failed to delete post'));
 }
 
 // --- Contact inbox (Admin) --------------------------------------------------
@@ -5630,17 +5634,17 @@ export interface ContactInquiry {
   updatedAt: string;
 }
 
-async function contactError(res: Response, fallback: string): Promise<never> {
+async function contactError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /contact/inquiries — the staff inbox (Admin). */
 export async function apiListInquiries(status?: ContactStatus): Promise<ContactInquiry[]> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : '';
   const res = await fetch(`${BASE}/contact/inquiries${qs}`, { headers: authHeader() });
-  if (!res.ok) return contactError(res, 'Failed to load inquiries');
+  if (!res.ok) return contactError(res, msg('Failed to load inquiries'));
   return (await res.json()).inquiries as ContactInquiry[];
 }
 
@@ -5651,14 +5655,14 @@ export async function apiUpdateInquiry(id: string, patch: { status?: ContactStat
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return contactError(res, 'Failed to update inquiry');
+  if (!res.ok) return contactError(res, msg('Failed to update inquiry'));
   return (await res.json()).inquiry as ContactInquiry;
 }
 
 /** DELETE /contact/inquiries/:id — remove an inquiry (Admin). */
 export async function apiDeleteInquiry(id: string): Promise<void> {
   const res = await fetch(`${BASE}/contact/inquiries/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await contactError(res, 'Failed to delete inquiry');
+  if (!res.ok) await contactError(res, msg('Failed to delete inquiry'));
 }
 
 // --- Feedback + AI Fixer (Enterprise, @Feature('ai-fixer')) ------------------
@@ -5687,10 +5691,10 @@ export interface FeedbackInput {
   screenshotUrl?: string;
 }
 
-async function feedbackError(res: Response, fallback: string): Promise<never> {
+async function feedbackError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** POST /feedback — submit feedback from the widget (any authenticated user). */
@@ -5700,14 +5704,14 @@ export async function apiSubmitFeedback(input: FeedbackInput): Promise<Feedback>
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return feedbackError(res, 'Failed to submit feedback');
+  if (!res.ok) return feedbackError(res, msg('Failed to submit feedback'));
   return (await res.json()).feedback as Feedback;
 }
 
 /** GET /feedback — the caller's own feedback (widget history). */
 export async function apiListMyFeedback(): Promise<Feedback[]> {
   const res = await fetch(`${BASE}/feedback`, { headers: authHeader() });
-  if (!res.ok) return feedbackError(res, 'Failed to load feedback');
+  if (!res.ok) return feedbackError(res, msg('Failed to load feedback'));
   return (await res.json()).feedbacks as Feedback[];
 }
 
@@ -5715,7 +5719,7 @@ export async function apiListMyFeedback(): Promise<Feedback[]> {
 export async function apiAdminListFeedback(status?: FeedbackStatus): Promise<Feedback[]> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : '';
   const res = await fetch(`${BASE}/feedback/admin${qs}`, { headers: authHeader() });
-  if (!res.ok) return feedbackError(res, 'Failed to load feedback');
+  if (!res.ok) return feedbackError(res, msg('Failed to load feedback'));
   return (await res.json()).feedbacks as Feedback[];
 }
 
@@ -5726,14 +5730,14 @@ export async function apiUpdateFeedbackStatus(id: string, status: FeedbackStatus
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ status, ...(resolutionLog !== undefined ? { resolutionLog } : {}) }),
   });
-  if (!res.ok) return feedbackError(res, 'Failed to update feedback');
+  if (!res.ok) return feedbackError(res, msg('Failed to update feedback'));
   return (await res.json()).feedback as Feedback;
 }
 
 /** POST /feedback/:id/fix — queue this feedback for an AI fix (Admin). */
 export async function apiTriggerFeedbackFix(id: string): Promise<{ feedback: Feedback; queued: boolean }> {
   const res = await fetch(`${BASE}/feedback/${id}/fix`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return feedbackError(res, 'Failed to trigger the AI fix');
+  if (!res.ok) return feedbackError(res, msg('Failed to trigger the AI fix'));
   return (await res.json()) as { feedback: Feedback; queued: boolean };
 }
 
@@ -5758,9 +5762,9 @@ function noPublicTenant(tenantCode?: string): boolean {
   return !!(import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() && !tenantCode?.trim() && getTenantCode() === null;
 }
 
-async function publicError(res: Response, fallback: string): Promise<never> {
+async function publicError(res: Response, fallback: TranslationKey): Promise<never> {
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 /** GET /public/programs — all programs, public (no auth). */
@@ -5768,14 +5772,14 @@ export async function apiGetPrograms(search?: string, tenantCode?: string): Prom
   if (noPublicTenant(tenantCode)) return [];
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
   const res = await fetch(`${BASE}/public/programs${qs}`, { headers: publicHeader(tenantCode) });
-  if (!res.ok) return publicError(res, 'Failed to load programs');
+  if (!res.ok) return publicError(res, msg('Failed to load programs'));
   return (await res.json()).programs as Program[];
 }
 
 /** GET /public/programs/:code — a single program by code, public (no auth). */
 export async function apiGetProgramByCode(code: string): Promise<Program> {
   const res = await fetch(`${BASE}/public/programs/${encodeURIComponent(code)}`, { headers: publicHeader() });
-  if (!res.ok) return publicError(res, 'Program not found');
+  if (!res.ok) return publicError(res, msg('Program not found'));
   return (await res.json()).program as Program;
 }
 
@@ -5789,14 +5793,14 @@ export async function apiGetBlogPosts(opts: { search?: string; tag?: string; lim
   if (opts.offset !== undefined) qs.set('offset', String(opts.offset));
   const s = qs.toString();
   const res = await fetch(`${BASE}/blog/posts${s ? `?${s}` : ''}`, { headers: publicHeader() });
-  if (!res.ok) return publicError(res, 'Failed to load posts');
+  if (!res.ok) return publicError(res, msg('Failed to load posts'));
   return (await res.json()).posts as BlogPost[];
 }
 
 /** GET /blog/posts/:slug — a single PUBLISHED post (bumps view count), public. */
 export async function apiGetBlogPost(slug: string): Promise<BlogPost> {
   const res = await fetch(`${BASE}/blog/posts/${encodeURIComponent(slug)}`, { headers: publicHeader() });
-  if (!res.ok) return publicError(res, 'Post not found');
+  if (!res.ok) return publicError(res, msg('Post not found'));
   return (await res.json()).post as BlogPost;
 }
 
@@ -5827,7 +5831,7 @@ export async function apiForgotPassword(email: string): Promise<void> {
   });
   // A 400 here means the address was not a valid email — worth showing. Anything
   // else is swallowed: a server hiccup must not be read as "no such account".
-  if (res.status === 400) return publicError(res, 'Please enter a valid email address');
+  if (res.status === 400) return publicError(res, msg('Please enter a valid email address'));
 }
 
 /** POST /auth/reset-password — redeem a link and set a new password. Public. */
@@ -5840,7 +5844,7 @@ export async function apiResetPassword(
     headers: { 'Content-Type': 'application/json', ...publicHeader() },
     body: JSON.stringify({ token, newPassword }),
   });
-  if (!res.ok) return publicError(res, 'Could not reset your password');
+  if (!res.ok) return publicError(res, msg('Could not reset your password'));
   return (await res.json()) as { result: 'ok' | 'expired' | 'invalid'; email?: string };
 }
 
@@ -5906,7 +5910,7 @@ export async function apiSubmitLead(input: LeadInput): Promise<{ received: boole
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return publicError(res, 'Failed to send your request');
+  if (!res.ok) return publicError(res, msg('Failed to send your request'));
   return (await res.json()) as { received: boolean };
 }
 
@@ -5917,7 +5921,7 @@ export async function apiSubmitContact(input: ContactInquiryInput): Promise<Cont
     headers: { 'Content-Type': 'application/json', ...publicHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return publicError(res, 'Failed to send your message');
+  if (!res.ok) return publicError(res, msg('Failed to send your message'));
   return (await res.json()).inquiry as ContactInquiry;
 }
 
@@ -5968,46 +5972,46 @@ export interface SendMessageInput {
   attachments?: MessageAttachment[];
 }
 
-async function messageError(res: Response, fallback: string): Promise<never> {
+async function messageError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiMessageDirectory(): Promise<MessageDirectoryEntry[]> {
   const res = await fetch(`${BASE}/messages/directory`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load directory');
+  if (!res.ok) return messageError(res, msg('Failed to load directory'));
   return (await res.json()).directory as MessageDirectoryEntry[];
 }
 export async function apiInbox(folder: 'inbox' | 'archived' | 'starred' = 'inbox'): Promise<Message[]> {
   const res = await fetch(`${BASE}/messages/inbox?folder=${folder}`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load inbox');
+  if (!res.ok) return messageError(res, msg('Failed to load inbox'));
   return (await res.json()).messages as Message[];
 }
 export async function apiSentMessages(): Promise<Message[]> {
   const res = await fetch(`${BASE}/messages/sent`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load sent messages');
+  if (!res.ok) return messageError(res, msg('Failed to load sent messages'));
   return (await res.json()).messages as Message[];
 }
 export async function apiUnreadCount(): Promise<number> {
   const res = await fetch(`${BASE}/messages/unread-count`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load unread count');
+  if (!res.ok) return messageError(res, msg('Failed to load unread count'));
   return (await res.json()).count as number;
 }
 export async function apiMessageThread(id: string): Promise<Message[]> {
   const res = await fetch(`${BASE}/messages/${id}/thread`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load thread');
+  if (!res.ok) return messageError(res, msg('Failed to load thread'));
   return (await res.json()).messages as Message[];
 }
 export async function apiSendMessage(input: SendMessageInput): Promise<Message> {
   const res = await fetch(`${BASE}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return messageError(res, 'Failed to send message');
+  if (!res.ok) return messageError(res, msg('Failed to send message'));
   return (await res.json()).message as Message;
 }
 /** Groups this user may address — already filtered server-side to what they may send to. */
 export async function apiMessageAudiences(): Promise<MessageAudience[]> {
   const res = await fetch(`${BASE}/messages/audiences`, { headers: authHeader() });
-  if (!res.ok) return messageError(res, 'Failed to load audiences');
+  if (!res.ok) return messageError(res, msg('Failed to load audiences'));
   return (await res.json()).audiences as MessageAudience[];
 }
 export async function apiSendToAudience(input: {
@@ -6023,7 +6027,7 @@ export async function apiSendToAudience(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return messageError(res, 'Failed to send to the group');
+  if (!res.ok) return messageError(res, msg('Failed to send to the group'));
   return (await res.json()).result;
 }
 /**
@@ -6045,24 +6049,24 @@ export async function apiSendMessageToPeople(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return messageError(res, 'Failed to send the message');
+  if (!res.ok) return messageError(res, msg('Failed to send the message'));
   return (await res.json()).result;
 }
 export async function apiMarkMessageRead(id: string): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}/read`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) await messageError(res, 'Failed to mark as read');
+  if (!res.ok) await messageError(res, msg('Failed to mark as read'));
 }
 export async function apiStarMessage(id: string, starred: boolean): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}/star`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ starred }) });
-  if (!res.ok) await messageError(res, 'Failed to update star');
+  if (!res.ok) await messageError(res, msg('Failed to update star'));
 }
 export async function apiArchiveMessage(id: string, archived: boolean): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}/archive`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ archived }) });
-  if (!res.ok) await messageError(res, 'Failed to archive message');
+  if (!res.ok) await messageError(res, msg('Failed to archive message'));
 }
 export async function apiDeleteMessage(id: string): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await messageError(res, 'Failed to delete message');
+  if (!res.ok) await messageError(res, msg('Failed to delete message'));
 }
 
 // --- Internships ----------------------------------------------------------------
@@ -6120,55 +6124,55 @@ export interface InternshipStats {
   validated: number;
 }
 
-async function internshipError(res: Response, fallback: string): Promise<never> {
+async function internshipError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiListInternships(status?: InternshipStatus): Promise<Internship[]> {
   const res = await fetch(`${BASE}/internships${status ? `?status=${status}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load internships');
+  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
   return (await res.json()).internships as Internship[];
 }
 export async function apiInternshipStats(): Promise<InternshipStats> {
   const res = await fetch(`${BASE}/internships/stats`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load internship stats');
+  if (!res.ok) return internshipError(res, msg('Failed to load internship stats'));
   return (await res.json()).stats as InternshipStats;
 }
 export async function apiCreateInternship(input: InternshipInput): Promise<Internship> {
   const res = await fetch(`${BASE}/internships`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, 'Failed to create internship');
+  if (!res.ok) return internshipError(res, msg('Failed to create internship'));
   return (await res.json()).internship as Internship;
 }
 export async function apiUpdateInternship(id: string, patch: Omit<Partial<InternshipInput>, 'supervisorTeacherId'> & { supervisorTeacherId?: string | null }): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, 'Failed to update internship');
+  if (!res.ok) return internshipError(res, msg('Failed to update internship'));
   return (await res.json()).internship as Internship;
 }
 export async function apiDeleteInternship(id: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to delete internship');
+  if (!res.ok) await internshipError(res, msg('Failed to delete internship'));
 }
 export async function apiSubmitInternshipReport(id: string): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}/submit-report`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to submit report');
+  if (!res.ok) return internshipError(res, msg('Failed to submit report'));
   return (await res.json()).internship as Internship;
 }
 export async function apiEvaluateInternship(id: string, evaluationGrade: number, validated: boolean): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}/evaluate`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ evaluationGrade, validated }) });
-  if (!res.ok) return internshipError(res, 'Failed to evaluate internship');
+  if (!res.ok) return internshipError(res, msg('Failed to evaluate internship'));
   return (await res.json()).internship as Internship;
 }
 export async function apiMyInternships(portal: 'teacher' | 'student'): Promise<Internship[]> {
   const res = await fetch(`${BASE}/portal/${portal}/internships`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load internships');
+  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
   return (await res.json()).internships as Internship[];
 }
 /** Admin sign-off that both supervisor assignments (academic + professional) are correct. */
 export async function apiValidateSupervisors(id: string): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}/validate-supervisors`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to validate supervisors');
+  if (!res.ok) return internshipError(res, msg('Failed to validate supervisors'));
   return (await res.json()).internship as Internship;
 }
 
@@ -6255,49 +6259,49 @@ export interface InternshipDashboard {
 
 export async function apiInternshipDashboard(): Promise<InternshipDashboard> {
   const res = await fetch(`${BASE}/internships/dashboard`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load the internships dashboard');
+  if (!res.ok) return internshipError(res, msg('Failed to load the internships dashboard'));
   return (await res.json()).dashboard as InternshipDashboard;
 }
 
 export async function apiListCompanies(): Promise<Company[]> {
   const res = await fetch(`${BASE}/internships/companies`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load companies');
+  if (!res.ok) return internshipError(res, msg('Failed to load companies'));
   return (await res.json()).companies as Company[];
 }
 export async function apiCreateCompany(input: CompanyInput): Promise<Company> {
   const res = await fetch(`${BASE}/internships/companies`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, 'Failed to create company');
+  if (!res.ok) return internshipError(res, msg('Failed to create company'));
   return (await res.json()).company as Company;
 }
 export async function apiUpdateCompany(id: string, patch: Partial<CompanyInput>): Promise<Company> {
   const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, 'Failed to update company');
+  if (!res.ok) return internshipError(res, msg('Failed to update company'));
   return (await res.json()).company as Company;
 }
 export async function apiDeleteCompany(id: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to delete company');
+  if (!res.ok) await internshipError(res, msg('Failed to delete company'));
 }
 
 /** GET /internships/offers — students/parents/teachers only ever see published offers (server-enforced). */
 export async function apiListOffers(status?: OfferStatus): Promise<Offer[]> {
   const res = await fetch(`${BASE}/internships/offers${status ? `?status=${status}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load offers');
+  if (!res.ok) return internshipError(res, msg('Failed to load offers'));
   return (await res.json()).offers as Offer[];
 }
 export async function apiCreateOffer(input: OfferInput): Promise<Offer> {
   const res = await fetch(`${BASE}/internships/offers`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, 'Failed to create offer');
+  if (!res.ok) return internshipError(res, msg('Failed to create offer'));
   return (await res.json()).offer as Offer;
 }
 export async function apiUpdateOffer(id: string, patch: Partial<OfferInput>): Promise<Offer> {
   const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, 'Failed to update offer');
+  if (!res.ok) return internshipError(res, msg('Failed to update offer'));
   return (await res.json()).offer as Offer;
 }
 export async function apiDeleteOffer(id: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to delete offer');
+  if (!res.ok) await internshipError(res, msg('Failed to delete offer'));
 }
 
 export async function apiListApplications(filters?: { studentId?: string; offerId?: string; status?: ApplicationStatus }): Promise<Application[]> {
@@ -6307,13 +6311,13 @@ export async function apiListApplications(filters?: { studentId?: string; offerI
   if (filters?.status) qs.set('status', filters.status);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/internships/applications${suffix}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, 'Failed to load applications');
+  if (!res.ok) return internshipError(res, msg('Failed to load applications'));
   return (await res.json()).applications as Application[];
 }
 /** A student applies to a published offer. cvBase64/cvFilename are optional. */
 export async function apiCreateApplication(input: { studentId: string; offerId: string; motivation?: string; cvFilename?: string; cvBase64?: string }): Promise<Application> {
   const res = await fetch(`${BASE}/internships/applications`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, 'Failed to submit application');
+  if (!res.ok) return internshipError(res, msg('Failed to submit application'));
   return (await res.json()).application as Application;
 }
 /** Accepting PLACES the student — startDate/endDate are required exactly when status is 'accepted'. */
@@ -6323,7 +6327,7 @@ export async function apiUpdateApplicationStatus(id: string, status: Application
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ status, ...dates }),
   });
-  if (!res.ok) return internshipError(res, 'Failed to update the application');
+  if (!res.ok) return internshipError(res, msg('Failed to update the application'));
   return (await res.json()).application as Application;
 }
 
@@ -6340,23 +6344,23 @@ export const INTERNSHIP_DOCUMENT_KINDS = [
   'cahier-charges',
 ] as const;
 export type InternshipDocumentKind = (typeof INTERNSHIP_DOCUMENT_KINDS)[number];
-/** Human-readable label used by the documents menu. */
-export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, string> = {
-  convention: 'Convention de stage',
-  demande: 'Demande de stage',
-  'attestation-assurance': "Attestation d'assurance",
-  livret: 'Livret de stage',
-  journal: 'Journal de stage',
-  'fiche-evaluation': "Fiche d'évaluation",
-  'autorisation-pfe': 'Autorisation PFE',
-  charte: 'Charte de stage',
-  'cahier-charges': 'Cahier des charges',
+/** Human-readable label used by the documents menu — translate where rendered: `t(INTERNSHIP_DOCUMENT_LABELS[kind])`. */
+export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, TranslationKey> = {
+  convention: msg('Internship agreement'),
+  demande: msg('Internship request'),
+  'attestation-assurance': msg('Insurance certificate'),
+  livret: msg('Internship logbook'),
+  journal: msg('Internship journal'),
+  'fiche-evaluation': msg('Evaluation form'),
+  'autorisation-pfe': msg('PFE authorization'),
+  charte: msg('Internship charter'),
+  'cahier-charges': msg('Specifications'),
 };
 
 /** Open an internship paperwork PDF in a new tab (auth-fetch then object-URL). */
 export async function apiOpenInternshipDocument(id: string, kind: InternshipDocumentKind): Promise<void> {
   const res = await fetch(`${BASE}/internships/${id}/documents/${kind}`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to generate the PDF');
+  if (!res.ok) await internshipError(res, msg('Failed to generate the PDF'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
@@ -6370,14 +6374,14 @@ export async function apiUploadInternshipReport(id: string, filename: string, ba
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ filename, base64 }),
   });
-  if (!res.ok) await internshipError(res, 'Failed to upload the report');
+  if (!res.ok) await internshipError(res, msg('Failed to upload the report'));
   return (await res.json()) as Internship;
 }
 
 /** Download the internship report file (auth-fetch → object-URL). */
 export async function apiDownloadInternshipReport(id: string, filename: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/${id}/report/file`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to download the report');
+  if (!res.ok) await internshipError(res, msg('Failed to download the report'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -6403,7 +6407,7 @@ export interface InternshipDocument {
 
 export async function apiListInternshipDocuments(id: string): Promise<InternshipDocument[]> {
   const res = await fetch(`${BASE}/internships/${id}/documents`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to load internship documents');
+  if (!res.ok) await internshipError(res, msg('Failed to load internship documents'));
   const body = (await res.json()) as { documents: InternshipDocument[] };
   return body.documents;
 }
@@ -6414,7 +6418,7 @@ export async function apiUploadInternshipDocument(id: string, kind: InternshipDo
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ kind, filename, base64 }),
   });
-  if (!res.ok) await internshipError(res, 'Failed to upload the document');
+  if (!res.ok) await internshipError(res, msg('Failed to upload the document'));
   return (await res.json()) as InternshipDocument;
 }
 
@@ -6424,14 +6428,14 @@ export async function apiSignInternshipDocument(internshipId: string, docId: str
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(signedBy ? { signedBy } : {}),
   });
-  if (!res.ok) await internshipError(res, 'Failed to sign the document');
+  if (!res.ok) await internshipError(res, msg('Failed to sign the document'));
   return (await res.json()) as InternshipDocument;
 }
 
 /** Download an uploaded internship document file (auth-fetch → object-URL). */
 export async function apiDownloadInternshipDocument(doc: InternshipDocument): Promise<void> {
   const res = await fetch(`${BASE}/internships/documents/${doc.id}/file`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to download the document');
+  if (!res.ok) await internshipError(res, msg('Failed to download the document'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -6445,7 +6449,7 @@ export async function apiDownloadInternshipDocument(doc: InternshipDocument): Pr
 
 export async function apiDeleteInternshipDocument(internshipId: string, docId: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/documents/${docId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, 'Failed to delete the document');
+  if (!res.ok) await internshipError(res, msg('Failed to delete the document'));
 }
 
 // --- Documents ------------------------------------------------------------------
@@ -6501,46 +6505,46 @@ export interface DocumentRequest {
   childName?: string; // parent-portal view only
 }
 
-async function documentError(res: Response, fallback: string): Promise<never> {
+async function documentError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiListDocumentTypes(): Promise<DocumentType[]> {
   const res = await fetch(`${BASE}/documents/types`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load document types');
+  if (!res.ok) return documentError(res, msg('Failed to load document types'));
   return (await res.json()).types as DocumentType[];
 }
 export async function apiCreateDocumentType(input: { name: string; description?: string; requiresSignature?: boolean; pdfKind?: DocumentPdfKind; category?: DocumentTemplateCategory; isActive?: boolean }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return documentError(res, 'Failed to create document type');
+  if (!res.ok) return documentError(res, msg('Failed to create document type'));
   return (await res.json()).type as DocumentType;
 }
 export async function apiUpdateDocumentType(id: string, patch: { name?: string; description?: string | null; requiresSignature?: boolean; pdfKind?: DocumentPdfKind | null; category?: DocumentTemplateCategory | null; isActive?: boolean }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return documentError(res, 'Failed to update document type');
+  if (!res.ok) return documentError(res, msg('Failed to update document type'));
   return (await res.json()).type as DocumentType;
 }
 export async function apiDeleteDocumentType(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await documentError(res, 'Failed to delete document type');
+  if (!res.ok) await documentError(res, msg('Failed to delete document type'));
 }
 /** Choose (or clear) this type as the one used for its pdf_kind whenever several types share it — the Finances page picker. */
 export async function apiSetDocumentTypeFinanceDefault(id: string, value: boolean): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}/finance-default`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ value }) });
-  if (!res.ok) return documentError(res, 'Failed to set the finance template default');
+  if (!res.ok) return documentError(res, msg('Failed to set the finance template default'));
   return (await res.json()).type as DocumentType;
 }
 /** Upload/replace a document type's own template file (e.g. a custom "attestation" letterhead). Store-and-attach only. */
 export async function apiUploadDocumentTypeTemplate(id: string, input: { originalName: string; mimeType?: string; dataBase64: string }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return documentError(res, 'Failed to upload the template');
+  if (!res.ok) return documentError(res, msg('Failed to upload the template'));
   return (await res.json()).type as DocumentType;
 }
 export async function apiDownloadDocumentTypeTemplate(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/types/${id}/template`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to download the template');
+  if (!res.ok) return documentError(res, msg('Failed to download the template'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
@@ -6548,13 +6552,13 @@ export async function apiDownloadDocumentTypeTemplate(id: string): Promise<void>
 }
 export async function apiDeleteDocumentTypeTemplate(id: string): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to remove the template');
+  if (!res.ok) return documentError(res, msg('Failed to remove the template'));
   return (await res.json()).type as DocumentType;
 }
 /** Render the template with sample data (each placeholder filled with its own bracketed name) — never real student data. Opens the PDF in a new tab. */
 export async function apiPreviewDocumentTypeTemplate(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/types/${id}/preview`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to render the preview');
+  if (!res.ok) return documentError(res, msg('Failed to render the preview'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
@@ -6566,35 +6570,35 @@ export async function apiListDocumentRequests(filters?: { status?: DocumentReque
   if (filters?.studentId) params.set('studentId', filters.studentId);
   const qs = params.toString();
   const res = await fetch(`${BASE}/documents/requests${qs ? `?${qs}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load document requests');
+  if (!res.ok) return documentError(res, msg('Failed to load document requests'));
   return (await res.json()).requests as DocumentRequest[];
 }
 export async function apiRequestDocument(input: { studentId: string; typeId: string; notes?: string }): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/documents/requests`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return documentError(res, 'Failed to create document request');
+  if (!res.ok) return documentError(res, msg('Failed to create document request'));
   return (await res.json()).request as DocumentRequest;
 }
 export async function apiUpdateDocumentRequestStatus(id: string, status: DocumentRequestStatus): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/documents/requests/${id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ status }) });
-  if (!res.ok) return documentError(res, 'Failed to update status');
+  if (!res.ok) return documentError(res, msg('Failed to update status'));
   return (await res.json()).request as DocumentRequest;
 }
 /** GET /documents/requests/archive — the delivered/rejected requests an Admin archived. */
 export async function apiListArchivedDocumentRequests(): Promise<DocumentRequest[]> {
   const res = await fetch(`${BASE}/documents/requests/archive`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load the archive');
+  if (!res.ok) return documentError(res, msg('Failed to load the archive'));
   return (await res.json()).requests as DocumentRequest[];
 }
 /** POST /documents/requests/:id/archive — move a delivered/rejected request to the archive. */
 export async function apiArchiveDocumentRequest(id: string): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/documents/requests/${id}/archive`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to archive the request');
+  if (!res.ok) return documentError(res, msg('Failed to archive the request'));
   return (await res.json()).request as DocumentRequest;
 }
 /** POST /documents/requests/:id/restore — bring an archived request back to the active ledger. */
 export async function apiRestoreDocumentRequest(id: string): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/documents/requests/${id}/restore`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to restore the request');
+  if (!res.ok) return documentError(res, msg('Failed to restore the request'));
   return (await res.json()).request as DocumentRequest;
 }
 
@@ -6616,7 +6620,7 @@ export interface StudentDocument {
 /** GET /documents/student/:studentId/files — metadata for every file (no bytes). */
 export async function apiListStudentDocuments(studentId: string): Promise<StudentDocument[]> {
   const res = await fetch(`${BASE}/documents/student/${encodeURIComponent(studentId)}/files`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load the student files');
+  if (!res.ok) return documentError(res, msg('Failed to load the student files'));
   return (await res.json()).documents as StudentDocument[];
 }
 
@@ -6630,14 +6634,14 @@ export async function apiUploadStudentDocument(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return documentError(res, 'Failed to upload the file');
+  if (!res.ok) return documentError(res, msg('Failed to upload the file'));
   return (await res.json()).document as StudentDocument;
 }
 
 /** GET /documents/student/files/:id — download (auth-fetch then object-URL). */
 export async function apiDownloadStudentDocument(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/student/files/${id}`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to download the file');
+  if (!res.ok) return documentError(res, msg('Failed to download the file'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
@@ -6647,7 +6651,7 @@ export async function apiDownloadStudentDocument(id: string): Promise<void> {
 /** DELETE /documents/student/files/:id — remove a stored file (Admin/Manager). */
 export async function apiDeleteStudentDocument(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/student/files/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await documentError(res, 'Failed to delete the file');
+  if (!res.ok) await documentError(res, msg('Failed to delete the file'));
 }
 /**
  * Open a server-rendered PDF in a new tab (fetches with auth, then object-URL).
@@ -6662,7 +6666,7 @@ export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip' |
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string; session?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   // Open the tab NOW, inside the click's user activation: a PV renders for 10+ s, and a window.open()
@@ -6671,7 +6675,7 @@ export async function apiOpenDocumentPdf(
   let blob: Blob;
   try {
     const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
-    if (!res.ok) await documentError(res, 'Failed to generate the PDF');
+    if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
     blob = await res.blob();
   } catch (e) {
     tab?.close();
@@ -6706,7 +6710,7 @@ export async function apiDownloadDocumentPdf(
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
-  if (!res.ok) await documentError(res, 'Failed to generate the PDF');
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -6720,22 +6724,22 @@ export async function apiDownloadDocumentPdf(
 // Portal views
 export async function apiStudentMyDocuments(): Promise<DocumentRequest[]> {
   const res = await fetch(`${BASE}/portal/student/documents`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load your documents');
+  if (!res.ok) return documentError(res, msg('Failed to load your documents'));
   return (await res.json()).requests as DocumentRequest[];
 }
 export async function apiStudentRequestDocument(typeId: string, notes?: string): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/portal/student/documents`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ typeId, notes }) });
-  if (!res.ok) return documentError(res, 'Failed to request the document');
+  if (!res.ok) return documentError(res, msg('Failed to request the document'));
   return (await res.json()).request as DocumentRequest;
 }
 export async function apiParentDocuments(): Promise<DocumentRequest[]> {
   const res = await fetch(`${BASE}/portal/parent/documents`, { headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to load documents');
+  if (!res.ok) return documentError(res, msg('Failed to load documents'));
   return (await res.json()).requests as DocumentRequest[];
 }
 export async function apiParentSignDocument(id: string): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/portal/parent/documents/${id}/sign`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return documentError(res, 'Failed to sign the document');
+  if (!res.ok) return documentError(res, msg('Failed to sign the document'));
   return (await res.json()).request as DocumentRequest;
 }
 
@@ -6777,71 +6781,80 @@ export interface TeacherAttendanceRecord {
   updatedAt: string;
 }
 
-async function teacherSessionError(res: Response, fallback: string): Promise<never> {
+async function teacherSessionError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiListTeacherSessions(filters?: { teacherId?: string; from?: string; to?: string; status?: TeacherSessionStatus }): Promise<TeacherSession[]> {
   const params = new URLSearchParams(Object.entries(filters ?? {}).filter(([, v]) => v) as [string, string][]);
   const qs = params.toString();
   const res = await fetch(`${BASE}/teacher-sessions${qs ? `?${qs}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, 'Failed to load sessions');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to load sessions'));
   return (await res.json()).sessions as TeacherSession[];
 }
 export async function apiCreateTeacherSession(input: { teacherId: string; classId?: string; date: string; plannedStart?: string; plannedEnd?: string; sessionType?: TeacherSessionType; notes?: string }): Promise<TeacherSession> {
   const res = await fetch(`${BASE}/teacher-sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return teacherSessionError(res, 'Failed to create session');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to create session'));
   return (await res.json()).session as TeacherSession;
 }
+const SESSION_ACTION_ERROR: Record<'start' | 'end' | 'cancel', TranslationKey> = {
+  start: msg('Failed to start session'),
+  end: msg('Failed to end session'),
+  cancel: msg('Failed to cancel session'),
+};
 export async function apiSessionAction(id: string, action: 'start' | 'end' | 'cancel'): Promise<TeacherSession> {
   const res = await fetch(`${BASE}/teacher-sessions/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: '{}' });
-  if (!res.ok) return teacherSessionError(res, `Failed to ${action} session`);
+  if (!res.ok) return teacherSessionError(res, SESSION_ACTION_ERROR[action]);
   return (await res.json()).session as TeacherSession;
 }
 export async function apiDeleteTeacherSession(id: string): Promise<void> {
   const res = await fetch(`${BASE}/teacher-sessions/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await teacherSessionError(res, 'Failed to delete session');
+  if (!res.ok) await teacherSessionError(res, msg('Failed to delete session'));
 }
 export async function apiTeacherHoursSummary(teacherId: string, from?: string, to?: string): Promise<{ totalHours: number; sessionCount: number }> {
   const params = new URLSearchParams({ teacherId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
   const res = await fetch(`${BASE}/teacher-sessions/hours-summary?${params}`, { headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, 'Failed to load hours summary');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to load hours summary'));
   return res.json();
 }
 export async function apiListTeacherAttendance(filters?: { teacherId?: string; from?: string; to?: string }): Promise<TeacherAttendanceRecord[]> {
   const params = new URLSearchParams(Object.entries(filters ?? {}).filter(([, v]) => v) as [string, string][]);
   const qs = params.toString();
   const res = await fetch(`${BASE}/teacher-attendance${qs ? `?${qs}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, 'Failed to load teacher attendance');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to load teacher attendance'));
   return (await res.json()).attendance as TeacherAttendanceRecord[];
 }
 export async function apiMarkTeacherAttendance(input: { teacherId: string; date: string; status: TeacherAttendanceStatus; justification?: string; classId?: string; replacementTeacherId?: string }): Promise<TeacherAttendanceRecord> {
   const res = await fetch(`${BASE}/teacher-attendance`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return teacherSessionError(res, 'Failed to mark attendance');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to mark attendance'));
   return (await res.json()).attendance as TeacherAttendanceRecord;
 }
 export async function apiTeacherAttendanceStats(teacherId?: string): Promise<{ present: number; absent: number; late: number; justified: number }> {
   const res = await fetch(`${BASE}/teacher-attendance/stats${teacherId ? `?teacherId=${teacherId}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, 'Failed to load stats');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to load stats'));
   return (await res.json()).stats;
 }
 // Teacher portal self-views
 export async function apiMyTeacherSessions(): Promise<TeacherSession[]> {
   const res = await fetch(`${BASE}/portal/teacher/sessions`, { headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, 'Failed to load your sessions');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to load your sessions'));
   return (await res.json()).sessions as TeacherSession[];
 }
+const SESSION_CLOCK_ERROR: Record<'start' | 'end', TranslationKey> = {
+  start: msg('Failed to start the session'),
+  end: msg('Failed to end the session'),
+};
 export async function apiMySessionClock(id: string, action: 'start' | 'end'): Promise<TeacherSession> {
   const res = await fetch(`${BASE}/portal/teacher/sessions/${id}/${action}`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return teacherSessionError(res, `Failed to ${action} the session`);
+  if (!res.ok) return teacherSessionError(res, SESSION_CLOCK_ERROR[action]);
   return (await res.json()).session as TeacherSession;
 }
 /** Auto-calc a teacher payment from ACTUAL clocked session hours. */
 export async function apiCalculateTeacherPaymentFromSessions(teacherId: string, periodStart: string, periodEnd: string): Promise<{ teacherId: string; periodStart: string; periodEnd: string; totalHours: number; sessionCount: number; ratePerHour: number; amount: number }> {
   const res = await fetch(`${BASE}/teacher-payments/calculate-from-sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ teacherId, periodStart, periodEnd }) });
-  if (!res.ok) return teacherSessionError(res, 'Failed to calculate from sessions');
+  if (!res.ok) return teacherSessionError(res, msg('Failed to calculate from sessions'));
   return (await res.json()).calculation;
 }
 
@@ -6863,10 +6876,11 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null;
   mention: string | null;
-  /** Per module id / per UE name of the chosen semester; absent on older saved PVs. */
+  /** Per module id over the study year; per semester its UE averages (by UE name) and average; absent on older saved PVs. */
   moduleAverages?: Record<string, number | null>;
-  unitAverages?: Record<string, number | null>;
-  semesterAverage?: number | null;
+  semesters?: Array<{ semester: number; unitAverages: Record<string, number | null>; average: number | null }>;
+  /** The year's average — when set it is also finalAverage, the one the decision is taken on. */
+  yearAverage?: number | null;
   /** Engineering rules only: the UEs under 8/20, and the ECTS of the graded modules under 10. */
   ueBelowFloor?: string[];
   creditsOwed?: number;
@@ -6886,11 +6900,16 @@ export interface DeliberationUnitColumn {
   modules: DeliberationModuleColumn[];
 }
 export interface DeliberationSemester {
-  studyYear: number;
   semester: number;
   credits: number;
   units: DeliberationUnitColumn[];
-  available: Array<{ studyYear: number; semester: number }>;
+}
+/** The study year the PV covers (both semesters), and every year the programme offers. */
+export interface DeliberationYear {
+  studyYear: number;
+  credits: number;
+  semesters: DeliberationSemester[];
+  available: number[];
 }
 export interface DeliberationData {
   classId: string;
@@ -6900,7 +6919,9 @@ export interface DeliberationData {
   /** 'ingenieur' = the engineering jury rules were applied, for `session`. */
   rules?: 'ingenieur';
   session?: DeliberationSession;
-  semester?: DeliberationSemester;
+  year?: DeliberationYear;
+  /** Older (single-semester) saved PVs only. */
+  semester?: { studyYear: number; semester: number };
 }
 /** PV workflow stage — mirrors packages/contracts/src/deliberation.ts. Sequential; 'draft' is also the reset target. */
 export const PV_STATUSES = ['draft', 'submitted', 'reviewed', 'validated', 'published'] as const;
@@ -6922,30 +6943,30 @@ export interface ModuleDebt {
   average: number;
 }
 
-async function deliberationError(res: Response, fallback: string): Promise<never> {
+async function deliberationError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
-export async function apiComputeDeliberation(classId: string, semester?: { studyYear: number; semester: number }): Promise<DeliberationData> {
-  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...semester }) });
-  if (!res.ok) return deliberationError(res, 'Failed to compute the deliberation');
+export async function apiComputeDeliberation(classId: string, studyYear?: number, session?: DeliberationSession): Promise<DeliberationData> {
+  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, studyYear, session }) });
+  if (!res.ok) return deliberationError(res, msg('Failed to compute the deliberation'));
   return (await res.json()).deliberation as DeliberationData;
 }
-export async function apiSaveDeliberation(classId: string, semester?: { studyYear: number; semester: number }): Promise<Deliberation> {
-  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...semester }) });
-  if (!res.ok) return deliberationError(res, 'Failed to save the deliberation');
+export async function apiSaveDeliberation(classId: string, studyYear?: number, session?: DeliberationSession): Promise<Deliberation> {
+  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, studyYear, session }) });
+  if (!res.ok) return deliberationError(res, msg('Failed to save the deliberation'));
   return (await res.json()).deliberation as Deliberation;
 }
 export async function apiListDeliberations(classId?: string): Promise<Deliberation[]> {
   const res = await fetch(`${BASE}/deliberation${classId ? `?classId=${classId}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return deliberationError(res, 'Failed to load deliberations');
+  if (!res.ok) return deliberationError(res, msg('Failed to load deliberations'));
   return (await res.json()).deliberations as Deliberation[];
 }
 export async function apiValidatePV(id: string): Promise<Deliberation> {
   const res = await fetch(`${BASE}/deliberation/${id}/validate-pv`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return deliberationError(res, 'Failed to validate the PV');
+  if (!res.ok) return deliberationError(res, msg('Failed to validate the PV'));
   return (await res.json()).deliberation as Deliberation;
 }
 /** POST /deliberation/:id/status — advance (or reset to 'draft') the PV workflow. */
@@ -6955,24 +6976,24 @@ export async function apiSetPvStatus(id: string, status: PvStatus): Promise<Deli
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ status }),
   });
-  if (!res.ok) return deliberationError(res, 'Failed to update the PV status');
+  if (!res.ok) return deliberationError(res, msg('Failed to update the PV status'));
   return (await res.json()).deliberation as Deliberation;
 }
 export async function apiModuleDebts(): Promise<ModuleDebt[]> {
   const res = await fetch(`${BASE}/deliberation/module-debts`, { headers: authHeader() });
-  if (!res.ok) return deliberationError(res, 'Failed to load module debts');
+  if (!res.ok) return deliberationError(res, msg('Failed to load module debts'));
   return (await res.json()).debts as ModuleDebt[];
 }
 
 /** Exam seating plan (iteam parity). */
 export async function apiGenerateExamSeating(examId: string, seed?: number): Promise<ExamSeat[]> {
   const res = await fetch(`${BASE}/exams/${examId}/seating/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(seed !== undefined ? { seed } : {}) });
-  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? 'Failed to generate the seating plan'); }
+  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? translate('Failed to generate the seating plan')); }
   return (await res.json()).seating as ExamSeat[];
 }
 export async function apiGetExamSeating(examId: string): Promise<ExamSeat[]> {
   const res = await fetch(`${BASE}/exams/${examId}/seating`, { headers: authHeader() });
-  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? 'Failed to load the seating plan'); }
+  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? translate('Failed to load the seating plan')); }
   return (await res.json()).seating as ExamSeat[];
 }
 
@@ -6999,22 +7020,22 @@ export interface ErrorLog {
   createdAt: string;
 }
 
-async function auditError(res: Response, fallback: string): Promise<never> {
+async function auditError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiListAuditLogs(filters?: { userEmail?: string; entityType?: string; action?: string; limit?: number; offset?: number; excludeTechnical?: boolean }): Promise<{ logs: AuditLog[]; total: number }> {
   const params = new URLSearchParams(Object.entries(filters ?? {}).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
   const qs = params.toString();
   const res = await fetch(`${BASE}/audit${qs ? `?${qs}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return auditError(res, 'Failed to load audit logs');
+  if (!res.ok) return auditError(res, msg('Failed to load audit logs'));
   return res.json();
 }
 export async function apiAuditStats(excludeTechnical = true): Promise<{ total: number; byAction: Record<string, number> }> {
   const res = await fetch(`${BASE}/audit/stats?excludeTechnical=${excludeTechnical}`, { headers: authHeader() });
-  if (!res.ok) return auditError(res, 'Failed to load audit stats');
+  if (!res.ok) return auditError(res, msg('Failed to load audit stats'));
   return (await res.json()).stats;
 }
 export async function apiReportError(input: { message: string; stack?: string; url?: string; severity?: ErrorSeverity }): Promise<void> {
@@ -7027,17 +7048,17 @@ export async function apiListErrorLogs(severity?: ErrorSeverity, page?: { limit?
   if (page?.offset !== undefined) params.set('offset', String(page.offset));
   const qs = params.toString();
   const res = await fetch(`${BASE}/errors${qs ? `?${qs}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return auditError(res, 'Failed to load error logs');
+  if (!res.ok) return auditError(res, msg('Failed to load error logs'));
   return res.json();
 }
 export async function apiErrorStats(): Promise<{ error: number; warning: number; info: number; last24h: number }> {
   const res = await fetch(`${BASE}/errors/stats`, { headers: authHeader() });
-  if (!res.ok) return auditError(res, 'Failed to load error stats');
+  if (!res.ok) return auditError(res, msg('Failed to load error stats'));
   return (await res.json()).stats;
 }
 export async function apiCleanupErrors(olderThanDays = 30): Promise<number> {
   const res = await fetch(`${BASE}/errors/cleanup?olderThanDays=${olderThanDays}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return auditError(res, 'Failed to clean up errors');
+  if (!res.ok) return auditError(res, msg('Failed to clean up errors'));
   return (await res.json()).deleted as number;
 }
 
@@ -7087,15 +7108,15 @@ export interface ImportResult {
   failed: Array<{ row: number; error: string }>;
 }
 
-async function importApiError(res: Response, fallback: string): Promise<never> {
+async function importApiError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 export async function apiAnalyzeImport(filename: string, contentBase64: string, entityType?: string): Promise<ImportAnalysis> {
   const res = await fetch(`${BASE}/import/analyze`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ filename, contentBase64, entityType }) });
-  if (!res.ok) return importApiError(res, 'Failed to analyze the file');
+  if (!res.ok) return importApiError(res, msg('Failed to analyze the file'));
   return res.json();
 }
 export async function apiExecuteImport(input: {
@@ -7107,13 +7128,13 @@ export async function apiExecuteImport(input: {
   upsertKey?: 'id' | 'email';
 }): Promise<ImportResult> {
   const res = await fetch(`${BASE}/import/execute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return importApiError(res, 'Import failed');
+  if (!res.ok) return importApiError(res, msg('Import failed'));
   return res.json();
 }
 /** GET /import/template/:entityType — a blank CSV whose headers already match the field synonyms. */
 export async function apiDownloadImportTemplate(entityType: string): Promise<string> {
   const res = await fetch(`${BASE}/import/template/${entityType}`, { headers: authHeader() });
-  if (!res.ok) return importApiError(res, 'Failed to download the template');
+  if (!res.ok) return importApiError(res, msg('Failed to download the template'));
   return res.text();
 }
 
@@ -7130,7 +7151,7 @@ export interface DailyPlanning {
 }
 export async function apiDailyPlanning(date: string): Promise<DailyPlanning> {
   const res = await fetch(`${BASE}/timetable/daily?date=${date}`, { headers: authHeader() });
-  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? 'Failed to load the day planning'); }
+  if (!res.ok) { handleUnauthorized(res); const body = await res.json().catch(() => ({})); throw new Error(body.message ?? translate('Failed to load the day planning')); }
   return res.json();
 }
 
@@ -7150,15 +7171,15 @@ export interface TenantDatabaseStatus {
     idxScans: number;
   }[];
 }
-async function administrationError(res: Response, fallback: string): Promise<never> {
+async function administrationError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 /** GET /administration/database/status — read-only metrics for THIS tenant's own schema. No SQL input, ever. */
 export async function apiGetTenantDatabaseStatus(): Promise<{ connected: boolean; status: TenantDatabaseStatus | null }> {
   const res = await fetch(`${BASE}/administration/database/status`, { headers: authHeader() });
-  if (!res.ok) return administrationError(res, 'Failed to load database status');
+  if (!res.ok) return administrationError(res, msg('Failed to load database status'));
   return res.json();
 }
 
@@ -7172,7 +7193,7 @@ export interface BackupStatus {
 /** GET /administration/backups/status — read-only status of the ops-run cron backup. No trigger, no restore. */
 export async function apiGetBackupStatus(): Promise<{ configured: boolean; backup: BackupStatus | null }> {
   const res = await fetch(`${BASE}/administration/backups/status`, { headers: authHeader() });
-  if (!res.ok) return administrationError(res, 'Failed to load backup status');
+  if (!res.ok) return administrationError(res, msg('Failed to load backup status'));
   return res.json();
 }
 
@@ -7286,13 +7307,13 @@ export class SeanceConflictError extends Error {
   }
 }
 
-async function planningError(res: Response, fallback: string): Promise<never> {
+async function planningError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
   if (res.status === 409 && Array.isArray(body?.conflicts)) {
-    throw new SeanceConflictError(body.message ?? fallback, body.conflicts as SeanceConflict[]);
+    throw new SeanceConflictError(body.message ?? translate(fallback), body.conflicts as SeanceConflict[]);
   }
-  throw new Error(body.message ?? fallback);
+  throw new Error(body.message ?? translate(fallback));
 }
 
 function planningQuery(filters?: Record<string, unknown>): string {
@@ -7311,14 +7332,14 @@ export async function apiPlanningWeek(
 ): Promise<PlanningWeek> {
   const suffix = planningQuery({ ...filters, weekStart, ...(includeWeekend ? { includeWeekend: true } : {}) });
   const res = await fetch(`${BASE}/planning/week${suffix}`, { headers: authHeader() });
-  if (!res.ok) return planningError(res, 'Échec du chargement du planning');
+  if (!res.ok) return planningError(res, msg('Failed to load the planning'));
   return (await res.json()) as PlanningWeek;
 }
 
 /** GET /planning/seances — the séance templates matching the filters. */
 export async function apiListSeances(filters?: PlanningFilters): Promise<Seance[]> {
   const res = await fetch(`${BASE}/planning/seances${planningQuery(filters)}`, { headers: authHeader() });
-  if (!res.ok) return planningError(res, 'Échec du chargement des séances');
+  if (!res.ok) return planningError(res, msg('Failed to load sessions'));
   return (await res.json()).seances as Seance[];
 }
 
@@ -7329,7 +7350,7 @@ export async function apiCreateSeance(input: SeanceInput): Promise<{ seance: Sea
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return planningError(res, "Échec de l'enregistrement de la séance");
+  if (!res.ok) return planningError(res, msg('Failed to save the session'));
   return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
 }
 
@@ -7343,14 +7364,14 @@ export async function apiUpdateSeance(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) return planningError(res, 'Échec de la mise à jour de la séance');
+  if (!res.ok) return planningError(res, msg('Failed to update the session'));
   return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
 }
 
 /** DELETE /planning/seances/:id — soft delete. */
 export async function apiDeleteSeance(id: string): Promise<void> {
   const res = await fetch(`${BASE}/planning/seances/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await planningError(res, 'Échec de la suppression de la séance');
+  if (!res.ok) await planningError(res, msg('Failed to delete the session'));
 }
 
 /** POST /planning/seances/:id/duplicate — copy to another day/time. */
@@ -7363,7 +7384,7 @@ export async function apiDuplicateSeance(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(target ?? {}),
   });
-  if (!res.ok) return planningError(res, 'Échec de la duplication');
+  if (!res.ok) return planningError(res, msg('Duplication failed'));
   return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
 }
 
@@ -7386,7 +7407,7 @@ export async function apiCheckSeanceConflicts(input: {
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
-  if (!res.ok) return planningError(res, 'Échec de la vérification des conflits');
+  if (!res.ok) return planningError(res, msg('Failed to check conflicts'));
   return (await res.json()) as { hasConflict: boolean; conflicts: SeanceConflict[] };
 }
 
@@ -7402,7 +7423,7 @@ export interface SeanceSlot {
 /** GET /planning/slots — the slots the séance form offers (built-in defaults until the school saves its own). */
 export async function apiListSeanceSlots(): Promise<{ slots: SeanceSlot[]; isDefault: boolean }> {
   const res = await fetch(`${BASE}/planning/slots`, { headers: authHeader() });
-  if (!res.ok) return planningError(res, 'Échec du chargement des créneaux');
+  if (!res.ok) return planningError(res, msg('Failed to load the time slots'));
   return res.json();
 }
 
@@ -7413,7 +7434,7 @@ export async function apiSetSeanceSlots(slots: Array<Pick<SeanceSlot, 'label' | 
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ slots }),
   });
-  if (!res.ok) return planningError(res, "Échec de l'enregistrement des créneaux");
+  if (!res.ok) return planningError(res, msg('Failed to save the time slots'));
   return res.json();
 }
 
@@ -7424,7 +7445,7 @@ export async function apiCancelSeanceOccurrence(id: string, date: string, reason
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ date, ...(reason ? { reason } : {}) }),
   });
-  if (!res.ok) await planningError(res, "Échec de l'annulation");
+  if (!res.ok) await planningError(res, msg('Cancellation failed'));
 }
 
 /** POST /planning/seances/:id/restore — undo a per-date cancellation. */
@@ -7434,5 +7455,5 @@ export async function apiRestoreSeanceOccurrence(id: string, date: string): Prom
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify({ date }),
   });
-  if (!res.ok) await planningError(res, 'Échec de la restauration');
+  if (!res.ok) await planningError(res, msg('Restore failed'));
 }

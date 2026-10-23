@@ -14,11 +14,14 @@ import {
 } from '../api';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useAuth } from '../auth';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useBranding } from '../branding';
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(2));
-const when = (iso: string) => iso.replace('T', ' ').slice(0, 16);
+/** Mark types as the snapshot stores them; any other value shows as stored. */
+const TYPE_LABEL: Record<string, TranslationKey> = {
+  exam: msg('Exam'), cc: msg('CC'), tp: msg('TP'), ds: msg('DS'), quiz: msg('Quiz'), homework: msg('Homework'), project: msg('Project'), rattrapage: msg('Retake'),
+};
 
 /**
  * Transcripts workspace. Pick a student to generate + view their report cards,
@@ -39,7 +42,7 @@ export function TranscriptsPage() {
   // not rendered for them, nor is the student list fetched.
   const { user } = useAuth();
   const learner = user?.role === 'Student' || user?.role === 'Parent';
-  const { t } = useI18n();
+  const { t, formatDateTime } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
@@ -108,8 +111,8 @@ export function TranscriptsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{learner ? t(user?.role === 'Parent' ? "My Children's Transcripts" : 'My transcripts') : 'Transcripts'}</h1>
-        <p className="mt-1 text-surface-500">{learner ? t('Your report cards, as issued by the school.') : 'Generate and view student report cards.'}</p>
+        <h1 className="text-2xl font-bold tracking-tight">{learner ? t(user?.role === 'Parent' ? "My Children's Transcripts" : 'My transcripts') : t('Transcripts')}</h1>
+        <p className="mt-1 text-surface-500">{learner ? t('Your report cards, as issued by the school.') : t('Generate and view student report cards.')}</p>
       </div>
 
       {!learner && (
@@ -120,14 +123,14 @@ export function TranscriptsPage() {
             students={students}
             value={studentId}
             onChange={setStudentId}
-            placeholder="All students: type a name or class to pick one…"
+            placeholder={t('All students: type a name or class to pick one…')}
           />
         </div>
         {/* items-start + a label-height offset: the picker grows an e-mail line under the input once a student is chosen, which with items-end dropped the button below the input. */}
         {mayWrite && (
           <button className="btn-primary sm:mt-[1.625rem]" onClick={generate} disabled={!studentId || generating}>
             {generating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FilePlus2 size={16} className="mr-1.5" />}
-            Generate {studentName ? `for ${studentName}` : 'transcript'}
+            {studentName ? t('Generate for {name}', { name: studentName }) : t('Generate transcript')}
           </button>
         )}
       </div>
@@ -140,13 +143,13 @@ export function TranscriptsPage() {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : transcripts.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <FileText size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">
-              {studentId ? 'No transcripts yet for this student.' : 'No transcripts generated yet.'}
+              {studentId ? t('No transcripts yet for this student.') : t('No transcripts generated yet.')}
             </p>
           </div>
         ) : (
@@ -154,34 +157,34 @@ export function TranscriptsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Student</th>
-                  <th className="px-4 py-3 font-medium">Generated</th>
-                  <th className="px-4 py-3 font-medium">Classes</th>
-                  <th className="px-4 py-3 font-medium">Overall avg</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Student')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Generated')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Classes')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Overall avg')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {transcripts.map((t) => (
-                  <tr key={t.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{t.studentName ?? `#${t.studentId}`}</td>
-                    <td className="px-4 py-3 text-surface-500">{when(t.generatedAt)}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.data.classes.length}</td>
-                    <td className="px-4 py-3 font-semibold">{fmt(t.data.overallAverage)}</td>
+                {transcripts.map((tr) => (
+                  <tr key={tr.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">{tr.studentName ?? `#${tr.studentId}`}</td>
+                    <td className="px-4 py-3 text-surface-500">{formatDateTime(tr.generatedAt)}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tr.data.classes.length}</td>
+                    <td className="px-4 py-3 font-semibold">{fmt(tr.data.overallAverage)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="View"
-                          onClick={() => setViewing(t)}
+                          title={t('View')}
+                          onClick={() => setViewing(tr)}
                         >
                           <Eye size={15} />
                         </button>
                         {mayWrite && (
                           <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                            title="Delete"
-                            onClick={() => setDeleting(t)}
+                            title={t('Delete')}
+                            onClick={() => setDeleting(tr)}
                           >
                             <Trash2 size={15} />
                           </button>
@@ -199,9 +202,12 @@ export function TranscriptsPage() {
       {viewing && <TranscriptView transcript={viewing} onClose={() => setViewing(null)} />}
       {deleting && (
         <ConfirmModal
-          title="Delete this transcript?"
-          description={`The transcript generated on ${when(deleting.generatedAt)} for ${deleting.studentName ?? `#${deleting.studentId}`} will be deleted. You can generate a new one at any time.`}
-          confirmLabel="Delete"
+          title={t('Delete this transcript?')}
+          description={t('The transcript generated on {date} for {name} will be deleted. You can generate a new one at any time.', {
+            date: formatDateTime(deleting.generatedAt),
+            name: deleting.studentName ?? `#${deleting.studentId}`,
+          })}
+          confirmLabel={t('Delete')}
           busy={deletingBusy}
           onConfirm={() => void confirmRemove()}
           onClose={() => setDeleting(null)}
@@ -238,9 +244,9 @@ function bySubject(grades: Transcript['data']['classes'][number]['grades']) {
  */
 function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
   const d = transcript.data;
-  const { t, lang } = useI18n();
+  const { t, rich, formatDate, formatDateTime } = useI18n();
   const { branding } = useBranding();
-  const issued = new Date(transcript.generatedAt).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const issued = formatDate(transcript.generatedAt, { day: 'numeric', month: 'long', year: 'numeric' });
   // Snapshots generated before marks carried their subject cannot be split by subject.
   const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
   const classCount = d.classes.length;
@@ -268,7 +274,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
         <div className="flex items-center justify-between gap-3 border-b border-surface-200 px-6 py-3 print:hidden">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-bold">{t('Academic Transcript')}</h2>
-            <p className="text-xs text-surface-500">{t('Generated')} {when(transcript.generatedAt)}</p>
+            <p className="text-xs text-surface-500">{t('Generated {date}', { date: formatDateTime(transcript.generatedAt) })}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
@@ -289,9 +295,9 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
             <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-4">
               <div className="flex items-center gap-4">
                 {branding?.logoUrl && <img src={branding.logoUrl} alt="" className="h-14 w-auto object-contain" />}
-                <p className="text-lg font-bold uppercase tracking-wide" data-no-translate>{branding?.name ?? ''}</p>
+                <p className="text-lg font-bold uppercase tracking-wide" translate="no">{branding?.name ?? ''}</p>
               </div>
-              <p className="text-right text-xs text-surface-500">{t('Issued on')} {issued}</p>
+              <p className="text-right text-xs text-surface-500">{t('Issued on {date}', { date: issued })}</p>
             </header>
             <h2 className="mt-6 text-center text-2xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
           </div>
@@ -299,16 +305,16 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           {/* Student — a card on screen, a ruled block in print. */}
           <section className="rounded-xl bg-surface-50 px-4 py-3 print:mt-6 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-1 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
             <span className="hidden text-surface-500 print:inline">{t('Student')}</span>
-            <span className="text-base font-semibold print:text-sm" data-no-translate>{d.student.name ?? `#${d.student.id}`}</span>
+            <span className="text-base font-semibold print:text-sm" translate="no">{d.student.name ?? `#${d.student.id}`}</span>
             <span className="hidden text-surface-500 print:inline">{t('Student code')}</span>
-            <span className="text-xs text-surface-500 print:text-sm print:text-surface-900" data-no-translate>
+            <span className="text-xs text-surface-500 print:text-sm print:text-surface-900" translate="no">
               <span className="print:hidden">{t('Student code')} </span><span className="tabular-nums">{d.student.id}</span>
               {d.student.email && <span className="print:hidden"> · {d.student.email}</span>}
             </span>
             {d.student.email && (
               <>
                 <span className="hidden text-surface-500 print:inline">{t('Email')}</span>
-                <span className="hidden print:inline" data-no-translate>{d.student.email}</span>
+                <span className="hidden print:inline" translate="no">{d.student.email}</span>
               </>
             )}
           </section>
@@ -342,8 +348,8 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
               <section key={c.classId} className="mt-5 break-inside-avoid rounded-xl border border-surface-200 print:rounded-none print:border-0">
                 <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:border-0 print:bg-transparent print:px-0">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold" data-no-translate>{c.className ?? c.courseName ?? '—'}</p>
-                    {c.teacherName && <p className="truncate text-xs text-surface-500" data-no-translate>{c.teacherName}</p>}
+                    <p className="truncate font-semibold" translate="no">{c.className ?? c.courseName ?? '—'}</p>
+                    {c.teacherName && <p className="truncate text-xs text-surface-500" translate="no">{c.teacherName}</p>}
                   </div>
                   <p className="shrink-0 text-sm text-surface-500 print:hidden">
                     {t('Class average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
@@ -360,14 +366,14 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                   <tbody className="divide-y divide-surface-100 print:divide-y-0">
                     {bySubject(c.grades).map(({ subject, marks, average }) => (
                       <tr key={subject || '-'} className="break-inside-avoid align-top">
-                        <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-2" data-no-translate>
+                        <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-2" translate="no">
                           {subject || c.courseName || <span className="font-normal text-surface-400">{t('All subjects')}</span>}
                         </td>
                         <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-2">
                           <div className="flex flex-wrap gap-1.5 print:block">
                             {marks.map((g, i) => (
                               <span key={i} className="inline-flex items-baseline gap-1 rounded-md bg-surface-100 px-2 py-0.5 text-xs print:mr-3 print:bg-transparent print:p-0 print:text-sm">
-                                <span className="text-surface-500">{g.type ?? '—'}</span>
+                                <span className="text-surface-500">{g.type ? (TYPE_LABEL[g.type.toLowerCase()] ? t(TYPE_LABEL[g.type.toLowerCase()]) : g.type) : '—'}</span>
                                 <span className="font-semibold tabular-nums text-surface-900">{fmt(g.value)}</span>
                                 {g.coefficient !== 1 && <span className="text-surface-400">×{g.coefficient}</span>}
                               </span>
@@ -393,9 +399,9 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           <div className="hidden print:block">
             <section className="mt-8 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-4 text-sm break-inside-avoid">
               {d.totalCredits !== undefined && (
-                <p>{t('Total credits')} : <span className="font-bold tabular-nums">{d.totalCredits}</span></p>
+                <p>{rich('Total credits: <b>{value}</b>', { b: (c) => <span className="font-bold tabular-nums">{c}</span>, value: d.totalCredits })}</p>
               )}
-              <p className="text-base">{t('Overall average')} : <span className="font-bold tabular-nums">{fmt(d.overallAverage)}</span> / 20</p>
+              <p className="text-base">{rich('Overall average: <b>{value}</b> / 20', { b: (c) => <span className="font-bold tabular-nums">{c}</span>, value: fmt(d.overallAverage) })}</p>
             </section>
             <section className="mt-14 flex justify-end break-inside-avoid">
               <div className="w-64 text-center text-xs text-surface-500">

@@ -18,7 +18,7 @@ import { Overlay } from './ui/Modal';
  * Pédagogiques. Moved verbatim from PedagogiquesPage's `StudentAbsences`.
  */
 export function StudentAbsences() {
-  const { t } = useI18n();
+  const { t, rich } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -109,7 +109,7 @@ export function StudentAbsences() {
               <li key={s.id} className="flex items-center justify-between py-2 text-sm">
                 <span>{s.date} · {s.className ?? '—'}</span>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs text-surface-400">{s.presentCount} {t('present')} / {s.absentCount} {t('absent')}</span>
+                  <span className="text-xs text-surface-400">{t('{present} present / {absent} absent', { present: s.presentCount, absent: s.absentCount })}</span>
                   <button onClick={async () => { setRoster(await apiListStudents({ classId: s.classId, academicYearId })); setAbsentIds(new Set(s.records.filter((r) => r.status === 'absent').map((r) => r.studentId))); setMarking(s); }} className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Mark')}</button>
                 </span>
               </li>
@@ -130,7 +130,7 @@ export function StudentAbsences() {
         {reportSessions !== null && (
           <p className="mt-3 text-sm">
             <AlertTriangle size={14} className={`mr-1.5 inline ${reportAbsenceCount >= 3 ? 'text-red-500' : 'text-surface-400'}`} />
-            {t('Total absences')}: <strong>{reportAbsenceCount}</strong> / {reportSessions.length} {t('sessions')}
+            {rich('Total absences: <b>{absences}</b> / {sessions} sessions', { b: (c) => <strong>{c}</strong>, absences: reportAbsenceCount, sessions: reportSessions.length })}
           </p>
         )}
       </div>

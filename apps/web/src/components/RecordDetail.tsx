@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Info, Loader2, LucideIcon, Pencil, Save, X } from 'lucide-react';
 import { HeaderFact, InitialsAvatar, ProfileHeader, ProfileTabs, SectionTitle } from './ProfileLayout';
 import { formatDateFr } from '../utils/format';
+import { useI18n } from '../i18n';
 
 /**
  * A record detail page: read view, edit form, save-only-what-changed — drawn
@@ -28,6 +29,7 @@ import { formatDateFr } from '../utils/format';
 
 export type FieldKind = 'text' | 'email' | 'tel' | 'date' | 'number' | 'bool' | 'select';
 
+/** Labels, titles and messages passed in are already-translated text (`t('Phone')`); a record's values are shown as stored. */
 export interface FieldDef {
   key: string;
   label: string;
@@ -110,6 +112,7 @@ export function RecordDetail({
   /** Related data rendered below the Informations sections (when there are no tabs). */
   children?: ReactNode;
 }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -155,7 +158,7 @@ export function RecordDetail({
   function display(f: FieldDef): string {
     const v = record[f.key];
     if (v == null || v === '') return '';
-    if (f.kind === 'bool') return v ? 'Yes' : 'No';
+    if (f.kind === 'bool') return v ? t('Yes') : t('No');
     if (f.kind === 'date') return formatDateFr(toDateInput(v));
     if (f.kind === 'select') return f.options?.find((o) => o.value === String(v))?.label ?? `#${v}`;
     return String(v);
@@ -163,7 +166,7 @@ export function RecordDetail({
 
   const nothingFilled = sections.every((s) => s.fields.every((f) => display(f) === ''));
 
-  const allTabs = tabs?.length ? [{ id: 'info', label: 'Informations', icon: Info }, ...tabs] : null;
+  const allTabs = tabs?.length ? [{ id: 'info', label: t('Information'), icon: Info }, ...tabs] : null;
   const extra = allTabs && tab !== 'info' ? tabs!.find((x) => x.id === tab) : undefined;
 
   return (
@@ -191,11 +194,11 @@ export function RecordDetail({
                 onClick={() => { setEditing(false); setError(null); }}
                 disabled={saving}
               >
-                <X size={15} className="mr-1.5 inline" /> Cancel
+                <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
               </button>
               <button key="save" type="submit" form="record-edit-form" className="btn-primary" disabled={saving}>
                 {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-                {saving ? 'Saving…' : 'Save changes'}
+                {saving ? t('Saving…') : t('Save changes')}
               </button>
             </>
           ) : actions || mayWrite ? (
@@ -238,11 +241,11 @@ export function RecordDetail({
               onClick={() => { setEditing(false); setError(null); }}
               disabled={saving}
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? t('Saving…') : t('Save changes')}
             </button>
           </div>
         </form>
@@ -261,7 +264,7 @@ export function RecordDetail({
                     {filled.map((f) => (
                       <div key={f.key}>
                         <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
-                        <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(f.kind === 'bool' || f.kind === 'select' ? {} : { 'data-no-translate': true })}>{display(f)}</dd>
+                        <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(f.kind === 'bool' || f.kind === 'select' ? {} : { translate: 'no' as const })}>{display(f)}</dd>
                       </div>
                     ))}
                   </dl>
@@ -271,7 +274,7 @@ export function RecordDetail({
             {nothingFilled && emptyMessage && (
               <div className="card py-10 text-center text-sm text-surface-500 lg:col-span-2">
                 {emptyMessage}
-                {mayWrite && ` Use “${editLabel}” to fill it in.`}
+                {mayWrite && ` ${t('Use “{action}” to fill it in.', { action: editLabel })}`}
               </div>
             )}
           </div>
@@ -283,12 +286,13 @@ export function RecordDetail({
 }
 
 function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; onChange: (v: string) => void }) {
+  const { t } = useI18n();
   if (def.kind === 'bool') {
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">—</option>
-        <option value="true">Yes</option>
-        <option value="false">No</option>
+        <option value="true">{t('Yes')}</option>
+        <option value="false">{t('No')}</option>
       </select>
     );
   }
@@ -299,8 +303,8 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
     const known = (def.options ?? []).some((o) => o.value === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">None</option>
-        {!known && value !== '' && <option value={value}>#{value} (unknown)</option>}
+        <option value="">{t('None')}</option>
+        {!known && value !== '' && <option value={value}>{t('#{value} (unknown)', { value })}</option>}
         {(def.options ?? []).map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}

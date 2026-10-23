@@ -24,7 +24,7 @@ import { moduleRegimeLabel } from '../utils/moduleRegime';
 export function ModuleDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, rich, lang } = useI18n();
   const mayWrite = useSubscription().canWrite('modules');
 
   const [module, setModule] = useState<Module | null>(null);
@@ -131,17 +131,18 @@ export function ModuleDetailPage() {
               )}
             </div>
             <p className="mt-1 text-sm text-surface-500">
-              {t('Module of')}{' '}
-              {module.programName ? (
-                <Link
-                  to={`/dashboard/programs/${module.programId}`}
-                  className="font-medium text-brand-600 hover:underline dark:text-brand-300"
-                >
-                  {module.programName}
-                </Link>
-              ) : (
-                <span className="text-surface-400">#{module.programId}</span>
-              )}
+              {rich('Module of {program}', {
+                program: module.programName ? (
+                  <Link
+                    to={`/dashboard/programs/${module.programId}`}
+                    className="font-medium text-brand-600 hover:underline dark:text-brand-300"
+                  >
+                    {module.programName}
+                  </Link>
+                ) : (
+                  <span className="text-surface-400">#{module.programId}</span>
+                ),
+              })}
             </p>
           </div>
         </div>
@@ -180,7 +181,7 @@ export function ModuleDetailPage() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Hour breakdown')}</h2>
           <div className="mt-2 flex flex-wrap gap-3 text-sm">
             <span className="rounded-lg bg-surface-100 px-3 py-1.5 text-surface-700 dark:bg-surface-800 dark:text-surface-200">
-              CM (cours) <span className="font-semibold">{module.heuresCours ?? 0}h</span>
+              {t('CM (lecture)')} <span className="font-semibold">{module.heuresCours ?? 0}h</span>
             </span>
             <span className="rounded-lg bg-surface-100 px-3 py-1.5 text-surface-700 dark:bg-surface-800 dark:text-surface-200">
               TD <span className="font-semibold">{module.heuresTd ?? 0}h</span>
@@ -267,7 +268,7 @@ export function ModuleDetailPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                      {c.hours_per_week != null ? t('{hours}h/w', { hours: c.hours_per_week }) : '—'}
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {courseTeacherNames(c) || <span className="text-surface-400">{t('Unassigned')}</span>}
@@ -306,8 +307,11 @@ export function ModuleDetailPage() {
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="text-lg font-semibold">{t('Delete module?')}</h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('This removes')} <span className="font-medium">{module.name}</span> ({module.code}).
-              {t('Its courses are kept but detached. This cannot be undone.')}
+              {rich('This removes <name>{module}</name> ({code}). Its courses are kept but detached. This cannot be undone.', {
+                name: (c) => <span className="font-medium">{c}</span>,
+                module: module.name,
+                code: module.code,
+              })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button

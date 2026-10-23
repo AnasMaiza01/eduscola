@@ -14,6 +14,8 @@
  * registration-options.ts and moduleLabels.ts).
  */
 
+import { translate } from '../i18n/runtime';
+
 /** Mirrors STUDENT_PHOTO_SIZE / STUDENT_PHOTO_THUMB_SIZE in the contract. */
 export const STUDENT_PHOTO_SIZE = 320;
 export const STUDENT_PHOTO_THUMB_SIZE = 96;
@@ -38,7 +40,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('That file could not be read as an image.'));
+      reject(new Error(translate('That file could not be read as an image.')));
     };
     img.src = url;
   });
@@ -57,7 +59,7 @@ function square(img: HTMLImageElement, size: number, quality: number): string {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Your browser could not process that image.');
+  if (!ctx) throw new Error(translate('Your browser could not process that image.'));
   const side = Math.min(img.naturalWidth, img.naturalHeight);
   const sx = (img.naturalWidth - side) / 2;
   const sy = (img.naturalHeight - side) / 2;
@@ -80,7 +82,7 @@ export async function prepareStudentPhoto(file: File): Promise<PreparedStudentPh
   const img = await loadImage(file);
   const thumbnail = square(img, STUDENT_PHOTO_THUMB_SIZE, 0.72);
   if (thumbnail.length > MAX_THUMB_DATA_URI) {
-    throw new Error('That photo could not be compressed enough. Please pick another.');
+    throw new Error(translate('That photo could not be compressed enough. Please pick another.'));
   }
   // Step the quality down until the display size fits its budget, rather than
   // refusing a photo that is merely detailed. Three attempts is enough: a
@@ -89,7 +91,7 @@ export async function prepareStudentPhoto(file: File): Promise<PreparedStudentPh
     const photo = square(img, STUDENT_PHOTO_SIZE, quality);
     if (photo.length <= MAX_PHOTO_DATA_URI) return { photo, thumbnail };
   }
-  throw new Error('That photo could not be compressed enough. Please pick another.');
+  throw new Error(translate('That photo could not be compressed enough. Please pick another.'));
 }
 
 /** Initials for the placeholder — at most two letters, from the visible name. */

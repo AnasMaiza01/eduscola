@@ -16,9 +16,8 @@ export function WeekPicker({ value, weekend, today, onChange }: {
   today: string;
   onChange: (date: string) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, formatDate } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
 
   // Derived from the picked date, not from the fetched week: the label must
   // change the instant you click, even while (or if) the request is slow.
@@ -27,11 +26,10 @@ export function WeekPicker({ value, weekend, today, onChange }: {
   const range = useMemo(() => {
     const a = new Date(`${monday}T00:00:00`);
     const b = new Date(`${shiftDays(monday, weekend ? 6 : 4)}T00:00:00`);
-    const dm = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
-    const d = new Intl.DateTimeFormat(locale, { day: 'numeric' });
+    const dm = (x: Date) => formatDate(x, { day: 'numeric', month: 'short' });
     const sameMonth = a.getMonth() === b.getMonth();
-    return `${sameMonth ? d.format(a) : dm.format(a)} – ${dm.format(b)} ${b.getFullYear()}`;
-  }, [monday, weekend, locale]);
+    return `${sameMonth ? formatDate(a, { day: 'numeric' }) : dm(a)} – ${dm(b)} ${b.getFullYear()}`;
+  }, [monday, weekend, formatDate]);
 
   const offset = Math.round((new Date(`${monday}T00:00:00`).getTime() - new Date(`${mondayOf(today)}T00:00:00`).getTime()) / (7 * 86_400_000));
   const relative = offset === 0 ? t('This week') : offset === 1 ? t('Coming week') : offset === -1 ? t('Last week') : null;
@@ -63,8 +61,8 @@ export function WeekPicker({ value, weekend, today, onChange }: {
               content-sized button moved the › arrow under the pointer. */}
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm font-semibold tabular-nums text-surface-900 dark:text-surface-50">
-              {relative ?? `${t('Week')} ${isoWeek}`}
-              {relative && <span className="ml-1.5 font-normal text-surface-400">· {t('Week')} {isoWeek}</span>}
+              {relative ?? t('Week {week}', { week: isoWeek })}
+              {relative && <span className="ml-1.5 font-normal text-surface-400">· {t('Week {week}', { week: isoWeek })}</span>}
             </span>
             <span className="truncate text-xs tabular-nums text-surface-500 dark:text-surface-400">{range}</span>
           </span>

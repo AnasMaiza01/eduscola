@@ -17,7 +17,12 @@
  * Custom roles (tenants may create their own beyond the five defaults) fall
  * through to the full module list and are governed purely by their granted
  * permissions, so inventing a "Registrar" role does not require editing this file.
+ *
+ * Labels are catalogue keys (`msg()`): `moduleLabel()` returns a `TranslationKey`, translated
+ * where it is rendered — `t(moduleLabel(id, role))`.
  */
+
+import { msg, type TranslationKey } from '../i18n';
 
 /** Stable module identifiers. These are UI concepts, not plugin ids. */
 export type ModuleId =
@@ -30,6 +35,23 @@ export type RoleName = 'Admin' | 'Manager' | 'Teacher' | 'Student' | 'Parent';
 
 const KNOWN_ROLES: readonly string[] = ['Admin', 'Manager', 'Teacher', 'Student', 'Parent'];
 
+/**
+ * Display names of the built-in roles. A role name is DATA — a school may create its own
+ * ("Registrar") — so only these five are translated; any other name is shown as stored.
+ */
+const ROLE_LABELS: Record<RoleName, TranslationKey> = {
+  Admin: msg('role::Admin'),
+  Manager: msg('role::Manager'),
+  Teacher: msg('role::Teacher'),
+  Student: msg('role::Student'),
+  Parent: msg('role::Parent'),
+};
+
+/** The catalogue key of a built-in role's name, or null for a school's own role (render it raw). */
+export function roleLabel(role: string | null | undefined): TranslationKey | null {
+  return role && KNOWN_ROLES.includes(role) ? ROLE_LABELS[role as RoleName] : null;
+}
+
 export interface ModuleDef {
   id: ModuleId;
   /** Route under /dashboard. NOTE: these are the REAL existing paths. */
@@ -41,8 +63,8 @@ export interface ModuleDef {
   feature: string | null;
   /** Sidebar grouping. */
   group: 'main' | 'academic' | 'finance' | 'admin';
-  /** Label per role; `default` covers Admin/Manager and any custom role. */
-  labels: { default: string } & Partial<Record<RoleName, string>>;
+  /** Label per role; `default` covers Admin/Manager and any custom role. Translate where rendered: `t(label)`. */
+  labels: { default: TranslationKey } & Partial<Record<RoleName, TranslationKey>>;
 }
 
 /**
@@ -54,59 +76,59 @@ export interface ModuleDef {
 export const MODULES: readonly ModuleDef[] = [
   {
     id: 'dashboard', path: '', feature: null, group: 'main',
-    labels: { default: 'Dashboard' },
+    labels: { default: msg('Dashboard') },
   },
   {
     id: 'students', path: 'students', feature: 'students', group: 'academic',
     // A teacher's "Mes classes" (feedback #533): their students class by class. It replaced the
     // separate classes list in their sidebar, so this page carries the name.
-    labels: { default: 'Students', Teacher: 'My Classes' },
+    labels: { default: msg('Students'), Teacher: msg('My Classes') },
   },
   {
     id: 'teachers', path: 'teachers', feature: 'teachers', group: 'academic',
-    labels: { default: 'Teachers' },
+    labels: { default: msg('Teachers') },
   },
   {
     id: 'courses', path: 'courses', feature: 'courses', group: 'academic',
     labels: {
-      default: 'Courses', Teacher: 'My Courses', Student: 'My Courses',
-      Parent: "My Children's Courses",
+      default: msg('Courses'), Teacher: msg('My Courses'), Student: msg('My Courses'),
+      Parent: msg("My Children's Courses"),
     },
   },
   {
     id: 'classes', path: 'classes', feature: 'classes', group: 'academic',
     labels: {
-      default: 'Classes', Teacher: 'My Classes', Student: 'My Classes',
-      Parent: "My Children's Classes",
+      default: msg('Classes'), Teacher: msg('My Classes'), Student: msg('My Classes'),
+      Parent: msg("My Children's Classes"),
     },
   },
   {
     id: 'grades', path: 'grades', feature: 'grades', group: 'academic',
     labels: {
-      default: 'Grades', Teacher: "My Classes' Grades", Student: 'My Grades',
-      Parent: "My Children's Grades",
+      default: msg('Grades'), Teacher: msg("My Classes' Grades"), Student: msg('My Grades'),
+      Parent: msg("My Children's Grades"),
     },
   },
   {
     id: 'attendance', path: 'attendance', feature: 'attendance', group: 'academic',
     labels: {
       // Student: "Mes absences" — what a student checks here is their absences (feedback #451).
-      default: 'Attendance', Teacher: "My Classes' Attendance", Student: 'My Absences',
-      Parent: "My Children's Attendance",
+      default: msg('Attendance'), Teacher: msg("My Classes' Attendance"), Student: msg('My Absences'),
+      Parent: msg("My Children's Attendance"),
     },
   },
   {
     id: 'exams', path: 'exams', feature: 'exams', group: 'academic',
     labels: {
-      default: 'Exams', Teacher: "My Classes' Exams", Student: 'My Exams',
-      Parent: "My Children's Exams",
+      default: msg('Exams'), Teacher: msg("My Classes' Exams"), Student: msg('My Exams'),
+      Parent: msg("My Children's Exams"),
     },
   },
   {
     id: 'timetable', path: 'timetable', feature: 'timetabling', group: 'academic',
     labels: {
-      default: 'Timetable', Teacher: 'My Schedule', Student: 'My Schedule',
-      Parent: "My Children's Schedule",
+      default: msg('Timetable'), Teacher: msg('My Schedule'), Student: msg('My Schedule'),
+      Parent: msg("My Children's Schedule"),
     },
   },
   {
@@ -119,8 +141,8 @@ export const MODULES: readonly ModuleDef[] = [
     // unreachable for everyone, including Admin, before this fix.
     id: 'competencies', path: 'competencies', feature: 'competency', group: 'academic',
     labels: {
-      default: 'Competencies', Teacher: 'My Competencies', Student: 'My Competencies',
-      Parent: "My Children's Competencies",
+      default: msg('Competencies'), Teacher: msg('My Competencies'), Student: msg('My Competencies'),
+      Parent: msg("My Children's Competencies"),
     },
   },
   {
@@ -131,7 +153,7 @@ export const MODULES: readonly ModuleDef[] = [
     // item unreachable via hasFeature() for every staff role.
     id: 'payments', path: 'payments', feature: 'student-payments', group: 'finance',
     labels: {
-      default: 'Payments', Student: 'My Payments', Parent: "My Children's Payments",
+      default: msg('Payments'), Student: msg('My Payments'), Parent: msg("My Children's Payments"),
     },
   },
   {
@@ -141,7 +163,7 @@ export const MODULES: readonly ModuleDef[] = [
     // app onto the marketing home page. Latent today (AppShell reads only `.id`),
     // but it is a trap for the first caller that navigates with modulePath().
     id: 'cash', path: 'caisse/register', feature: 'cash', group: 'finance',
-    labels: { default: 'Cash' },
+    labels: { default: msg('Cash') },
   },
   {
     // E-Learning: the course documents a teacher publishes and the students of
@@ -152,14 +174,14 @@ export const MODULES: readonly ModuleDef[] = [
     // ROLE_MODULES below and DEFAULT_ROLE_PERMISSIONS in contracts/role.ts).
     id: 'elearning', path: 'elearning', feature: 'course-materials', group: 'academic',
     labels: {
-      default: 'E-Learning', Teacher: 'My Course Files', Student: 'My Course Files',
+      default: msg('E-Learning'), Teacher: msg('My Course Files'), Student: msg('My Course Files'),
     },
   },
   {
     id: 'documents', path: 'documents', feature: 'documents', group: 'academic',
     labels: {
-      default: 'Documents', Teacher: 'My Documents', Student: 'My Documents',
-      Parent: "My Children's Documents",
+      default: msg('Documents'), Teacher: msg('My Documents'), Student: msg('My Documents'),
+      Parent: msg("My Children's Documents"),
     },
   },
   {
@@ -167,15 +189,15 @@ export const MODULES: readonly ModuleDef[] = [
     // @Feature, so every role can send and receive. There is no 'messages'
     // subscription key to check — inventing one here would hide the module.
     id: 'messages', path: 'messages', feature: null, group: 'main',
-    labels: { default: 'Messages' },
+    labels: { default: msg('Messages') },
   },
   {
     id: 'admissions', path: 'applicants', feature: 'admissions', group: 'admin',
-    labels: { default: 'Admissions' },
+    labels: { default: msg('Admissions') },
   },
   {
     id: 'iso', path: 'iso', feature: 'iso', group: 'admin',
-    labels: { default: 'ISO 21001' },
+    labels: { default: msg('ISO 21001') },
   },
   {
     // Institution-wide figures: Admin + Manager only (the gateway's @Roles), so
@@ -183,11 +205,11 @@ export const MODULES: readonly ModuleDef[] = [
     // custom roles (STAFF_ONLY_MODULES) — a custom role granted the key would
     // otherwise see an entry that 403s.
     id: 'statistics', path: 'statistics', feature: 'statistics', group: 'admin',
-    labels: { default: 'Statistics' },
+    labels: { default: msg('Statistics') },
   },
   {
     id: 'settings', path: 'settings', feature: null, group: 'admin',
-    labels: { default: 'Settings' },
+    labels: { default: msg('Settings') },
   },
 ];
 
@@ -243,9 +265,9 @@ export function modulePath(id: ModuleId): string {
  * default (staff) wording — never a "My …" label, which would wrongly imply
  * the data is scoped to them.
  */
-export function moduleLabel(id: ModuleId, role: string | null | undefined): string {
+export function moduleLabel(id: ModuleId, role: string | null | undefined): TranslationKey {
   const def = BY_ID.get(id);
-  if (!def) return '';
+  if (!def) return '' as TranslationKey; // unreachable: every ModuleId is in MODULES
   if (role && KNOWN_ROLES.includes(role)) {
     return def.labels[role as RoleName] ?? def.labels.default;
   }

@@ -1,5 +1,7 @@
 import { Download, FileText, Loader2, MessageSquare, Trash2 } from 'lucide-react';
 import { CourseMaterial } from '../api';
+import { useI18n } from '../i18n';
+import { formatNumber, translate } from '../i18n/runtime';
 
 /**
  * The rows of a course's "Fichiers" tab — presentation only. The feed mixes
@@ -13,14 +15,9 @@ import { CourseMaterial } from '../api';
  */
 
 export function formatBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-  return `${n} B`;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+  if (n >= 1024 * 1024) return translate('{size} MB', { size: formatNumber(n / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+  if (n >= 1024) return translate('{size} KB', { size: formatNumber(Math.round(n / 1024)) });
+  return translate('{size} B', { size: formatNumber(n) });
 }
 
 export function FileList({
@@ -38,10 +35,12 @@ export function FileList({
   /** Omitted for read-only viewers — no delete control is rendered at all. */
   onDelete?: (m: CourseMaterial) => void;
 }) {
+  const { t, formatDate } = useI18n();
+  const dateOf = (iso: string) => formatDate(iso, { dateStyle: 'short' }) || '—';
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-2 py-10 text-sm text-surface-400">
-        <Loader2 size={16} className="animate-spin" /> Chargement…
+        <Loader2 size={16} className="animate-spin" /> {t('Loading…')}
       </div>
     );
   }
@@ -50,7 +49,7 @@ export function FileList({
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center">
         <FileText size={22} className="text-surface-300 dark:text-surface-600" />
-        <p className="text-sm text-surface-500">Aucun fichier ni message pour ce cours.</p>
+        <p className="text-sm text-surface-500">{t('No file or message for this course yet.')}</p>
       </div>
     );
   }
@@ -72,7 +71,7 @@ export function FileList({
                 </span>
               ) : (
                 <span className="block truncate text-xs text-surface-400">
-                  {m.originalName} · {formatBytes(m.sizeBytes)} · {formatDate(m.createdAt)}
+                  {m.originalName} · {formatBytes(m.sizeBytes)} · {dateOf(m.createdAt)}
                   {m.uploadedBy ? ` · ${m.uploadedBy}` : ''}
                 </span>
               )}
@@ -81,7 +80,7 @@ export function FileList({
               )}
               {isPost && (
                 <span className="mt-1 block text-xs text-surface-400">
-                  {formatDate(m.createdAt)}
+                  {dateOf(m.createdAt)}
                   {m.uploadedBy ? ` · ${m.uploadedBy}` : ''}
                 </span>
               )}
@@ -92,10 +91,10 @@ export function FileList({
                 onClick={() => onDownload(m)}
                 disabled={busyId === m.id}
                 className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 disabled:opacity-50 dark:text-surface-300 dark:hover:bg-surface-800"
-                title="Télécharger"
+                title={t('Download')}
               >
                 {busyId === m.id ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                <span className="hidden sm:inline">Télécharger</span>
+                <span className="hidden sm:inline">{t('Download')}</span>
               </button>
             )}
             {onDelete && (
@@ -103,7 +102,7 @@ export function FileList({
                 type="button"
                 onClick={() => onDelete(m)}
                 className="inline-flex items-center rounded-lg px-2 py-1.5 text-surface-400 hover:text-red-600"
-                title={isPost ? 'Supprimer le message' : 'Supprimer le fichier'}
+                title={isPost ? t('Delete the message') : t('Delete the file')}
               >
                 <Trash2 size={15} />
               </button>

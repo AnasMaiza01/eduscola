@@ -12,6 +12,7 @@ import { useClassSubjects } from '../hooks/useClassSubjects';
 import { useBranding } from '../branding';
 import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { EntityPicker } from './EntityPicker';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
  * "Saisie des notes", reset: pick a class, pick one of its subjects, and read the students' marks
@@ -48,29 +49,34 @@ import { EntityPicker } from './EntityPicker';
  * A Projet subject (projet semestriel / annuel, PFA, PFE, stage) has ONE mark, the project mark,
  * which is the average: no other column, no formula.
  *
+ * A subject with a PV mark (category 'final' — the jury's average carried over from a PV that has
+ * no CC/DS/exam breakdown) shows it in a first "Note PV" column; the server takes it as the average.
+ *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
 
 /** `category` is what a NEW mark typed in that column is stored as; `categories` is what the column displays. */
-const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; categories: string[]; teacher: boolean; single?: boolean }> = [
-  { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true, single: true },
-  { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: false },
-  { key: 'exam', label: 'Examen', category: 'exam', categories: ['exam'], teacher: false },
-  { key: 'rattrapage', label: 'Rattrapage', category: 'rattrapage', categories: ['rattrapage'], teacher: false },
+const COLUMNS: Array<{ key: string; label: TranslationKey; category: GradeCategory; categories: string[]; teacher: boolean; single?: boolean }> = [
+  { key: 'cc', label: msg('CC'), category: 'cc', categories: ['cc', 'project'], teacher: true, single: true },
+  { key: 'ds', label: msg('DS'), category: 'ds', categories: ['ds'], teacher: false },
+  { key: 'exam', label: msg('Exam'), category: 'exam', categories: ['exam'], teacher: false },
+  { key: 'rattrapage', label: msg('Retake'), category: 'rattrapage', categories: ['rattrapage'], teacher: false },
 ];
 /** Computed columns, from the subject sheet, shown after the mark column named in `after`. */
-const AVERAGES: Array<{ after: string; key: 'principale' | 'final'; label: string; title: string }> = [
-  { after: 'exam', key: 'principale', label: 'Moyenne SP', title: 'Moyenne de la session principale (formule de la filière, avant rattrapage)' },
-  { after: 'rattrapage', key: 'final', label: 'Moyenne finale', title: 'Moyenne après rattrapage (la note de rattrapage remplace l\'examen si elle est meilleure)' },
+const AVERAGES: Array<{ after: string; key: 'principale' | 'final'; label: TranslationKey; title: TranslationKey }> = [
+  { after: 'exam', key: 'principale', label: msg('SP average'), title: msg('Main session average (programme formula, before the retake)') },
+  { after: 'rattrapage', key: 'final', label: msg('Final average'), title: msg('Average after the retake (the retake mark replaces the exam when it is higher)') },
 ];
 /** A Contrôle Continu subject (feedback #549): CC and DS only — no exam, no retake — and one average. */
 const CC_REGIME_COLUMNS = COLUMNS.filter((c) => c.key === 'cc' || c.key === 'ds');
 const CC_REGIME_AVERAGES: typeof AVERAGES = [
-  { after: 'ds', key: 'final', label: 'Moyenne', title: 'Moyenne du contrôle continu (notes CC et DS, selon la formule de la matière)' },
+  { after: 'ds', key: 'final', label: msg('Average'), title: msg('Continuous assessment average (CC and DS marks, by the subject’s formula)') },
 ];
 /** A Projet subject: the one mark, stored as 'project' (the CC slot the server averages it in). */
-const PROJECT_REGIME_COLUMNS = [{ ...COLUMNS[0], label: 'Note de projet', category: 'project' as GradeCategory }];
+const PROJECT_REGIME_COLUMNS = [{ ...COLUMNS[0], label: msg('Project mark'), category: 'project' as GradeCategory }];
+/** Shown only when the subject has a PV mark; an admin may correct it, a teacher never (gateway rule). */
+const PV_COLUMN = { key: 'final', label: msg('PV mark'), category: 'final' as GradeCategory, categories: ['final'], teacher: false, single: true };
 type Column = (typeof COLUMNS)[number];
 const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
 const average = (marks: Grade[]) => {
@@ -79,6 +85,7 @@ const average = (marks: Grade[]) => {
 };
 
 export function StudentMarksTable() {
+  const { t, plural } = useI18n();
   const toast = useToast();
   const { user } = useAuth();
   const { academicYearId } = useAcademicYear();
@@ -173,7 +180,7 @@ export function StudentMarksTable() {
       const saved = await apiSetSubjectCcFormula(classId, courseId, formulaDraft.trim() || null);
       setAssignments((list) => list.map((a) => (a === assignment ? { ...a, ccFormula: saved.ccFormula } : a)));
       setEditingFormula(false);
-      toast('Formule enregistrée', 'success');
+      toast(t('Formula saved'), 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -238,7 +245,7 @@ export function StudentMarksTable() {
     if (raw === '' && !existing) return done();
     const value = Number(raw);
     if (raw !== '' && (!Number.isFinite(value) || value < 0 || value > 20)) {
-      toast('La note doit être comprise entre 0 et 20.', 'error');
+      toast(t('The mark must be between 0 and 20.'), 'error');
       return done();
     }
     if (existing && raw !== '' && value === current) return done();
@@ -288,13 +295,15 @@ export function StudentMarksTable() {
   useEffect(() => { setSheetMeta(null); }, [classId, courseId]);
   const ccRegime = sheetMeta?.regime === 'CC';
   const projectRegime = sheetMeta?.regime === 'P';
-  const columns = projectRegime ? PROJECT_REGIME_COLUMNS : ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
+  const hasPvMark = useMemo(() => [...bySubject.values()].some((gs) => gs.some((g) => g.category === 'final')), [bySubject]);
+  const regimeColumns = projectRegime ? PROJECT_REGIME_COLUMNS : ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
+  const columns = hasPvMark ? [PV_COLUMN, ...regimeColumns] : regimeColumns;
   const averageColumns = projectRegime ? [] : ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
   const w = sheetMeta?.weights;
   const calculation = projectRegime
-    ? 'note de projet 100 %'
+    ? t('project mark 100 %')
     : w
-    ? [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? `Examen ${w.exam} %` : null].filter(Boolean).join(' · ')
+    ? [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? t('Exam {weight} %', { weight: w.exam }) : null].filter(Boolean).join(' · ')
     : null;
 
   async function printSheet() {
@@ -332,21 +341,21 @@ export function StudentMarksTable() {
       <div className="card flex flex-wrap items-end gap-3">
         <div className="w-80">
           <EntityPicker
-            label="Classe"
+            label={t('Class')}
             options={classOptions}
             value={classId}
             onChange={setClassId}
-            placeholder="Rechercher une classe…"
-            emptyText="Aucune classe"
+            placeholder={t('Search a class…')}
+            emptyText={t('No classes')}
           />
         </div>
         {/* Same label and field styling as the EntityPicker beside it (feedback #527): the two used
             to differ in label size and input height, so they sat out of line. */}
         <label className="w-80">
-          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Matière</span>
+          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</span>
           <select className="field w-full" value={courseId} disabled={!classId} onChange={(e) => setCourseId(e.target.value)}>
             <option value="">
-              {!classId ? "Choisissez d'abord une classe" : classSubjects === null ? 'Chargement…' : subjects.length === 0 ? 'Aucune matière pour cette classe' : 'Choisir une matière…'}
+              {!classId ? t('Select a class first') : classSubjects === null ? t('Loading…') : subjects.length === 0 ? t('No subject for this class') : t('Choose a subject…')}
             </option>
             {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
@@ -354,48 +363,48 @@ export function StudentMarksTable() {
       </div>
 
       {loading ? (
-        <div className="card flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Chargement…</div>
+        <div className="card flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : classId && courseId ? (
         roster.length === 0 ? (
-          <p className="card py-8 text-center text-sm text-surface-500">Aucun étudiant dans cette classe.</p>
+          <p className="card py-8 text-center text-sm text-surface-500">{t('No students in this class.')}</p>
         ) : (
           <div className="card p-0 overflow-hidden">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
               <div>
               <p className="font-semibold">{subjectName}</p>
               <p className="text-xs text-surface-500">
-                {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
+                {klass?.name} · {plural(roster.length, { one: '{count} student', other: '{count} students' })}
                 {assignment?.teacherName ? ` · ${assignment.teacherName}` : ''}
-                {mayWrite ? (isTeacher ? (projectRegime ? ' · vous saisissez la note de projet' : ' · vous saisissez la note CC ; les autres colonnes sont en lecture seule') : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
+                {mayWrite ? (isTeacher ? ` · ${projectRegime ? t('you enter the project mark') : t('you enter the CC mark; the other columns are read-only')}` : user?.role === 'Admin' ? ` · ${t('entry of every kind of mark')}` : '') : ` · ${t('read-only')}`}
               </p>
               {calculation && (
                 <p className="mt-0.5 text-xs text-surface-500">
-                  {projectRegime ? 'Régime projet · ' : ccRegime ? 'Régime contrôle continu · ' : ''}Calcul de la moyenne : <span className="text-surface-700 dark:text-surface-300">{calculation}</span>
+                  {projectRegime ? `${t('Project regime')} · ` : ccRegime ? `${t('Continuous assessment regime')} · ` : ''}{t('Average calculation:')} <span className="text-surface-700 dark:text-surface-300">{calculation}</span>
                 </p>
               )}
               {projectRegime ? null : editingFormula ? (
                 <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-                  <span className="text-surface-500">Formule CC :</span>
-                  <input className="field h-8 w-56 font-mono text-xs" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />
+                  <span className="text-surface-500">{t('CC formula:')}</span>
+                  <input className="field h-8 w-56 font-mono text-xs" translate="no" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />
                   <button className="btn-primary h-8 px-2" disabled={savingFormula} onClick={() => void saveFormula()}>{savingFormula ? '…' : 'OK'}</button>
-                  <button className="btn-secondary h-8 px-2" disabled={savingFormula} onClick={() => setEditingFormula(false)}>Annuler</button>
+                  <button className="btn-secondary h-8 px-2" disabled={savingFormula} onClick={() => setEditingFormula(false)}>{t('Cancel')}</button>
                 </span>
               ) : (
                 <p className="mt-0.5 text-xs text-surface-500">
-                  Formule CC : {assignment?.ccFormula ? <span className="font-mono text-surface-700 dark:text-surface-300">{assignment.ccFormula}</span> : <span className="text-surface-400">non renseignée</span>}
+                  {t('CC formula:')} {assignment?.ccFormula ? <span className="font-mono text-surface-700 dark:text-surface-300">{assignment.ccFormula}</span> : <span className="text-surface-400">{t('formula::not set')}</span>}
                   {mayEditFormula && (
-                    <button className="ml-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setFormulaDraft(assignment?.ccFormula ?? ''); setEditingFormula(true); }}>Modifier</button>
+                    <button className="ml-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setFormulaDraft(assignment?.ccFormula ?? ''); setEditingFormula(true); }}>{t('Edit')}</button>
                   )}
                 </p>
               )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-secondary h-9" disabled={printing} onClick={() => void printSheet()}>
-                  {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} Imprimer la fiche
+                  {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} {t('Print the sheet')}
                 </button>
                 {columns.some(roleEditsColumn) && (
                   <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
-                    {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+                    {editMode ? <><Check size={15} className="mr-1.5" /> {t('Finish')}</> : <><Pencil size={15} className="mr-1.5" /> {t('Edit')}</>}
                   </button>
                 )}
               </div>
@@ -404,12 +413,12 @@ export function StudentMarksTable() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2">Étudiant</th>
+                    <th className="px-4 py-2">{t('Student')}</th>
                     {columns.map((c) => (
                       <Fragment key={c.key}>
-                        <th className="px-3 py-2" title={roleEditsColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
+                        <th className="px-3 py-2" title={roleEditsColumn(c) ? undefined : t('Read-only for your role')}>{t(c.label)}</th>
                         {averageColumns.filter((a) => a.after === c.key).map((a) => (
-                          <th key={a.key} className="bg-surface-50 px-3 py-2 dark:bg-surface-800/40" title={a.title}>{a.label}</th>
+                          <th key={a.key} className="bg-surface-50 px-3 py-2 dark:bg-surface-800/40" title={t(a.title)}>{t(a.label)}</th>
                         ))}
                       </Fragment>
                     ))}
@@ -433,7 +442,7 @@ export function StudentMarksTable() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-surface-200 bg-surface-50 text-xs dark:border-surface-800 dark:bg-surface-800/40">
-                    <td className="px-4 py-2 font-medium uppercase tracking-wide text-surface-500">Moyenne de la classe</td>
+                    <td className="px-4 py-2 font-medium uppercase tracking-wide text-surface-500">{t('Class average')}</td>
                     {columns.map((c) => (
                       <Fragment key={c.key}>
                         <td className="px-3 py-2 font-bold tabular-nums text-brand-700 dark:text-brand-300">{c.key === 'cc' ? classAverage(ccOf) : ''}</td>
@@ -452,7 +461,7 @@ export function StudentMarksTable() {
         )
       ) : (
         <p className="card py-8 text-center text-sm text-surface-500">
-          {!classId ? 'Veuillez sélectionner une classe et une matière pour afficher les notes.' : 'Veuillez sélectionner une matière pour afficher les notes.'}
+          {!classId ? t('Select a class and a subject to see the marks.') : t('Select a subject to see the marks.')}
         </p>
       )}
     </div>
@@ -464,7 +473,7 @@ export function StudentMarksTable() {
     const legacy = c.single && cell.length > 1;
     if (legacy && !canEditColumn(c)) {
       return (
-        <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={`Moyenne de ${cell.length} notes CC saisies avant la règle « une seule note CC »`}>{average(cell)}</td>
+        <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={t('Average of {count} CC marks entered before the “one CC mark” rule', { count: cell.length })}>{average(cell)}</td>
       );
     }
     if (!canEditColumn(c)) {
@@ -472,7 +481,7 @@ export function StudentMarksTable() {
         <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500">
           {cell.length === 0 ? <span className="text-surface-300">—</span> : (
             <span className="flex flex-wrap gap-x-2">
-              {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · coef. ${g.coefficient}` : ''}`}>{g.value}</span>)}
+              {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · ${t('coef. {value}', { value: g.coefficient })}` : ''}`}>{g.value}</span>)}
             </span>
           )}
         </td>
@@ -490,8 +499,8 @@ export function StudentMarksTable() {
               inputMode="decimal"
               value={shown(i)}
               disabled={saving === inputKey(sid, c.key, i)}
-              aria-label={`${r.name ?? sid} — ${c.label}${boxes > 1 ? ` ${i + 1}` : ''}`}
-              title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · coef. ${cell[i].coefficient}` : ''}` : undefined}
+              aria-label={`${r.name ?? sid} — ${t(c.label)}${boxes > 1 ? ` ${i + 1}` : ''}`}
+              title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · ${t('coef. {value}', { value: cell[i].coefficient })}` : ''}` : undefined}
               onChange={(e) => setDrafts((d) => ({ ...d, [inputKey(sid, c.key, i)]: decimal(e.target.value) }))}
               onBlur={() => void commit(sid, c, i)}
               data-row={row}
@@ -504,8 +513,8 @@ export function StudentMarksTable() {
             <button
               type="button"
               className="grid h-6 w-6 place-items-center rounded-md text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
-              title={`Ajouter une note ${c.label}`}
-              aria-label={`Ajouter une note ${c.label} à ${r.name ?? sid}`}
+              title={t('Add a {kind} mark', { kind: t(c.label) })}
+              aria-label={t('Add a {kind} mark to {name}', { kind: t(c.label), name: r.name ?? sid })}
               onClick={() => setExtra((x) => ({ ...x, [cellKey(sid, c.key)]: 1 }))}
             >
               +

@@ -2,6 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Loader2, Trash2, X } from 'lucide-react';
 import { apiListTeachers, apiListPrograms, apiListModules, apiCreateCourse, apiUpdateCourse, Course, Teacher, Program, Module } from '../api';
 import { Modal, Overlay } from './ui/Modal';
+import { useI18n } from '../i18n';
 
 /**
  * Create/edit modal for a Course, shared by the Courses list page and the
@@ -26,6 +27,7 @@ export function CourseModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState(course?.name ?? '');
   const [code, setCode] = useState(course?.code ?? '');
   const [description, setDescription] = useState(course?.description ?? '');
@@ -117,7 +119,7 @@ export function CourseModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title={course ? 'Edit course' : 'Add course'}
+      title={course ? t('Edit course') : t('Add course')}
       footer={
         <>
           <button
@@ -125,26 +127,26 @@ export function CourseModal({
             className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
             onClick={onClose}
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : course ? 'Save changes' : 'Create course'}
+            {saving ? t('Saving…') : course ? t('Save changes') : t('Create course')}
           </button>
         </>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
           <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Code')}</label>
           <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Credits')}</label>
           <input
             className="field"
             type="number"
@@ -156,17 +158,17 @@ export function CourseModal({
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type <span className="text-surface-400">(optional)</span></label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')} <span className="text-surface-400">{t('(optional)')}</span></label>
           <select className="field" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">—</option>
-            <option value="CM">CM (lecture)</option>
-            <option value="TD">TD (tutorial)</option>
-            <option value="TP">TP (practical)</option>
+            <option value="CM">{t('CM (lecture)')}</option>
+            <option value="TD">{t('TD (tutorial)')}</option>
+            <option value="TP">{t('TP (practical)')}</option>
           </select>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Hours / week <span className="text-surface-400">(optional)</span>
+            {t('Hours / week')} <span className="text-surface-400">{t('(optional)')}</span>
           </label>
           <input
             className="field"
@@ -178,7 +180,7 @@ export function CourseModal({
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient <span className="text-surface-400">(optional)</span></label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Coefficient')} <span className="text-surface-400">{t('(optional)')}</span></label>
           <input
             className="field"
             type="number"
@@ -199,7 +201,7 @@ export function CourseModal({
         */}
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Teachers <span className="text-surface-400">(optional)</span>
+            {t('Teachers')} <span className="text-surface-400">{t('(optional)')}</span>
           </label>
           <select
             className="field"
@@ -209,30 +211,30 @@ export function CourseModal({
               if (id) setTeacherIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
             }}
           >
-            <option value="">{teacherIds.length === 0 ? 'Unassigned — add a teacher…' : 'Add another teacher…'}</option>
+            <option value="">{teacherIds.length === 0 ? t('Unassigned — add a teacher…') : t('Add another teacher…')}</option>
             {teachers
-              .filter((t) => !teacherIds.includes(String(t.id)))
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+              .filter((tc) => !teacherIds.includes(String(tc.id)))
+              .map((tc) => (
+                <option key={tc.id} value={tc.id}>
+                  {tc.name}
                 </option>
               ))}
           </select>
           {teacherIds.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {teacherIds.map((id) => {
-                const t = teachers.find((x) => String(x.id) === id);
+                const tc = teachers.find((x) => String(x.id) === id);
                 return (
                   <li key={id}>
                     <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 py-1 pl-2.5 pr-1 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                       {/* Falls back to the id, so a teacher the picker hasn't
                           loaded — or one since deleted — stays removable. */}
-                      {t?.name ?? `#${id}`}
+                      {tc?.name ?? `#${id}`}
                       <button
                         type="button"
                         onClick={() => setTeacherIds((ids) => ids.filter((x) => x !== id))}
                         className="grid h-4 w-4 place-items-center rounded-full hover:bg-brand-200/60 dark:hover:bg-brand-500/20"
-                        aria-label={`Remove ${t?.name ?? id}`}
+                        aria-label={t('Remove {name}', { name: tc?.name ?? id })}
                       >
                         <X size={11} />
                       </button>
@@ -244,9 +246,9 @@ export function CourseModal({
           )}
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program <span className="text-surface-400">(optional)</span></label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')} <span className="text-surface-400">{t('(optional)')}</span></label>
           <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)}>
-            <option value="">None</option>
+            <option value="">{t('None')}</option>
             {programs.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.code} — {p.name}
@@ -255,15 +257,15 @@ export function CourseModal({
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Module <span className="text-surface-400">(optional)</span></label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Module')} <span className="text-surface-400">{t('(optional)')}</span></label>
           <select
             className="field"
             value={moduleId}
             onChange={(e) => setModuleId(e.target.value)}
             disabled={!programId}
-            title={!programId ? 'Select a program first' : undefined}
+            title={!programId ? t('Select a program first') : undefined}
           >
-            <option value="">None</option>
+            <option value="">{t('None')}</option>
             {modules.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.code} — {m.name}
@@ -274,7 +276,7 @@ export function CourseModal({
       </div>
       <div className="mt-4">
         <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-          Description <span className="text-surface-400">(optional)</span>
+          {t('Description')} <span className="text-surface-400">{t('(optional)')}</span>
         </label>
         <textarea
           className="field min-h-[72px]"
@@ -297,12 +299,17 @@ export function CourseDeleteConfirm({
   onConfirm: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const { t, rich } = useI18n();
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete course?</h2>
+        <h2 className="text-lg font-semibold">{t('Delete course?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This removes <span className="font-medium">{course.name}</span> ({course.code}). This cannot be undone.
+          {rich('This removes <name>{course}</name> ({code}). This cannot be undone.', {
+            name: (c) => <span className="font-medium">{c}</span>,
+            course: course.name,
+            code: course.code,
+          })}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button
@@ -310,7 +317,7 @@ export function CourseDeleteConfirm({
             onClick={onCancel}
             disabled={busy}
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -321,7 +328,7 @@ export function CourseDeleteConfirm({
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>

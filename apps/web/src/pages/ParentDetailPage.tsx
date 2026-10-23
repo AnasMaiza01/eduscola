@@ -10,6 +10,7 @@ import { useSubscription } from '../subscription';
 import { RecordDetail, DetailSection } from '../components/RecordDetail';
 import { SectionTitle } from '../components/ProfileLayout';
 import { ImpersonateButton } from '../components/ImpersonateButton';
+import { useI18n } from '../i18n';
 
 /**
  * The full record for one parent.
@@ -24,19 +25,20 @@ import { ImpersonateButton } from '../components/ImpersonateButton';
  * class-level @Roles), which is why children link straight through to the
  * student detail page — the same audience may open both.
  */
-const SECTIONS: DetailSection[] = [
+const sectionsFor = (t: ReturnType<typeof useI18n>['t']): DetailSection[] => [
   {
-    title: 'Contact',
+    title: t('Contact'),
     icon: Contact,
     fields: [
-      { key: 'name', label: 'Full name' },
-      { key: 'email', label: 'Email', kind: 'email' },
-      { key: 'phone', label: 'Phone', kind: 'tel' },
+      { key: 'name', label: t('Full name') },
+      { key: 'email', label: t('Email'), kind: 'email' },
+      { key: 'phone', label: t('Phone'), kind: 'tel' },
     ],
   },
 ];
 
 export function ParentDetailPage() {
+  const { t, formatDate } = useI18n();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
@@ -97,7 +99,7 @@ export function ParentDetailPage() {
     // A parent must keep at least one child (enforced at creation); removing the
     // last link here would leave a parent who can see nothing.
     if (children.length <= 1) {
-      setError('A parent must stay linked to at least one student. Link another child first.');
+      setError(t('A parent must stay linked to at least one student. Link another child first.'));
       return;
     }
     setBusy(true);
@@ -113,12 +115,12 @@ export function ParentDetailPage() {
   }
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
   if (error && !parent) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <button onClick={() => navigate('/dashboard/scolarite?tab=parents')} className="text-sm font-medium text-surface-500 hover:text-surface-800">← Back to parents</button>
+        <button onClick={() => navigate('/dashboard/scolarite?tab=parents')} className="text-sm font-medium text-surface-500 hover:text-surface-800">← {t('Back to parents')}</button>
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       </div>
     );
@@ -127,14 +129,14 @@ export function ParentDetailPage() {
 
   const childrenCard = (
     <div className="card space-y-3">
-      <SectionTitle title={`Children (${children.length})`} icon={Users} />
+      <SectionTitle title={t('Children ({n})', { n: children.length })} icon={Users} />
 
       {error && parent && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
       {children.length === 0 ? (
-        <p className="text-sm text-surface-500">No students are linked to this parent.</p>
+        <p className="text-sm text-surface-500">{t('No students are linked to this parent.')}</p>
       ) : (
         <ul className="divide-y divide-surface-100 dark:divide-surface-800">
           {children.map((c) => (
@@ -153,7 +155,7 @@ export function ParentDetailPage() {
                 <button
                   onClick={() => unlink(String(c.id))}
                   disabled={busy}
-                  title="Unlink this child"
+                  title={t('Unlink this child')}
                   className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10"
                 >
                   <Trash2 size={15} />
@@ -167,13 +169,13 @@ export function ParentDetailPage() {
       {mayWrite && (
         <div className="flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
           <select className="field max-w-xs" value={linking} onChange={(e) => setLinking(e.target.value)}>
-            <option value="">Link another child…</option>
+            <option value="">{t('Link another child…')}</option>
             {linkable.map((s) => (
               <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ''}</option>
             ))}
           </select>
           <button className="btn-primary" onClick={link} disabled={!linking || busy}>
-            {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <UserPlus size={15} className="mr-1.5" />} Link
+            {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <UserPlus size={15} className="mr-1.5" />} {t('Link')}
           </button>
         </div>
       )}
@@ -183,11 +185,11 @@ export function ParentDetailPage() {
   return (
     <RecordDetail
       record={parent as unknown as Record<string, unknown>}
-      sections={SECTIONS}
+      sections={sectionsFor(t)}
       mayWrite={mayWrite}
-      editLabel="Edit parent"
+      editLabel={t('Edit parent')}
       backTo="/dashboard/scolarite?tab=parents"
-      backLabel="Back to parents"
+      backLabel={t('Back to parents')}
       title={parent.name}
       contact={
         <>
@@ -202,13 +204,13 @@ export function ParentDetailPage() {
       }
       actions={<ImpersonateButton email={parent.email} kind="parent" recordId={parent.id} />}
       facts={[
-        { icon: Users, label: 'Children', value: String(children.length) },
-        { icon: Phone, label: 'Phone', value: parent.phone ?? '' },
-        { icon: Mail, label: 'Email', value: parent.email ?? '' },
-        { icon: CalendarDays, label: 'Created', value: parent.createdAt ? new Date(parent.createdAt).toLocaleDateString() : '' },
+        { icon: Users, label: t('Children'), value: String(children.length) },
+        { icon: Phone, label: t('Phone'), value: parent.phone ?? '' },
+        { icon: Mail, label: t('Email'), value: parent.email ?? '' },
+        { icon: CalendarDays, label: t('Created'), value: parent.createdAt ? formatDate(parent.createdAt) : '' },
       ]}
       onSave={async (changed) => { setParent(await apiUpdateParent(parent.id, changed)); }}
-      tabs={[{ id: 'children', label: `Children (${children.length})`, icon: Users, content: childrenCard }]}
+      tabs={[{ id: 'children', label: t('Children ({n})', { n: children.length }), icon: Users, content: childrenCard }]}
     />
   );
 }

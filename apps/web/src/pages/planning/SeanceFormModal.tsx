@@ -18,6 +18,7 @@ import {
 } from '../../api';
 import { Modal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
+import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
 import { useAuth } from '../../auth';
 import { useAcademicYear } from '../../academic-year';
@@ -73,6 +74,7 @@ export function SeanceFormModal({
   onSaved: () => void;
 }) {
   const toast = useToast();
+  const { t, plural, rich, formatDate } = useI18n();
   const { user } = useAuth();
   const canManageSlots = user?.role === 'Admin' || user?.role === 'Manager';
   const editing = !!seance;
@@ -209,9 +211,9 @@ export function SeanceFormModal({
     }
     return courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }));
   }, [courses, classAffectations, guided]);
-  const teacherName = assigned?.teacherName ?? teachers.find((t) => String(t.id) === String(professeurId))?.name ?? null;
+  const teacherName = assigned?.teacherName ?? teachers.find((x) => String(x.id) === String(professeurId))?.name ?? null;
   const teacherOptions = useMemo(
-    () => teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.subject ?? t.email ?? null })),
+    () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.subject ?? x.email ?? null })),
     [teachers],
   );
   const classOptions = useMemo(
@@ -220,10 +222,10 @@ export function SeanceFormModal({
   );
   const roomOptions = useMemo(
     () => [
-      { id: ONLINE_CHOICE, label: 'En ligne (Teams)', hint: 'Sans salle' },
-      ...rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.capacity ? `${r.capacity} places` : null })),
+      { id: ONLINE_CHOICE, label: t('Online (Teams)'), hint: t('No room') },
+      ...rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.capacity ? plural(r.capacity, { one: '{count} seat', other: '{count} seats' }) : null })),
     ],
-    [rooms],
+    [rooms, t, plural],
   );
 
   const effFrom = once ? onceDate : validFrom;
@@ -301,8 +303,8 @@ export function SeanceFormModal({
       const res = seance ? await apiUpdateSeance(seance.id, input) : await apiCreateSeance(input);
       toast(
         res.conflicts.length
-          ? `Séance enregistrée malgré ${res.conflicts.length} conflit${res.conflicts.length > 1 ? 's' : ''}.`
-          : 'Séance enregistrée.',
+          ? plural(res.conflicts.length, { one: 'Session saved despite {count} conflict.', other: 'Session saved despite {count} conflicts.' })
+          : t('Session saved.'),
         res.conflicts.length ? 'info' : 'success',
       );
       onSaved();
@@ -323,7 +325,7 @@ export function SeanceFormModal({
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!timesValid) {
-      setError("L'heure de fin doit suivre l'heure de début.");
+      setError(t('The end time must come after the start time.'));
       return;
     }
     void save(false);
@@ -335,20 +337,20 @@ export function SeanceFormModal({
       onClose={onClose}
       onSubmit={onSubmit}
       size="lg"
-      title={editing ? 'Modifier la séance' : 'Nouvelle séance'}
-      description="Une séance se répète chaque semaine pendant l'année académique."
+      title={editing ? t('Edit session') : t('New session')}
+      description={t('A session repeats every week throughout the academic year.')}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
-            Annuler
+            {t('Cancel')}
           </button>
           {refused ? (
             <button type="button" className="btn-danger" onClick={() => void save(true)} disabled={saving}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} Enregistrer quand même
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('Save anyway')}
             </button>
           ) : (
             <button type="submit" className="btn-primary" disabled={saving || !complete}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {editing ? 'Mettre à jour' : 'Enregistrer'}
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {editing ? t('Update') : t('Save')}
             </button>
           )}
         </>
@@ -357,74 +359,74 @@ export function SeanceFormModal({
       <div className="space-y-4">
         {/* Classe → Matière (the class's affectations) → Enseignant (derived). */}
         <div className="grid gap-4 sm:grid-cols-2">
-          <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} required allowClear={false} placeholder="Rechercher une classe…" emptyText="Aucune classe" />
+          <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={setClasseId} required allowClear={false} placeholder={t('Search for a class…')} emptyText={t('No classes')} />
           <EntityPicker
-            label="Matière"
+            label={t('Course')}
             options={courseOptions}
             value={matiereId}
             onChange={setMatiereId}
             required
             allowClear={false}
             disabled={!classeId}
-            placeholder={classeId ? 'Rechercher une matière…' : 'Choisissez d’abord la classe'}
-            emptyText="Aucune matière"
+            placeholder={classeId ? t('Search for a subject…') : t('Choose the class first')}
+            emptyText={t('No subjects')}
           />
           {guided || !classeId ? (
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Enseignant</span>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</span>
               <div className="field flex min-h-[2.625rem] items-center bg-surface-50 text-surface-700 dark:bg-surface-800/60 dark:text-surface-200">
-                {teacherName ?? <span className="text-surface-400">{classeId ? 'Choisissez la matière' : '—'}</span>}
+                {teacherName ?? <span className="text-surface-400">{classeId ? t('Choose the subject') : '—'}</span>}
               </div>
-              {assigned && <p className="mt-1 text-xs text-surface-500">Enseignant affecté à cette matière pour cette classe.</p>}
+              {assigned && <p className="mt-1 text-xs text-surface-500">{t('Teacher assigned to this subject for this class.')}</p>}
             </div>
           ) : (
             <div>
-              <EntityPicker label="Enseignant" options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder="Rechercher un enseignant…" emptyText="Aucun enseignant" />
+              <EntityPicker label={t('Teacher')} options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder={t('Search teachers…')} emptyText={t('No teachers')} />
             </div>
           )}
-          <EntityPicker label="Salle (optionnel)" options={roomOptions} value={salleId} onChange={setSalleId} placeholder="Rechercher une salle… ou « En ligne »" emptyText="Aucune salle" />
+          <EntityPicker label={t('Room (optional)')} options={roomOptions} value={salleId} onChange={setSalleId} placeholder={t('Search for a room… or “Online”')} emptyText={t('No rooms')} />
         </div>
         {classeId && affectations !== null && !guided && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
-            Aucune matière n’est encore affectée à cette classe : choisissez la matière et l’enseignant ci-dessus, ou ajoutez les affectations dans{' '}
-            <Link to="/dashboard/pedagogiques?tab=affectation" className="font-semibold underline">Pédagogiques → Affectation</Link>.
+            {rich('No subject is assigned to this class yet: choose the subject and the teacher above, or add the assignments in <link>Pédagogiques → Affectation</link>.', {
+              link: (c) => <Link to="/dashboard/pedagogiques?tab=affectation" className="font-semibold underline">{c}</Link>,
+            })}
           </p>
         )}
 
         <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr_1.35fr]">
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Jour</span>
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Day')}</span>
             <select className="field" value={dayOfWeek} onChange={(e) => changeDay(Number(e.target.value))}>
               {DAY_LABELS.map((d, i) => (
                 <option key={d} value={i + 1}>
-                  {d}
+                  {t(d)}
                 </option>
               ))}
             </select>
           </label>
           <label className="block">
             <span className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
-              Séance
+              {t('Session')}
               {canManageSlots && (
                 <button type="button" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setEditingSlots(true)}>
-                  Gérer les créneaux
+                  {t('Manage slots')}
                 </button>
               )}
             </span>
-            <select className="field" value={slotKey} onChange={(e) => pickSlot(e.target.value)} data-no-translate>
+            <select className="field" value={slotKey} onChange={(e) => pickSlot(e.target.value)}>
               {daySlots.map((x) => (
-                <option key={keyOf(x)} value={keyOf(x)}>
+                <option key={keyOf(x)} value={keyOf(x)} translate="no">
                   {x.label} · {x.startTime}–{x.endTime}
                 </option>
               ))}
-              <option value="custom">Personnalisé</option>
+              <option value="custom">{t('Custom')}</option>
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fréquence</span>
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Frequency')}</span>
             <select
               className="field"
-              data-no-translate
               value={once ? 'once' : weekParity === 'all' ? 'weekly' : weekParity}
               onChange={(e) => {
                 const v = e.target.value;
@@ -432,43 +434,43 @@ export function SeanceFormModal({
                 setWeekParity(v === 'even' || v === 'odd' ? v : 'all');
               }}
             >
-              <option value="weekly">Toutes les semaines</option>
-              <option value="once">Juste cette semaine</option>
+              <option value="weekly">{t('Every week')}</option>
+              <option value="once">{t('Just this week')}</option>
               {/* Kept only for a séance already saved on alternating weeks. */}
-              {!once && weekParity !== 'all' && <option value={weekParity}>{PARITY_LABELS[weekParity]}</option>}
+              {!once && weekParity !== 'all' && <option value={weekParity}>{t(PARITY_LABELS[weekParity])}</option>}
             </select>
           </label>
         </div>
         {slotKey === 'custom' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Début</span>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('time::Start')}</span>
               <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
             </label>
             <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fin</span>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</span>
               <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
             </label>
           </div>
         ) : (
           <p className="-mt-2 text-sm text-surface-500">
-            De {startTime} à {endTime}.
+            {t('From {start} to {end}.', { start: startTime, end: endTime })}
           </p>
         )}
 
-        {!timesValid && <p className="text-sm text-red-600 dark:text-red-400">L'heure de fin doit suivre l'heure de début.</p>}
+        {!timesValid && <p className="text-sm text-red-600 dark:text-red-400">{t('The end time must come after the start time.')}</p>}
 
         {/* Période on a small calendar (feedback #459): first day, then last.
             A one-off has no period — it IS one date, said in words instead. */}
         {once ? (
           <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
             {onceDate
-              ? `Une seule séance : le ${DAY_LABELS[dayOfWeek - 1].toLowerCase()} ${onceDate.slice(8, 10)}/${onceDate.slice(5, 7)}/${onceDate.slice(0, 4)}.`
-              : 'Une seule séance, cette semaine.'}
+              ? t('A single session: on {date}.', { date: formatDate(onceDate, { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) })
+              : t('A single session, this week.')}
           </p>
         ) : (
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Période</span>
+          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Period')}</span>
           <PeriodCalendar
             from={validFrom}
             to={validTo}
@@ -480,13 +482,13 @@ export function SeanceFormModal({
         )}
 
         <details className="rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
-          <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">Notes (optionnel)</summary>
+          <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">{t('Notes (optional)')}</summary>
           <textarea className="field mt-3" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
         </details>
 
         {checking && (
           <p className="flex items-center gap-1.5 text-xs text-surface-500">
-            <Loader2 size={12} className="animate-spin" /> Vérification des conflits…
+            <Loader2 size={12} className="animate-spin" /> {t('Checking for conflicts…')}
           </p>
         )}
 
@@ -494,20 +496,20 @@ export function SeanceFormModal({
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-800 dark:text-amber-200">
               <AlertTriangle size={15} />
-              {conflicts.length} conflit{conflicts.length > 1 ? 's' : ''} détecté{conflicts.length > 1 ? 's' : ''}
+              {plural(conflicts.length, { one: '{count} conflict detected', other: '{count} conflicts detected' })}
             </p>
             <ul className="mt-2 space-y-1 text-sm text-amber-900 dark:text-amber-100">
               {conflicts.map((c) => (
                 <li key={`${c.kind}-${c.seance.id}`}>
-                  <span className="font-medium">{CONFLICT_LABELS[c.kind]}</span> — {c.seance.matiereName ?? 'Matière'} ·{' '}
-                  {c.seance.classeName ?? 'Classe'} · {DAY_LABELS[c.seance.dayOfWeek - 1]} {c.seance.startTime}–{c.seance.endTime}
+                  <span className="font-medium">{t(CONFLICT_LABELS[c.kind])}</span> — {c.seance.matiereName ?? t('Course')} ·{' '}
+                  {c.seance.classeName ?? t('Class')} · {t(DAY_LABELS[c.seance.dayOfWeek - 1])} {c.seance.startTime}–{c.seance.endTime}
                   {c.seance.salleName ? ` · ${c.seance.salleName}` : ''}
                 </li>
               ))}
             </ul>
             {refused && (
               <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
-                Modifiez l'horaire, la salle ou le professeur — ou enregistrez quand même si l'exception est voulue.
+                {t('Change the time, the room or the teacher — or save anyway if the exception is intended.')}
               </p>
             )}
           </div>

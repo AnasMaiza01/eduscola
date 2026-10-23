@@ -10,10 +10,10 @@ import {
   apiStatistics, StatisticsBySection, StatisticsError, StatisticsMetric, StatisticsQuality, StatisticsSection,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type I18n, type TranslationKey } from '../i18n';
 import { useSubscription } from '../subscription';
-import { STATISTICS_TEXT, statsText, StatisticsTextKey } from '../i18n/statistics';
 import { StatsFormatters, useChartColors, useStatsFormatters, ChartColors } from '../utils/statsFormat';
+import { nationalityLabel } from '../utils/nationalities';
 import { PageTabs } from '../components/ui/Tabs';
 import { StatCard, StatGrid } from '../components/ui/StatCard';
 import { ErrorState, LoadingState } from '../components/ui/States';
@@ -32,14 +32,14 @@ import { TD_CELL, TH_CELL, TH_ROW, TR_BODY } from '../components/ui/Table';
  * needs `grades`, Assiduité `attendance`, Finances `student-payments`); the
  * gateway enforces the same keys, the tabs only avoid showing a 403.
  *
- * Strings come from i18n/statistics.ts in both languages and the page is
- * `data-no-translate`, so the runtime machine translator never rewrites a
- * defined term. Responses are cached per (year, section) for the page's life,
- * so moving between tabs and the overview never refetches.
+ * Strings come from the `statistics` catalogue (i18n/locales/fr/statistics.ts),
+ * whose definitions are validated wording. Responses are cached per (year,
+ * section) for the page's life, so moving between tabs and the overview never
+ * refetches.
  */
 
 type Tab = StatisticsSection;
-type Text = (key: StatisticsTextKey, vars?: Record<string, string | number>) => string;
+type Text = I18n['t'];
 
 type Slot<S extends StatisticsSection> =
   | { state: 'loading' }
@@ -74,8 +74,7 @@ function useStatistics(academicYearId: string | null) {
 }
 
 export function StatisticsPage() {
-  const { lang } = useI18n();
-  const s: Text = useCallback((key, vars) => statsText(lang, key, vars), [lang]);
+  const { lang, t } = useI18n();
   const fmt = useStatsFormatters(lang);
   const colors = useChartColors();
   const { academicYearId, selected } = useAcademicYear();
@@ -86,15 +85,15 @@ export function StatisticsPage() {
     finance: hasFeature('student-payments'),
   };
   const tabs = useMemo(() => ([
-    { key: 'overview' as const, label: s('tabOverview'), icon: <TrendingUp size={16} /> },
-    { key: 'enrollment' as const, label: s('tabEnrollment'), icon: <Users size={16} /> },
-    { key: 'teachers' as const, label: s('tabTeachers'), icon: <GraduationCap size={16} /> },
-    ...(can.grades ? [{ key: 'grades' as const, label: s('tabGrades'), icon: <BookOpenCheck size={16} /> }] : []),
-    ...(can.attendance ? [{ key: 'attendance' as const, label: s('tabAttendance'), icon: <CalendarCheck size={16} /> }] : []),
-    ...(can.finance ? [{ key: 'finance' as const, label: s('tabFinance'), icon: <Wallet size={16} /> }] : []),
-  ]), [s, can.grades, can.attendance, can.finance]);
+    { key: 'overview' as const, label: t('Overview'), icon: <TrendingUp size={16} /> },
+    { key: 'enrollment' as const, label: t('Enrolment'), icon: <Users size={16} /> },
+    { key: 'teachers' as const, label: t('Teachers'), icon: <GraduationCap size={16} /> },
+    ...(can.grades ? [{ key: 'grades' as const, label: t('Assessments'), icon: <BookOpenCheck size={16} /> }] : []),
+    ...(can.attendance ? [{ key: 'attendance' as const, label: t('Attendance'), icon: <CalendarCheck size={16} /> }] : []),
+    ...(can.finance ? [{ key: 'finance' as const, label: t('stats::Finance'), icon: <Wallet size={16} /> }] : []),
+  ]), [t, can.grades, can.attendance, can.finance]);
   const [tab, setTab] = useState<Tab>('overview');
-  const active = tabs.some((t) => t.key === tab) ? tab : 'overview';
+  const active = tabs.some((tb) => tb.key === tab) ? tab : 'overview';
 
   const { cache, load } = useStatistics(academicYearId ?? null);
   // The overview's money and attendance cards read those sections' own routes,
@@ -107,33 +106,33 @@ export function StatisticsPage() {
   }, [needed, cache, load]);
 
   const yearName = selected?.name ?? null;
-  const ctx: SectionProps = { s, fmt, colors, lang, go: setTab };
+  const ctx: SectionProps = { t, fmt, colors, lang, go: setTab };
   return (
-    <div className="mx-auto max-w-6xl space-y-6" data-no-translate>
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{s('title')}</h1>
-        <p className="mt-1 text-surface-500">{yearName ? s('subtitle', { year: yearName }) : s('subtitleNoYear')}</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Statistics')}</h1>
+        <p className="mt-1 text-surface-500">{yearName ? t('Institution figures for {year}, computed from the records in EduScola.', { year: yearName }) : t('Institution figures, computed from the records in EduScola.')}</p>
       </div>
-      <PageTabs label={s('tabsLabel')} value={active} onChange={setTab} tabs={tabs}>
+      <PageTabs label={t('Statistics sections')} value={active} onChange={setTab} tabs={tabs}>
         {active === 'overview' && (
-          <Section<'overview'> slot={cache.overview} s={s} onRetry={() => load('overview', true)}>
+          <Section<'overview'> slot={cache.overview} t={t} onRetry={() => load('overview', true)}>
             {(d) => <Overview {...ctx} data={d} finance={cache.finance} attendance={cache.attendance} canFinance={can.finance} canAttendance={can.attendance} />}
           </Section>
         )}
         {active === 'enrollment' && (
-          <Section<'enrollment'> slot={cache.enrollment} s={s} onRetry={() => load('enrollment', true)}>{(d) => <Enrollment {...ctx} data={d} />}</Section>
+          <Section<'enrollment'> slot={cache.enrollment} t={t} onRetry={() => load('enrollment', true)}>{(d) => <Enrollment {...ctx} data={d} />}</Section>
         )}
         {active === 'teachers' && (
-          <Section<'teachers'> slot={cache.teachers} s={s} onRetry={() => load('teachers', true)}>{(d) => <Teachers {...ctx} data={d} />}</Section>
+          <Section<'teachers'> slot={cache.teachers} t={t} onRetry={() => load('teachers', true)}>{(d) => <Teachers {...ctx} data={d} />}</Section>
         )}
         {active === 'grades' && (
-          <Section<'grades'> slot={cache.grades} s={s} onRetry={() => load('grades', true)}>{(d) => <Grades {...ctx} data={d} />}</Section>
+          <Section<'grades'> slot={cache.grades} t={t} onRetry={() => load('grades', true)}>{(d) => <Grades {...ctx} data={d} />}</Section>
         )}
         {active === 'attendance' && (
-          <Section<'attendance'> slot={cache.attendance} s={s} onRetry={() => load('attendance', true)}>{(d) => <Attendance {...ctx} data={d} />}</Section>
+          <Section<'attendance'> slot={cache.attendance} t={t} onRetry={() => load('attendance', true)}>{(d) => <Attendance {...ctx} data={d} />}</Section>
         )}
         {active === 'finance' && (
-          <Section<'finance'> slot={cache.finance} s={s} onRetry={() => load('finance', true)}>{(d) => <Finance {...ctx} data={d} />}</Section>
+          <Section<'finance'> slot={cache.finance} t={t} onRetry={() => load('finance', true)}>{(d) => <Finance {...ctx} data={d} />}</Section>
         )}
       </PageTabs>
     </div>
@@ -141,7 +140,7 @@ export function StatisticsPage() {
 }
 
 interface SectionProps {
-  s: Text;
+  t: Text;
   fmt: StatsFormatters;
   colors: ChartColors;
   lang: string;
@@ -149,17 +148,17 @@ interface SectionProps {
 }
 
 /** Loading / error / content for one section's response. */
-function Section<S extends StatisticsSection>({ slot, s, onRetry, children }: {
-  slot: Slot<S> | undefined; s: Text; onRetry: () => void; children: (data: StatisticsBySection[S]) => React.ReactNode;
+function Section<S extends StatisticsSection>({ slot, t, onRetry, children }: {
+  slot: Slot<S> | undefined; t: Text; onRetry: () => void; children: (data: StatisticsBySection[S]) => React.ReactNode;
 }) {
-  if (!slot || slot.state === 'loading') return <LoadingState label={s('loading')} className="card" />;
+  if (!slot || slot.state === 'loading') return <LoadingState label={t('Loading statistics…')} className="card" />;
   if (slot.state === 'error') {
     return (
       <ErrorState
         className="card"
-        title={s('errorTitle')}
-        description={slot.status === 403 ? s('errorForbidden') : undefined}
-        action={slot.status === 403 ? undefined : <button type="button" className="btn-secondary" onClick={onRetry}>{s('retry')}</button>}
+        title={t('Statistics could not be loaded')}
+        description={slot.status === 403 ? t('You do not have access to this section.') : undefined}
+        action={slot.status === 403 ? undefined : <button type="button" className="btn-secondary" onClick={onRetry}>{t('Retry')}</button>}
       />
     );
   }
@@ -168,21 +167,52 @@ function Section<S extends StatisticsSection>({ slot, s, onRetry, children }: {
 
 /* ------------------------------------------------------------- helpers */
 
+/** Each MetricReason code in words; a code this table does not know shows as sent. */
+const REASON_TEXT: Record<string, TranslationKey> = {
+  no_academic_year: msg('No academic year is selected or active.'),
+  no_previous_year: msg('There is no previous academic year to compare with.'),
+  small_sample: msg('Too few records for a reliable rate (n = {n}).'),
+  no_data: msg('No records for this period.'),
+  source_unavailable: msg('The data source did not answer.'),
+  unassigned_pairs_not_derivable: msg('The subjects each group should have are not recorded per group, so missing teacher assignments cannot be listed.'),
+  final_results_not_reliable: msg('Final averages and pass rates are not shown yet: exam marks and jury deliberations are still too incomplete.'),
+  inconsistent_sources: msg('The grade and enrolment records disagree for this year, so no rate is shown.'),
+};
+
+/** Gender keys of the enrolment breakdown. */
+const GENDER_TEXT: Record<string, TranslationKey> = {
+  female: msg('Female'),
+  male: msg('Male'),
+  other: msg('Other'),
+  unspecified: msg('gender::Not specified'),
+};
+
+/** Fee types of the finance breakdown. */
+const FEE_TEXT: Record<string, TranslationKey> = {
+  tuition: msg('Tuition'),
+  registration: msg('Registration'),
+  examination: msg('Examination'),
+  transport: msg('Transport'),
+  lab: msg('Laboratory'),
+  library: msg('Library'),
+  other: msg('Other'),
+};
+
 /** Why a metric has no value, in words, with its sample size where it matters. */
-function reasonText(m: StatisticsMetric, s: Text): string {
+function reasonText(m: StatisticsMetric, t: Text): string {
   const reason = m.reason ?? 'no_data';
-  return s(`reason_${reason}` as StatisticsTextKey, { n: m.n });
+  return REASON_TEXT[reason] ? t(REASON_TEXT[reason], { n: m.n }) : reason;
 }
 
 /** A metric as a StatCard value: the formatted figure, or "not available". */
-function metricValue(m: StatisticsMetric, format: (v: number) => string, s: Text): string {
-  return m.value === null ? s('notAvailable') : format(m.value);
+function metricValue(m: StatisticsMetric, format: (v: number) => string, t: Text): string {
+  return m.value === null ? t('Not available') : format(m.value);
 }
 
-function DetailsLink({ to, s }: { to: string; s: Text }) {
+function DetailsLink({ to, t }: { to: string; t: Text }) {
   return (
     <Link to={to} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
-      {s('openRecords')} <ArrowRight size={12} aria-hidden="true" />
+      {t('Open the records')} <ArrowRight size={12} aria-hidden="true" />
     </Link>
   );
 }
@@ -201,13 +231,13 @@ function Note({ children, tone = 'info' }: { children: React.ReactNode; tone?: '
 }
 
 /** Demo-data and unreachable-source notices, shown once per section. */
-function QualityNotes({ quality, s }: { quality: StatisticsQuality; s: Text }) {
+function QualityNotes({ quality, t }: { quality: StatisticsQuality; t: Text }) {
   const d = quality.demoExcluded;
   const demo = d.programs + d.groups + d.courses + d.students > 0;
   return (
     <>
-      {quality.unavailableSources.length > 0 && <Note tone="warning">{s('sourcesUnavailable', { sources: quality.unavailableSources.join(', ') })}</Note>}
-      {demo && <Note>{s('demoExcluded')}</Note>}
+      {quality.unavailableSources.length > 0 && <Note tone="warning">{t('Some sources did not answer ({sources}); their figures are shown as not available, not as zero.', { sources: quality.unavailableSources.join(', ') })}</Note>}
+      {demo && <Note>{t('Demonstration data is excluded from every figure.')}</Note>}
     </>
   );
 }
@@ -239,7 +269,7 @@ function RankBars({ items, colors, fmt, total }: { items: Array<{ label: string;
 
 /* ------------------------------------------------------------- overview */
 
-function Overview({ s, fmt, go, data, finance, attendance, canFinance, canAttendance }: SectionProps & {
+function Overview({ t, fmt, go, data, finance, attendance, canFinance, canAttendance }: SectionProps & {
   data: StatisticsBySection['overview'];
   finance: Slot<'finance'> | undefined;
   attendance: Slot<'attendance'> | undefined;
@@ -254,98 +284,98 @@ function Overview({ s, fmt, go, data, finance, attendance, canFinance, canAttend
     <>
       <StatGrid className="lg:grid-cols-3">
         <StatCard
-          label={s('kpiEnrolled')} icon={<Users size={20} />} tone="brand" onClick={() => go('enrollment')}
-          value={metricValue(data.enrolled, fmt.int, s)}
-          hint={data.enrolled.value === null ? reasonText(data.enrolled, s) : s('kpiEnrolledHint', { year })}
+          label={t('Enrolled students')} icon={<Users size={20} />} tone="brand" onClick={() => go('enrollment')}
+          value={metricValue(data.enrolled, fmt.int, t)}
+          hint={data.enrolled.value === null ? reasonText(data.enrolled, t) : t('Distinct people, {year}', { year })}
         />
         <StatCard
-          label={s('kpiChange')} icon={<TrendingUp size={20} />} onClick={() => go('enrollment')}
+          label={t('Change vs previous year')} icon={<TrendingUp size={20} />} onClick={() => go('enrollment')}
           tone={change.value === null ? 'neutral' : change.value >= 0 ? 'success' : 'warning'}
-          value={metricValue(change, fmt.signedPercent, s)}
-          hint={change.value === null ? reasonText(change, s) : s('kpiChangeHint', { prev: fmt.int(change.n), year: data.period.previousAcademicYearName ?? '' })}
+          value={metricValue(change, fmt.signedPercent, t)}
+          hint={change.value === null ? reasonText(change, t) : t('{prev} in {year}', { prev: fmt.int(change.n), year: data.period.previousAcademicYearName ?? '' })}
         />
         <StatCard
-          label={s('kpiTeachers')} icon={<GraduationCap size={20} />} tone="info" onClick={() => go('teachers')}
-          value={metricValue(data.teachers, fmt.int, s)}
-          hint={data.teachers.value === null ? reasonText(data.teachers, s) : year}
+          label={t('Teachers this year')} icon={<GraduationCap size={20} />} tone="info" onClick={() => go('teachers')}
+          value={metricValue(data.teachers, fmt.int, t)}
+          hint={data.teachers.value === null ? reasonText(data.teachers, t) : year}
         />
         <StatCard
-          label={s('kpiGroupsWithout')} icon={<UserCheck size={20} />} onClick={() => go('teachers')}
+          label={t('Groups without any teacher assignment')} icon={<UserCheck size={20} />} onClick={() => go('teachers')}
           tone={data.groupsWithoutAssignment.value ? 'warning' : 'neutral'}
-          value={metricValue(data.groupsWithoutAssignment, fmt.int, s)}
-          hint={data.groupsWithoutAssignment.value === null ? reasonText(data.groupsWithoutAssignment, s) : s('kpiGroupsWithoutHint', { n: fmt.int(data.groupsWithoutAssignment.n) })}
+          value={metricValue(data.groupsWithoutAssignment, fmt.int, t)}
+          hint={data.groupsWithoutAssignment.value === null ? reasonText(data.groupsWithoutAssignment, t) : t('out of {n} groups', { n: fmt.int(data.groupsWithoutAssignment.n) })}
         />
         {canFinance && (
           <StatCard
-            label={s('kpiCollection')} icon={<Wallet size={20} />} tone="success" onClick={() => go('finance')}
+            label={t('Collection rate')} icon={<Wallet size={20} />} tone="success" onClick={() => go('finance')}
             loading={!finance || finance.state === 'loading'}
-            value={fin ? metricValue(fin.collectionRate, (v) => fmt.percent(v, 1), s) : s('notAvailable')}
-            hint={fin ? (fin.collectionRate.value === null ? reasonText(fin.collectionRate, s) : s('kpiCollectionHint', { collected: fmt.moneyCompact(fin.collected), billed: fmt.moneyCompact(fin.billed) })) : finance?.state === 'error' ? s('errorTitle') : undefined}
+            value={fin ? metricValue(fin.collectionRate, (v) => fmt.percent(v, 1), t) : t('Not available')}
+            hint={fin ? (fin.collectionRate.value === null ? reasonText(fin.collectionRate, t) : t('{collected} collected of {billed}', { collected: fmt.moneyCompact(fin.collected), billed: fmt.moneyCompact(fin.billed) })) : finance?.state === 'error' ? t('Statistics could not be loaded') : undefined}
           />
         )}
         {canAttendance && (
           <StatCard
-            label={s('kpiAttendance')} icon={<CalendarCheck size={20} />} tone="info" onClick={() => go('attendance')}
+            label={t('Attendance rate')} icon={<CalendarCheck size={20} />} tone="info" onClick={() => go('attendance')}
             loading={!attendance || attendance.state === 'loading'}
-            value={att ? metricValue(att.rate, (v) => fmt.percent(v, 1), s) : s('notAvailable')}
-            hint={att ? (att.rate.value === null ? reasonText(att.rate, s) : s('kpiAttendanceHint', { n: fmt.int(att.rate.n) })) : attendance?.state === 'error' ? s('errorTitle') : undefined}
+            value={att ? metricValue(att.rate, (v) => fmt.percent(v, 1), t) : t('Not available')}
+            hint={att ? (att.rate.value === null ? reasonText(att.rate, t) : t('{n} attendance records', { n: fmt.int(att.rate.n) })) : attendance?.state === 'error' ? t('Statistics could not be loaded') : undefined}
           />
         )}
       </StatGrid>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }
 
 /* ------------------------------------------------------------ enrolment */
 
-function Enrollment({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySection['enrollment'] }) {
+function Enrollment({ t, fmt, colors, data }: SectionProps & { data: StatisticsBySection['enrollment'] }) {
   const { hasFeature } = useSubscription();
   const year = data.period.academicYearName ?? '—';
   const prevYear = data.period.previousAcademicYearName ?? '—';
   const total = data.enrolled.value ?? 0;
   const [allPrograms, setAllPrograms] = useState(false);
-  const programs = data.byProgram.map((p) => ({ label: p.name ?? s('unnamed'), count: p.count }));
-  const groupRows = useMemo(() => data.byGroup.map((g) => ({ label: g.name ?? s('unnamed'), count: g.count })), [data.byGroup, s]);
+  const programs = data.byProgram.map((p) => ({ label: p.name ?? t('Not assigned'), count: p.count }));
+  const groupRows = useMemo(() => data.byGroup.map((g) => ({ label: g.name ?? t('Not assigned'), count: g.count })), [data.byGroup, t]);
   const paged = usePaged(groupRows, 15);
   const genderColors: Record<string, string> = { female: colors.palette[0], male: colors.palette[1], other: colors.palette[2], unspecified: colors.neutral };
-  const gender = data.gender.map((g) => ({ key: g.key, name: s(`gender_${g.key}` as StatisticsTextKey), value: g.count }));
+  const gender = data.gender.map((g) => ({ key: g.key, name: GENDER_TEXT[g.key] ? t(GENDER_TEXT[g.key]) : g.key, value: g.count }));
   const nationality = data.nationality.map((n) => ({
-    label: n.key === '__other' ? s('nationality_other', { n: 3 }) : n.key === '__unspecified' ? s('nationality_unspecified') : n.key,
+    label: n.key === '__other' ? t('Other nationalities (fewer than {n} students each)', { n: 3 }) : n.key === '__unspecified' ? t('nationality::Not specified') : nationalityLabel(n.key),
     count: n.count,
   }));
   return (
     <>
       <StatGrid>
-        <StatCard label={s('kpiEnrolled')} icon={<Users size={20} />} tone="brand" value={metricValue(data.enrolled, fmt.int, s)}
-          hint={data.enrolled.value === null ? reasonText(data.enrolled, s) : s('enrollmentRows', { n: fmt.int(data.enrollmentRows), people: fmt.int(total) })} />
-        <StatCard label={s('previousEnrolled', { year: prevYear })} value={metricValue(data.previousEnrolled, fmt.int, s)}
-          hint={data.previousEnrolled.value === null ? reasonText(data.previousEnrolled, s) : undefined} />
-        <StatCard label={s('kpiChange')} icon={<TrendingUp size={20} />} value={metricValue(data.change, fmt.signedPercent, s)}
+        <StatCard label={t('Enrolled students')} icon={<Users size={20} />} tone="brand" value={metricValue(data.enrolled, fmt.int, t)}
+          hint={data.enrolled.value === null ? reasonText(data.enrolled, t) : t('{n} enrolment records for {people} people', { n: fmt.int(data.enrollmentRows), people: fmt.int(total) })} />
+        <StatCard label={t('Enrolled in {year}', { year: prevYear })} value={metricValue(data.previousEnrolled, fmt.int, t)}
+          hint={data.previousEnrolled.value === null ? reasonText(data.previousEnrolled, t) : undefined} />
+        <StatCard label={t('Change vs previous year')} icon={<TrendingUp size={20} />} value={metricValue(data.change, fmt.signedPercent, t)}
           tone={data.change.value === null ? 'neutral' : data.change.value >= 0 ? 'success' : 'warning'}
-          hint={data.change.value === null ? reasonText(data.change, s) : `${prevYear} → ${year}`} />
-        <StatCard label={s('reEnrollment')} icon={<UserCheck size={20} />} value={metricValue(data.reEnrollment, (v) => fmt.percent(v, 1), s)}
-          hint={data.reEnrollment.value === null ? reasonText(data.reEnrollment, s) : s('basedOn', { n: fmt.int(data.reEnrollment.n) })} />
+          hint={data.change.value === null ? reasonText(data.change, t) : `${prevYear} → ${year}`} />
+        <StatCard label={t('Re-enrolment rate')} icon={<UserCheck size={20} />} value={metricValue(data.reEnrollment, (v) => fmt.percent(v, 1), t)}
+          hint={data.reEnrollment.value === null ? reasonText(data.reEnrollment, t) : t('Based on {n}', { n: fmt.int(data.reEnrollment.n) })} />
       </StatGrid>
-      <Note>{s('enrollmentDef')}</Note>
-      {data.period.previousAcademicYearId && <Note>{s('reEnrollmentDef', { prev: prevYear, year })}</Note>}
+      <Note>{t('A student counts once per year (same person, several records = one), excluding cancelled, deleted and pre-enrolled records.')}</Note>
+      {data.period.previousAcademicYearId && <Note>{t('People enrolled in {prev} who are enrolled again in {year}, out of the people of {prev} who can be traced. This is not retention: graduations and drop-outs are not recorded reliably, so a graduate who left counts as not re-enrolled.', { prev: prevYear, year })}</Note>}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard icon={<Users size={16} />} title={s('byProgram')}
-          action={hasFeature('students') ? <DetailsLink to="/dashboard/scolarite?tab=students" s={s} /> : undefined}>
-          {programs.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+        <ChartCard icon={<Users size={16} />} title={t('Students by programme')}
+          action={hasFeature('students') ? <DetailsLink to="/dashboard/scolarite?tab=students" t={t} /> : undefined}>
+          {programs.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <>
               <RankBars items={allPrograms ? programs : programs.slice(0, 8)} colors={colors} fmt={fmt} total={total} />
               {programs.length > 8 && (
                 <button type="button" className="mt-3 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setAllPrograms((v) => !v)}>
-                  {allPrograms ? s('showLess') : s('showAll', { n: programs.length })}
+                  {allPrograms ? t('Show fewer') : t('Show all ({n})', { n: programs.length })}
                 </button>
               )}
             </>
           )}
         </ChartCard>
-        <ChartCard icon={<PieIcon size={16} />} title={s('gender')}>
-          {gender.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+        <ChartCard icon={<PieIcon size={16} />} title={t('Gender')}>
+          {gender.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <ResponsiveContainer width="100%" height={240}>
               <PieChart>
                 <Pie data={gender} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2} stroke="none">
@@ -357,15 +387,15 @@ function Enrollment({ s, fmt, colors, data }: SectionProps & { data: StatisticsB
             </ResponsiveContainer>
           )}
         </ChartCard>
-        <ChartCard icon={<Users size={16} />} title={s('nationality')}>
-          {nationality.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : <RankBars items={nationality.slice(0, 10)} colors={colors} fmt={fmt} total={total} />}
+        <ChartCard icon={<Users size={16} />} title={t('Nationality')}>
+          {nationality.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : <RankBars items={nationality.slice(0, 10)} colors={colors} fmt={fmt} total={total} />}
         </ChartCard>
         <div className="card p-0 overflow-hidden">
-          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{s('byGroup')}</p>
-          {groupRows.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Students by group')}</p>
+          {groupRows.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <>
               <table className="mt-2 w-full text-sm">
-                <thead><tr className={TH_ROW}><th className={TH_CELL}>{s('group')}</th><th className={`${TH_CELL} text-right`}>{s('students')}</th></tr></thead>
+                <thead><tr className={TH_ROW}><th className={TH_CELL}>{t('Group')}</th><th className={`${TH_CELL} text-right`}>{t('Students')}</th></tr></thead>
                 <tbody>
                   {paged.rows.map((g) => (
                     <tr key={g.label} className={TR_BODY}><td className={TD_CELL}>{g.label}</td><td className={`${TD_CELL} text-right tabular-nums`}>{fmt.int(g.count)}</td></tr>
@@ -377,123 +407,123 @@ function Enrollment({ s, fmt, colors, data }: SectionProps & { data: StatisticsB
           )}
         </div>
       </div>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }
 
 /* ------------------------------------------------------------- teachers */
 
-function Teachers({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySection['teachers'] }) {
+function Teachers({ t, fmt, colors, data }: SectionProps & { data: StatisticsBySection['teachers'] }) {
   const { hasFeature } = useSubscription();
   const prevYear = data.period.previousAcademicYearName ?? '—';
   const a = data.assignments;
-  const buckets = a.perTeacher.map((b) => ({ name: s('perTeacherBucket', { bucket: b.bucket }), value: b.teachers }));
-  const link = hasFeature('courses') ? <DetailsLink to="/dashboard/pedagogiques?tab=affectation" s={s} /> : undefined;
+  const buckets = a.perTeacher.map((b) => ({ name: t('{bucket} assignment(s)', { bucket: b.bucket }), value: b.teachers }));
+  const link = hasFeature('courses') ? <DetailsLink to="/dashboard/pedagogiques?tab=affectation" t={t} /> : undefined;
   return (
     <>
       <StatGrid>
-        <StatCard label={s('kpiTeachers')} icon={<GraduationCap size={20} />} tone="brand" value={metricValue(data.teachers, fmt.int, s)}
-          hint={data.teachers.value === null ? reasonText(data.teachers, s) : data.period.academicYearName ?? undefined} />
-        <StatCard label={s('teachersPrev', { year: prevYear })} value={metricValue(data.previousTeachers, fmt.int, s)}
-          hint={data.previousTeachers.value === null ? reasonText(data.previousTeachers, s) : undefined} />
-        <StatCard label={s('kpiGroupsWithout')} icon={<UserCheck size={20} />} tone={a.groupsWithoutAssignment.value ? 'warning' : 'neutral'}
-          value={metricValue(a.groupsWithoutAssignment, fmt.int, s)}
-          hint={a.groupsWithoutAssignment.value === null ? reasonText(a.groupsWithoutAssignment, s) : s('kpiGroupsWithoutHint', { n: fmt.int(a.groupsWithoutAssignment.n) })} />
-        <StatCard label={s('unassignedPairs')} value={metricValue(data.unassignedPairs, fmt.int, s)} hint={s('notAvailable')} />
+        <StatCard label={t('Teachers this year')} icon={<GraduationCap size={20} />} tone="brand" value={metricValue(data.teachers, fmt.int, t)}
+          hint={data.teachers.value === null ? reasonText(data.teachers, t) : data.period.academicYearName ?? undefined} />
+        <StatCard label={t('Teachers in {year}', { year: prevYear })} value={metricValue(data.previousTeachers, fmt.int, t)}
+          hint={data.previousTeachers.value === null ? reasonText(data.previousTeachers, t) : undefined} />
+        <StatCard label={t('Groups without any teacher assignment')} icon={<UserCheck size={20} />} tone={a.groupsWithoutAssignment.value ? 'warning' : 'neutral'}
+          value={metricValue(a.groupsWithoutAssignment, fmt.int, t)}
+          hint={a.groupsWithoutAssignment.value === null ? reasonText(a.groupsWithoutAssignment, t) : t('out of {n} groups', { n: fmt.int(a.groupsWithoutAssignment.n) })} />
+        <StatCard label={t('Subjects without a teacher')} value={metricValue(data.unassignedPairs, fmt.int, t)} hint={t('Not available')} />
       </StatGrid>
-      <Note>{s('teachersDef')}</Note>
-      <Note>{reasonText(data.unassignedPairs, s)}</Note>
-      <ChartCard icon={<UserCheck size={16} />} title={s('perTeacher')} action={link}
-        subtitle={`${s('assignmentsPairs', { n: fmt.int(a.pairs) })} · ${s('teachersAssigned', { n: fmt.int(a.teachersAssigned) })}`}>
-        {a.pairs === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+      <Note>{t('Teachers attached to the academic year. Active/inactive status is not used: it is blank for most imported teachers.')}</Note>
+      <Note>{reasonText(data.unassignedPairs, t)}</Note>
+      <ChartCard icon={<UserCheck size={16} />} title={t('Assignments per teacher')} action={link}
+        subtitle={`${t('{n} (group, subject) assignments', { n: fmt.int(a.pairs) })} · ${t('{n} teachers assigned', { n: fmt.int(a.teachersAssigned) })}`}>
+        {a.pairs === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={buckets} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={colors.grid} />
               <XAxis dataKey="name" tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} />
               <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.int(v)} />
-              <Tooltip {...tooltipStyle(colors)} formatter={(v: number) => [fmt.int(v), s('teachersCount')]} />
+              <Tooltip {...tooltipStyle(colors)} formatter={(v: number) => [fmt.int(v), t('Teachers')]} />
               <Bar dataKey="value" fill={colors.primary} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
       </ChartCard>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }
 
 /* --------------------------------------------------------------- grades */
 
-function Grades({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySection['grades'] }) {
+function Grades({ t, fmt, colors, data }: SectionProps & { data: StatisticsBySection['grades'] }) {
   const { hasFeature } = useSubscription();
   const bins = data.ccNotes.bins.map((b) => ({ name: `${fmt.int(b.from)}–${fmt.int(b.to)}`, value: b.count }));
   const showBins = data.ccNotes.status === 'ok';
   return (
     <>
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label={s('pairCoverage')} icon={<BookOpenCheck size={20} />} tone="brand" value={metricValue(data.pairCoverage, (v) => fmt.percent(v, 1), s)}
-          hint={data.pairCoverage.value === null ? reasonText(data.pairCoverage, s) : s('basedOn', { n: fmt.int(data.pairCoverage.n) })} />
-        <StatCard label={s('studentCoverage')} icon={<Users size={20} />} value={metricValue(data.studentCoverage, (v) => fmt.percent(v, 1), s)}
-          hint={data.studentCoverage.value === null ? reasonText(data.studentCoverage, s) : s('basedOn', { n: fmt.int(data.studentCoverage.n) })} />
-        <StatCard label={s('ccMean')} value={metricValue(data.ccNotes.mean, (v) => `${fmt.decimal(v)} / 20`, s)}
-          hint={data.ccNotes.mean.value === null ? reasonText(data.ccNotes.mean, s) : s('basedOn', { n: fmt.int(data.ccNotes.n) })} />
+        <StatCard label={t('Assignments with CC marks')} icon={<BookOpenCheck size={20} />} tone="brand" value={metricValue(data.pairCoverage, (v) => fmt.percent(v, 1), t)}
+          hint={data.pairCoverage.value === null ? reasonText(data.pairCoverage, t) : t('Based on {n}', { n: fmt.int(data.pairCoverage.n) })} />
+        <StatCard label={t('Students with CC marks')} icon={<Users size={20} />} value={metricValue(data.studentCoverage, (v) => fmt.percent(v, 1), t)}
+          hint={data.studentCoverage.value === null ? reasonText(data.studentCoverage, t) : t('Based on {n}', { n: fmt.int(data.studentCoverage.n) })} />
+        <StatCard label={t('Mean CC note')} value={metricValue(data.ccNotes.mean, (v) => `${fmt.decimal(v)} / 20`, t)}
+          hint={data.ccNotes.mean.value === null ? reasonText(data.ccNotes.mean, t) : t('Based on {n}', { n: fmt.int(data.ccNotes.n) })} />
       </StatGrid>
-      <Note>{s('pairCoverageDef')} {s('studentCoverageDef')}</Note>
-      <ChartCard icon={<BookOpenCheck size={16} />} title={s('ccDistribution')} subtitle={s('sampleSize', { n: fmt.int(data.ccNotes.n) })}
-        action={hasFeature('grades') ? <DetailsLink to="/dashboard/evaluations" s={s} /> : undefined}>
-        {!showBins ? <ChartPlaceholder loading={false} emptyText={reasonText({ value: null, n: data.ccNotes.n, status: data.ccNotes.status, reason: data.ccNotes.reason }, s)} /> : (
+      <Note>{t('Share of recorded (group, subject) assignments with at least one continuous-assessment mark.')} {t('Share of enrolled students with at least one continuous-assessment mark this year.')}</Note>
+      <ChartCard icon={<BookOpenCheck size={16} />} title={t('CC note distribution')} subtitle={t('n = {n}', { n: fmt.int(data.ccNotes.n) })}
+        action={hasFeature('grades') ? <DetailsLink to="/dashboard/evaluations" t={t} /> : undefined}>
+        {!showBins ? <ChartPlaceholder loading={false} emptyText={reasonText({ value: null, n: data.ccNotes.n, status: data.ccNotes.status, reason: data.ccNotes.reason }, t)} /> : (
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={bins} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={colors.grid} />
               <XAxis dataKey="name" tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} />
               <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.int(v)} />
-              <Tooltip {...tooltipStyle(colors)} formatter={(v: number) => [fmt.int(v), s('ccNotes')]} />
+              <Tooltip {...tooltipStyle(colors)} formatter={(v: number) => [fmt.int(v), t('CC notes')]} />
               <Bar dataKey="value" fill={colors.primary} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
       </ChartCard>
-      <Note>{s('ccDistributionDef')}</Note>
+      <Note>{t('One CC note per student and subject: the coefficient-weighted average of its CC marks, as in Saisie des notes. Ranges include their lower bound; 16–20 includes 20.')}</Note>
       <div className="card space-y-2">
-        <p className="text-sm font-medium text-surface-700 dark:text-surface-300">{s('finalResults')}</p>
-        <Note tone="warning">{reasonText(data.finalResults, s)}</Note>
-        <p className="text-xs text-surface-500">{s('examMarks', { n: fmt.int(data.examMarks) })}</p>
+        <p className="text-sm font-medium text-surface-700 dark:text-surface-300">{t('Final results')}</p>
+        <Note tone="warning">{reasonText(data.finalResults, t)}</Note>
+        <p className="text-xs text-surface-500">{t('{n} exam marks recorded this year', { n: fmt.int(data.examMarks) })}</p>
       </div>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }
 
 /* ----------------------------------------------------------- attendance */
 
-function Attendance({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySection['attendance'] }) {
+function Attendance({ t, fmt, colors, data }: SectionProps & { data: StatisticsBySection['attendance'] }) {
   const { hasFeature } = useSubscription();
   const months = data.byMonth.map((m) => ({ name: fmt.month(m.month), present: m.present, absent: m.absent }));
   const records = data.present + data.absent;
   return (
     <>
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label={s('kpiAttendance')} icon={<CalendarCheck size={20} />} tone="brand" value={metricValue(data.rate, (v) => fmt.percent(v, 1), s)}
-          hint={data.rate.value === null ? reasonText(data.rate, s) : s('kpiAttendanceHint', { n: fmt.int(data.rate.n) })} />
-        <StatCard label={s('present')} value={fmt.int(data.present)} />
-        <StatCard label={s('absent')} value={fmt.int(data.absent)} hint={s('attendanceCounts', {
+        <StatCard label={t('Attendance rate')} icon={<CalendarCheck size={20} />} tone="brand" value={metricValue(data.rate, (v) => fmt.percent(v, 1), t)}
+          hint={data.rate.value === null ? reasonText(data.rate, t) : t('{n} attendance records', { n: fmt.int(data.rate.n) })} />
+        <StatCard label={t('stats::Present')} value={fmt.int(data.present)} />
+        <StatCard label={t('stats::Absent')} value={fmt.int(data.absent)} hint={t('{present} present, {absent} absent ({justified} justified) over {sessions} sessions', {
           present: fmt.int(data.present), absent: fmt.int(data.absent), justified: fmt.int(data.justified), sessions: fmt.int(data.sessions),
         })} />
       </StatGrid>
-      <Note>{s('attendanceDef')}</Note>
-      {records > 0 && records < 500 && <Note tone="warning">{s('smallSampleNote')} {s('sampleSize', { n: fmt.int(records) })}</Note>}
+      <Note>{t('Present ÷ (present + absent). A justified absence is still an absence.')}</Note>
+      {records > 0 && records < 500 && <Note tone="warning">{t('Small sample: read these figures with caution.')} {t('n = {n}', { n: fmt.int(records) })}</Note>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard icon={<CalendarCheck size={16} />} title={s('attendanceByMonth')}
-          action={hasFeature('attendance') ? <DetailsLink to="/dashboard/attendance" s={s} /> : undefined}>
-          {months.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+        <ChartCard icon={<CalendarCheck size={16} />} title={t('Attendance by month')}
+          action={hasFeature('attendance') ? <DetailsLink to="/dashboard/attendance" t={t} /> : undefined}>
+          {months.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={months} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke={colors.grid} />
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.int(v)} />
-                <Tooltip {...tooltipStyle(colors)} formatter={(v: number, key: string) => [fmt.int(v), key === 'present' ? s('present') : s('absent')]} />
-                <Legend formatter={(value: string) => <span className="text-xs text-surface-600 dark:text-surface-300">{value === 'present' ? s('present') : s('absent')}</span>} />
+                <Tooltip {...tooltipStyle(colors)} formatter={(v: number, key: string) => [fmt.int(v), key === 'present' ? t('stats::Present') : t('stats::Absent')]} />
+                <Legend formatter={(value: string) => <span className="text-xs text-surface-600 dark:text-surface-300">{value === 'present' ? t('stats::Present') : t('stats::Absent')}</span>} />
                 <Bar dataKey="present" stackId="a" fill={colors.positive} />
                 <Bar dataKey="absent" stackId="a" fill={colors.negative} radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -501,19 +531,19 @@ function Attendance({ s, fmt, colors, data }: SectionProps & { data: StatisticsB
           )}
         </ChartCard>
         <div className="card p-0 overflow-hidden">
-          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{s('attendanceByGroup')}</p>
-          {data.byGroup.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Attendance by group')}</p>
+          {data.byGroup.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <table className="mt-2 w-full text-sm">
               <thead><tr className={TH_ROW}>
-                <th className={TH_CELL}>{s('group')}</th><th className={`${TH_CELL} text-right`}>{s('records')}</th><th className={`${TH_CELL} text-right`}>{s('rate')}</th>
+                <th className={TH_CELL}>{t('Group')}</th><th className={`${TH_CELL} text-right`}>{t('Records')}</th><th className={`${TH_CELL} text-right`}>{t('Rate')}</th>
               </tr></thead>
               <tbody>
                 {data.byGroup.map((g) => (
                   <tr key={g.id} className={TR_BODY}>
-                    <td className={TD_CELL}>{g.name ?? s('unnamed')}</td>
+                    <td className={TD_CELL}>{g.name ?? t('Not assigned')}</td>
                     <td className={`${TD_CELL} text-right tabular-nums`}>{fmt.int(g.present + g.absent)}</td>
-                    <td className={`${TD_CELL} text-right tabular-nums`} title={g.rate.value === null ? reasonText(g.rate, s) : undefined}>
-                      {g.rate.value === null ? <span className="text-surface-400">{s('notAvailable')}</span> : fmt.percent(g.rate.value, 1)}
+                    <td className={`${TD_CELL} text-right tabular-nums`} title={g.rate.value === null ? reasonText(g.rate, t) : undefined}>
+                      {g.rate.value === null ? <span className="text-surface-400">{t('Not available')}</span> : fmt.percent(g.rate.value, 1)}
                     </td>
                   </tr>
                 ))}
@@ -522,40 +552,40 @@ function Attendance({ s, fmt, colors, data }: SectionProps & { data: StatisticsB
           )}
         </div>
       </div>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }
 
 /* -------------------------------------------------------------- finance */
 
-function Finance({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySection['finance'] }) {
+function Finance({ t, fmt, colors, data }: SectionProps & { data: StatisticsBySection['finance'] }) {
   const months = data.byMonth.map((m) => ({ name: fmt.month(m.month), billed: m.billed, collected: m.collected }));
   // A fee type the catalogue does not know (added server-side later) shows its raw key, not a blank.
-  const feeLabel = (k: string) => (`fee_${k}` in STATISTICS_TEXT ? s(`fee_${k}` as StatisticsTextKey) : k);
+  const feeLabel = (k: string) => (FEE_TEXT[k] ? t(FEE_TEXT[k]) : k);
   return (
     <>
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label={s('billed')} icon={<Wallet size={20} />} value={fmt.money(data.billed)} hint={s('charges', { n: fmt.int(data.charges) })} />
-        <StatCard label={s('collected')} tone="success" value={fmt.money(data.collected)} />
-        <StatCard label={s('outstanding')} tone="warning" value={fmt.money(data.outstanding)} />
-        <StatCard label={s('kpiCollection')} tone="brand" value={metricValue(data.collectionRate, (v) => fmt.percent(v, 1), s)}
-          hint={data.collectionRate.value === null ? reasonText(data.collectionRate, s) : s('basedOn', { n: s('charges', { n: fmt.int(data.collectionRate.n) }) })} />
-        <StatCard label={s('overdue')} tone={data.overdue.amount > 0 ? 'danger' : 'neutral'} value={fmt.money(data.overdue.amount)} hint={s('overdueHint', { n: fmt.int(data.overdue.count) })} />
-        <StatCard label={s('refunded')} value={fmt.money(data.refunded)} />
+        <StatCard label={t('Billed')} icon={<Wallet size={20} />} value={fmt.money(data.billed)} hint={t('{n} charges', { n: fmt.int(data.charges) })} />
+        <StatCard label={t('stats::Collected')} tone="success" value={fmt.money(data.collected)} />
+        <StatCard label={t('Outstanding')} tone="warning" value={fmt.money(data.outstanding)} />
+        <StatCard label={t('Collection rate')} tone="brand" value={metricValue(data.collectionRate, (v) => fmt.percent(v, 1), t)}
+          hint={data.collectionRate.value === null ? reasonText(data.collectionRate, t) : t('Based on {n}', { n: t('{n} charges', { n: fmt.int(data.collectionRate.n) }) })} />
+        <StatCard label={t('Overdue')} tone={data.overdue.amount > 0 ? 'danger' : 'neutral'} value={fmt.money(data.overdue.amount)} hint={t('{n} charges past their due date', { n: fmt.int(data.overdue.count) })} />
+        <StatCard label={t('Refunded')} value={fmt.money(data.refunded)} />
       </StatGrid>
-      <Note>{s('financeDef')}</Note>
-      {data.partialWithoutReceipts > 0 && <Note tone="warning">{s('partialWithoutReceipts', { n: fmt.int(data.partialWithoutReceipts) })}</Note>}
+      <Note>{t('Student payments ledger for the year. Billed = charges not cancelled; collected = paid charges and receipts; outstanding = what remains due (billed = collected + outstanding). Refunds are shown separately. This is not accounting revenue, and legacy imported balances are not included.')}</Note>
+      {data.partialWithoutReceipts > 0 && <Note tone="warning">{t('{n} partially paid charge(s) have no receipt: their paid share is unknown, so they count as fully outstanding.', { n: fmt.int(data.partialWithoutReceipts) })}</Note>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard icon={<Wallet size={16} />} title={s('byMonth')} action={<DetailsLink to="/dashboard/finances?tab=payments" s={s} />}>
-          {months.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+        <ChartCard icon={<Wallet size={16} />} title={t('By month')} action={<DetailsLink to="/dashboard/finances?tab=payments" t={t} />}>
+          {months.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={months} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke={colors.grid} />
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 12, fill: colors.axis }} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.int(v)} />
-                <Tooltip {...tooltipStyle(colors)} formatter={(v: number, key: string) => [fmt.money(v), key === 'billed' ? s('billed') : s('collected')]} />
-                <Legend formatter={(value: string) => <span className="text-xs text-surface-600 dark:text-surface-300">{value === 'billed' ? s('billed') : s('collected')}</span>} />
+                <Tooltip {...tooltipStyle(colors)} formatter={(v: number, key: string) => [fmt.money(v), key === 'billed' ? t('Billed') : t('stats::Collected')]} />
+                <Legend formatter={(value: string) => <span className="text-xs text-surface-600 dark:text-surface-300">{value === 'billed' ? t('Billed') : t('stats::Collected')}</span>} />
                 <Bar dataKey="billed" fill={colors.primarySoft} radius={[4, 4, 0, 0]} />
                 <Bar dataKey="collected" fill={colors.primary} radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -563,15 +593,15 @@ function Finance({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySe
           )}
         </ChartCard>
         <div className="card p-0 overflow-hidden">
-          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{s('byFeeType')}</p>
-          {data.byFeeType.length === 0 ? <ChartPlaceholder loading={false} emptyText={s('noData')} /> : (
+          <p className="px-4 pt-4 text-sm font-medium text-surface-700 dark:text-surface-300">{t('By fee type')}</p>
+          {data.byFeeType.length === 0 ? <ChartPlaceholder loading={false} emptyText={t('No data for this year.')} /> : (
             <div className="overflow-x-auto">
               <table className="mt-2 w-full text-sm">
                 <thead><tr className={TH_ROW}>
-                  <th className={TH_CELL}>{s('feeType')}</th>
-                  <th className={`${TH_CELL} text-right`}>{s('billed')}</th>
-                  <th className={`${TH_CELL} text-right`}>{s('collected')}</th>
-                  <th className={`${TH_CELL} text-right`}>{s('outstanding')}</th>
+                  <th className={TH_CELL}>{t('Fee type')}</th>
+                  <th className={`${TH_CELL} text-right`}>{t('Billed')}</th>
+                  <th className={`${TH_CELL} text-right`}>{t('stats::Collected')}</th>
+                  <th className={`${TH_CELL} text-right`}>{t('Outstanding')}</th>
                 </tr></thead>
                 <tbody>
                   {data.byFeeType.map((f) => (
@@ -588,7 +618,7 @@ function Finance({ s, fmt, colors, data }: SectionProps & { data: StatisticsBySe
           )}
         </div>
       </div>
-      <QualityNotes quality={data.quality} s={s} />
+      <QualityNotes quality={data.quality} t={t} />
     </>
   );
 }

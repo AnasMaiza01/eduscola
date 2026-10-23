@@ -29,6 +29,11 @@ export function ProgramModal({
   const [hoursPerWeek, setHoursPerWeek] = useState(program?.hoursPerWeek != null ? String(program.hoursPerWeek) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 'CC_40_EX_60' → "CC 40% / Exam 60%"; any other stored formula shows as typed.
+  const formulaLabel = (f: string) => {
+    const m = /^CC_(\d+)_EX_(\d+)$/.exec(f);
+    return m ? t('CC {cc}% / Exam {exam}%', { cc: m[1], exam: m[2] }) : f;
+  };
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -62,7 +67,7 @@ export function ProgramModal({
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{program ? t('Edit program') : t('Add program')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}>
             <X size={18} />
           </button>
         </div>
@@ -112,7 +117,7 @@ export function ProgramModal({
             <select className="field" value={gradeFormula} onChange={(e) => setGradeFormula(e.target.value)}>
               {/* A filière already saved with another weighting keeps it listed, so opening the modal never silently changes it. */}
               {Array.from(new Set([...GRADE_FORMULAS, gradeFormula])).map((f) => (
-                <option key={f} value={f}>{f.replace('CC_', 'CC ').replace('_EX_', '% / Exam ') + '%'}</option>
+                <option key={f} value={f}>{formulaLabel(f)}</option>
               ))}
             </select>
           </div>

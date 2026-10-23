@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
 import { loadHtml2canvas } from '../utils/html2canvas';
+import { useI18n } from '../i18n';
 
 /**
  * Full-screen "drag to select an area" screenshot picker for the feedback
@@ -78,6 +79,7 @@ export function ScreenshotAreaSelector({
   onCapture: (dataUrl: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const [box, setBox] = useState<Box | null>(null);
   const [dragging, setDragging] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -176,7 +178,7 @@ export function ScreenshotAreaSelector({
       try {
         onCapture(await captureFullPage());
       } catch {
-        setError('Screenshot failed — try again or submit without one.');
+        setError(t('Screenshot failed — try again or submit without one.'));
         setCapturing(false);
       }
     }
@@ -192,7 +194,7 @@ export function ScreenshotAreaSelector({
       data-feedback-widget
       role="dialog"
       aria-modal="true"
-      aria-label="Select a screenshot area"
+      aria-label={t('Select a screenshot area')}
       className="fixed inset-0 z-[90] cursor-crosshair select-none"
       onMouseDown={onRootMouseDown}
       onMouseMove={onRootMouseMove}
@@ -235,18 +237,18 @@ export function ScreenshotAreaSelector({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button type="button" onClick={confirm} disabled={capturing} className="flex items-center gap-1.5 rounded-md bg-accent-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-700 disabled:opacity-60">
-            <Check size={13} /> {capturing ? 'Capture…' : 'Capturer'}
+            <Check size={13} /> {capturing ? t('Capturing…') : t('Capture')}
           </button>
           <button type="button" onClick={onCancel} disabled={capturing} className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-white/80 hover:text-white disabled:opacity-60">
-            <X size={13} /> Annuler
+            <X size={13} /> {t('Cancel')}
           </button>
         </div>
       )}
 
       {!box && (
         <div className="absolute left-1/2 top-6 flex -translate-x-1/2 items-center gap-3 rounded-full bg-surface-900/90 px-4 py-2 text-sm text-white shadow-elevated" onMouseDown={(e) => e.stopPropagation()}>
-          <span>Faites glisser pour sélectionner une zone</span>
-          <button type="button" onClick={onCancel} className="font-medium text-white/80 hover:text-white">Annuler</button>
+          <span>{t('Drag to select an area')}</span>
+          <button type="button" onClick={onCancel} className="font-medium text-white/80 hover:text-white">{t('Cancel')}</button>
         </div>
       )}
 

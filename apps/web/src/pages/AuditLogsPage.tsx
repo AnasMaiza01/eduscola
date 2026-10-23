@@ -14,6 +14,7 @@ import {
 } from '../api';
 import { PageTabs } from '../components/ui/Tabs';
 import { Pager } from '../components/ui/Pager';
+import { useI18n, msg, type TranslationKey } from '../i18n';
 
 /**
  * Audit & errors (/dashboard/audit, Admin-only) — the audit trail written
@@ -32,21 +33,35 @@ function detailField(details: unknown, key: string): string {
   return typeof v === 'string' ? v : '';
 }
 
+/** The action codes the gateway writes (and the filter offers); any other code shows as stored. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  create: msg('audit::create'),
+  update: msg('audit::update'),
+  delete: msg('audit::delete'),
+};
+/** Error-log severities (ErrorSeverity); any other value shows as stored. */
+const SEVERITY_LABEL: Record<string, TranslationKey> = {
+  error: msg('severity::error'),
+  warning: msg('severity::warning'),
+  info: msg('severity::info'),
+};
+
 export function AuditLogsPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'audit' | 'errors'>('audit');
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Audit & Errors</h1>
-        <p className="text-sm text-surface-500">Who changed what (recorded automatically) and reported application errors.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Audit & Errors')}</h1>
+        <p className="text-sm text-surface-500">{t('Who changed what (recorded automatically) and reported application errors.')}</p>
       </div>
       <PageTabs
-        label="Audit sections"
+        label={t('Audit sections')}
         value={tab}
         onChange={setTab}
         tabs={[
-          { key: 'audit' as const, label: 'Audit trail', icon: <ScrollText size={16} /> },
-          { key: 'errors' as const, label: 'Error logs', icon: <AlertTriangle size={16} /> },
+          { key: 'audit' as const, label: t('Audit trail'), icon: <ScrollText size={16} /> },
+          { key: 'errors' as const, label: t('Error logs'), icon: <AlertTriangle size={16} /> },
         ]}
       >
         {tab === 'audit' ? <AuditTab /> : <ErrorsTab />}
@@ -58,6 +73,7 @@ export function AuditLogsPage() {
 const AUDIT_PAGE_SIZE = 50;
 
 function AuditTab() {
+  const { t, plural, formatDateTime } = useI18n();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<{ total: number; byAction: Record<string, number> } | null>(null);
@@ -99,24 +115,24 @@ function AuditTab() {
     <div className="flex flex-col gap-3">
       {stats && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="Total actions" value={stats.total} />
-          <StatCard label="Creates" value={stats.byAction.create ?? 0} />
-          <StatCard label="Updates" value={stats.byAction.update ?? 0} />
-          <StatCard label="Deletes" value={stats.byAction.delete ?? 0} />
+          <StatCard label={t('Total actions')} value={stats.total} />
+          <StatCard label={t('Creates')} value={stats.byAction.create ?? 0} />
+          <StatCard label={t('Updates')} value={stats.byAction.update ?? 0} />
+          <StatCard label={t('Deletes')} value={stats.byAction.delete ?? 0} />
         </div>
       )}
       <div className="flex flex-wrap gap-2">
         <input
           value={entityType}
           onChange={(e) => setEntityType(e.target.value)}
-          placeholder="Filter by entity (e.g. students)"
+          placeholder={t('Filter by entity (e.g. students)')}
           className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800"
         />
         <select value={action} onChange={(e) => setAction(e.target.value)} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
-          <option value="">All actions</option>
-          <option value="create">create</option>
-          <option value="update">update</option>
-          <option value="delete">delete</option>
+          <option value="">{t('All actions')}</option>
+          <option value="create">{t(ACTION_LABEL.create)}</option>
+          <option value="update">{t(ACTION_LABEL.update)}</option>
+          <option value="delete">{t(ACTION_LABEL.delete)}</option>
         </select>
         <label className="flex cursor-pointer items-center gap-2 self-center text-xs text-surface-500 dark:text-surface-400">
           <input
@@ -125,9 +141,9 @@ function AuditTab() {
             onChange={(e) => setShowTechnical(e.target.checked)}
             className="h-3.5 w-3.5 accent-brand-600"
           />
-          Show technical logs
+          {t('Show technical logs')}
         </label>
-        <span className="self-center text-xs text-surface-400">{total} record{total === 1 ? '' : 's'}</span>
+        <span className="self-center text-xs text-surface-400">{plural(total, { one: '{count} record', other: '{count} records' })}</span>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
@@ -135,23 +151,23 @@ function AuditTab() {
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
         ) : logs.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><ScrollText size={16} /> No audit records yet</span>
+            <span className="flex items-center gap-2"><ScrollText size={16} /> {t('No audit records yet')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-3">When</th>
-                <th className="px-4 py-3">User</th>
-                <th className="px-4 py-3">Action</th>
-                <th className="px-4 py-3">Entity</th>
-                <th className="px-4 py-3">Detail</th>
+                <th className="px-4 py-3">{t('When')}</th>
+                <th className="px-4 py-3">{t('User')}</th>
+                <th className="px-4 py-3">{t('Action')}</th>
+                <th className="px-4 py-3">{t('Entity')}</th>
+                <th className="px-4 py-3">{t('Detail')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {logs.map((l) => (
                 <tr key={l.id}>
-                  <td className="px-4 py-2.5 text-xs text-surface-400">{new Date(l.createdAt).toLocaleString()}</td>
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{formatDateTime(l.createdAt)}</td>
                   <td className="px-4 py-2.5">{l.userEmail ?? '—'}</td>
                   <td className="px-4 py-2.5">
                     <span className={
@@ -161,7 +177,7 @@ function AuditTab() {
                         : l.action === 'create'
                           ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
                           : 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300')
-                    }>{l.action}</span>
+                    }>{ACTION_LABEL[l.action] ? t(ACTION_LABEL[l.action]) : l.action}</span>
                   </td>
                   <td className="px-4 py-2.5 font-medium">{l.entityType}{l.entityId ? ` #${l.entityId}` : ''}</td>
                   <td className="px-4 py-2.5 text-xs text-surface-400">{detailField(l.details, 'method')} {detailField(l.details, 'path')}</td>
@@ -177,6 +193,7 @@ function AuditTab() {
 }
 
 function ErrorsTab() {
+  const { t, formatDateTime } = useI18n();
   const [errors, setErrors] = useState<ErrorLog[]>([]);
   const [stats, setStats] = useState<{ error: number; warning: number; info: number; last24h: number } | null>(null);
   const [severity, setSeverity] = useState<ErrorSeverity | ''>('');
@@ -221,7 +238,7 @@ function ErrorsTab() {
   }, [severity, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function cleanup() {
-    if (!window.confirm('Delete error logs older than 30 days?')) return;
+    if (!window.confirm(t('Delete error logs older than 30 days?'))) return;
     try {
       await apiCleanupErrors(30);
       // Back to page 1 (the effect reloads); the current page may no longer exist.
@@ -235,21 +252,21 @@ function ErrorsTab() {
     <div className="flex flex-col gap-3">
       {stats && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="Errors" value={stats.error} />
-          <StatCard label="Warnings" value={stats.warning} />
-          <StatCard label="Info" value={stats.info} />
-          <StatCard label="Last 24h" value={stats.last24h} />
+          <StatCard label={t('Errors')} value={stats.error} />
+          <StatCard label={t('Warnings')} value={stats.warning} />
+          <StatCard label={t('Info')} value={stats.info} />
+          <StatCard label={t('Last 24h')} value={stats.last24h} />
         </div>
       )}
       <div className="flex items-center justify-between">
         <select value={severity} onChange={(e) => setSeverity(e.target.value as ErrorSeverity | '')} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
-          <option value="">All severities</option>
-          <option value="error">error</option>
-          <option value="warning">warning</option>
-          <option value="info">info</option>
+          <option value="">{t('All severities')}</option>
+          <option value="error">{t(SEVERITY_LABEL.error)}</option>
+          <option value="warning">{t(SEVERITY_LABEL.warning)}</option>
+          <option value="info">{t(SEVERITY_LABEL.info)}</option>
         </select>
         <button onClick={cleanup} className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
-          <Trash2 size={13} /> Clean up (&gt; 30 days)
+          <Trash2 size={13} /> {t('Clean up (> 30 days)')}
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -258,22 +275,22 @@ function ErrorsTab() {
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
         ) : errors.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><AlertTriangle size={16} /> No errors reported</span>
+            <span className="flex items-center gap-2"><AlertTriangle size={16} /> {t('No errors reported')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-3">When</th>
-                <th className="px-4 py-3">Severity</th>
-                <th className="px-4 py-3">Message</th>
-                <th className="px-4 py-3">User</th>
+                <th className="px-4 py-3">{t('When')}</th>
+                <th className="px-4 py-3">{t('Severity')}</th>
+                <th className="px-4 py-3">{t('Message')}</th>
+                <th className="px-4 py-3">{t('User')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {errors.map((e) => (
                 <tr key={e.id} onClick={() => setOpen(e)} className="cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/50">
-                  <td className="px-4 py-2.5 text-xs text-surface-400">{new Date(e.createdAt).toLocaleString()}</td>
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{formatDateTime(e.createdAt)}</td>
                   <td className="px-4 py-2.5">
                     <span className={
                       'rounded-full px-2 py-0.5 text-xs font-semibold ' +
@@ -282,7 +299,7 @@ function ErrorsTab() {
                         : e.severity === 'warning'
                           ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
                           : 'bg-surface-100 text-surface-500 dark:bg-surface-800')
-                    }>{e.severity}</span>
+                    }>{SEVERITY_LABEL[e.severity] ? t(SEVERITY_LABEL[e.severity]) : e.severity}</span>
                   </td>
                   <td className="max-w-md truncate px-4 py-2.5">{e.message}</td>
                   <td className="px-4 py-2.5 text-xs">{e.userEmail ?? '—'}</td>
@@ -298,8 +315,8 @@ function ErrorsTab() {
         <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={() => setOpen(null)}>
           <div onClick={(e) => e.stopPropagation()} className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="mb-2 text-lg font-bold">{open.message}</h2>
-            <p className="mb-3 text-xs text-surface-400">{open.url} — {new Date(open.createdAt).toLocaleString()}</p>
-            <pre className="overflow-x-auto rounded-lg bg-surface-50 p-3 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{open.stack ?? 'no stack trace'}</pre>
+            <p className="mb-3 text-xs text-surface-400">{open.url} — {formatDateTime(open.createdAt)}</p>
+            <pre className="overflow-x-auto rounded-lg bg-surface-50 p-3 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{open.stack ?? t('no stack trace')}</pre>
           </div>
         </div>,
         modalHost(),

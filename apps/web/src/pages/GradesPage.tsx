@@ -31,7 +31,7 @@ import {
   ImportAnalysis,
   ImportResult,
 } from '../api';
-import { useI18n } from '../i18n';
+import { msg, renderRich, useI18n, type TranslationKey } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -42,6 +42,11 @@ import { Overlay, modalHost } from '../components/ui/Modal';
 import { ClassAverages } from '../components/ClassAverages';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
+
+/** Mark types (`grades.type`) the app writes; any other value shows as stored. */
+const TYPE_LABEL: Record<string, TranslationKey> = {
+  exam: msg('Exam'), cc: msg('CC'), tp: msg('TP'), ds: msg('DS'), quiz: msg('Quiz'), homework: msg('Homework'), project: msg('Project'),
+};
 
 /**
  * Grades workspace: pick a class → see its roster with each student's existing
@@ -73,7 +78,7 @@ export function GradesPage() {
 
 /** Read-only marks for the signed-in student, or the selected child. */
 function MyGrades({ moduleTitle }: { moduleTitle: string }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { isParent, selectedChildId, children } = useChild();
   const { academicYearId } = useAcademicYear();
   const [grades, setGrades] = useState<Grade[] | null>(null);
@@ -112,7 +117,7 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">
-          {isParent ? "Your children's marks, by class." : 'Your marks, by class.'}
+          {isParent ? t('Your children’s marks, by class.') : t('Your marks, by class.')}
         </p>
       </div>
 
@@ -120,7 +125,7 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
 
       {isParent && children.length === 0 && (
         <div className="card py-10 text-center text-sm text-surface-500">
-          No children are linked to your account yet. Contact the school to link them.
+          {t('No children are linked to your account yet. Contact the school to link them.')}
         </div>
       )}
 
@@ -160,10 +165,10 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
                 <tbody>
                   {rows.map((g) => (
                     <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                      <td className="px-4 py-2.5 text-surface-600 dark:text-surface-300">{g.type ?? g.category ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-surface-600 dark:text-surface-300">{g.type && TYPE_LABEL[g.type.toLowerCase()] ? t(TYPE_LABEL[g.type.toLowerCase()]) : g.type ?? g.category ?? '—'}</td>
                       <td className="px-4 py-2.5 font-semibold">{g.value}</td>
                       <td className="px-4 py-2.5 text-surface-500">{g.coefficient}</td>
-                      <td className="px-4 py-2.5 text-surface-500">{g.date?.slice(0, 10) ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-surface-500">{g.date ? formatDate(g.date.slice(0, 10)) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -203,7 +208,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see GradesPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const canWriteFeature = useSubscription().canWrite('grades');
-  const { t } = useI18n();
+  const { t, plural, formatDate } = useI18n();
   // Bulk import hits the backend's generic ImportController, which is
   // Admin-only (@Roles('Admin')) — the button mirrors that instead of 403ing.
   const { user } = useAuth();
@@ -412,8 +417,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const subjectCoefficient = subjects.find((c) => c.id === selectedCourse)?.coefficient ?? null;
 
   // Entry-grid helpers (feedback #442).
-  const TYPE_LABELS: Record<string, string> = { exam: t('Exam'), cc: 'CC', tp: 'TP', ds: 'DS', quiz: t('Quiz'), homework: t('Homework'), project: t('Project') };
-  const typeLabel = (type: string | null) => (type ? TYPE_LABELS[type.toLowerCase()] ?? type : t('Grade'));
+  const typeLabel = (type: string | null) => (type ? (TYPE_LABEL[type.toLowerCase()] ? t(TYPE_LABEL[type.toLowerCase()]) : type) : t('Grade'));
   const invalidValue = (v: string) => v.trim() !== '' && (Number.isNaN(Number(v)) || Number(v) < 0 || Number(v) > 20);
   const entered = Object.values(inputs).filter((v) => v.value.trim() !== '').length;
   const invalidCount = Object.values(inputs).filter((v) => invalidValue(v.value)).length;
@@ -549,7 +553,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             </label>
             {selectedCourse ? (
               <span title={t('Set on the subject; it weighs the subject against the others at deliberation.')}>
-                {t('Subject coefficient')} :{' '}
+                {t('Subject coefficient:')}{' '}
                 <span className="rounded-md bg-surface-100 px-2 py-0.5 font-semibold tabular-nums text-surface-700 dark:bg-surface-800 dark:text-surface-200">{subjectCoefficient ?? 1}</span>
               </span>
             ) : null}
@@ -561,7 +565,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportClassCsv}
             disabled={!selected || shownGrades.length === 0}
-            title="Download this class's grades as a CSV (opens in Excel)"
+            title={t('Download this class’s grades as a CSV (opens in Excel)')}
           >
             <Download size={16} className="mr-1.5" /> {t('Export')}
           </button>
@@ -569,7 +573,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <button
               className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
               onClick={() => setShowImport(true)}
-              title="Bulk-import grades from a CSV/Excel file"
+              title={t('Bulk-import grades from a CSV/Excel file')}
             >
               <Upload size={16} className="mr-1.5" /> {t('Import Grades')}
             </button>
@@ -618,7 +622,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               {classGroups.map((g) => (
                 <section key={g.program || 'none'} className="space-y-2">
                   <h3 className="flex items-baseline gap-2 text-sm font-semibold text-surface-700 dark:text-surface-200">
-                    <span data-no-translate>{g.program || t('Other classes')}</span>
+                    <span translate="no">{g.program || t('Other classes')}</span>
                     <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:bg-surface-800">{g.list.length}</span>
                   </h3>
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -633,9 +637,9 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                           <Users size={16} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block font-semibold leading-snug" data-no-translate>{c.name}</span>
+                          <span className="block font-semibold leading-snug" translate="no">{c.name}</span>
                           <span className="block text-xs text-surface-500">
-                            {c.student_count ? `${c.student_count} ${t(c.student_count === 1 ? 'student' : 'students')}` : t('No students yet')}
+                            {c.student_count ? plural(c.student_count, { one: '{count} student', other: '{count} students' }) : t('No students yet')}
                           </span>
                         </span>
                         <ChevronRight size={16} className="shrink-0 text-surface-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
@@ -667,11 +671,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="rounded-full bg-surface-100 px-2.5 py-1 font-semibold tabular-nums text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                  {entered} / {roster.length} {t('entered')}
+                  {t('{entered} / {total} entered', { entered, total: roster.length })}
                 </span>
                 {invalidCount > 0 && (
                   <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300">
-                    {invalidCount} {t('out of range')}
+                    {t('{count} out of range', { count: invalidCount })}
                   </span>
                 )}
                 {entered > 0 && invalidCount === 0 && (
@@ -769,8 +773,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           {mayWrite && entered > 0 && (
             <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/95">
               <span className="text-sm text-surface-600 dark:text-surface-300">
-                <span className="font-semibold tabular-nums">{entered}</span> {t(entered === 1 ? 'grade not saved yet' : 'grades not saved yet')}
-                {invalidCount > 0 && <span className="ml-2 font-semibold text-red-600 dark:text-red-400">· {invalidCount} {t('out of range')}</span>}
+                {renderRich(plural(entered, { one: '<n>{count}</n> grade not saved yet', other: '<n>{count}</n> grades not saved yet' }), {
+                  n: (c) => <span className="font-semibold tabular-nums">{c}</span>,
+                })}
+                {invalidCount > 0 && <span className="ml-2 font-semibold text-red-600 dark:text-red-400">· {t('{count} out of range', { count: invalidCount })}</span>}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -836,7 +842,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
 
           {publication?.published && (
             <p className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
-              {t('Published')} {publication.publishedAt ? `· ${String(publication.publishedAt).slice(0, 10)}` : ''}
+              {t('Published')} {publication.publishedAt ? `· ${formatDate(publication.publishedAt)}` : ''}
             </p>
           )}
 
@@ -896,7 +902,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
  * also handles students/teachers/courses.
  */
 function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
   const [analysis, setAnalysis] = useState<ImportAnalysis | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
@@ -910,7 +916,7 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
     setAnalysis(null);
     setResult(null);
     if (f.size > 3 * 1024 * 1024) {
-      setError('File too large (max 3MB)');
+      setError(t('File too large (max 3MB)'));
       return;
     }
     const reader = new FileReader();
@@ -957,7 +963,7 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
             <h2 className="text-lg font-semibold">{t('Import Grades')}</h2>
             <p className="text-sm text-surface-500">{t('Upload a CSV or Excel file — one row per grade (student, class, value).')}</p>
           </div>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}>
             <X size={18} />
           </button>
         </div>
@@ -992,7 +998,10 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
         {analysis && !result && (
           <div className="flex flex-col gap-4">
             <p className="text-sm">
-              <span className="font-semibold">{analysis.rowCount}</span> {t('rows')} · {t('columns')}: {analysis.headers.join(', ')}
+              {renderRich(plural(analysis.rowCount, { one: '<b>{count}</b> row · columns: {columns}', other: '<b>{count}</b> rows · columns: {columns}' }), {
+                b: (c) => <span className="font-semibold">{c}</span>,
+                columns: analysis.headers.join(', '),
+              })}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               {fields.map((f) => (
@@ -1044,7 +1053,7 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
             <div className="flex justify-end">
               <button onClick={execute} disabled={busy} className="btn-primary">
                 {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Upload size={15} className="mr-1.5" />}
-                {t('Import')} {analysis.rowCount} {t('rows')}
+                {plural(analysis.rowCount, { one: 'Import {count} row', other: 'Import {count} rows' })}
               </button>
             </div>
           </div>
@@ -1054,13 +1063,13 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
           <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
             <p className="flex items-center gap-2 text-sm font-semibold">
               {result.failed.length === 0 ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-amber-600" />}
-              {t('Imported')} {result.created} {t('of')} {result.total} {t('grades')}
+              {t('Grades imported: {created} of {total}', { created: result.created, total: result.total })}
             </p>
             {result.failed.length > 0 && (
               <ul className="mt-2 max-h-48 list-inside list-disc overflow-y-auto text-xs text-red-600">
                 {result.failed.map((f, i) => (
                   <li key={i}>
-                    {t('Row')} {f.row}: {f.error}
+                    {t('Row {row}: {error}', { row: f.row, error: f.error })}
                   </li>
                 ))}
               </ul>
@@ -1110,8 +1119,8 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{student.name ?? `#${student.id}`} — {t('grades')}</h2>
-            <p className="text-sm text-surface-500">{t('Overall average')}: {fmt(avg)}</p>
+            <h2 className="text-lg font-semibold">{t('{name} — grades', { name: student.name ?? `#${student.id}` })}</h2>
+            <p className="text-sm text-surface-500">{t('Overall average: {value}', { value: fmt(avg) })}</p>
           </div>
           <div className="flex items-center gap-1">
             <a
@@ -1123,7 +1132,7 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
             >
               <Download size={15} />
             </a>
-            <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
+            <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}>
               <X size={18} />
             </button>
           </div>
@@ -1151,7 +1160,7 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
                   {grades.map((g) => (
                     <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                       <td className="px-3 py-2">{g.class_name ?? g.course_name ?? '—'}</td>
-                      <td className="px-3 py-2 text-surface-500">{g.type ?? '—'}</td>
+                      <td className="px-3 py-2 text-surface-500">{g.type && TYPE_LABEL[g.type.toLowerCase()] ? t(TYPE_LABEL[g.type.toLowerCase()]) : g.type ?? '—'}</td>
                       <td className="px-3 py-2 font-medium">{g.value}</td>
                       <td className="px-3 py-2 text-surface-500">{g.coefficient}</td>
                     </tr>

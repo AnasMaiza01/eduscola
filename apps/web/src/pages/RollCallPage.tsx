@@ -38,12 +38,8 @@ const nowHHMM = () => {
   const d = new Date();
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
-const DAY_FORMAT = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 /** "Vendredi 2 octobre" — only the first letter up (CSS `capitalize` did every word). */
-const dayLabel = (iso: string) => {
-  const s = DAY_FORMAT.format(new Date(`${iso}T12:00:00`));
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * The teacher's ONE attendance module (feedback #463): take the roll call of a
@@ -80,7 +76,8 @@ export function RollCallPage() {
 }
 
 function TakeRollCall() {
-  const { t } = useI18n();
+  const { t, plural, formatDate } = useI18n();
+  const dayLabel = (iso: string) => upperFirst(formatDate(iso, { weekday: 'long', day: 'numeric', month: 'long' }));
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const mayWrite = useSubscription().canWrite('attendance');
@@ -184,7 +181,7 @@ function TakeRollCall() {
       setSession(saved);
       setDirty(false);
       toast(
-        absent.size === 0 ? t('Roll call saved — everyone is present.') : `${t('Roll call saved')} — ${absent.size} ${t(absent.size === 1 ? 'absent student' : 'absent students')}.`,
+        absent.size === 0 ? t('Roll call saved — everyone is present.') : plural(absent.size, { one: 'Roll call saved — {count} absent student.', other: 'Roll call saved — {count} absent students.' }),
         'success',
       );
     } catch (e) {
@@ -242,8 +239,8 @@ function TakeRollCall() {
                     <Clock size={13} className="text-surface-400" />
                     {o.seance.startTime.slice(0, 5)}–{o.seance.endTime.slice(0, 5)}
                   </span>
-                  <span className="block max-w-[16rem] truncate" data-no-translate>{o.seance.matiereName ?? '—'}</span>
-                  <span className="block max-w-[16rem] truncate text-xs text-surface-500" data-no-translate>
+                  <span className="block max-w-[16rem] truncate" translate="no">{o.seance.matiereName ?? '—'}</span>
+                  <span className="block max-w-[16rem] truncate text-xs text-surface-500" translate="no">
                     {o.seance.classeName ?? ''}{o.seance.salleName ? ` · ${o.seance.salleName}` : ''}
                   </span>
                 </button>
@@ -260,10 +257,10 @@ function TakeRollCall() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                {total - absent.size} {t('students present')}
+                {plural(total - absent.size, { one: '{count} student present', other: '{count} students present' })}
               </span>
               <span className="rounded-full bg-red-50 px-3 py-1 font-semibold tabular-nums text-red-700 dark:bg-red-500/10 dark:text-red-300">
-                {absent.size} {t('students absent')}
+                {plural(absent.size, { one: '{count} student absent', other: '{count} students absent' })}
               </span>
               {session && !dirty && (
                 <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
@@ -320,7 +317,7 @@ function TakeRollCall() {
                     <span className={isAbsent ? 'opacity-50 grayscale' : ''}>
                       <StudentAvatar name={s.name} photo={photos[id]} size="2xl" />
                     </span>
-                    <span className={`line-clamp-2 text-sm font-medium ${isAbsent ? 'text-red-700 line-through dark:text-red-300' : ''}`} data-no-translate>
+                    <span className={`line-clamp-2 text-sm font-medium ${isAbsent ? 'text-red-700 line-through dark:text-red-300' : ''}`} translate="no">
                       {s.name ?? `#${id}`}
                     </span>
                     {isAbsent && <UserX size={16} className="text-red-500" />}

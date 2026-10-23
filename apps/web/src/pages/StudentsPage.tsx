@@ -17,6 +17,8 @@ import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { TeacherStudentsView } from '../components/TeacherStudentsView';
+import { useI18n } from '../i18n';
+import { nationalityLabel } from '../utils/nationalities';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
@@ -39,6 +41,7 @@ export function StudentsPage() {
 }
 
 function StaffStudentsPage() {
+  const { t, rich } = useI18n();
   // Whether the caller's role may create/edit students (else the page is read-only).
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('students');
@@ -244,7 +247,7 @@ function StaffStudentsPage() {
           try {
             await apiAdminSetPassword(fields.email, password.trim(), 'Student', fields.name);
           } catch (pwErr) {
-            setError(`Student created, but the login could not be set: ${(pwErr as Error).message}`);
+            setError(t('Student created, but the login could not be set: {error}', { error: (pwErr as Error).message }));
           }
         }
       }
@@ -266,8 +269,8 @@ function StaffStudentsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Students</h1>
-          <p className="mt-1 text-surface-500">Manage your school's students.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Students')}</h1>
+          <p className="mt-1 text-surface-500">{t("Manage your school's students.")}</p>
         </div>
         <div className="flex items-center gap-2">
           {isStaff && (
@@ -275,15 +278,15 @@ function StaffStudentsPage() {
               className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
               onClick={exportCsv}
               disabled={exporting}
-              title="Download every student with all their details"
+              title={t('Download every student with all their details')}
             >
               {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />}
-              Export
+              {t('Export')}
             </button>
           )}
           {mayWrite && (
             <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
-              <Plus size={16} className="mr-1.5" /> Add Student
+              <Plus size={16} className="mr-1.5" /> {t('Add Student')}
             </button>
           )}
         </div>
@@ -294,13 +297,13 @@ function StaffStudentsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Name
+                {t('Name')}
               </label>
               <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Email
+                {t('Email')}
               </label>
               <input
                 className="field"
@@ -312,7 +315,7 @@ function StaffStudentsPage() {
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Password <span className="text-surface-400">(optional)</span>
+                {rich('Password <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}
               </label>
               <input
                 className="field"
@@ -321,16 +324,16 @@ function StaffStudentsPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
                 minLength={8}
-                placeholder="At least 8 characters, with letters and numbers"
+                placeholder={t('At least 8 characters, with letters and numbers')}
               />
-              <p className="mt-1 text-xs text-surface-400">Sets the student's login and emails it to them.</p>
+              <p className="mt-1 text-xs text-surface-400">{t("Sets the student's login and emails it to them.")}</p>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Program <span className="text-surface-400">(optional)</span>
+                {rich('Program <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}
               </label>
               <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)}>
-                <option value="">None</option>
+                <option value="">{t('None')}</option>
                 {programs.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.code} — {p.name}
@@ -346,19 +349,19 @@ function StaffStudentsPage() {
               checked={emailLogin}
               onChange={(e) => setEmailLogin(e.target.checked)}
             />
-            Email the student their login (a temporary password is generated if you leave the field above empty)
+            {t('Email the student their login (a temporary password is generated if you leave the field above empty)')}
           </label>
           <div className="flex gap-2">
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-              {saving ? 'Saving…' : 'Save student'}
+              {saving ? t('Saving…') : t('Save student')}
             </button>
             <button
               type="button"
               className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
               onClick={() => setShowForm(false)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </form>
@@ -380,8 +383,8 @@ function StaffStudentsPage() {
                 setQuery(e.target.value);
                 setPage(1); // a new search must start at the first page
               }}
-              placeholder="Search students by name or email…"
-              aria-label="Search students by name or email"
+              placeholder={t('Search students by name or email…')}
+              aria-label={t('Search students by name or email')}
             />
             {isStaff && (
               <div className="flex flex-wrap gap-2">
@@ -389,9 +392,9 @@ function StaffStudentsPage() {
                   className="field w-auto"
                   value={classFilter}
                   onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}
-                  aria-label="Filter by class"
+                  aria-label={t('Filter by class')}
                 >
-                  <option value="">All classes</option>
+                  <option value="">{t('All classes')}</option>
                   {cohorts.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -400,11 +403,11 @@ function StaffStudentsPage() {
                   className="field w-auto"
                   value={nationalityFilter}
                   onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }}
-                  aria-label="Filter by nationality"
+                  aria-label={t('Filter by nationality')}
                 >
-                  <option value="">All nationalities</option>
+                  <option value="">{t('All nationalities')}</option>
                   {nationalities.map((n) => (
-                    <option key={n} value={n}>{n}</option>
+                    <option key={n} value={n}>{nationalityLabel(n)}</option>
                   ))}
                 </select>
                 {(classFilter || nationalityFilter) && (
@@ -412,7 +415,7 @@ function StaffStudentsPage() {
                     className="rounded-lg px-3 py-2 text-xs font-semibold text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
                     onClick={() => { setClassFilter(''); setNationalityFilter(''); }}
                   >
-                    Clear filters
+                    {t('Clear filters')}
                   </button>
                 )}
               </div>
@@ -421,19 +424,19 @@ function StaffStudentsPage() {
         )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : students.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Users size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No students yet. Click “Add Student”.</p>
+            <p className="text-sm text-surface-500">{t('No students yet. Click “Add Student”.')}</p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Users size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No students match “{query.trim()}”.</p>
+            <p className="text-sm text-surface-500">{t('No students match “{query}”.', { query: query.trim() })}</p>
             <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>
-              Clear search
+              {t('Clear search')}
             </button>
           </div>
         ) : (
@@ -442,11 +445,11 @@ function StaffStudentsPage() {
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">#</th>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Email</th>
-                  {isStaff && <th className="px-4 py-3 font-medium">Class</th>}
-                  {isStaff && <th className="px-4 py-3 font-medium">Year</th>}
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Email')}</th>
+                  {isStaff && <th className="px-4 py-3 font-medium">{t('Class')}</th>}
+                  {isStaff && <th className="px-4 py-3 font-medium">{t('Year')}</th>}
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -469,7 +472,7 @@ function StaffStudentsPage() {
                     }
                     tabIndex={isStaff ? 0 : undefined}
                     role={isStaff ? 'link' : undefined}
-                    aria-label={isStaff ? `Open ${s.name}` : undefined}
+                    aria-label={isStaff ? t('Open {name}', { name: s.name }) : undefined}
                     className={
                       'border-b border-surface-100 last:border-0 dark:border-surface-800/60' +
                       (isStaff
@@ -484,17 +487,17 @@ function StaffStudentsPage() {
                         {s.name}
                         {s.is_redoublant && (
                           <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
-                            Redoublant
+                            {t('Repeating')}
                           </span>
                         )}
                         {s.is_scholarship && (
                           <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                            Scholarship
+                            {t('Scholarship')}
                           </span>
                         )}
                         {s.is_cancelled && (
                           <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-700 dark:bg-red-500/15 dark:text-red-300">
-                            Cancelled
+                            {t('Cancelled')}
                           </span>
                         )}
                         {isStaff && <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" />}
@@ -517,7 +520,7 @@ function StaffStudentsPage() {
                           <>
                             <button
                               className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
-                              title={s.email ? 'Set or reset this student’s password' : 'No email on this record'}
+                              title={s.email ? t('Set or reset this student’s password') : t('No email on this record')}
                               onClick={() => setPwTarget(s)}
                               disabled={!s.email}
                             >
@@ -525,14 +528,14 @@ function StaffStudentsPage() {
                             </button>
                             <button
                               className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title="Edit"
+                              title={t('Edit')}
                               onClick={() => navigate(`/dashboard/students/${s.id}`)}
                             >
                               <Pencil size={15} />
                             </button>
                             <button
                               className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                              title="Delete"
+                              title={t('Delete')}
                               onClick={() => setDeleting(s)}
                             >
                               <Trash2 size={15} />
@@ -553,8 +556,9 @@ function StaffStudentsPage() {
         {!loading && filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
             <span className="text-surface-500">
-              {rangeStart}–{rangeEnd} of {filtered.length}
-              {query.trim() && ` (filtered from ${students.length})`}
+              {query.trim()
+                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: filtered.length, all: students.length })
+                : t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total: filtered.length })}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -562,17 +566,17 @@ function StaffStudentsPage() {
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={safePage <= 1}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span className="text-surface-500">
-                Page {safePage} of {totalPages}
+                {t('Page {page} of {pages}', { page: safePage, pages: totalPages })}
               </span>
               <button
                 className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={safePage >= totalPages}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -592,11 +596,17 @@ function StaffStudentsPage() {
         >
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <AlertTriangle size={18} className="text-red-500" /> Delete student?
+              <AlertTriangle size={18} className="text-red-500" /> {t('Delete student?')}
             </h2>
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              This permanently removes <span className="font-medium">{deleting.name}</span>
-              {deleting.email ? <> ({deleting.email})</> : null} and every record linked to them. This cannot be undone.
+              {rich('This permanently removes {name} and every record linked to them. This cannot be undone.', {
+                name: (
+                  <>
+                    <span className="font-medium">{deleting.name}</span>
+                    {deleting.email ? <> ({deleting.email})</> : null}
+                  </>
+                ),
+              })}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -604,7 +614,7 @@ function StaffStudentsPage() {
                 onClick={() => setDeleting(null)}
                 disabled={deletingBusy}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -616,7 +626,7 @@ function StaffStudentsPage() {
                 disabled={deletingBusy}
               >
                 {deletingBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-                {deletingBusy ? 'Deleting…' : 'Delete'}
+                {deletingBusy ? t('Deleting…') : t('Delete')}
               </button>
             </div>
           </div>

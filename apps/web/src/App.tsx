@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './auth';
 import { BrandingProvider } from './branding';
 import { SubscriptionProvider, FeatureGate, withClasses } from './subscription';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { I18nProvider } from './i18n';
+import { I18nProvider, msg } from './i18n';
 import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
@@ -20,7 +20,8 @@ import { AnalyticsRouteTracker } from './components/AnalyticsRouteTracker';
 const DevEditor = import.meta.env.DEV ? lazy(() => import('./dev/DevEditor')) : null;
 // Same arrangement: the developer's Mistral Q&A panel (src/dev/MistralChat.tsx).
 const MistralChat = import.meta.env.DEV ? lazy(() => import('./dev/MistralChat')) : null;
-import { MarketingLocaleProvider, loadMarketingCatalogues } from './i18n/MarketingLocaleProvider';
+import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
+import { BUNDLES_FOR, requireBundles } from './i18n/runtime';
 import { getTenantCode } from './api';
 
 /**
@@ -31,11 +32,15 @@ import { getTenantCode } from './api';
  *     the AppShell. Lazy-loading keeps the heavy admin JS out of the public site.
  */
 
-// Every non-dashboard page waits for the marketing catalogues, which now load on demand
-// (MarketingLocaleProvider): both requests start together, and the page renders already
+// Every non-dashboard page waits for the public site's catalogues (i18n/runtime.ts, `marketing`
+// bundle), which load on demand: both requests start together, and the page renders already
 // translated. A failed catalogue load still renders the page (in English) rather than erroring.
 function publicPage<T>(load: () => Promise<T>): () => Promise<T> {
-  return () => Promise.all([load(), loadMarketingCatalogues().catch(() => undefined)]).then(([page]) => page);
+  return () => Promise.all([load(), requireBundles(BUNDLES_FOR.site).catch(() => undefined)]).then(([page]) => page);
+}
+// Same for the dashboard: its shell waits for the `app` bundle, so it never paints English first.
+function appPage<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => Promise.all([load(), requireBundles(BUNDLES_FOR.app).catch(() => undefined)]).then(([page]) => page);
 }
 
 // --- public marketing chunk -------------------------------------------------
@@ -70,7 +75,7 @@ const ResourcesPage = lazy(publicPage(() => import('./pages/public/ResourcesPage
 const AboutNeivosPage = lazy(publicPage(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage }))));
 
 // --- admin dashboard chunk --------------------------------------------------
-const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
+const AppShell = lazy(appPage(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell }))));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })));
@@ -286,7 +291,7 @@ export default function App() {
             AuthProvider because it reloads when the session changes. */}
         <BrandingProvider>
         {/* §12: the PUBLIC site's language. A validated catalogue, never runtime
-            machine translation — see i18n/marketing-locale.ts. Wraps everything
+            machine translation — see i18n/README.md. Wraps everything
             because the provider also sets <html lang>/<html dir>, and a visitor
             can land on any route. */}
         <MarketingLocaleProvider>
@@ -385,18 +390,18 @@ export default function App() {
                     reuse courses/:id. Reached from the class's "Courses" tab
                     cards. */}
                 <Route path="classes/:classId/courses/:courseId" element={<ModuleGuard module="classes"><ClassCoursePage /></ModuleGuard>} />
-                <Route path="grades" element={<MergedIntoScolarite tab="grades"><FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate></MergedIntoScolarite>} />
-                <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
-                <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />
+                <Route path="grades" element={<MergedIntoScolarite tab="grades"><FeatureGate feature={withClasses('grades')} title={msg('Grades')}><GradesPage /></FeatureGate></MergedIntoScolarite>} />
+                <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title={msg('Transcripts')}><TranscriptsPage /></FeatureGate>} />
+                <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title={msg('Attendance')}><AttendancePage /></FeatureGate>} />
                 {/* Teacher roll call per séance ("Faire l'appel"): cards, all present by default. */}
-                <Route path="roll-call" element={<FeatureGate feature={withClasses('attendance')} title="Roll call"><RollCallPage /></FeatureGate>} />
-                <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsRoute /></FeatureGate>} />
-                <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><MergedIntoFinances tab="payments"><PaymentsPage /></MergedIntoFinances></FeatureGate>} />
-                <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><MergedIntoFinances tab="payroll"><TeacherPaymentsPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="roll-call" element={<FeatureGate feature={withClasses('attendance')} title={msg('Roll call')}><RollCallPage /></FeatureGate>} />
+                <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title={msg('Exams')}><ExamsRoute /></FeatureGate>} />
+                <Route path="payments" element={<FeatureGate feature="student-payments" title={msg('Student Payments')}><MergedIntoFinances tab="payments"><PaymentsPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title={msg('Teacher Payments')}><MergedIntoFinances tab="payroll"><TeacherPaymentsPage /></MergedIntoFinances></FeatureGate>} />
                 <Route path="caisse" element={<Navigate to="/dashboard/finances?tab=register" replace />} />
-                <Route path="caisse/expenses" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="expenses"><ExpensesPage /></MergedIntoFinances></FeatureGate>} />
-                <Route path="caisse/register" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="register"><CashRegisterPage /></MergedIntoFinances></FeatureGate>} />
-                <Route path="caisse/installments" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="installments"><InstallmentsPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse/expenses" element={<FeatureGate feature="cash" title={msg('Cash')}><MergedIntoFinances tab="expenses"><ExpensesPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse/register" element={<FeatureGate feature="cash" title={msg('Cash')}><MergedIntoFinances tab="register"><CashRegisterPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse/installments" element={<FeatureGate feature="cash" title={msg('Cash')}><MergedIntoFinances tab="installments"><InstallmentsPage /></MergedIntoFinances></FeatureGate>} />
                 {/* Unified Finances module: fee templates, payments, invoices/
                     receipts, scholarships, reports, payroll and expenses —
                     staff-only, Admin+Manager (Manager's finance/HR remit
@@ -414,33 +419,33 @@ export default function App() {
                     it directly for their own schedule, unrelated to the
                     staff Planning umbrella below (which also embeds it, for
                     staff, as one of its tabs). */}
-                <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />
+                <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title={msg('Timetable')}><TimetablePage /></FeatureGate>} />
                 {/* Unified Planning module: timetable, rooms, calendar, daily
                     planning, teacher sessions, exams and supervision —
                     staff-only, embeds the pages above (RoomsPage/CalendarPage/
                     DailyPlanningPage/TimetablePage/TeacherSessionsPage
                     directly, not reimplemented). */}
-                <Route path="planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Planning"><PlanningPage /></FeatureGate></StaffOnly>} />
+                <Route path="planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title={msg('Planning')}><PlanningPage /></FeatureGate></StaffOnly>} />
                 {/* The merged curriculum surface: Program → Semesters → Units → Modules → Courses.
                     The page gates its own sections by the caller's view/write permissions, so the
                     route is reachable by anyone who can read courses (the key every role holds);
                     the legacy /programs, /modules and /courses routes stay for bookmarks. */}
-                <Route path="academics" element={<FeatureGate feature="courses" title="Academics"><AcademicsPage /></FeatureGate>} />
+                <Route path="academics" element={<FeatureGate feature="courses" title={msg('Academics')}><AcademicsPage /></FeatureGate>} />
                 {/* Scolarité: the unified student-lifecycle admin surface (pre-
                     enrollment through administrative printing). Staff-only,
                     matching the backend's Admin/Manager gate on every new route. */}
-                <Route path="scolarite" element={<StaffOnly><FeatureGate feature="students" title="Scolarité"><ScolaritePage /></FeatureGate></StaffOnly>} />
+                <Route path="scolarite" element={<StaffOnly><FeatureGate feature="students" title={msg('Scolarité')}><ScolaritePage /></FeatureGate></StaffOnly>} />
                 {/* Pédagogiques: curriculum structure, absences, assignments,
                     planning, exams and complaints — staff-only. */}
-                <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title="Pédagogiques"><PedagogiquesPage /></FeatureGate></StaffOnly>} />
+                <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title={msg('Pédagogiques')}><PedagogiquesPage /></FeatureGate></StaffOnly>} />
                 {/* /dashboard/complaints (the teacher "Réclamations" review) was
                     DELETED on the product owner's instruction (feedback #445).
                     Staff still handle complaints in Pédagogiques; a stale link
                     falls through to the dashboard's catch-all. */}
-                <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
-                <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
-                <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />
-                <Route path="modules/:id" element={<FeatureGate feature="modules" title="Modules"><ModuleDetailPage /></FeatureGate>} />
+                <Route path="programs" element={<FeatureGate feature="programs" title={msg('Programs')}><ProgramsPage /></FeatureGate>} />
+                <Route path="programs/:id" element={<FeatureGate feature="programs" title={msg('Programs')}><DashboardProgramDetailPage /></FeatureGate>} />
+                <Route path="modules" element={<FeatureGate feature="modules" title={msg('Modules')}><ModulesPage /></FeatureGate>} />
+                <Route path="modules/:id" element={<FeatureGate feature="modules" title={msg('Modules')}><ModuleDetailPage /></FeatureGate>} />
                 {/*
                   The portals are gone from the UI. There is no "Teacher Portal"
                   page any more — a teacher uses the Courses/Classes/Grades
@@ -463,9 +468,9 @@ export default function App() {
                     route, same pattern as students/:id — linked from the
                     tab's rows. */}
                 <Route path="parents" element={<Navigate to="/dashboard/scolarite?tab=parents" replace />} />
-                <Route path="parents/:id" element={<StaffOnly><FeatureGate feature="parent-portal" title="Parents"><ParentDetailPage /></FeatureGate></StaffOnly>} />
-                <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
-                <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
+                <Route path="parents/:id" element={<StaffOnly><FeatureGate feature="parent-portal" title={msg('Parents')}><ParentDetailPage /></FeatureGate></StaffOnly>} />
+                <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title={msg('Blog')}><BlogAdminPage /></FeatureGate></AdminOnly>} />
+                <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title={msg('Contact')}><ContactInboxPage /></FeatureGate></AdminOnly>} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
                 {/* Users and Roles are a tab of Administration, not a module of
                     their own. Both were Admin-only with no other audience, so a
@@ -479,7 +484,7 @@ export default function App() {
                     Teacher/Student/Parent each had their own separate route.
                     Admin-only, mirroring UsersController's guard. */}
                 <Route path="profile/:id" element={<AdminOnly><UserProfilePage /></AdminOnly>} />
-                <Route path="applicants" element={<StaffOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></StaffOnly>} />
+                <Route path="applicants" element={<StaffOnly><FeatureGate feature="admissions" title={msg('Admissions')}><ApplicantsPage /></FeatureGate></StaffOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="announcements" element={<AnnouncementsPage />} />
@@ -495,17 +500,17 @@ export default function App() {
                     for staff, /dashboard/internships for everyone else) with
                     two sidebar entries for staff — now there's one URL, one
                     sidebar entry per audience (AppShell.tsx). */}
-                <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsRoute /></FeatureGate>} />
+                <Route path="internships" element={<FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate>} />
                 {/* /dashboard/stages existed briefly under the old two-route
                     split and may already be bookmarked/linked — redirect
                     rather than 404. */}
                 <Route path="stages" element={<Navigate to="/dashboard/internships" replace />} />
-                <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
+                <Route path="documents" element={<FeatureGate feature="documents" title={msg('Documents')}><DocumentsPage /></FeatureGate>} />
                 {/* "Mon enfant" (Parent) — read-only child profile, built on the
                     already-scoped GET /students a Parent can already reach. */}
                 <Route path="my-child" element={<MyChildPage />} />
-                <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title="Teacher Sessions"><TeacherSessionsPage /></FeatureGate>} />
-                <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title="Deliberation"><DeliberationPage /></FeatureGate></AdminOnly>} />
+                <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title={msg('Teacher Sessions')}><TeacherSessionsPage /></FeatureGate>} />
+                <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title={msg('Deliberation')}><DeliberationPage /></FeatureGate></AdminOnly>} />
                 {/* Unified Evaluations module: grade entry, formulas, averages/
                     ranking, PV workflow, retakes, publication and transcripts/
                     certificates. Admin/Manager get all 7 tabs; a Teacher
@@ -513,14 +518,14 @@ export default function App() {
                     EvaluationsPage renders only its Grade entry/Averages
                     tabs for them (see EvaluationsAccess above) — 5 of the 7
                     tabs embed or extend the Admin-only deliberation surface. */}
-                <Route path="evaluations" element={<EvaluationsAccess><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></EvaluationsAccess>} />
+                <Route path="evaluations" element={<EvaluationsAccess><FeatureGate feature="grades" title={msg('Evaluations')}><EvaluationsPage /></FeatureGate></EvaluationsAccess>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
                 <Route path="import" element={<AdminOnly><ImportPage /></AdminOnly>} />
                 {/* E-Learning: the course-document library. Every role but
                     Parent, who is refused `course-materials` outright (see
                     DEFAULT_ROLE_PERMISSIONS + control-plane migration 0045) —
                     hence FeatureGate rather than a hardcoded role list. */}
-                <Route path="elearning" element={<FeatureGate feature="course-materials" title="E-Learning"><ElearningPage /></FeatureGate>} />
+                <Route path="elearning" element={<FeatureGate feature="course-materials" title={msg('E-Learning')}><ElearningPage /></FeatureGate>} />
                 {/* Administration: read-only tenant-scoped DB status, user
                     suspension, document archive, backup status view, and the
                     import wizard — deliberately no SQL runner, no self-service
@@ -532,14 +537,14 @@ export default function App() {
                     Admin dashboard, year-scoped and still `ai`-gated. Redirect, not
                     404, for bookmarks. */}
                 <Route path="analytics" element={<Navigate to="/dashboard" replace />} />
-                <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title="ISO 21001"><IsoPage /></FeatureGate></AdminOnly>} />
+                <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title={msg('ISO 21001')}><IsoPage /></FeatureGate></AdminOnly>} />
                 {/* Admin/Manager only, like the gateway's @Roles; each section re-checks its own key server-side. */}
-                <Route path="statistics" element={<StaffOnly><FeatureGate feature="statistics" title="Statistics"><StatisticsPage /></FeatureGate></StaffOnly>} />
+                <Route path="statistics" element={<StaffOnly><FeatureGate feature="statistics" title={msg('Statistics')}><StatisticsPage /></FeatureGate></StaffOnly>} />
                 {/* Competencies is a shared module: a teacher assesses, a student and
                     parent look. It moved off AdminOnly + @Feature('iso') onto the
                     `competency` key so opening it no longer implies ISO admin —
                     the ISO route below is unchanged and stays staff-only. */}
-                <Route path="competencies" element={<ModuleGuard module="competencies"><FeatureGate feature="competency" title="Competencies"><CompetenciesPage /></FeatureGate></ModuleGuard>} />
+                <Route path="competencies" element={<ModuleGuard module="competencies"><FeatureGate feature="competency" title={msg('Competencies')}><CompetenciesPage /></FeatureGate></ModuleGuard>} />
                 <Route path="subscription" element={<AdminOnly><SubscriptionPage /></AdminOnly>} />
               </Route>
             </Route>

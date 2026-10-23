@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiVerifyEmail, apiResendVerification } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
+import { useI18n } from '../i18n';
 
 /**
  * Public account-activation page (route "/verify?token=…").
@@ -15,6 +16,7 @@ import { Button } from '../components/ui/Button';
 type State = 'checking' | 'verified' | 'expired' | 'invalid' | 'resend';
 
 export function VerifyPage() {
+  const { t } = useI18n();
   const [params] = useSearchParams();
   const token = params.get('token');
   const [state, setState] = useState<State>(token ? 'checking' : 'resend');
@@ -54,28 +56,28 @@ export function VerifyPage() {
 
   const backToLogin = (
     <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-      Retour à la connexion
+      {t('Back to sign in')}
     </Link>
   );
 
   if (state === 'checking') {
     return (
-      <AuthShell title="Verifying…" subtitle="Activating your account." footer={backToLogin}>
-        <p className="text-sm text-surface-500 dark:text-surface-400">Please wait a moment…</p>
+      <AuthShell title={t('Verifying…')} subtitle={t('Activating your account.')} footer={backToLogin}>
+        <p className="text-sm text-surface-500 dark:text-surface-400">{t('Please wait a moment…')}</p>
       </AuthShell>
     );
   }
 
   if (state === 'verified') {
     return (
-      <AuthShell title="Email vérifié !" subtitle="Votre compte est maintenant actif." footer={backToLogin}>
+      <AuthShell title={t('Email verified!')} subtitle={t('Your account is now active.')} footer={backToLogin}>
         <div className="space-y-4">
           <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 ring-1 ring-inset ring-emerald-600/10 dark:bg-emerald-500/10 dark:text-emerald-300">
-            Email vérifié ! Vous pouvez maintenant vous connecter.
+            {t('Email verified! You can now sign in.')}
           </p>
           <Link to="/login">
             <Button size="lg" className="w-full">
-              Se connecter
+              {t('Sign in')}
             </Button>
           </Link>
         </div>
@@ -84,13 +86,14 @@ export function VerifyPage() {
   }
 
   // expired | invalid | resend → the "request a new link" flow.
-  const heading = state === 'expired' ? 'Le lien a expiré' : state === 'invalid' ? 'Lien invalide' : 'Renvoyer le lien';
+  const heading =
+    state === 'expired' ? t('The link has expired') : state === 'invalid' ? t('Invalid link') : t('Resend the link');
   const intro =
     state === 'expired'
-      ? 'Ce lien de vérification a expiré. Saisissez votre email pour en recevoir un nouveau.'
+      ? t('This verification link has expired. Enter your email to receive a new one.')
       : state === 'invalid'
-        ? "Ce lien n'est pas valide. Saisissez votre email pour recevoir un nouveau lien."
-        : 'Saisissez votre email pour recevoir un nouveau lien de vérification.';
+        ? t('This link is not valid. Enter your email to receive a new link.')
+        : t('Enter your email to receive a new verification link.');
 
   return (
     <AuthShell
@@ -98,25 +101,25 @@ export function VerifyPage() {
       subtitle={intro}
       footer={
         <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-          Retour à la connexion
+          {t('Back to sign in')}
         </Link>
       }
     >
       {resent ? (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 ring-1 ring-inset ring-emerald-600/10 dark:bg-emerald-500/10 dark:text-emerald-300">
-          Si un compte existe pour cette adresse, un nouveau lien de vérification vient d'être envoyé.
+          {t('If an account exists for this address, a new verification link has just been sent.')}
         </p>
       ) : (
         <form onSubmit={onResend} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Email')}</label>
             <input
               className="field"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
-              placeholder="you@school.edu"
+              placeholder={t('you@school.edu')}
               required
             />
           </div>
@@ -126,7 +129,7 @@ export function VerifyPage() {
             </p>
           )}
           <Button type="submit" size="lg" className="w-full" loading={busy}>
-            {busy ? 'Envoi…' : 'Recevoir un nouveau lien'}
+            {busy ? t('Sending…') : t('Get a new link')}
           </Button>
         </form>
       )}

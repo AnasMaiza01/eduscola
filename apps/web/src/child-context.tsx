@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, R
 import { Users } from 'lucide-react';
 import { apiListStudents, Student } from './api';
 import { useAuth } from './auth';
+import { useI18n } from './i18n';
 
 /**
  * The Parent child-selector, as shared state.
@@ -105,11 +106,12 @@ export function useChild(): ChildContextValue {
  */
 export function ChildSelector() {
   const { isParent, children, selectedChildId, setSelectedChildId } = useChild();
+  const { t } = useI18n();
   if (!isParent || children.length <= 1) return null;
   return (
     <div className="card">
       <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
-        <Users size={16} /> My Children
+        <Users size={16} /> {t('My Children')}
       </p>
       <div className="flex flex-wrap gap-2">
         {children.map((c) => (

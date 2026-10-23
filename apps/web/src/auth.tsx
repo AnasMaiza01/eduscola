@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthValue {
   const ctx = useContext(AuthContext);
+  // i18n-ignore: a programming error, never shown to a user
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }

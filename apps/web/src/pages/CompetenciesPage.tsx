@@ -5,7 +5,7 @@ import {
   apiStudentCompetencies, apiAssessStudent, apiListCourses, apiListStudents,
   Competency, CompetencyInput, CompetencyLevel, MappedCourse, StudentCompetency, StudentCompetencyLevel, Course, Student,
 } from '../api';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { Overlay } from '../components/ui/Modal';
@@ -13,6 +13,14 @@ import { PageTabs } from '../components/ui/Tabs';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
+/** Competency levels (CompetencyLevel / StudentCompetencyLevel); an unknown value shows as stored. */
+const LEVEL_LABEL: Record<string, TranslationKey> = {
+  'not-assessed': msg('Not assessed'),
+  beginner: msg('Beginner'),
+  intermediate: msg('Intermediate'),
+  advanced: msg('Advanced'),
+  expert: msg('Expert'),
+};
 const LEVEL_CLS: Record<string, string> = {
   beginner: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
   intermediate: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
@@ -33,7 +41,7 @@ export function CompetenciesPage() {
         <p className="mt-1 text-surface-500">{t('Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).')}</p>
       </div>
       <PageTabs
-        label="Competency sections"
+        label={t('Competency sections')}
         value={tab}
         onChange={setTab}
         tabs={[
@@ -77,7 +85,7 @@ function CompetencyList() {
                   <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3 font-mono font-medium">{c.code}</td>
                     <td className="px-4 py-3">{c.name}</td>
-                    <td className="px-4 py-3">{c.level ? <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${LEVEL_CLS[c.level]}`}>{t(c.level)}</span> : <span className="text-surface-400">—</span>}</td>
+                    <td className="px-4 py-3">{c.level ? <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${LEVEL_CLS[c.level]}`}>{LEVEL_LABEL[c.level] ? t(LEVEL_LABEL[c.level]) : c.level}</span> : <span className="text-surface-400">—</span>}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.category ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-500"><span className="inline-flex items-center gap-1"><BookMarked size={14} />{c.courseCount}</span></td>
                     <td className="px-4 py-3"><div className="flex items-center justify-end gap-1">
@@ -100,6 +108,7 @@ function CompetencyList() {
 }
 
 function CompetencyModal({ comp, onClose, onSaved }: { comp: Competency | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [form, setForm] = useState<CompetencyInput>({ code: comp?.code ?? '', name: comp?.name ?? '', description: comp?.description ?? '', level: comp?.level ?? undefined, category: comp?.category ?? '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,22 +125,23 @@ function CompetencyModal({ comp, onClose, onSaved }: { comp: Competency | null; 
   return (
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{comp ? 'Edit competency' : 'Add competency'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{comp ? t('Edit competency') : t('Add competency')}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button></div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label><input className="field" value={form.code} onChange={(e) => set('code', e.target.value)} required /></div>
-          <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Level</label><select className="field" value={form.level ?? ''} onChange={(e) => set('level', (e.target.value || undefined) as CompetencyLevel | undefined)}><option value="">—</option>{LEVELS.map((l) => (<option key={l} value={l}>{l}</option>))}</select></div>
-          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label><input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required /></div>
-          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Category</label><input className="field" value={form.category ?? ''} onChange={(e) => set('category', e.target.value)} placeholder="e.g. Cognitive" /></div>
-          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description</label><textarea className="field min-h-[60px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} /></div>
+          <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Code')}</label><input className="field" value={form.code} onChange={(e) => set('code', e.target.value)} required /></div>
+          <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Level')}</label><select className="field" value={form.level ?? ''} onChange={(e) => set('level', (e.target.value || undefined) as CompetencyLevel | undefined)}><option value="">—</option>{LEVELS.map((l) => (<option key={l} value={l}>{t(LEVEL_LABEL[l])}</option>))}</select></div>
+          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label><input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required /></div>
+          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label><input className="field" value={form.category ?? ''} onChange={(e) => set('category', e.target.value)} placeholder={t('e.g. Cognitive')} /></div>
+          <div className="sm:col-span-2"><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Description')}</label><textarea className="field min-h-[60px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} /></div>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2"><button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : comp ? 'Save' : 'Add'}</button></div>
+        <div className="flex justify-end gap-2 pt-2"><button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? t('Saving…') : comp ? t('Save') : t('Add')}</button></div>
       </form>
     </Overlay>
   );
 }
 
 function MappingModal({ comp, onClose, onChanged }: { comp: Competency; onClose: () => void; onChanged: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [courses, setCourses] = useState<Course[]>([]);
   const [mapped, setMapped] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,9 +162,9 @@ function MappingModal({ comp, onClose, onChanged }: { comp: Competency; onClose:
   return (
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Map courses — {comp.code}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
-        {mapped === null ? <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> Loading…</div>
-          : courses.length === 0 ? <p className="py-4 text-sm text-surface-400">No courses available.</p>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{t('Map courses — {code}', { code: comp.code })}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button></div>
+        {mapped === null ? <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
+          : courses.length === 0 ? <p className="py-4 text-sm text-surface-400">{t('No courses available.')}</p>
           : (
             <ul className="max-h-72 space-y-1 overflow-auto">
               {courses.map((c) => (
@@ -173,6 +183,7 @@ function MappingModal({ comp, onClose, onChanged }: { comp: Competency; onClose:
 }
 
 function AssessTab() {
+  const { t } = useI18n();
   const mayWrite = useStaffWrite('competency');
   const [students, setStudents] = useState<Student[]>([]);
   const [competencies, setCompetencies] = useState<Competency[]>([]);
@@ -205,20 +216,20 @@ function AssessTab() {
   return (
     <div className="space-y-4">
       <div className="card">
-        <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
+        <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Student')}</label>
         <select className="field max-w-sm" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-          <option value="">Select a student…</option>
+          <option value="">{t('Select a student…')}</option>
           {students.map((s) => (<option key={s.id} value={s.id}>{s.name} · {s.email}</option>))}
         </select>
       </div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       {studentId && (
         <div className="card p-0 overflow-hidden overflow-x-auto">
-          {loading ? <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
-            : competencies.length === 0 ? <div className="py-12 text-center text-sm text-surface-500">No competencies defined yet.</div>
+          {loading ? <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+            : competencies.length === 0 ? <div className="py-12 text-center text-sm text-surface-500">{t('No competencies defined yet.')}</div>
             : (
               <table className="w-full text-sm">
-                <thead><tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800"><th className="px-4 py-3 font-medium">Code</th><th className="px-4 py-3 font-medium">Competency</th><th className="px-4 py-3 font-medium">Level</th></tr></thead>
+                <thead><tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800"><th className="px-4 py-3 font-medium">{t('Code')}</th><th className="px-4 py-3 font-medium">{t('Competency')}</th><th className="px-4 py-3 font-medium">{t('Level')}</th></tr></thead>
                 <tbody>
                   {competencies.map((c) => (
                     <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
@@ -231,10 +242,10 @@ function AssessTab() {
                             only ever an invitation to a failed save. */}
                         {mayWrite ? (
                           <select className="field h-9 w-40 py-0" value={levels.get(String(c.id)) ?? 'not-assessed'} onChange={(e) => setLevel(String(c.id), e.target.value as StudentCompetencyLevel)}>
-                            {SC_LEVELS.map((l) => (<option key={l} value={l}>{l}</option>))}
+                            {SC_LEVELS.map((l) => (<option key={l} value={l}>{t(LEVEL_LABEL[l])}</option>))}
                           </select>
                         ) : (
-                          <span className="text-surface-600 dark:text-surface-300">{levels.get(String(c.id)) ?? 'not-assessed'}</span>
+                          <span className="text-surface-600 dark:text-surface-300">{(() => { const l = levels.get(String(c.id)) ?? 'not-assessed'; return LEVEL_LABEL[l] ? t(LEVEL_LABEL[l]) : l; })()}</span>
                         )}
                       </td>
                     </tr>

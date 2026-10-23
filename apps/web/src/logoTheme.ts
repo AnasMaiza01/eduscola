@@ -56,6 +56,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
+    // i18n-ignore: internal — the caller falls back to the default palette, nothing is shown
     img.onerror = () => reject(new Error('logo load failed'));
     img.src = src;
   });

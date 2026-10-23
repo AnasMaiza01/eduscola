@@ -50,7 +50,7 @@ export function AcademicsPage() {
 }
 
 function StaffAcademicsPage() {
-  const { t, lang } = useI18n();
+  const { t, plural, rich, lang, formatNumber } = useI18n();
   const { canWrite } = useSubscription();
   const { academicYearId, years, selected: selectedYear, select: selectYear } = useAcademicYear();
   const canWritePrograms = canWrite('programs');
@@ -502,8 +502,8 @@ function StaffAcademicsPage() {
                       )}
                     </div>
                     <p className="mt-1 text-sm text-surface-500">
-                      {selectedProgram.durationYears} {t('yr')}
-                      {selectedProgram.tuition != null && ` · ${selectedProgram.tuition.toLocaleString()} FCFA`}
+                      {t('{years} yr', { years: selectedProgram.durationYears })}
+                      {selectedProgram.tuition != null && ` · ${t('{amount} FCFA', { amount: formatNumber(selectedProgram.tuition) })}`}
                     </p>
                   </div>
                 </div>
@@ -572,7 +572,7 @@ function StaffAcademicsPage() {
                   <Stat icon={<Boxes size={14} />} label={t('Modules')} value={programStats.moduleCount} />
                   <Stat icon={<BookMarked size={14} />} label={t('Courses')} value={programStats.courseCount} />
                   <Stat icon={<Clock size={14} />} label={t('Hours')} value={`${programStats.totalHours}h`} />
-                  <Stat icon={<ListOrdered size={14} />} label="ECTS" value={programStats.totalEcts} />
+                  <Stat icon={<ListOrdered size={14} />} label={t('ECTS')} value={programStats.totalEcts} />
                   <Stat icon={<CalendarDays size={14} />} label={t('Semesters')} value={programStats.semesterCount} />
                   <Stat
                     icon={<UserRound size={14} />}
@@ -606,9 +606,8 @@ function StaffAcademicsPage() {
             ) : (
               <div className="space-y-3">
                 <p className="text-sm text-surface-500">
-                  {searchResults.length} {searchResults.length === 1 ? t('module') : t('modules')} ·{' '}
-                  {searchResults.reduce((n, r) => n + r.courses.length, 0)}{' '}
-                  {searchResults.reduce((n, r) => n + r.courses.length, 0) === 1 ? t('course') : t('courses')}
+                  {plural(searchResults.length, { one: '{count} module', other: '{count} modules' })} ·{' '}
+                  {plural(searchResults.reduce((n, r) => n + r.courses.length, 0), { one: '{count} course', other: '{count} courses' })}
                 </p>
                 {searchResults.map(({ module: m, courses: matched }) => (
                   <section key={m.id} className="card p-0 overflow-hidden">
@@ -642,7 +641,10 @@ function StaffAcademicsPage() {
                       the switch, instead of the same wording a programme with
                       no study plan at all gets. */}
                   <p className="text-sm text-surface-500">
-                    {t('This program has no modules for')} <span className="font-medium text-surface-700 dark:text-surface-200">{selectedYear.name}</span>.
+                    {rich('This program has no modules for <year>{name}</year>.', {
+                      year: (c) => <span className="font-medium text-surface-700 dark:text-surface-200">{c}</span>,
+                      name: selectedYear.name,
+                    })}
                   </p>
                   <p className="text-sm text-surface-500">{t('They exist for other years — switch the header year to see them:')}</p>
                   <div className="mt-1 flex flex-wrap justify-center gap-2">
@@ -656,11 +658,11 @@ function StaffAcademicsPage() {
                           onClick={() => selectYear(String(year.id))}
                           className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20"
                         >
-                          {label} · {count} {t(count === 1 ? 'module' : 'modules')}
+                          {label} · {plural(count, { one: '{count} module', other: '{count} modules' })}
                         </button>
                       ) : (
                         <span key={label} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm text-surface-500 dark:border-surface-700">
-                          {label} · {count} {t(count === 1 ? 'module' : 'modules')}
+                          {label} · {plural(count, { one: '{count} module', other: '{count} modules' })}
                         </span>
                       );
                     })}
@@ -710,10 +712,10 @@ function StaffAcademicsPage() {
                           </button>
                         )}
                         <span className="rounded bg-surface-100 px-1.5 py-0.5 dark:bg-surface-800">
-                          {units.reduce((n, u) => n + u.modules.length, 0)} {t('modules')}
+                          {plural(units.reduce((n, u) => n + u.modules.length, 0), { one: '{count} module', other: '{count} modules' })}
                         </span>
                         <span className="rounded bg-brand-50 px-1.5 py-0.5 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                          {units.reduce((ects, u) => ects + u.modules.reduce((s, m) => s + moduleEcts(m), 0), 0)} ECTS
+                          {t('{count} ECTS', { count: units.reduce((ects, u) => ects + u.modules.reduce((s, m) => s + moduleEcts(m), 0), 0) })}
                         </span>
                       </div>
                     </header>
@@ -741,7 +743,7 @@ function StaffAcademicsPage() {
                                     <Highlight text={unit} query={q} />
                                   )}
                                   <span className="rounded bg-surface-100 px-1.5 py-0.5 text-xs font-normal text-surface-500 dark:bg-surface-800">
-                                    {mods.reduce((s, m) => s + moduleEcts(m), 0)} ECTS
+                                    {t('{count} ECTS', { count: mods.reduce((s, m) => s + moduleEcts(m), 0) })}
                                   </span>
                                 </h4>
                                 {canWriteModules && (
@@ -931,7 +933,7 @@ function ProgramSelector({
     () => programs.map((p) => ({
       id: String(p.id),
       label: `${p.code} — ${p.name}`,
-      hint: [p.level, `${p.durationYears} ${t('yr')}`].filter(Boolean).join(' · '),
+      hint: [p.level, t('{years} yr', { years: p.durationYears })].filter(Boolean).join(' · '),
     })),
     [programs, t],
   );
@@ -999,9 +1001,9 @@ function ModuleRow({
             </span>
           )}
           <span className="inline-flex items-center gap-1">
-            <ListOrdered size={12} /> {m.credits} ECTS
+            <ListOrdered size={12} /> {t('{count} ECTS', { count: m.credits })}
           </span>
-          {m.coefficient != null && <span>{m.coefficient} {t('Coeff')}</span>}
+          {m.coefficient != null && <span>{t('{value} Coeff', { value: m.coefficient })}</span>}
           {m.regime && (
             <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
               {moduleRegimeLabel(m.regime)}
@@ -1067,7 +1069,7 @@ function ModuleRow({
                         )}
                       </td>
                       <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
-                        {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                        {c.hours_per_week != null ? t('{hours}h/w', { hours: c.hours_per_week }) : '—'}
                       </td>
                       <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
                         {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
@@ -1151,7 +1153,7 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
                     )}
                   </td>
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
-                    {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                    {c.hours_per_week != null ? t('{hours}h/w', { hours: c.hours_per_week }) : '—'}
                   </td>
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
                     {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
@@ -1211,17 +1213,16 @@ function DeleteConfirm({
   onConfirm: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
-  const { t } = useI18n();
-  const message =
-    kind === 'program'
-      ? t('Its modules and courses are kept but detached.')
-      : t('Its courses are kept but detached.');
+  const { t, rich } = useI18n();
+  const values = { name: (c: React.ReactNode) => <span className="font-medium">{c}</span>, program: label, module: label, code };
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">{kind === 'program' ? t('Delete program?') : t('Delete module?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          {t('This removes')} <span className="font-medium">{label}</span> ({code}). {message} {t('This cannot be undone.')}
+          {kind === 'program'
+            ? rich('This removes <name>{program}</name> ({code}). Its modules and courses are kept but detached. This cannot be undone.', values)
+            : rich('This removes <name>{module}</name> ({code}). Its courses are kept but detached. This cannot be undone.', values)}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>

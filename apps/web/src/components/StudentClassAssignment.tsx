@@ -90,7 +90,7 @@ export function StudentClassAssignment() {
     try {
       const res = await apiAssignStudentsBatch({ studentIds: [...selected], classId: targetClassId });
       setResult({ succeeded: res.succeeded, failed: res.failed });
-      toast(t('Assigned {n} student(s)').replace('{n}', String(res.succeeded)), 'success');
+      toast(t('Assigned {n} student(s)', { n: res.succeeded }), 'success');
       setSelected(new Set());
       // Reflect the new class on the rows without a full reload.
       setStudents((list) => list.map((s) => (res.succeeded > 0 && [...selected].includes(String(s.id)) ? { ...s, class_id: targetClassId } : s)));
@@ -115,11 +115,11 @@ export function StudentClassAssignment() {
         </select>
         <p className="mt-1.5 text-xs text-surface-400">{t('Each student’s current class is shown in the list below.')}</p>
       </div>
-      {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.</p>}
+      {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{result.failed > 0 ? t('Done: {succeeded} succeeded, {failed} failed.', { succeeded: result.succeeded, failed: result.failed }) : t('Done: {succeeded} succeeded.', { succeeded: result.succeeded })}</p>}
       <div className="card overflow-hidden p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
           <span className="text-sm font-medium">
-            {selected.size} / {matching.length} {t('selected')}
+            {t('{selected} / {total} selected', { selected: selected.size, total: matching.length })}
             {selected.size > 0 && (
               <button
                 type="button"
@@ -175,8 +175,9 @@ export function StudentClassAssignment() {
         {matching.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-2.5 text-sm dark:border-surface-800">
             <span className="text-surface-500">
-              {rangeStart}–{rangeEnd} {t('of')} {matching.length}
-              {searchNorm && ` (${t('filtered from')} ${students.length})`}
+              {searchNorm
+                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: matching.length, all: students.length })
+                : t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total: matching.length })}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -186,7 +187,7 @@ export function StudentClassAssignment() {
               >
                 {t('Previous')}
               </button>
-              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <span className="text-surface-500">{t('Page {page} of {pages}', { page: safePage, pages: totalPages })}</span>
               <button
                 className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}

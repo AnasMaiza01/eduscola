@@ -9,6 +9,7 @@ import {
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { StudentPicker } from '../components/StudentPicker';
 import { Overlay } from '../components/ui/Modal';
+import { useI18n } from '../i18n';
 
 /**
  * Parents administration (Admin, Enterprise). Manage parent records and link them
@@ -18,6 +19,7 @@ import { Overlay } from '../components/ui/Modal';
 const PAGE_SIZE = 25;
 
 export function ParentsPage() {
+  const { t, rich } = useI18n();
   const navigate = useNavigate();
   const [parents, setParents] = useState<Parent[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -98,15 +100,15 @@ export function ParentsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Parents</h1>
-          <p className="mt-1 text-surface-500">Manage parents/guardians and link them to their children.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Parents')}</h1>
+          <p className="mt-1 text-surface-500">{t('Manage parents/guardians and link them to their children.')}</p>
         </div>
         <div className="flex items-center gap-2">
           <button className="btn-secondary" onClick={exportCsv} disabled={exporting || loading}>
             {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />}
-            Export
+            {t('Export')}
           </button>
-          <button className="btn-primary" onClick={() => setEditing({ parent: null })}><Plus size={16} className="mr-1.5" /> Add Parent</button>
+          <button className="btn-primary" onClick={() => setEditing({ parent: null })}><Plus size={16} className="mr-1.5" /> {t('Add Parent')}</button>
         </div>
       </div>
 
@@ -119,30 +121,30 @@ export function ParentsPage() {
               className="field"
               value={query}
               onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-              placeholder="Search parents by name, email or phone…"
-              aria-label="Search parents by name, email or phone"
+              placeholder={t('Search parents by name, email or phone…')}
+              aria-label={t('Search parents by name, email or phone')}
             />
           </div>
         )}
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : parents.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center"><Heart size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No parents yet.</p></div>
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><Heart size={26} className="text-surface-400" /><p className="text-sm text-surface-500">{t('No parents yet.')}</p></div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Heart size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No parents match “{query.trim()}”.</p>
-            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>Clear search</button>
+            <p className="text-sm text-surface-500">{t('No parents match “{query}”.', { query: query.trim() })}</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>{t('Clear search')}</button>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Parent</th>
-                  <th className="px-4 py-3 font-medium">Email</th>
-                  <th className="px-4 py-3 font-medium">Children</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Parent')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Email')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Children')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -169,8 +171,8 @@ export function ParentsPage() {
                           unlinking. Either way the account can see nothing, so it
                           is called out rather than shown as a quiet 0. */}
                       {p.studentCount === 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title="This parent is linked to no student and will see an empty portal">
-                          <Users size={13} /> no children linked
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title={t('This parent is linked to no student and will see an empty portal')}>
+                          <Users size={13} /> {t('no children linked')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{p.studentCount}</span>
@@ -178,10 +180,10 @@ export function ParentsPage() {
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
-                        <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> Children</button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? 'Set or reset password' : 'No email on this record'} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ parent: p })}><Pencil size={15} /></button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}><Trash2 size={15} /></button>
+                        <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> {t('Children')}</button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? t('Set or reset password') : t('No email on this record')} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => setEditing({ parent: p })}><Pencil size={15} /></button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(p)}><Trash2 size={15} /></button>
                       </div>
                     </td>
                   </tr>
@@ -194,8 +196,9 @@ export function ParentsPage() {
         {!loading && filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
             <span className="text-surface-500">
-              {rangeStart}–{rangeEnd} of {filtered.length}
-              {query.trim() && ` (filtered from ${parents.length})`}
+              {query.trim()
+                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: filtered.length, all: parents.length })
+                : t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total: filtered.length })}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -203,15 +206,15 @@ export function ParentsPage() {
                 onClick={() => setPage((x) => Math.max(1, x - 1))}
                 disabled={safePage <= 1}
               >
-                Previous
+                {t('Previous')}
               </button>
-              <span className="text-surface-500">Page {safePage} of {totalPages}</span>
+              <span className="text-surface-500">{t('Page {page} of {pages}', { page: safePage, pages: totalPages })}</span>
               <button
                 className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
                 onClick={() => setPage((x) => Math.min(totalPages, x + 1))}
                 disabled={safePage >= totalPages}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -224,11 +227,11 @@ export function ParentsPage() {
       {deleting && (
         <Overlay onClose={() => setDeleting(null)}>
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-            <h2 className="text-lg font-semibold">Delete parent?</h2>
-            <p className="text-sm text-surface-600 dark:text-surface-300">This removes <span className="font-medium">{deleting.name}</span> and their links.</p>
+            <h2 className="text-lg font-semibold">{t('Delete parent?')}</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">{rich('This removes {name} and their links.', { name: <span className="font-medium">{deleting.name}</span> })}</p>
             <div className="flex justify-end gap-2 pt-2">
-              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>Cancel</button>
-              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={async () => { await apiDeleteParent(deleting.id).catch(() => undefined); setDeleting(null); await reload(); }}><Trash2 size={16} className="mr-1.5" /> Delete</button>
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>{t('Cancel')}</button>
+              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={async () => { await apiDeleteParent(deleting.id).catch(() => undefined); setDeleting(null); await reload(); }}><Trash2 size={16} className="mr-1.5" /> {t('Delete')}</button>
             </div>
           </div>
         </Overlay>
@@ -238,6 +241,7 @@ export function ParentsPage() {
 }
 
 function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { t, rich } = useI18n();
   const [form, setForm] = useState({ name: parent?.name ?? '', email: parent?.email ?? '', phone: parent?.phone ?? '' });
   // Create-only; editing keeps the row's Password action for credential changes.
   const [password, setPassword] = useState('');
@@ -271,7 +275,7 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
         try {
           await apiAdminSetPassword(payload.email, password, 'Parent', payload.name);
         } catch (pwErr) {
-          setError(`Parent created, but the login could not be set: ${(pwErr as Error).message}`);
+          setError(t('Parent created, but the login could not be set: {error}', { error: (pwErr as Error).message }));
         }
       }
       await onSaved();
@@ -285,34 +289,34 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{parent ? 'Edit parent' : 'Add parent'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{parent ? t('Edit parent') : t('Add parent')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
             <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Email <span className="text-surface-400">(matches their login)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{rich('Email <hint>(matches their login)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             <input className="field" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Phone <span className="text-surface-400">(optional)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{rich('Phone <hint>(optional)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
             <input className="field" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
           </div>
         </div>
         {!parent && (
           <div>
-            <StudentPicker students={students} value={firstChildId} onChange={setFirstChildId} label="Child" required />
+            <StudentPicker students={students} value={firstChildId} onChange={setFirstChildId} label={t('Child')} required />
             <p className="mt-1 text-xs text-surface-400">
-              A parent must be linked to at least one student. Add more later with the row's Children action.
+              {t("A parent must be linked to at least one student. Add more later with the row's Children action.")}
             </p>
           </div>
         )}
         {!parent && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Password')}</label>
             <input
               className="field"
               type="password"
@@ -321,15 +325,15 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
               autoComplete="new-password"
               minLength={8}
               required
-              placeholder="At least 8 characters, with letters and numbers"
+              placeholder={t('At least 8 characters, with letters and numbers')}
             />
-            <p className="mt-1 text-xs text-surface-400">Creates the parent's portal login and emails it to them.</p>
+            <p className="mt-1 text-xs text-surface-400">{t("Creates the parent's portal login and emails it to them.")}</p>
           </div>
         )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : parent ? 'Save' : 'Add parent'}</button>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? t('Saving…') : parent ? t('Save') : t('Add parent')}</button>
         </div>
       </form>
     </Overlay>
@@ -337,6 +341,7 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
 }
 
 function ChildrenModal({ parent, students, onClose, onChanged }: { parent: Parent; students: Student[]; onClose: () => void; onChanged: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [children, setChildren] = useState<ParentChild[] | null>(null);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
@@ -367,28 +372,28 @@ function ChildrenModal({ parent, students, onClose, onChanged }: { parent: Paren
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Children — {parent.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{t('Children — {name}', { name: parent.name })}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         {children === null ? (
-          <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
         ) : children.length === 0 ? (
-          <p className="text-sm text-surface-400">No children linked yet.</p>
+          <p className="text-sm text-surface-400">{t('No children linked yet.')}</p>
         ) : (
           <ul className="divide-y divide-surface-100 dark:divide-surface-800">
             {children.map((c) => (
               <li key={c.id} className="flex items-center justify-between py-2 text-sm">
                 <span className="font-medium">{c.name ?? `#${c.id}`}<span className="ml-1 text-xs font-normal text-surface-400">{c.email}</span></span>
-                <button className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => unlink(c.id)}>Unlink</button>
+                <button className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => unlink(c.id)}>{t('Unlink')}</button>
               </li>
             ))}
           </ul>
         )}
         <div className="flex items-end gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
           <div className="flex-1">
-            <StudentPicker students={available} value={pick} onChange={setPick} placeholder="Link a student…" disabled={busy} />
+            <StudentPicker students={available} value={pick} onChange={setPick} placeholder={t('Link a student…')} disabled={busy} />
           </div>
-          <button className="btn-primary shrink-0" disabled={!pick || busy} onClick={link}><Link2 size={15} className="mr-1.5" /> Link</button>
+          <button className="btn-primary shrink-0" disabled={!pick || busy} onClick={link}><Link2 size={15} className="mr-1.5" /> {t('Link')}</button>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { modalHost } from './ui/Modal';
+import { useI18n } from '../i18n';
 
 /**
  * A searchable combobox over any labelled list — the entity-agnostic sibling of
@@ -34,8 +35,7 @@ import { modalHost } from './ui/Modal';
  * SeanceFormModal too, not just the one that was reported.
  *
  * It portals to `modalHost()`, never `document.body`: the host is the single
- * body-level root the auto-translator watches, so a dropdown rendered anywhere
- * else silently stays in English.
+ * body-level root every dialog and dropdown lives in (see ui/Modal.tsx).
  */
 const PAGE = 50;
 
@@ -52,8 +52,8 @@ export function EntityPicker({
   value,
   onChange,
   label,
-  placeholder = 'Rechercher…',
-  emptyText = 'Aucun résultat',
+  placeholder,
+  emptyText,
   required,
   autoFocus,
   disabled,
@@ -64,7 +64,9 @@ export function EntityPicker({
   value: string;
   onChange: (id: string) => void;
   label: string;
+  /** Already-translated text; defaults to « Search… ». */
   placeholder?: string;
+  /** Already-translated text; defaults to « No results ». */
   emptyText?: string;
   required?: boolean;
   autoFocus?: boolean;
@@ -74,6 +76,7 @@ export function EntityPicker({
   /** Keep the label for screen readers (and `fieldByLabel`) but not on screen — when a surrounding field already names it. */
   hideLabel?: boolean;
 }) {
+  const { t } = useI18n();
   const id = useId();
   const selected = useMemo(() => options.find((o) => String(o.id) === String(value)) ?? null, [options, value]);
   const [query, setQuery] = useState('');
@@ -103,10 +106,10 @@ export function EntityPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
+      const target = e.target as Node;
       // The list lives outside rootRef (portal), so it needs its own test —
       // without it, clicking an option closes the dropdown before it commits.
-      if (rootRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      if (rootRef.current?.contains(target) || listRef.current?.contains(target)) return;
       setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
@@ -194,7 +197,7 @@ export function EntityPicker({
           aria-activedescendant={open && visible[active] ? `${id}-opt-${visible[active].id}` : undefined}
           className="field pr-16"
           value={shown}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t('Search…')}
           required={required && !selected}
           autoFocus={autoFocus}
           disabled={disabled}
@@ -216,8 +219,8 @@ export function EntityPicker({
               type="button"
               onClick={clear}
               className="rounded p-0.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-              aria-label={`Effacer ${label}`}
-              title="Effacer"
+              aria-label={t('Clear {label}', { label })}
+              title={t('Clear')}
             >
               <X size={14} />
             </button>
@@ -236,7 +239,7 @@ export function EntityPicker({
           className="fixed z-[60] overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {visible.length === 0 ? (
-            <li className="px-3 py-2 text-surface-500">{emptyText}</li>
+            <li className="px-3 py-2 text-surface-500">{emptyText ?? t('No results')}</li>
           ) : (
             visible.map((o, i) => (
               <li
@@ -264,7 +267,7 @@ export function EntityPicker({
           )}
           {matches.length > PAGE && (
             <li className="border-t border-surface-100 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800">
-              {PAGE} résultats sur {matches.length} — affinez votre recherche.
+              {t('{shown} results out of {total} — refine your search.', { shown: PAGE, total: matches.length })}
             </li>
           )}
         </ul>,

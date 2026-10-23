@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 
 /**
  * Client half of the public-form anti-spam (cahier des charges §6). The server
@@ -59,6 +60,7 @@ function loadTurnstile(): Promise<void> {
     s.async = true;
     s.defer = true;
     s.onload = () => resolve();
+    // i18n-ignore: internal — caught below, the user sees the widget's own message
     s.onerror = () => reject(new Error('turnstile failed to load'));
     document.head.appendChild(s);
   });
@@ -114,7 +116,8 @@ export function useAntiSpam(): AntiSpam {
 export function HoneypotField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div aria-hidden="true" className="absolute left-[-9999px] top-auto h-px w-px overflow-hidden">
-      <label>
+      {/* Bait for bots, never seen by a person: not interface text. */}
+      <label translate="no">
         Website
         <input
           type="text"
@@ -134,6 +137,7 @@ export function HoneypotField({ value, onChange }: { value: string; onChange: (v
  * the default — so the forms are unaffected until it is configured.
  */
 export function TurnstileWidget({ onToken }: { onToken: (t: string | null) => void }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   // Held in a ref so the effect below never re-runs (and never re-renders the
@@ -150,7 +154,7 @@ export function TurnstileWidget({ onToken }: { onToken: (t: string | null) => vo
         if (!window.turnstile) return;
         widgetId = window.turnstile.render(el, {
           sitekey: SITE_KEY,
-          callback: (t) => cb.current(t),
+          callback: (token) => cb.current(token),
           'expired-callback': () => cb.current(null),
           'error-callback': () => cb.current(null),
         });
@@ -167,7 +171,7 @@ export function TurnstileWidget({ onToken }: { onToken: (t: string | null) => vo
       <div ref={ref} />
       {failed && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
-          The verification widget could not load. You can still send the form.
+          {t('The verification widget could not load. You can still send the form.')}
         </p>
       )}
     </div>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Banknote, CheckCircle2, Inbox, Loader2, Mail, Wallet, X } from 'lucide-react';
 import { apiDeleteMessage, apiInbox, apiMarkMessageRead, Message } from '../api';
 import { useAuth } from '../auth';
+import { useI18n } from '../i18n';
 
 /**
  * Header "Alerts" menu + dropdown. Distinct from NotificationBell (portal
@@ -41,6 +42,7 @@ export function NotificationsMenu({
   showPayments: boolean;
   showTeacherPay: boolean;
 }) {
+  const { t, plural } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[] | null>(null);
@@ -159,7 +161,7 @@ export function NotificationsMenu({
 
   function removeMessage(e: React.MouseEvent, m: Message) {
     e.stopPropagation();
-    if (!window.confirm('Delete this message from your mailbox?')) return;
+    if (!window.confirm(t('Delete this message from your mailbox?'))) return;
     setMessages((list) => (list ?? []).filter((x) => x.id !== m.id));
     apiDeleteMessage(m.id)
       .then(() => window.dispatchEvent(new Event('messages:changed')))
@@ -169,11 +171,11 @@ export function NotificationsMenu({
   const relTime = (iso: string): string => {
     const diff = Date.now() - new Date(iso).getTime();
     const m = Math.round(diff / 60000);
-    if (m < 1) return 'just now';
-    if (m < 60) return `${m}m ago`;
+    if (m < 1) return t('just now');
+    if (m < 60) return t('{count}m ago', { count: m });
     const h = Math.round(m / 60);
-    if (h < 24) return `${h}h ago`;
-    return `${Math.round(h / 24)}d ago`;
+    if (h < 24) return t('{count}h ago', { count: h });
+    return t('{count}d ago', { count: Math.round(h / 24) });
   };
 
   return (
@@ -187,7 +189,7 @@ export function NotificationsMenu({
           });
         }}
         className="relative grid h-9 w-9 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-        title="Alerts"
+        title={t('Alerts')}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -205,7 +207,7 @@ export function NotificationsMenu({
           className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           <div className="flex items-center justify-between border-b border-surface-100 px-4 py-2.5 dark:border-surface-800">
-            <p className="text-sm font-semibold">Alerts</p>
+            <p className="text-sm font-semibold">{t('Alerts')}</p>
             {/* "new" is only accurate when at least one unread MESSAGE contributes
                 to the count — a payment/teacher-pay alert isn't new, it's ongoing
                 (feedback #416: an admin with 0 unread messages but overdue
@@ -214,7 +216,7 @@ export function NotificationsMenu({
                 zero by reading things needs a label that says so). */}
             {total > 0 && (
               <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                {total} {unreadCount > 0 ? 'new' : 'to review'}
+                {unreadCount > 0 ? plural(total, { one: 'singular::{count} new', other: '{count} new' }) : t('{count} to review', { count: total })}
               </span>
             )}
           </div>
@@ -225,8 +227,8 @@ export function NotificationsMenu({
               <button onClick={() => go('/dashboard/payments')} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-50 dark:hover:bg-surface-800/60">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600 dark:bg-red-500/10"><Wallet size={16} /></span>
                 <span className="min-w-0 flex-1 text-sm">
-                  <span className="font-medium">{overdue} payment{overdue === 1 ? '' : 's'} overdue</span>
-                  <span className="block text-xs text-surface-400">Review student payments — clears once settled, not a message to dismiss</span>
+                  <span className="font-medium">{plural(overdue, { one: '{count} payment overdue', other: '{count} payments overdue' })}</span>
+                  <span className="block text-xs text-surface-400">{t('Review student payments — clears once settled, not a message to dismiss')}</span>
                 </span>
               </button>
             )}
@@ -234,8 +236,8 @@ export function NotificationsMenu({
               <button onClick={() => go('/dashboard/teacher-payments')} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-50 dark:hover:bg-surface-800/60">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-500/10"><Banknote size={16} /></span>
                 <span className="min-w-0 flex-1 text-sm">
-                  <span className="font-medium">{pendingTeacher} teacher payment{pendingTeacher === 1 ? '' : 's'} pending</span>
-                  <span className="block text-xs text-surface-400">Review teacher pay — clears once settled, not a message to dismiss</span>
+                  <span className="font-medium">{plural(pendingTeacher, { one: '{count} teacher payment pending', other: '{count} teacher payments pending' })}</span>
+                  <span className="block text-xs text-surface-400">{t('Review teacher pay — clears once settled, not a message to dismiss')}</span>
                 </span>
               </button>
             )}
@@ -260,8 +262,8 @@ export function NotificationsMenu({
                   <button
                     onClick={(e) => removeMessage(e, m)}
                     className="mr-2 shrink-0 rounded p-1.5 text-surface-300 opacity-0 hover:bg-surface-100 hover:text-red-600 group-hover:opacity-100 dark:hover:bg-surface-700"
-                    title="Delete"
-                    aria-label="Delete message"
+                    title={t('Delete')}
+                    aria-label={t('Delete message')}
                   >
                     <X size={14} />
                   </button>
@@ -273,13 +275,13 @@ export function NotificationsMenu({
             {total === 0 && (messages === null || messages.length === 0) && (
               <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-surface-400">
                 <CheckCircle2 size={22} className="text-emerald-400" />
-                You&apos;re all caught up
+                {t('You’re all caught up')}
               </div>
             )}
           </div>
 
           <button onClick={() => go('/dashboard/messages')} className="w-full border-t border-surface-100 py-2.5 text-center text-xs font-medium text-brand-600 hover:bg-surface-50 dark:border-surface-800 dark:text-brand-300 dark:hover:bg-surface-800/60">
-            View all messages
+            {t('View all messages')}
           </button>
         </div>
       )}

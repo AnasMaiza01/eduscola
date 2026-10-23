@@ -1,5 +1,3 @@
-import { Catalogue } from './marketing-locale';
-
 /**
  * Arabic for the public site (cahier des charges §12: «l'arabe, avec affichage
  * de droite à gauche»).
@@ -23,7 +21,7 @@ import { Catalogue } from './marketing-locale';
  * speaker, not an engineering one. Nothing in the code needs to change: add the
  * entries here, and the language appears.
  */
-export const AR: Catalogue = {
+const marketing = {
   // ── navigation and calls to action ────────────────────────────────────────
   Home: 'الرئيسية',
   Solution: 'الحل',
@@ -57,4 +55,6 @@ export const AR: Catalogue = {
   Phone: 'الهاتف',
   Message: 'الرسالة',
   Country: 'البلد',
-};
+} satisfies Record<string, string>;
+
+export default marketing;

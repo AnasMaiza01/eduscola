@@ -6,6 +6,7 @@ import App from './App';
 import { installErrorReporter } from './api';
 import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, ErrorFallback } from './chunk-recovery';
 import { captureUtm } from './utm';
+import { initI18n } from './i18n/runtime';
 import { installAnalytics } from './analytics';
 import './index.css';
 
@@ -61,12 +62,17 @@ installStylesheetReload();
 // on the error page while a file is being edited.
 installHmrCrashRecovery();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Sentry.ErrorBoundary fallback={({ error }) => <ErrorFallback error={error} />}>
-      <HelmetProvider>
-        <App />
-      </HelmetProvider>
-    </Sentry.ErrorBoundary>
-  </StrictMode>,
-);
+// The interface language's catalogues load BEFORE the first render, so the first paint is already
+// in the right language (never the English source, then a flip). initI18n never rejects: a failed
+// load starts the app in English and the language switcher reports it.
+initI18n(window.location.pathname.startsWith('/dashboard') ? 'app' : 'site').finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Sentry.ErrorBoundary fallback={({ error }) => <ErrorFallback error={error} />}>
+        <HelmetProvider>
+          <App />
+        </HelmetProvider>
+      </Sentry.ErrorBoundary>
+    </StrictMode>,
+  );
+});

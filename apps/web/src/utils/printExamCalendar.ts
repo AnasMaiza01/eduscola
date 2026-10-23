@@ -1,4 +1,7 @@
 import type { Exam } from '../api';
+import { dirOf } from '../i18n/config';
+import type { TranslationKey } from '../i18n/locales/keys';
+import { formatDate, getLanguage, msg, translate } from '../i18n/runtime';
 
 /**
  * Printable exam calendar (feedback #508): the school posts the exam period like it
@@ -7,13 +10,13 @@ import type { Exam } from '../api';
  * and prints, like the timetable's printout — the platform's own UI never reaches paper.
  */
 
-const DAY_NAMES = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+const DAY_NAMES: TranslationKey[] = [msg('Monday'), msg('Tuesday'), msg('Wednesday'), msg('Thursday'), msg('Friday'), msg('Saturday'), msg('Sunday')];
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 const local = (d: string) => new Date(`${d}T00:00:00`);
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const short = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-const long = (d: string) => local(d).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const short = (d: Date) => formatDate(d, { day: '2-digit', month: '2-digit' });
+const long = (d: string) => formatDate(local(d), { day: '2-digit', month: '2-digit', year: 'numeric' });
 const hhmm = (t: string) => t.slice(0, 5);
 /** Monday of the week holding `d` (weeks run Monday–Sunday). */
 const monday = (d: Date) => { const m = new Date(d); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; };
@@ -45,12 +48,12 @@ export function printExamCalendar({ exams, className, scope, logoUrl }: ExamCale
     const room = e.roomName ?? e.room;
     const who = (e.invigilatorNames ?? []).join(', ');
     return `<div class="exam${cancelled ? ' cancelled' : ''}">
-      <div class="time">${esc(hhmm(e.startTime))}–${esc(hhmm(e.endTime))}${cancelled ? ' <span class="tag">Annulé</span>' : ''}${e.session === 'retake' ? ' <span class="tag">Rattrapage</span>' : ''}</div>
+      <div class="time">${esc(hhmm(e.startTime))}–${esc(hhmm(e.endTime))}${cancelled ? ` <span class="tag">${esc(translate('exam::Cancelled'))}</span>` : ''}${e.session === 'retake' ? ` <span class="tag">${esc(translate('Retake'))}</span>` : ''}</div>
       <div class="title">${esc(e.courseName ?? e.name)}</div>
       ${e.courseName && e.name && e.name !== e.courseName ? `<div class="meta">${esc(e.name)}</div>` : ''}
       ${allClasses && e.className ? `<div class="meta">${esc(e.className)}</div>` : ''}
-      ${room ? `<div class="meta">Salle ${esc(room)}</div>` : ''}
-      ${who ? `<div class="meta">Surveillants : ${esc(who)}</div>` : ''}
+      ${room ? `<div class="meta">${esc(translate('Room {room}', { room }))}</div>` : ''}
+      ${who ? `<div class="meta">${esc(translate('Invigilators: {names}', { names: who }))}</div>` : ''}
     </div>`;
   };
 
@@ -63,16 +66,17 @@ export function printExamCalendar({ exams, className, scope, logoUrl }: ExamCale
     const shown = days.filter((d, i) => i < 6 || byDate.has(ymd(d)));
     weeks.push(`<section class="week">
       <div class="grid" style="grid-template-columns:repeat(${shown.length},1fr)">
-        ${shown.map((d) => `<div class="head">${DAY_NAMES[(d.getDay() + 6) % 7]}<small>${short(d)}</small></div>`).join('')}
+        ${shown.map((d) => `<div class="head">${esc(translate(DAY_NAMES[(d.getDay() + 6) % 7]))}<small>${short(d)}</small></div>`).join('')}
         ${shown.map((d) => `<div class="day">${(byDate.get(ymd(d)) ?? []).map(card).join('')}</div>`).join('')}
       </div>
-      <p class="weeklabel">Semaine du ${short(days[0])} au ${short(days[6])}</p>
+      <p class="weeklabel">${esc(translate('Week of {from} to {to}', { from: short(days[0]), to: short(days[6]) }))}</p>
     </section>`);
   }
 
-  const title = `Calendrier des examens — ${className ?? 'Toutes les classes'}`;
-  const period = `Du ${long(rows[0].date)} au ${long(rows[rows.length - 1].date)}${scope ? ` · ${scope}` : ''}`;
-  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  const title = translate('Exam calendar — {scope}', { scope: className ?? translate('All classes') });
+  const period = `${translate('From {from} to {to}', { from: long(rows[0].date), to: long(rows[rows.length - 1].date) })}${scope ? ` · ${scope}` : ''}`;
+  const lang = getLanguage();
+  const html = `<!doctype html><html lang="${lang}" dir="${dirOf(lang)}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;color:#0f172a}
     .doc-head{display:flex;align-items:center;gap:12px;margin:0 0 6px}.doc-logo{max-height:48px;max-width:150px;object-fit:contain}
@@ -97,7 +101,7 @@ export function printExamCalendar({ exams, className, scope, logoUrl }: ExamCale
   </body></html>`;
 
   const w = window.open('', '_blank', 'width=1100,height=750');
-  if (!w) return "Le navigateur a bloqué la fenêtre d'impression. Autorisez les pop-ups pour ce site puis réessayez.";
+  if (!w) return translate('The browser blocked the print window. Allow pop-ups for this site and try again.');
   w.document.write(html);
   w.document.close();
   w.focus();

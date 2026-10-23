@@ -3,7 +3,9 @@ import { Award, BarChart3, BookMarked, CalendarCheck, Download, Globe2, Loader2,
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { apiGetAnalytics, apiExportAnalyticsCsv, Analytics } from '../../api';
 import { useAcademicYear } from '../../academic-year';
-import { useI18n } from '../../i18n';
+import { useI18n, type Lang } from '../../i18n';
+import { formatDate } from '../../i18n/runtime';
+import { nationalityLabel } from '../../utils/nationalities';
 import { useToast } from '../../toast';
 import { ChartCard, ChartPlaceholder } from '../ui/ChartCard';
 
@@ -14,15 +16,14 @@ import { ChartCard, ChartPlaceholder } from '../ui/ChartCard';
  * for it on each sign-in. DashboardPage lazy-loads this module.
  */
 
-/** BCP-47 locale for date/time formatting, following the app language. */
-const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
-
 const NATIONALITY_COLORS = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#84cc16'];
 
 /** Student nationality breakdown as a pie chart + legend. Empty when the tenant hasn't recorded nationalities. */
 export function NationalityChart({ data, loading }: { data: Array<{ nationality: string; count: number }> | null; loading: boolean }) {
   const { t } = useI18n();
   const total = data?.reduce((s, d) => s + d.count, 0) ?? 0;
+  // A list nationality is shown in the interface language; the stored value stays the key.
+  const rows = data?.map((d) => ({ ...d, label: nationalityLabel(d.nationality) })) ?? null;
   return (
     <div className="card">
       <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
@@ -30,23 +31,23 @@ export function NationalityChart({ data, loading }: { data: Array<{ nationality:
       </p>
       {loading ? (
         <div className="grid h-[200px] place-items-center"><Loader2 size={20} className="animate-spin text-surface-400" /></div>
-      ) : !data || total === 0 ? (
+      ) : !rows || total === 0 ? (
         <div className="grid h-[200px] place-items-center text-sm text-surface-400">{t('No data yet')}</div>
       ) : (
         <div className="flex items-center gap-4">
           <ResponsiveContainer width="55%" height={200}>
             <PieChart>
-              <Pie data={data} dataKey="count" nameKey="nationality" innerRadius={45} outerRadius={80} paddingAngle={2}>
-                {data.map((d, i) => (<Cell key={d.nationality} fill={NATIONALITY_COLORS[i % NATIONALITY_COLORS.length]} />))}
+              <Pie data={rows} dataKey="count" nameKey="label" innerRadius={45} outerRadius={80} paddingAngle={2}>
+                {rows.map((d, i) => (<Cell key={d.nationality} fill={NATIONALITY_COLORS[i % NATIONALITY_COLORS.length]} />))}
               </Pie>
               <Tooltip />
             </PieChart>
           </ResponsiveContainer>
           <ul className="max-h-[200px] flex-1 space-y-1.5 overflow-y-auto text-sm">
-            {data.slice(0, 8).map((d, i) => (
+            {rows.slice(0, 8).map((d, i) => (
               <li key={d.nationality} className="flex items-center gap-2">
                 <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: NATIONALITY_COLORS[i % NATIONALITY_COLORS.length] }} />
-                <span className="truncate font-medium">{d.nationality}</span>
+                <span className="truncate font-medium">{d.label}</span>
                 <span className="ml-auto shrink-0 text-surface-500">{d.count} ({total ? Math.round((d.count / total) * 100) : 0}%)</span>
               </li>
             ))}
@@ -113,10 +114,10 @@ export function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId
 const GRADE_COLORS: Record<string, string> = { A: '#10b981', B: '#84cc16', C: '#f59e0b', D: '#f97316', F: '#ef4444' };
 
 /** '2025-08' → 'août 25' / 'Aug 25', in the UI language. */
-function monthTick(month: string, lang: string): string {
+function monthTick(month: string, lang: Lang): string {
   const [y, m] = month.split('-').map(Number);
   if (!y || !m) return month;
-  return new Date(y, m - 1, 1).toLocaleDateString(localeFor(lang), { month: 'short', year: '2-digit' });
+  return formatDate(new Date(y, m - 1, 1), { month: 'short', year: '2-digit' }, lang);
 }
 
 
@@ -174,7 +175,7 @@ export function AnalyticsSection() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <ChartCard
           icon={<Award size={16} />}
-          title={`${t('Grade distribution')}${data && data.grades.averageGrade ? ` · ${t('avg')} ${data.grades.averageGrade}` : ''}`}
+          title={data && data.grades.averageGrade ? t('Grade distribution · avg {average}', { average: data.grades.averageGrade }) : t('Grade distribution')}
         >
           {!data || totalGrades === 0 ? <ChartPlaceholder loading={loading} /> : (
             <div className="flex items-center gap-3">
@@ -201,7 +202,7 @@ export function AnalyticsSection() {
 
         <ChartCard
           icon={<CalendarCheck size={16} />}
-          title={`${t('Attendance')}${data && byClass.length ? ` · ${Math.round(data.attendance.overallRate * 100)}% ${t('overall')}` : ''}`}
+          title={data && byClass.length ? t('Attendance · {rate}% overall', { rate: Math.round(data.attendance.overallRate * 100) }) : t('Attendance')}
         >
           {!data || byClass.length === 0 ? <ChartPlaceholder loading={loading} /> : (
             <div className="space-y-2.5 py-1">

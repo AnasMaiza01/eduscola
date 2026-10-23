@@ -2,17 +2,16 @@ import { ReactNode, cloneElement, isValidElement, useCallback, useEffect, useRef
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
+import { useI18n } from '../../i18n';
 
 const MODAL_HOST_ID = 'eduscola-modal-host';
 
 /**
  * The body-level element every dialog portals into (created on first use).
  *
- * Why a named host rather than `document.body` directly: the dashboard's
- * auto-translator walks a set of ROOTS, and a dialog portaled straight onto
- * <body> sat outside all of them — so every modal stayed in English while the
- * page around it was translated (feedback #411). AppShell passes this host to
- * `startAutoTranslate` alongside <main>.
+ * Why a named host rather than `document.body` directly: ONE known element
+ * holds every dialog (it was introduced for the former DOM auto-translator,
+ * feedback #411, and is kept as the single place modals live).
  *
  * It stays a direct child of <body>, NOT of <main>: a `position: fixed`
  * backdrop is positioned against the nearest transformed ancestor, and the
@@ -100,6 +99,7 @@ export function Modal({
   className?: string;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
   // Whatever had focus when the modal opened, so it can be handed back.
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -182,7 +182,7 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t('Close')}
               className="btn-icon -mr-1 shrink-0"
             >
               <X size={18} />
@@ -309,33 +309,38 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
  * unstyled, unthemed and blocks the event loop.
  */
 export function ConfirmModal({
-  title = 'Are you sure?',
+  title,
   description,
-  confirmLabel = 'Delete',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   destructive = true,
   busy = false,
   onConfirm,
   onClose,
 }: {
+  /** Already-translated text; defaults to « Are you sure? ». */
   title?: ReactNode;
+  /** Already-translated text; defaults to « This action cannot be undone. ». */
   description?: ReactNode;
+  /** Already-translated text; defaults to « Delete ». */
   confirmLabel?: string;
+  /** Already-translated text; defaults to « Cancel ». */
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Modal
       onClose={onClose}
-      title={title}
+      title={title ?? t('Are you sure?')}
       size="sm"
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
-            {cancelLabel}
+            {cancelLabel ?? t('Cancel')}
           </button>
           <button
             type="button"
@@ -343,13 +348,13 @@ export function ConfirmModal({
             onClick={onConfirm}
             disabled={busy}
           >
-            {busy ? 'Working…' : confirmLabel}
+            {busy ? t('Working…') : confirmLabel ?? t('Delete')}
           </button>
         </>
       }
     >
       <p className="text-sm text-surface-600 dark:text-surface-300">
-        {description ?? 'This action cannot be undone.'}
+        {description ?? t('This action cannot be undone.')}
       </p>
     </Modal>
   );

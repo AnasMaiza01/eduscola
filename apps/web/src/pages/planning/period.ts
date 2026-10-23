@@ -1,4 +1,5 @@
 import type { Seance } from '../../api';
+import { translate } from '../../i18n/runtime';
 import { longDate, shiftDays } from './constants';
 
 /** ISO weekday (1 = Monday … 7 = Sunday) of a YYYY-MM-DD. */
@@ -48,7 +49,7 @@ export function periodNote(s: Seance, start: string, end: string): string | null
   const from = s.validFrom;
   const to = s.validTo;
   if ((!from || from <= b[0]) && (!to || to >= b[1])) return null;
-  if (from && to) return from === to ? `Séance unique : le ${longDate(from)}` : `Séance valable uniquement du ${longDate(from)} au ${longDate(to)}`;
-  if (from) return `Séance valable uniquement à partir du ${longDate(from)}`;
-  return `Séance valable uniquement jusqu'au ${longDate(to as string)}`;
+  if (from && to) return from === to ? translate('Single session: on {date}', { date: longDate(from) }) : translate('Session valid only from {from} to {to}', { from: longDate(from), to: longDate(to) });
+  if (from) return translate('Session valid only from {date} onwards', { date: longDate(from) });
+  return translate('Session valid only until {date}', { date: longDate(to as string) });
 }

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, ReactNode 
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { apiGetSubscription, apiSubscriptionUsage, apiMyFeatures, RolePermissions, Subscription, SubscriptionUsage, getToken } from './api';
+import { useI18n, type TranslationKey } from './i18n';
 
 /**
  * Subscription context — loaded once the user is authenticated. Exposes the
@@ -88,6 +89,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
 
 export function useSubscription(): SubscriptionValue {
   const ctx = useContext(SubscriptionContext);
+  // i18n-ignore: a programming error, never shown to a user
   if (!ctx) throw new Error('useSubscription must be used inside <SubscriptionProvider>');
   return ctx;
 }
@@ -109,7 +111,8 @@ export function FeatureGate({
   children,
 }: {
   feature: string | string[];
-  title: string;
+  /** The page's name, as a catalogue key (`msg('Grades')`) — translated where it is shown. */
+  title: TranslationKey;
   children: ReactNode;
 }) {
   const { subscription, hasFeature } = useSubscription();
@@ -131,34 +134,36 @@ export function withClasses(feature: string): string[] {
   return [feature, 'classes'];
 }
 
-export function AccessDenied({ title }: { title: string }) {
+export function AccessDenied({ title }: { title: TranslationKey }) {
+  const { t } = useI18n();
   return (
     <div className="mx-auto max-w-lg">
       <div className="card flex flex-col items-center gap-3 py-14 text-center">
         <div className="grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-600 dark:bg-red-500/10">
           <Lock size={28} />
         </div>
-        <h1 className="text-xl font-bold tracking-tight">You don’t have access to {title}</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t('You don’t have access to {feature}', { feature: t(title) })}</h1>
         <p className="max-w-sm text-surface-500">
-          Your role hasn’t been granted this feature. Ask an administrator to enable it for your role.
+          {t('Your role hasn’t been granted this feature. Ask an administrator to enable it for your role.')}
         </p>
       </div>
     </div>
   );
 }
 
-export function UpgradePrompt({ title }: { title: string }) {
+export function UpgradePrompt({ title }: { title: TranslationKey }) {
+  const { t } = useI18n();
   return (
     <div className="mx-auto max-w-lg">
       <div className="card flex flex-col items-center gap-3 py-14 text-center">
         <div className="grid h-14 w-14 place-items-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-500/10">
           <Lock size={28} />
         </div>
-        <h1 className="text-xl font-bold tracking-tight">{title} is a premium feature</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t('{feature} is a premium feature', { feature: t(title) })}</h1>
         <p className="max-w-sm text-surface-500">
-          This feature is available on the Professional and Enterprise plans. Contact support to upgrade your subscription.
+          {t('This feature is available on the Professional and Enterprise plans. Contact support to upgrade your subscription.')}
         </p>
-        <Link to="/dashboard/subscription" className="btn-primary mt-2">View subscription</Link>
+        <Link to="/dashboard/subscription" className="btn-primary mt-2">{t('View subscription')}</Link>
       </div>
     </div>
   );

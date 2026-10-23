@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { GraduationCap, Users, Clock, ArrowRight } from 'lucide-react';
 import { Program } from '../api';
+import { useI18n } from '../i18n';
 
 /** A single program, shown as a card on the public /programs listing + homepage. */
 export function ProgramCard({ program }: { program: Program }) {
+  const { t, plural } = useI18n();
   return (
     <Link
       to={`/programs/${program.code}`}
@@ -18,11 +20,11 @@ export function ProgramCard({ program }: { program: Program }) {
       <h3 className="text-lg font-semibold tracking-tight">{program.name}</h3>
       {program.description && <p className="mt-2 line-clamp-3 flex-1 text-sm text-surface-500">{program.description}</p>}
       <div className="mt-4 flex items-center gap-4 text-xs text-surface-500">
-        <span className="inline-flex items-center gap-1"><Clock size={13} /> {program.durationYears} yr</span>
-        <span className="inline-flex items-center gap-1"><Users size={13} /> {program.studentCount} students</span>
+        <span className="inline-flex items-center gap-1"><Clock size={13} /> {t('{years} yr', { years: program.durationYears })}</span>
+        <span className="inline-flex items-center gap-1"><Users size={13} /> {plural(program.studentCount, { one: '{count} student', other: '{count} students' })}</span>
       </div>
       <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-600 group-hover:gap-2 dark:text-brand-300">
-        Learn more <ArrowRight size={15} className="transition-all" />
+        {t('Learn more')} <ArrowRight size={15} className="transition-all" />
       </span>
     </Link>
   );

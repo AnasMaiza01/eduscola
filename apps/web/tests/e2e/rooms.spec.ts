@@ -15,7 +15,7 @@ test.describe('rooms', () => {
   test('the seeded room is listed, and a new one can be created, edited and deleted', async ({ adminPage, seedData }) => {
     await adminPage.goto('/dashboard/rooms');
     await expect(adminPage).toHaveURL(/\/dashboard\/planning$/);
-    await adminPage.getByRole('tab', { name: 'Salles' }).click();
+    await adminPage.getByRole('tab', { name: 'Rooms', exact: true }).click();
     await expect(adminPage.getByRole('heading', { name: 'Rooms', level: 1 })).toBeVisible();
     await expect(adminPage.getByRole('cell', { name: seedData.room.name })).toBeVisible();
 

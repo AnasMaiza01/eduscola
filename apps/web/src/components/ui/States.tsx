@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
+import { useI18n } from '../../i18n';
 
 /**
  * Loading / empty / error states.
@@ -12,12 +13,14 @@ import { twMerge } from 'tailwind-merge';
  */
 
 export function LoadingState({
-  label = 'Loading…',
+  label,
   className = '',
 }: {
+  /** Already-translated text; defaults to « Loading… ». */
   label?: string;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={twMerge('flex items-center justify-center gap-2 py-12 text-sm text-surface-500', className)}
@@ -25,7 +28,7 @@ export function LoadingState({
       aria-live="polite"
     >
       <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-      {label}
+      {label ?? t('Loading…')}
     </div>
   );
 }
@@ -88,23 +91,25 @@ export function ErrorBanner({
 
 /** Full-block error, for when a page's primary fetch failed outright. */
 export function ErrorState({
-  title = 'Could not load this page',
+  title,
   description,
   action,
   className = '',
 }: {
+  /** Already-translated text; defaults to « Could not load this page ». */
   title?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
       className={twMerge('flex flex-col items-center justify-center gap-2 px-4 py-12 text-center', className)}
     >
       <AlertCircle size={26} className="text-red-500" aria-hidden="true" />
-      <p className="text-sm font-medium text-surface-700 dark:text-surface-300">{title}</p>
+      <p className="text-sm font-medium text-surface-700 dark:text-surface-300">{title ?? t('Could not load this page')}</p>
       {description && <p className="max-w-sm text-sm text-surface-500">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>

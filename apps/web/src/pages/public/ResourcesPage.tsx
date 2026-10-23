@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarDays, FileText, Loader2 } from 'lucide-react';
 import { MarketingPage, Section, NotYetAvailable } from '../../components/marketing/PageShell';
 import { apiGetBlogPosts, BlogPost } from '../../api';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
  * PUBLIC /ressources — "Page Ressources" (cahier des charges §7).
@@ -24,26 +25,26 @@ import { apiGetBlogPosts, BlogPost } from '../../api';
  */
 
 /** The seven resource kinds of §7, mapped to the tag an editor applies. */
-const FORMATS: { key: string; label: string }[] = [
-  { key: 'all', label: 'All formats' },
-  { key: 'article', label: 'Articles and news' },
-  { key: 'guide', label: 'Guides and white papers' },
-  { key: 'case-study', label: 'Case studies' },
-  { key: 'video', label: 'Videos and demonstrations' },
+const FORMATS: { key: string; label: TranslationKey }[] = [
+  { key: 'all', label: msg('All formats') },
+  { key: 'article', label: msg('Articles and news') },
+  { key: 'guide', label: msg('Guides and white papers') },
+  { key: 'case-study', label: msg('Case studies') },
+  { key: 'video', label: msg('Videos and demonstrations') },
 ];
 
-const THEMES: { key: string; label: string }[] = [
-  { key: 'all', label: 'All themes' },
-  { key: 'iso-21001', label: 'ISO 21001' },
-  { key: 'competencies', label: 'Competency approach' },
-  { key: 'digital-transformation', label: 'Digital transformation' },
-  { key: 'migration', label: 'Migration' },
+const THEMES: { key: string; label: TranslationKey }[] = [
+  { key: 'all', label: msg('All themes') },
+  { key: 'iso-21001', label: msg('ISO 21001') },
+  { key: 'competencies', label: msg('Competency approach') },
+  { key: 'digital-transformation', label: msg('Digital transformation') },
+  { key: 'migration', label: msg('Migration') },
 ];
 
-const LANGUAGES: { key: string; label: string }[] = [
-  { key: 'all', label: 'All languages' },
-  { key: 'fr', label: 'Français' },
-  { key: 'en', label: 'English' },
+const LANGUAGES: { key: string; label: TranslationKey }[] = [
+  { key: 'all', label: msg('All languages') },
+  { key: 'fr', label: msg('French') },
+  { key: 'en', label: msg('English') },
 ];
 
 /** A post's tags decide its classification; the default is a plain article. */
@@ -64,6 +65,7 @@ function languageOf(post: BlogPost): string {
 }
 
 export function ResourcesPage() {
+  const { t, plural } = useI18n();
   const [posts, setPosts] = useState<BlogPost[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [format, setFormat] = useState('all');
@@ -99,48 +101,48 @@ export function ResourcesPage() {
 
   return (
     <MarketingPage
-      eyebrow="Resources"
-      title="Guides, articles and case studies"
-      intro="Material on ISO 21001, the competency approach and the digital transformation of educational institutions, classified by theme, language, format and date."
-      seoTitle="Resources"
-      seoDescription="Articles, guides, white papers, case studies and videos from Neivos on ISO 21001, competency-based approaches and the digital transformation of education."
+      eyebrow={t('Resources')}
+      title={t('Guides, articles and case studies')}
+      intro={t('Material on ISO 21001, the competency approach and the digital transformation of educational institutions, classified by theme, language, format and date.')}
+      seoTitle={t('Resources')}
+      seoDescription={t('Articles, guides, white papers, case studies and videos from Neivos on ISO 21001, competency-based approaches and the digital transformation of education.')}
       url="/ressources"
     >
-      <Section title="Browse" lead="Filter by what you are looking for.">
+      <Section title={t('Browse')} lead={t('Filter by what you are looking for.')}>
         <div className="flex flex-wrap gap-3">
-          <Select label="Format" value={format} onChange={setFormat} options={FORMATS} />
-          <Select label="Theme" value={theme} onChange={setTheme} options={THEMES} />
-          <Select label="Language" value={language} onChange={setLanguage} options={LANGUAGES} />
+          <Select label={t('Format')} value={format} onChange={setFormat} options={FORMATS} />
+          <Select label={t('Theme')} value={theme} onChange={setTheme} options={THEMES} />
+          <Select label={t('Language')} value={language} onChange={setLanguage} options={LANGUAGES} />
           <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-surface-400">Date</label>
+            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-surface-400">{t('Date')}</label>
             <button
               type="button"
               onClick={() => setNewest((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-2 text-sm transition hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
             >
               <CalendarDays size={15} />
-              {newest ? 'Newest first' : 'Oldest first'}
+              {newest ? t('Newest first') : t('Oldest first')}
             </button>
           </div>
         </div>
       </Section>
 
-      <Section title={`${filtered.length} resource${filtered.length === 1 ? '' : 's'}`}>
+      <Section title={plural(filtered.length, { one: '{count} resource', other: '{count} resources' })}>
         {posts === null && !failed ? (
           <div className="flex items-center gap-2 py-10 text-sm text-surface-400">
-            <Loader2 size={16} className="animate-spin" /> Loading…
+            <Loader2 size={16} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : filtered.length === 0 ? (
           <NotYetAvailable
             title={
               posts && posts.length > 0
-                ? 'Nothing matches those filters yet'
-                : 'The resource library is being built'
+                ? t('Nothing matches those filters yet')
+                : t('The resource library is being built')
             }
             body={
               posts && posts.length > 0
-                ? 'Widen the selection above: there are resources published under other themes and formats.'
-                : 'Guides, white papers, case studies and videos are published here as they are produced, rather than listed in advance. In the meantime, the pages on the solution, the modules and migration answer most of what these documents will cover, and a demonstration answers the rest.'
+                ? t('Widen the selection above: there are resources published under other themes and formats.')
+                : t('Guides, white papers, case studies and videos are published here as they are produced, rather than listed in advance. In the meantime, the pages on the solution, the modules and migration answer most of what these documents will cover, and a demonstration answers the rest.')
             }
           />
         ) : (
@@ -164,15 +166,16 @@ function Select({
   label: string;
   value: string;
   onChange: (v: string) => void;
-  options: { key: string; label: string }[];
+  options: { key: string; label: TranslationKey }[];
 }) {
+  const { t } = useI18n();
   return (
     <div>
       <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-surface-400">{label}</label>
       <select className="field py-2" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.key} value={o.key}>
-            {o.label}
+            {t(o.label)}
           </option>
         ))}
       </select>
@@ -181,14 +184,15 @@ function Select({
 }
 
 function ResourceCard({ post }: { post: BlogPost }) {
+  const { t, formatDate } = useI18n();
   const date = post.publishedAt ?? post.createdAt;
-  const fmt = FORMATS.find((f) => f.key === formatOf(post))?.label ?? 'Article';
+  const fmt = FORMATS.find((f) => f.key === formatOf(post))?.label ?? msg('Article');
   return (
     <Link to={`/blog/${post.slug}`} className="card block h-full transition hover:shadow-elevated">
       <div className="flex items-center gap-2 text-xs text-surface-400">
         <FileText size={14} />
-        {fmt}
-        {date && <span>· {new Date(date).toLocaleDateString()}</span>}
+        {t(fmt)}
+        {date && <span>· {formatDate(date)}</span>}
       </div>
       <h3 className="mt-2 text-base font-semibold">{post.title}</h3>
       {post.excerpt && <p className="mt-2 line-clamp-3 text-sm text-surface-500 dark:text-surface-400">{post.excerpt}</p>}

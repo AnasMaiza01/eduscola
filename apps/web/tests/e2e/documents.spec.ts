@@ -47,7 +47,7 @@ test.describe('documents', () => {
 
     const row = adminPage.locator('tr', { hasText: seedData.documentType.name });
     await expect(row).toBeVisible();
-    await expect(row).toContainText('requested');
+    await expect(row).toContainText('Requested');
     // requiresSignature: true and no signedBy yet.
     await expect(row).toContainText('awaiting parent signature');
 

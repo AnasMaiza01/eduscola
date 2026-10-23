@@ -28,7 +28,7 @@ import {
   DocumentPdfKind,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
-import { useI18n } from '../i18n';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
 import { StudentMarksTable } from '../components/StudentMarksTable';
@@ -62,12 +62,12 @@ import { StudentPicker } from '../components/StudentPicker';
 
 type Tab = 'entry' | 'pv' | 'retakes' | 'publication' | 'documents';
 
-const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'entry', label: 'Saisie des notes', icon: <ClipboardList size={16} /> },
-  { key: 'pv', label: 'PV annuels', icon: <Gavel size={16} /> },
-  { key: 'retakes', label: 'Rattrapages', icon: <RefreshCw size={16} /> },
-  { key: 'publication', label: 'Publication', icon: <Megaphone size={16} /> },
-  { key: 'documents', label: 'Relevés & attestations', icon: <FileText size={16} /> },
+const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
+  { key: 'entry', label: msg('Grade entry'), icon: <ClipboardList size={16} /> },
+  { key: 'pv', label: msg('Annual PVs'), icon: <Gavel size={16} /> },
+  { key: 'retakes', label: msg('Retakes'), icon: <RefreshCw size={16} /> },
+  { key: 'publication', label: msg('Publication'), icon: <Megaphone size={16} /> },
+  { key: 'documents', label: msg('Transcripts & certificates'), icon: <FileText size={16} /> },
 ];
 
 const TEACHER_TABS: Tab[] = ['entry'];
@@ -89,7 +89,7 @@ export function EvaluationsPage() {
         </p>
       </div>
       <PageTabs
-        label="Evaluations"
+        label={t('Evaluations')}
         value={tab}
         onChange={setTab}
         tabs={tabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
@@ -114,7 +114,7 @@ const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 /* ============================ 5. Rattrapages ============================ */
 
 function RetakesTab() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -184,14 +184,14 @@ function RetakesTab() {
 
         {classId && !latest && (
           <p className="text-sm text-surface-500">
-            {t('No saved PV yet for this class — compute and save one in "PV annuels" first, then come back here.')}
+            {t('No saved PV yet for this class — compute and save one in “Annual PVs” first, then come back here.')}
           </p>
         )}
 
         {latest && (
           <>
             <p className="text-xs text-surface-500">
-              {t('Eligible students, from PV')} #{latest.id} ({new Date(latest.createdAt).toLocaleDateString()})
+              {t('Eligible students, from PV #{id} ({date})', { id: latest.id, date: formatDate(latest.createdAt) })}
             </p>
             <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
               {eligible.length === 0 ? (
@@ -216,7 +216,7 @@ function RetakesTab() {
               )}
             </div>
             <p className="text-xs text-surface-400">
-              {t('Enter retake marks from "Saisie des notes" using the Rattrapage category — the best of the exam and the retake mark is kept automatically.')}
+              {t('Enter retake marks from “Grade entry” using the Rattrapage category — the best of the exam and the retake mark is kept automatically.')}
             </p>
           </>
         )}
@@ -244,7 +244,7 @@ function RetakesTab() {
                 <select className="field" value={form.roomId} disabled={rooms === null} onChange={(e) => setForm((f) => ({ ...f, roomId: e.target.value }))}>
                   <option value="">{t('Choose a room…')}</option>
                   {(rooms ?? []).map((r) => (
-                    <option key={r.id} value={r.id}>{r.name} ({r.capacity} {t('seats')})</option>
+                    <option key={r.id} value={r.id}>{t('{name} ({capacity} seats)', { name: r.name, capacity: r.capacity })}</option>
                   ))}
                 </select>
               )}
@@ -295,7 +295,7 @@ function RetakesTab() {
 /* ============================ 6. Publication ============================ */
 
 function PublicationTab() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -360,7 +360,7 @@ function PublicationTab() {
                     <td className="px-4 py-2">
                       {p?.published ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
-                          {t('Published')} {p.publishedAt ? `· ${String(p.publishedAt).slice(0, 10)}` : ''}
+                          {t('Published')} {p.publishedAt ? `· ${formatDate(p.publishedAt)}` : ''}
                         </span>
                       ) : (
                         <span className="text-xs text-surface-400">{t('Not published')}</span>
@@ -392,9 +392,9 @@ function PublicationTab() {
 
 /* ==================== 7. Certificates (Relevés & attestations) ==================== */
 
-const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: string }> = [
-  { kind: 'success-attestation', label: 'Attestation de réussite' },
-  { kind: 'enrollment-certificate', label: "Certificat de scolarité" },
+const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: TranslationKey }> = [
+  { kind: 'success-attestation', label: msg('Pass certificate') },
+  { kind: 'enrollment-certificate', label: msg('Enrollment certificate') },
 ];
 
 function CertificatesPanel() {
@@ -432,7 +432,7 @@ function CertificatesPanel() {
         <div className="w-56">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Document')}</label>
           <select className="field" value={kind} onChange={(e) => setKind(e.target.value as DocumentPdfKind)}>
-            {CERT_KINDS.map((c) => <option key={c.kind} value={c.kind}>{c.label}</option>)}
+            {CERT_KINDS.map((c) => <option key={c.kind} value={c.kind}>{t(c.label)}</option>)}
           </select>
         </div>
         <button className="btn-primary sm:mt-[1.625rem]" disabled={!studentId || busy} onClick={generate}>

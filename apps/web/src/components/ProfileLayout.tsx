@@ -56,8 +56,8 @@ export function ProfileHeader({
           </div>
           <div className="min-w-0 pt-3">
             <div className="flex flex-wrap items-center gap-2">
-              {/* A person's name is data: it must never go through the machine translator. */}
-              <h1 className="truncate text-2xl font-bold tracking-tight" data-no-translate>{title}</h1>
+              {/* A person's name is data: rendered as stored, never translated. */}
+              <h1 className="truncate text-2xl font-bold tracking-tight" translate="no">{title}</h1>
               {badges}
             </div>
             {contact && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-surface-500">{contact}</div>}
@@ -82,7 +82,7 @@ export function HeaderFact({ icon: Icon, label, value, raw }: { icon: LucideIcon
       <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
       <div className="min-w-0">
         <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
-        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined} {...(raw ? { 'data-no-translate': true } : {})}>
+        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined} {...(raw ? { translate: 'no' as const } : {})}>
           {value || '—'}
         </dd>
       </div>

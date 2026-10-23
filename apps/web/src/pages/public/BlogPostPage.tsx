@@ -4,14 +4,11 @@ import { Loader2, Newspaper, ArrowLeft, Tag, Eye } from 'lucide-react';
 import { apiGetBlogPost, BlogPost } from '../../api';
 import { MarketingLayout } from '../../components/MarketingLayout';
 import { Seo } from '../../components/Seo';
-
-function formatDate(iso: string | null): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-}
+import { useI18n } from '../../i18n';
 
 /** PUBLIC /blog/:slug — a full blog post (SEO-optimized, bumps the view count). */
 export function BlogPostPage() {
+  const { t, plural, formatDate } = useI18n();
   const { slug = '' } = useParams();
   const [post, setPost] = useState<BlogPost | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,32 +38,32 @@ export function BlogPostPage() {
           type="article"
         />
       ) : (
-        <Seo title="Post" url={`/blog/${slug}`} noindex />
+        <Seo title={t('Post')} url={`/blog/${slug}`} noindex />
       )}
 
       <div className="mx-auto max-w-3xl px-4 py-10">
         <Link to="/blog" className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-900 dark:hover:text-white">
-          <ArrowLeft size={15} /> All posts
+          <ArrowLeft size={15} /> {t('All posts')}
         </Link>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-24 text-surface-500">
-            <Loader2 size={20} className="animate-spin" /> Loading…
+            <Loader2 size={20} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : error || !post ? (
           <div className="flex flex-col items-center gap-3 py-24 text-center">
             <Newspaper size={32} className="text-surface-400" />
-            <h1 className="text-xl font-bold">Post not found</h1>
-            <p className="text-surface-500">{error ?? 'This post may have been unpublished.'}</p>
-            <Link to="/blog" className="btn-primary mt-2">Back to blog</Link>
+            <h1 className="text-xl font-bold">{t('Post not found')}</h1>
+            <p className="text-surface-500">{error ?? t('This post may have been unpublished.')}</p>
+            <Link to="/blog" className="btn-primary mt-2">{t('Back to blog')}</Link>
           </div>
         ) : (
           <article className="mt-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-surface-400">
-              <span>{formatDate(post.publishedAt)}</span>
+              <span>{post.publishedAt ? formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' }) : ''}</span>
               {post.author && <><span>•</span><span>{post.author}</span></>}
               <span>•</span>
-              <span className="inline-flex items-center gap-1"><Eye size={12} /> {post.views} views</span>
+              <span className="inline-flex items-center gap-1"><Eye size={12} /> {plural(post.views, { one: '{count} view', other: '{count} views' })}</span>
             </div>
             <h1 className="mt-3 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">{post.title}</h1>
             {post.excerpt && <p className="mt-4 text-lg text-surface-500">{post.excerpt}</p>}
@@ -81,9 +78,9 @@ export function BlogPostPage() {
 
             {post.tags.length > 0 && (
               <div className="mt-10 flex flex-wrap gap-2 border-t border-surface-200 pt-6 dark:border-surface-800">
-                {post.tags.map((t) => (
-                  <span key={t} className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs text-surface-500 dark:bg-surface-800">
-                    <Tag size={12} /> {t}
+                {post.tags.map((tg) => (
+                  <span key={tg} className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs text-surface-500 dark:bg-surface-800">
+                    <Tag size={12} /> {tg}
                   </span>
                 ))}
               </div>

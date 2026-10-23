@@ -11,7 +11,7 @@ test.describe('calendar', () => {
   test('staff sees the calendar grid and the academic years tab', async ({ adminPage }) => {
     await adminPage.goto('/dashboard/calendar');
     await expect(adminPage).toHaveURL(/\/dashboard\/planning$/);
-    await adminPage.getByRole('tab', { name: 'Calendrier' }).click();
+    await adminPage.getByRole('tab', { name: 'Calendar', exact: true }).click();
     await expect(adminPage.getByRole('heading', { name: 'Academic Calendar', level: 1 })).toBeVisible();
     // The month grid renders with the day-of-week header row.
     await expect(adminPage.getByText('Mon', { exact: true })).toBeVisible();

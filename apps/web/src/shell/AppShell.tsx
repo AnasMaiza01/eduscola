@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp } from 'lucide-react';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
 import { useSubscription } from '../subscription';
@@ -9,16 +9,14 @@ import { AiAssistant } from '../components/AiAssistant';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
 import { NotificationBell } from '../components/NotificationBell';
-import { modalHost } from '../components/ui/Modal';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
-import { startAutoTranslate } from '../autotranslate';
-import { ModuleId, moduleLabel } from '../utils/moduleLabels';
+import { ModuleId, moduleLabel, roleLabel } from '../utils/moduleLabels';
 import { useVisibleModules } from '../hooks/useModuleLabel';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
-import { useI18n, LanguageSwitcher } from '../i18n';
+import { useI18n, LanguageSwitcher, msg, type TranslationKey } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { ImpersonationBanner } from '../components/ImpersonationBanner';
@@ -34,8 +32,7 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
   const { hasFeature, canWrite } = useSubscription();
-  const { t, lang } = useI18n();
-  const mainRef = useRef<HTMLElement>(null);
+  const { t } = useI18n();
   // Start in step with the tenant theme: BrandingProvider may already have added
   // the `dark` class (a dark theme). The header toggle is a per-session override
   // on top of that.
@@ -88,14 +85,6 @@ export function AppShell() {
     return () => window.removeEventListener('messages:changed', refreshUnread);
   }, []);
 
-  // Whole-page auto-translation of the content area when the language isn't
-  // English (the shell nav/header is handled instantly by t()).
-  //
-  // The modal host is a SECOND root: dialogs portal out to <body>, so they sat
-  // outside <main> and every one of them stayed in English while the page
-  // around it was translated (feedback #411).
-  useEffect(() => startAutoTranslate([mainRef.current, modalHost()], lang), [lang]);
-
   /**
    * Mobile drawer behaviour. The drawer was the one overlay in the app with no
    * Escape handler (the notification menus and the public header all had one),
@@ -129,6 +118,11 @@ export function AppShell() {
 
   const role = me?.role ?? user?.role;
   const isAdmin = role === 'Admin';
+  // A built-in role reads in the interface language; a school's own role name is shown as stored.
+  const roleName = (name: string) => {
+    const key = roleLabel(name);
+    return key ? t(key) : name;
+  };
   // The in-app notification bell only makes sense for the portal roles — the
   // notifications plugin addresses users by their teacher/student/parent
   // profile, and Admin/Manager accounts have no such identity.
@@ -162,7 +156,8 @@ export function AppShell() {
    * their existing hasFeature/isStaffAdmin gates: the matrix covers the 16
    * shared modules, not the whole admin surface.
    */
-  const mLabel = (id: ModuleId) => t(moduleLabel(id, role));
+  // A catalogue key — translated where the item is rendered, like every other label.
+  const mLabel = (id: ModuleId) => moduleLabel(id, role);
   const mShow = (id: ModuleId) => visibleModuleIds.has(id);
 
   /**
@@ -180,13 +175,11 @@ export function AppShell() {
   interface NavItem {
     to: string;
     icon: typeof LayoutDashboard;
-    label: string;
+    label: TranslationKey;
     show?: boolean;
     end?: boolean;
     badge?: number;
     badgeCls?: string;
-    /** Skip the FR catalogue lookup — the label is shown verbatim in every language. */
-    raw?: boolean;
     /**
      * Extra path prefixes this item owns for highlight/breadcrumb purposes.
      * A dozen routes — `students/:id`, `teachers/:id`, `courses`, `parents/:id`,
@@ -206,22 +199,22 @@ export function AppShell() {
      * purpose: any entry may declare it, nothing here knows about Scolarité.
      */
     tabParam?: string;
-    tabs?: Record<string, string>;
+    tabs?: Record<string, TranslationKey>;
   }
   interface NavGroup {
     id: string;
-    label: string;
+    label: TranslationKey;
     icon: typeof LayoutDashboard;
     items: NavItem[];
   }
   type NavEntry = { flat: NavItem[] } | { group: NavGroup };
 
   const sections: NavEntry[] = [
-    { flat: [{ to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true }] },
+    { flat: [{ to: '/dashboard', icon: LayoutDashboard, label: msg('Dashboard'), end: true }] },
     {
       group: {
         id: 'academique',
-        label: 'Académique',
+        label: msg('Academics'),
         icon: GraduationCap,
         items: [
           // The merged curriculum surface (Program → Semesters → Units → Modules → Courses)
@@ -229,7 +222,7 @@ export function AppShell() {
           // A Student/Parent without the programs/modules features sees only their own
           // courses inside it, so the label mirrors their "My Courses" wording.
           {
-            to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses'),
+            to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : msg('Academics'), show: hasFeature('programs') || hasFeature('modules') || mShow('courses'),
             // The legacy standalone routes kept for bookmarks (App.tsx) —
             // Academics is the page that replaced them in the nav.
             match: ['/dashboard/courses', '/dashboard/programs', '/dashboard/modules'],
@@ -242,10 +235,10 @@ export function AppShell() {
             // since courses stays granted to it (read-only) elsewhere. Its
             // "Examens/DS" tab is now Admin's only path to exam management —
             // see the exams entry below, hidden from Admin for the same reason.
-            to: '/dashboard/pedagogiques', icon: BookMarked, label: 'Pédagogiques', show: isAdmin && mShow('courses'),
+            to: '/dashboard/pedagogiques', icon: BookMarked, label: msg('Pédagogiques'), show: isAdmin && mShow('courses'),
           },
           {
-            to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students'),
+            to: '/dashboard/scolarite', icon: GraduationCap, label: msg('Scolarité'), show: isStaffAdmin && hasFeature('students'),
             // Scolarité absorbed the standalone Students/Teachers/Parents/Classes
             // lists, so it owns their detail routes' highlight too.
             match: ['/dashboard/students', '/dashboard/teachers', '/dashboard/parents', '/dashboard/classes'],
@@ -253,14 +246,14 @@ export function AppShell() {
             // tab, the page still decides what it renders.
             tabParam: 'tab',
             tabs: {
-              students: 'Étudiants', classes: 'Classes', 'pre-enrollments': 'Pré-inscriptions',
-              're-enrollments': 'Réinscriptions', teachers: 'Enseignants', parents: 'Parents',
-              documents: 'Documents administratifs', requests: 'Demandes',
+              students: msg('Students'), classes: msg('Classes'), 'pre-enrollments': msg('Pre-enrollments'),
+              're-enrollments': msg('Re-enrollments'), teachers: msg('Teachers'), parents: msg('Parents'),
+              documents: msg('Administrative documents'), requests: msg('Requests'),
             },
           },
           // "Profil de l'enfant" — Parent only; read-only, built on the already-
           // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
-          { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
+          { to: '/dashboard/my-child', icon: UserRound, label: msg('My child'), show: role === 'Parent' },
           // Admin/Manager now manage students via Scolarité → Étudiants
           // (paginated, same page as before merged in) instead of this
           // standalone list — only Teacher still needs it, for their own
@@ -276,16 +269,14 @@ export function AppShell() {
           // ONE sidebar entry too, not two. For staff it lands on the merged
           // Stages surface (Overview + documents/encadrement/offers/
           // dashboard tabs); for Teacher/Student/Parent, their own scoped
-          // list, unchanged. Staff's label is `raw: true` — deliberately
-          // "Internships" in every language, not machine-translated to the
-          // French "Stages" the way the label would normally resolve via the
-          // FR catalogue (see StagesPage.tsx's data-no-translate h1).
+          // list, unchanged. Translated like every other entry (« Stages »);
+          // it used to be pinned to English for staff only because the old
+          // machine translator mangled it (see StagesPage.tsx).
           {
             to: '/dashboard/internships',
             icon: isStaffAdmin ? FolderKanban : Briefcase,
-            label: 'Internships',
+            label: msg('Internships'),
             show: hasFeature('internships'),
-            raw: isStaffAdmin,
           },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the
@@ -299,15 +290,15 @@ export function AppShell() {
           // EvaluationsPage only renders their own Grade entry/Averages tabs —
           // "evaluate their own students in their own classes", not administer
           // the grading lifecycle tenant-wide.
-          { to: '/dashboard/evaluations', icon: ClipboardCheck, label: 'Evaluations', show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
-          { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },
-          { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') && hasFeature('students') },
+          { to: '/dashboard/evaluations', icon: ClipboardCheck, label: msg('Evaluations'), show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
+          { to: '/dashboard/deliberation', icon: Gavel, label: msg('Deliberation'), show: isStaffAdmin && hasFeature('grades') },
+          { to: '/dashboard/transcripts', icon: FileText, label: msg('Transcripts'), show: hasFeature('transcripts') && hasFeature('students') },
           // Admin manages exams via the Pédagogiques → "Examens/DS" tab
           // instead (old /dashboard/exams now redirects Admin there, see
           // ExamsRoute in App.tsx); Teacher/Student/Parent keep this entry.
           { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') && !isAdmin },
           { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
-          { to: '/dashboard/roll-call', icon: UserCheck, label: 'Roll call', show: role === 'Teacher' && canWrite('attendance') },
+          { to: '/dashboard/roll-call', icon: UserCheck, label: msg('Roll call'), show: role === 'Teacher' && canWrite('attendance') },
           // Course documents. mShow() already excludes Parent (ROLE_MODULES)
           // and any role the tenant has not granted `course-materials`.
           { to: '/dashboard/elearning', icon: MonitorPlay, label: mLabel('elearning'), show: mShow('elearning') },
@@ -317,7 +308,7 @@ export function AppShell() {
     {
       group: {
         id: 'planning',
-        label: 'Planning',
+        label: msg('Planning'),
         icon: CalendarDays,
         items: [
           // Unified staff view over timetable/rooms/calendar/daily planning/
@@ -329,7 +320,7 @@ export function AppShell() {
           // Student/Parent use them directly, unrelated to this staff
           // umbrella — those two are just hidden from staff here, who reach
           // the same pages via this page's tabs instead.
-          { to: '/dashboard/planning', icon: CalendarCog, label: 'Planning', show: isStaffAdmin && hasFeature('timetabling') },
+          { to: '/dashboard/planning', icon: CalendarCog, label: msg('Planning'), show: isStaffAdmin && hasFeature('timetabling') },
           // The timetable, for EVERY role that may see it — staff included
           // (feedback #456, "from where can user access the timetable module
           // directly?!"). Staff used to be sent through a Planning tab that
@@ -341,14 +332,14 @@ export function AppShell() {
           // 'teacher-portal' is Teacher + staff, never Student/Parent.
           // A teacher's own session clock (#461) — never a student's or parent's
           // menu (the gateway refuses them anyway).
-          { to: '/dashboard/teacher-sessions', icon: Timer, label: 'My teaching sessions', show: role === 'Teacher' && hasFeature('teacher-portal') },
+          { to: '/dashboard/teacher-sessions', icon: Timer, label: msg('My teaching sessions'), show: role === 'Teacher' && hasFeature('teacher-portal') },
         ],
       },
     },
     {
       group: {
         id: 'finances',
-        label: 'Finances',
+        label: msg('Finances'),
         icon: Wallet,
         items: [
           /**
@@ -370,7 +361,7 @@ export function AppShell() {
             // non-staff "Payments" link below uses for the same underlying
             // feature (mutually exclusive by role, so they never render
             // together, but they represent the same thing and should match).
-            to: '/dashboard/finances', icon: Wallet, label: 'Finances',
+            to: '/dashboard/finances', icon: Wallet, label: msg('Finances'),
             show: isStaffAdmin && (hasFeature('student-payments') || hasFeature('teacher-payments') || hasFeature('cash')),
             match: ['/dashboard/payments', '/dashboard/teacher-payments', '/dashboard/caisse'],
             badge: overdue + pendingTeacher,
@@ -396,7 +387,7 @@ export function AppShell() {
       // to collapse it (feedback #387).
       group: {
         id: 'communication',
-        label: 'Communication',
+        label: msg('Communication'),
         icon: MessagesSquare,
         items: [
         {
@@ -414,15 +405,15 @@ export function AppShell() {
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
         { to: '/dashboard/documents', icon: FileText, label: mLabel('documents'), show: mShow('documents') },
-        { to: '/dashboard/contact', icon: Mail, label: 'Contacts', show: isStaffAdmin && hasFeature('contact') },
+        { to: '/dashboard/contact', icon: Mail, label: msg('Contacts'), show: isStaffAdmin && hasFeature('contact') },
         // No feature key to gate on — Admin only (website/comms admin is
         // outside Manager's finance/HR remit).
-        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isAdmin },
+        { to: '/dashboard/feedback', icon: MessagesSquare, label: msg('Feedback'), show: isAdmin },
         // Notifications/Alertes + Annonces générales — Student and Parent per
         // the role-dashboard spec (not Teacher/Admin/Manager, who reach the
         // system-wide broadcast composer some other way or have no portal feed).
-        { to: '/dashboard/notifications', icon: Bell, label: 'Notifications', show: role === 'Student' || role === 'Parent' },
-        { to: '/dashboard/announcements', icon: Megaphone, label: 'Annonces', show: role === 'Student' || role === 'Parent' },
+        { to: '/dashboard/notifications', icon: Bell, label: msg('Notifications'), show: role === 'Student' || role === 'Parent' },
+        { to: '/dashboard/announcements', icon: Megaphone, label: msg('Announcements'), show: role === 'Student' || role === 'Parent' },
         // Réclamations — permanent teachers only (vacataire don't get this per
         // spec); the backend doesn't restrict by type, this is purely which
         // teachers see it by default in their sidebar.
@@ -432,7 +423,7 @@ export function AppShell() {
     {
       group: {
         id: 'insights',
-        label: 'Insights',
+        label: msg('Insights'),
         icon: BarChart3,
         items: [
           { to: '/dashboard/statistics', icon: TrendingUp, label: mLabel('statistics'), show: mShow('statistics') },
@@ -444,7 +435,7 @@ export function AppShell() {
     {
       group: {
         id: 'administration',
-        label: 'Administration',
+        label: msg('Administration'),
         icon: Settings,
         items: [
           // Unified umbrella (DB status, users & roles, archive, backup status,
@@ -453,18 +444,18 @@ export function AppShell() {
           // redirect here (App.tsx), and `match` keeps this entry highlighted
           // through that hop.
           {
-            to: '/dashboard/administration', icon: Database, label: 'Administration', show: isAdmin,
+            to: '/dashboard/administration', icon: Database, label: msg('Administration'), show: isAdmin,
             match: ['/dashboard/users', '/dashboard/roles'],
             // Same keys as AdministrationPage's TABS ('database' is the default, so absent).
             tabParam: 'tab',
-            tabs: { users: 'Utilisateurs & Rôles', archive: 'Archivage', backups: 'Sauvegardes', migration: 'Migration' },
+            tabs: { users: msg('Users & Roles'), archive: msg('Archiving'), backups: msg('Backups'), migration: msg('Migration') },
           },
           // No feature key on Import/Audit — Admin only (system administration
           // is outside Manager's finance/HR remit).
-          { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
-          { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
-          { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
-          { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
+          { to: '/dashboard/import', icon: FileUp, label: msg('Data Import'), show: isAdmin },
+          { to: '/dashboard/audit', icon: ScrollText, label: msg('Audit & Errors'), show: isAdmin },
+          { to: '/dashboard/subscription', icon: CreditCard, label: msg('Subscription'), show: isAdmin },
+          { to: '/dashboard/settings', icon: Settings, label: msg('Settings'), show: isAdmin },
         ],
       },
     },
@@ -531,7 +522,7 @@ export function AppShell() {
         if (!best || len > best.len) {
           const tabKey = it.tabParam ? query.get(it.tabParam) : null;
           const tabLabel = tabKey && it.tabs?.[tabKey] ? t(it.tabs[tabKey]) : null;
-          best = { group: groupLabel, item: it.raw ? it.label : t(it.label), tab: tabLabel, len };
+          best = { group: groupLabel, item: t(it.label), tab: tabLabel, len };
         }
       }
     }
@@ -639,7 +630,7 @@ export function AppShell() {
           a while living in the header instead, moved back here on request.
           A static column on ≥lg, a slide-in drawer below (mobile + tablet). */}
       <aside
-        aria-label="Main navigation"
+        aria-label={t('Main navigation')}
         /**
          * When the drawer is closed below `lg` it is only translated OFF-SCREEN,
          * not unmounted — so its ~40 links stayed in the tab order and a phone
@@ -675,7 +666,7 @@ export function AppShell() {
             static column, and on the mobile drawer it doubles as the
             drawer's own header, logo left / close button right. */}
         <div className="mb-6 flex items-center justify-between gap-2">
-          <NavLink to="/dashboard" end className="min-w-0 shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label="Go to dashboard">
+          <NavLink to="/dashboard" end className="min-w-0 shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label={t('Go to dashboard')}>
             {branding?.logoUrl ? (
               /*
                * The org's uploaded logo (Admin → Settings), directly against
@@ -715,7 +706,7 @@ export function AppShell() {
           <button
             onClick={() => setMobileNavOpen(false)}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100 lg:hidden"
-            aria-label="Close menu"
+            aria-label={t('Close menu')}
           >
             <X size={18} />
           </button>
@@ -735,7 +726,7 @@ export function AppShell() {
                   {items.map((item) => (
                     <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
                       <item.icon size={18} className={navIconClass(item.to === activeNavTo)} />
-                      <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
+                      <span className="flex-1 truncate">{t(item.label)}</span>
                       {item.badge !== undefined && item.badge > 0 && (
                         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
                           {item.badge}
@@ -780,7 +771,7 @@ export function AppShell() {
                     {items.map((item) => (
                       <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
                         <item.icon size={18} className={navIconClass(item.to === activeNavTo)} />
-                        <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
+                        <span className="flex-1 truncate">{t(item.label)}</span>
                         {item.badge !== undefined && item.badge > 0 && (
                           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
                             {item.badge}
@@ -837,7 +828,7 @@ export function AppShell() {
             <button
               onClick={() => setMobileNavOpen(true)}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 lg:hidden"
-              aria-label="Open menu"
+              aria-label={t('Open menu')}
             >
               <Menu size={20} />
             </button>
@@ -889,7 +880,7 @@ export function AppShell() {
             <button
               onClick={toggleTheme}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10"
-              title="Toggle theme"
+              title={t('Toggle theme')}
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
@@ -899,19 +890,19 @@ export function AppShell() {
                 role badge keep its full width (it is 3 short words at most). */}
             <NavLink
               to="/dashboard/profile"
-              title={me?.email ?? user?.userId ?? 'My profile'}
+              title={me?.email ?? user?.userId ?? t('My profile')}
               className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 transition-colors duration-150 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
                 <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                  {me?.role ?? user?.role}
+                  {roleName(me?.role ?? user?.role ?? '')}
                 </span>
               )}
               <span className="min-w-0 max-w-[14rem] truncate">{me?.email ?? user?.userId ?? ''}</span>
             </NavLink>
             <NavLink
               to="/dashboard/profile"
-              title="My profile"
+              title={t('My profile')}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:hidden"
             >
               <UserRound size={18} />
@@ -919,7 +910,7 @@ export function AppShell() {
             <button
               onClick={() => setShowChangePw(true)}
               className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:grid"
-              title="Change password"
+              title={t('Change password')}
             >
               <KeyRound size={18} />
             </button>
@@ -942,7 +933,7 @@ export function AppShell() {
           lazy page chunks suspend just this main area, so the sidebar/header
           stay mounted instead of the whole window being replaced by the root
           fallback. */}
-      <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
+      <main className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new
@@ -1024,6 +1015,7 @@ export function AppShell() {
  * state lives in sessionStorage so it doesn't nag on every navigation.
  */
 function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
+  const { t } = useI18n();
   const [show, setShow] = useState(false);
   useEffect(() => {
     if (sessionStorage.getItem('eduscola.mfaDismiss') === '1') return;
@@ -1036,10 +1028,10 @@ function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
       <ShieldCheck size={16} />
-      <span className="flex-1">Protect your account — enable two-factor authentication.</span>
+      <span className="flex-1">{t('Protect your account — enable two-factor authentication.')}</span>
       {isAdmin && (
         <NavLink to="/dashboard/settings" className="font-medium underline">
-          Set up MFA
+          {t('Set up MFA')}
         </NavLink>
       )}
       <button
@@ -1049,7 +1041,7 @@ function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
         }}
         className="text-amber-700/70 hover:text-amber-900 dark:hover:text-amber-200"
       >
-        Dismiss
+        {t('Dismiss')}
       </button>
       <button
         onClick={() => {
@@ -1058,7 +1050,7 @@ function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
         }}
         className="text-amber-700/70 hover:text-amber-900 dark:hover:text-amber-200"
       >
-        Don't show again
+        {t('Don’t show again')}
       </button>
     </div>
   );

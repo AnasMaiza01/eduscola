@@ -2,10 +2,21 @@ import { useEffect, useRef, useState, FormEvent } from 'react';
 import { Sparkles, X, Send, Loader2, Bot } from 'lucide-react';
 import { apiAskAssistant, AiContext } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
+import { msg, useI18n, type TranslationKey } from '../i18n';
 
-interface Msg { role: 'user' | 'assistant'; text: string }
+/** A chat line; `intro` is the assistant's greeting, translated where it is rendered. */
+interface Msg { role: 'user' | 'assistant'; text: string; intro?: boolean }
 
 const CONTEXTS: AiContext[] = ['general', 'students', 'teachers', 'classes', 'grades', 'attendance', 'payments'];
+const CONTEXT_LABEL: Record<string, TranslationKey> = {
+  general: msg('General'),
+  students: msg('Students'),
+  teachers: msg('Teachers'),
+  classes: msg('Classes'),
+  grades: msg('Grades'),
+  attendance: msg('Attendance'),
+  payments: msg('Payments'),
+};
 
 /** Minimal markdown-ish render: preserve newlines, bold **x**, inline `code`. */
 function render(text: string) {
@@ -23,8 +34,9 @@ function render(text: string) {
  * from the AI plugin (Mistral) via POST /ai/ask.
  */
 export function AiAssistant() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [msgs, setMsgs] = useState<Msg[]>([{ role: 'assistant', text: "Hi! I'm your EduScola assistant. Ask me about students, classes, grades, payments and more." }]);
+  const [msgs, setMsgs] = useState<Msg[]>([{ role: 'assistant', text: '', intro: true }]);
   const [q, setQ] = useState('');
   const [context, setContext] = useState<AiContext>('general');
   const [loading, setLoading] = useState(false);
@@ -56,7 +68,7 @@ export function AiAssistant() {
   return (
     <>
       {!open && !othersOpen && (
-        <button onClick={() => setOpen(true)} title="AI Assistant"
+        <button onClick={() => setOpen(true)} title={t('AI Assistant')}
           className="fixed bottom-6 right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-brand-600 text-white shadow-elevated transition hover:bg-brand-700">
           <Sparkles size={24} />
         </button>
@@ -65,7 +77,7 @@ export function AiAssistant() {
       {open && (
         <div className="fixed bottom-6 right-6 z-40 flex h-[32rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900">
           <div className="flex items-center justify-between border-b border-surface-200 bg-brand-600 px-4 py-3 text-white dark:border-surface-700">
-            <div className="flex items-center gap-2 font-semibold"><Bot size={18} /> AI Assistant</div>
+            <div className="flex items-center gap-2 font-semibold"><Bot size={18} /> {t('AI Assistant')}</div>
             <button onClick={() => setOpen(false)} className="text-white/80 hover:text-white"><X size={18} /></button>
           </div>
 
@@ -73,25 +85,25 @@ export function AiAssistant() {
             {msgs.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
                 <div className={'max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ' + (m.role === 'user' ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-800 dark:bg-surface-800 dark:text-surface-100')}>
-                  {render(m.text)}
+                  {m.intro ? t("Hi! I'm your EduScola assistant. Ask me about students, classes, grades, payments and more.") : render(m.text)}
                 </div>
               </div>
             ))}
             {loading && (
-              <div className="flex justify-start"><div className="flex items-center gap-1.5 rounded-2xl bg-surface-100 px-3 py-2 text-sm text-surface-500 dark:bg-surface-800"><Loader2 size={14} className="animate-spin" /> Thinking…</div></div>
+              <div className="flex justify-start"><div className="flex items-center gap-1.5 rounded-2xl bg-surface-100 px-3 py-2 text-sm text-surface-500 dark:bg-surface-800"><Loader2 size={14} className="animate-spin" /> {t('Thinking…')}</div></div>
             )}
           </div>
 
           <form onSubmit={ask} className="border-t border-surface-200 p-3 dark:border-surface-700">
             <div className="mb-2 flex items-center gap-2">
-              <span className="text-xs text-surface-400">Context:</span>
+              <span className="text-xs text-surface-400">{t('Context:')}</span>
               <select value={context} onChange={(e) => setContext(e.target.value as AiContext)}
                 className="rounded-md border border-surface-200 bg-surface-50 px-2 py-1 text-xs capitalize outline-none dark:border-surface-700 dark:bg-surface-800">
-                {CONTEXTS.map((c) => (<option key={c} value={c}>{c}</option>))}
+                {CONTEXTS.map((c) => (<option key={c} value={c}>{CONTEXT_LABEL[c] ? t(CONTEXT_LABEL[c]) : c}</option>))}
               </select>
             </div>
             <div className="flex items-center gap-2">
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask a question…"
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Ask a question…')}
                 className="field flex-1" />
               <button type="submit" className="btn-primary shrink-0" disabled={loading || !q.trim()}>
                 {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

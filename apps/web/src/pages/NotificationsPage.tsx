@@ -36,10 +36,6 @@ const kindIcon = (kind: string) => {
 const portalForRole = (role: string | null | undefined): PortalRole | null =>
   role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : role === 'Parent' ? 'parent' : null;
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
 /** Admin/Manager announcement composer — broadcasts a system announcement to every tenant user. */
 function AnnouncementComposer() {
   const { t } = useI18n();
@@ -120,7 +116,7 @@ function AnnouncementComposer() {
 
 function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
   const { user } = useAuth();
-  const { t } = useI18n();
+  const { t, formatDateTime } = useI18n();
   const navigate = useNavigate();
   const portal = portalForRole(user?.role);
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
@@ -215,7 +211,7 @@ function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-surface-700 dark:text-surface-300">{n.title}</span>
                   {n.message && <span className="mt-0.5 block text-sm text-surface-500">{n.message}</span>}
-                  <span className="mt-1 block text-xs text-surface-400">{formatDate(n.createdAt)}</span>
+                  <span className="mt-1 block text-xs text-surface-400">{formatDateTime(n.createdAt)}</span>
                 </span>
                 {!n.read && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand-600" />}
               </button>
