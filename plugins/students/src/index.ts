@@ -8,6 +8,7 @@ import {
   DEMO_MARKERS,
   StatsScopeSchema,
   withStatsTimeout,
+  ALL_YEARS,
 } from '@eduscola/contracts';
 
 /**
@@ -1566,6 +1567,7 @@ const students: PluginModule = {
      * with two rows in a year counts once. Demo-world rows (seed markers, or a
      * demo programme / group passed in `exclude`) never count.
      */
+    // allYears: this year's figures and last year's (re-enrolment) come from one query over both.
     reg.onRequest('statsEnrollment', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
       const scope = StatsScopeSchema.parse(payload ?? {});
       const years = [scope.academicYearId, ...(scope.previousAcademicYearId ? [scope.previousAcademicYearId] : [])];
@@ -1651,7 +1653,7 @@ const students: PluginModule = {
         gender,
         nationality,
       };
-    }));
+    }, { allYears: true }));
 
     /**
      * Statistics: the demo world's student ids (seed markers only — never a
@@ -1696,7 +1698,8 @@ const students: PluginModule = {
       if (!id) throw new Error('id is required');
       if (!academicYearId) throw new Error('academicYearId is required');
 
-      const src = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [id]))[0];
+      // The source row lives in ANOTHER academic year than the target this request is scoped to.
+      const src = (await ctx.db.allYears().query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [id]))[0];
       if (!src) throw new Error('student not found');
       if (String(src.academic_year_id ?? '') === academicYearId) {
         throw new Error(`this student is already enrolled in academic year #${academicYearId}`);
@@ -1717,7 +1720,9 @@ const students: PluginModule = {
         // the index and 100% of re-enrolments failed. Archive the old row's
         // email first (still unique, still recognisable, never re-collides)
         // so the new row can take over the real address.
-        await t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${src.email}+prev-${id}@history.internal`]);
+        await t.inYear(String(src.academic_year_id ?? ALL_YEARS), () =>
+          t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${src.email}+prev-${id}@history.internal`]),
+        );
         const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
         const vals: unknown[] = [
           src.name, src.email, src.program_id, classOverride ?? src.class_id,
@@ -1759,7 +1764,8 @@ const students: PluginModule = {
     reg.onRequest('getEnrollments', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
-      const rows = await ctx.db.query(
+      // The chain crosses academic years by construction.
+      const rows = await ctx.db.allYears().query(
         `WITH RECURSIVE older AS (
            SELECT * FROM students__student WHERE id::text = $1
            UNION ALL

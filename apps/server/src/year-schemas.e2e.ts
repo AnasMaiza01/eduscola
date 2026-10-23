@@ -141,8 +141,13 @@ async function main(): Promise<void> {
         `SELECT c.relname || '.' || k.conname || ':' || k.contype::text AS n FROM pg_constraint k
            JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace s ON s.oid = c.relnamespace
           WHERE s.nspname = $1 AND c.relname = ANY($2) ORDER BY 1`, [schema, expectedYear])).map((r) => r.n);
-    const baseCons = await cons(BASE);
+    const selfFks = await q<{ n: string }>(
+      `SELECT c.relname || '.' || k.conname || ':' || k.contype::text AS n FROM pg_constraint k
+         JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace s ON s.oid = c.relnamespace
+        WHERE s.nspname = $1 AND k.contype = 'f' AND k.confrelid = k.conrelid AND c.relname = ANY($2)`, [BASE, expectedYear]);
+    const baseCons = (await cons(BASE)).filter((n) => !selfFks.some((f) => f.n === n));
     check(`constraints (pk, unique, check, fk) have the same names (${baseCons.length})`, JSON.stringify(baseCons) === JSON.stringify(await cons(Y1)));
+    check(`a table's foreign key to ITSELF is not copied - it would point at an earlier year (${selfFks.map((f) => f.n).join(', ') || 'none'})`, selfFks.length > 0);
 
     banner('Sequences and foreign keys');
     const seqOwner = await q<{ d: string }>(

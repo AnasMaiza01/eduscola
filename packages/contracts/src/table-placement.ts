@@ -52,7 +52,6 @@ export const YEAR_TABLES: readonly string[] = [
   'teacher_payments__payment',
   'teacher_sessions__session',
   'teacher_sessions__attendance',
-  'teachers__teacher_year',
   'documents__document_request',
   'internships__internship',
   'internships__application',
@@ -74,6 +73,10 @@ export const YEAR_TABLES: readonly string[] = [
 export const SHARED_TABLES: readonly string[] = [
   'students__person',
   'teachers__teacher',
+  // A bridge keyed by (teacher, year): it exists to answer "which years is this teacher in", which
+  // is a cross-year question by nature, and splitting it would make every teacher list stitch
+  // the membership back together. Its only foreign key points at teachers__teacher (shared).
+  'teachers__teacher_year',
   'parents__parent',
   'parents__student_parent',
   'programs__program',

@@ -75,6 +75,11 @@ export class Database implements OnModuleDestroy {
     return year ? [year, base] : [base];
   }
 
+  /** The `search_path` value (quoted, control schema last) a transaction uses for one academic year. */
+  async txSearchPath(tenantId: string, yearId?: string): Promise<string> {
+    return `${Database.quotePath(await this.tenantPath(tenantId, yearId))}, "${this.controlSchema}"`;
+  }
+
   private static quotePath(schemas: string[]): string {
     return schemas.map((s) => `"${s}"`).join(', ');
   }

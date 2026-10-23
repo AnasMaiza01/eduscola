@@ -44,6 +44,13 @@ export interface TenantQuery {
  */
 export interface PluginTransaction {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+
+  /**
+   * Run `fn` with this transaction's queries routed to ANOTHER academic year's schema, then
+   * back. For the rare write that must touch two years atomically (re-enrolment archives the
+   * previous year's row while inserting the new year's). The transaction stays one.
+   */
+  inYear<R>(yearId: string, fn: () => Promise<R>): Promise<R>;
   emit(type: string, version: number, payload: Record<string, unknown>): void;
 }
 
@@ -78,7 +85,7 @@ export interface PluginExecutionContext {
    * after it (at-least-once). Use this instead of query()+publish() whenever a
    * state change must reliably announce an event.
    */
-  tx<T>(fn: (t: PluginTransaction) => Promise<T>): Promise<T>;
+  tx<T>(fn: (t: PluginTransaction) => Promise<T>, opts?: { allYears?: boolean }): Promise<T>;
 }
 
 export type PluginEventHandler = (

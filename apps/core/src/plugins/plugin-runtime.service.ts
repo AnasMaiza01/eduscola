@@ -11,6 +11,7 @@ import {
   EventEnvelope,
   validateManifest,
   eventSubscriptionSubject,
+  ALL_YEARS,
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { EventBus, LoggerService, RequestContextService } from '@eduscola/bus';
@@ -155,11 +156,20 @@ export class PluginRuntime {
       causationId,
       logger,
       db,
-      async tx<T>(fn: (t: PluginTransaction) => Promise<T>): Promise<T> {
+      async tx<T>(fn: (t: PluginTransaction) => Promise<T>, opts?: { allYears?: boolean }): Promise<T> {
         const staged: { subject: string; envelope: EventEnvelope }[] = [];
+        const txYear = opts?.allYears ? ALL_YEARS : academicYearId;
         const result = await database.withTenantTx(tenantId, async (client) => {
           const t: PluginTransaction = {
             query: (sql, params = []) => client.query(sql, params).then((r) => r.rows),
+            inYear: async (yearId, inner) => {
+              await client.query(`SET LOCAL search_path TO ${await database.txSearchPath(tenantId, yearId)}`);
+              try {
+                return await inner();
+              } finally {
+                await client.query(`SET LOCAL search_path TO ${await database.txSearchPath(tenantId, txYear)}`);
+              }
+            },
             emit: (type, version, payload) => {
               staged.push(
                 bus.buildEnvelope({ type, version, tenantId, source: pluginId, correlationId, causationId, academicYearId, payload }),
@@ -169,7 +179,7 @@ export class PluginRuntime {
           const out = await fn(t);
           for (const s of staged) await outbox.enqueue(client, s.subject, s.envelope);
           return out;
-        }, academicYearId);
+        }, txYear);
         // Best-effort immediate relay; the boot + interval relay is the crash backstop.
         await outbox.relayPending().catch(() => undefined);
         return result;

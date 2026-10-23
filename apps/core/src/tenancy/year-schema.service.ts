@@ -236,6 +236,13 @@ export class YearSchemaService implements OnModuleInit {
     const haveNames = new Set(have.rows.map((x: { conname: string }) => x.conname));
     for (const k of r.rows as ConstraintRow[]) {
       if (haveNames.has(k.name)) continue;
+      // A foreign key from a per-year table to ITSELF (students__enrollment.previous_enrollment_id)
+      // links a row to one of an EARLIER year, which lives in another schema's table. Postgres
+      // cannot enforce that, so the link stays a plain id (resolved with TenantQuery.allYears).
+      if (k.contype === 'f' && k.reftable === table) {
+        this.log.debug('self-referencing foreign key not copied into the year schema', { table, constraint: k.name });
+        continue;
+      }
       let def = k.def;
       if (k.contype === 'f' && k.reftable) {
         const targetSchema = tablePlacement(k.reftable) === 'year' ? year : base;

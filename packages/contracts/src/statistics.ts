@@ -291,9 +291,11 @@ export const STATISTICS_STATEMENT_TIMEOUT = '4s';
 export function withStatsTimeout<T>(
   ctx: PluginExecutionContext,
   fn: (db: { query: <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]> }) => Promise<T>,
+  /** `allYears`: a year-over-year figure reads the tenant's base schema, which spans every academic year. */
+  opts?: { allYears?: boolean },
 ): Promise<T> {
   return ctx.tx(async (t) => {
     await t.query(`SET LOCAL statement_timeout = '${STATISTICS_STATEMENT_TIMEOUT}'`);
     return fn({ query: <R,>(sql: string, params?: unknown[]) => t.query<R>(sql, params) as Promise<R[]> });
-  });
+  }, opts);
 }
