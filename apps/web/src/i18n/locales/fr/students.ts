@@ -62,6 +62,8 @@ const students = {
   'No pending pre-enrollments.': 'Aucune pré-inscription en attente.',
   'No students match your search.': 'Aucun étudiant ne correspond à votre recherche.',
   'Pick a source academic year to list its students.': 'Choisissez une année universitaire source pour lister ses étudiants.',
+  'Bring students over from another academic year': 'Reprendre des étudiants d’une autre année académique',
+  'Re-enroll from another year': 'Réinscrire depuis une autre année',
   'Re-enroll into': 'Réinscrire dans',
   'Select a source year': 'Sélectionner l\'année source',
   'Select a target year': 'Sélectionner l\'année de destination',

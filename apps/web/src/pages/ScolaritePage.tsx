@@ -116,7 +116,7 @@ export function ScolaritePage() {
         tabs={visibleTabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
         {tab === 'overview' && <OverviewTab onNavigate={setTab} />}
-        {tab === 'students' && <StudentsTab />}
+        {tab === 'students' && <StudentsTab onNavigate={setTab} />}
         {tab === 'classes' && <ClassesPage embedded />}
         {tab === 'class-assignment' && <StudentClassAssignment />}
         {tab === 'absences' && <StudentAbsences />}
@@ -222,7 +222,7 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
  */
 const STUDENTS_PAGE_SIZE = 25;
 
-function StudentsTab() {
+function StudentsTab({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
   const { t, rich, plural } = useI18n();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -426,6 +426,16 @@ function StudentsTab() {
           >
             {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />} {t('Export')}
           </button>
+          {/* Feedback #571: bringing a student over from another year is the Réinscriptions tab (target =
+              the header year), which nothing on this tab pointed to. */}
+          {mayWrite && view === 'active' && (
+            <button
+              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+              onClick={() => onNavigate('re-enrollments')}
+            >
+              <RefreshCw size={16} className="mr-1.5" /> {t('Re-enroll from another year')}
+            </button>
+          )}
           {mayWrite && view === 'active' && (
             <button className="btn-primary" onClick={() => setShowForm(true)}>
               <UserPlus size={16} className="mr-1.5" /> {t('Add Student')}
@@ -497,6 +507,11 @@ function StudentsTab() {
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Users size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">{search.trim() ? t('No students match your search.') : view === 'archived' ? t('No archived student.') : t('No students found.')}</p>
+            {mayWrite && view === 'active' && !search.trim() && (
+              <button className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" onClick={() => onNavigate('re-enrollments')}>
+                {t('Bring students over from another academic year')}
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
