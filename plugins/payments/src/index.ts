@@ -191,7 +191,7 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
 async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]): Promise<PaymentResponse[]> {
   const studentNames = new Map<string, string>();
   if (rows.length) {
-    const sres = await ctx.request('students', 'list', 1, {});
+    const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
     if (sres.ok) {
       for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
         studentNames.set(String(s.id), s.name);
@@ -1506,7 +1506,7 @@ const payments: PluginModule = {
     const resolveReceipts = async (ctx: PluginExecutionContext, rows: ReceiptRow[]): Promise<ReceiptResponse[]> => {
       const names = new Map<string, string>();
       if (rows.length) {
-        const sres = await ctx.request('students', 'list', 1, {});
+        const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (sres.ok) {
           for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
             names.set(String(s.id), s.name);
@@ -1655,7 +1655,7 @@ const payments: PluginModule = {
         [rows.map((r) => r.id)],
       );
       const names = new Map<string, string>();
-      const sres = await ctx.request('students', 'list', 1, {});
+      const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
       if (sres.ok) {
         for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
           names.set(String(s.id), s.name);

@@ -71,7 +71,7 @@ async function resolveSessions(
   }
 
   const studentNames = new Map<string, string>();
-  const sres = await ctx.request('students', 'list', 1, {});
+  const sres = await ctx.request('students', 'getBasics', 1, { ids: [...recordsBySession.values()].flat().map((r) => r.student_id) });
   if (sres.ok) {
     for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
       studentNames.set(String(s.id), s.name);
@@ -380,7 +380,7 @@ const attendance: PluginModule = {
         classNames.set(cid, res.ok ? ((res.payload as { class?: { name?: string } }).class?.name ?? null) : null);
       }
       const studentNames = new Map<string, string>();
-      const sres = await ctx.request('students', 'list', 1, {});
+      const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
       if (sres.ok) {
         for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
           studentNames.set(String(s.id), s.name);
@@ -516,7 +516,7 @@ const attendance: PluginModule = {
         params,
       );
       const studentNames = new Map<string, string>();
-      const sres = await ctx.request('students', 'list', 1, {});
+      const sres = await ctx.request('students', 'getBasics', 1, { ids: studentRows.map((r) => r.student_id) });
       if (sres.ok) {
         for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
           studentNames.set(String(s.id), s.name);

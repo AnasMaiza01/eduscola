@@ -96,7 +96,7 @@ const transcripts: PluginModule = {
       studentId: string,
       fallbackName: string | null,
     ): Promise<{ id: string; name: string | null; email: string | null }> {
-      const res = await ctx.request('students', 'list', 1, {});
+      const res = await ctx.request('students', 'getBasics', 1, { ids: [studentId] });
       if (res.ok) {
         const list = (res.payload as { students?: Array<{ id: string; name: string; email: string }> }).students ?? [];
         const s = list.find((x) => String(x.id) === String(studentId));

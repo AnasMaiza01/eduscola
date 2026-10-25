@@ -59,7 +59,7 @@ const SC_FROM = `FROM iso_competency__student_competency sc JOIN iso_competency_
 async function resolveStudentComps(ctx: PluginExecutionContext, rows: ScRow[]): Promise<StudentCompetencyResponse[]> {
   const studentNames = new Map<string, string>();
   if (rows.length) {
-    const sres = await ctx.request('students', 'list', 1, {});
+    const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
     if (sres.ok) for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) studentNames.set(String(s.id), s.name);
   }
   const teacherNames = new Map<string, string | null>();

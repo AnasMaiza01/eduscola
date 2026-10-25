@@ -280,7 +280,7 @@ const documents: PluginModule = {
     const resolve = async (ctx: PluginExecutionContext, rows: RequestRow[]): Promise<DocumentRequestResponse[]> => {
       const byId = new Map<string, { name?: string }>();
       if (rows.length) {
-        const res = await ctx.request('students', 'list', 1, {});
+        const res = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (res.ok) {
           for (const s of ((res.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) byId.set(String(s.id), s);
         }
@@ -305,7 +305,7 @@ const documents: PluginModule = {
     const resolveOne = async (ctx: PluginExecutionContext, row: RequestRow) => (await resolve(ctx, [row]))[0];
 
     const assertStudent = async (ctx: PluginExecutionContext, studentId: string): Promise<void> => {
-      const res = await ctx.request('students', 'list', 1, {});
+      const res = await ctx.request('students', 'getBasics', 1, { ids: [studentId] });
       const found =
         res.ok && ((res.payload as { students?: Array<{ id: string }> }).students ?? []).some((s) => String(s.id) === String(studentId));
       if (!found) throw new Error('student not found');

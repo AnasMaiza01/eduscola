@@ -444,7 +444,7 @@ const internships: PluginModule = {
     const resolve = async (ctx: PluginExecutionContext, rows: InternshipRow[]): Promise<InternshipResponse[]> => {
       const studentsById = new Map<string, { name?: string }>();
       if (rows.length) {
-        const sres = await ctx.request('students', 'list', 1, {});
+        const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (sres.ok) {
           for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
             studentsById.set(String(s.id), s);
@@ -493,7 +493,7 @@ const internships: PluginModule = {
 
     /** studentId must exist in THIS tenant (bus validation BEFORE any tx). */
     const assertStudent = async (ctx: PluginExecutionContext, studentId: string): Promise<void> => {
-      const res = await ctx.request('students', 'list', 1, {});
+      const res = await ctx.request('students', 'getBasics', 1, { ids: [studentId] });
       const found =
         res.ok && ((res.payload as { students?: Array<{ id: string }> }).students ?? []).some((s) => String(s.id) === String(studentId));
       if (!found) throw new Error('student not found');
@@ -1106,7 +1106,7 @@ const internships: PluginModule = {
     const resolveApplications = async (ctx: PluginExecutionContext, rows: ApplicationRow[]): Promise<ApplicationResponse[]> => {
       const studentsById = new Map<string, { name?: string }>();
       if (rows.length) {
-        const sres = await ctx.request('students', 'list', 1, {});
+        const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (sres.ok) {
           for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
             studentsById.set(String(s.id), s);

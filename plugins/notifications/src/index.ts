@@ -87,7 +87,7 @@ async function rosterEmails(ctx: PluginExecutionContext, classId: string): Promi
 }
 
 const studentEmailById = async (ctx: PluginExecutionContext, studentId: string): Promise<string | null> => {
-  const res = await ctx.request('students', 'list', 1, {});
+  const res = await ctx.request('students', 'getBasics', 1, { ids: [studentId] });
   if (!res.ok) return null;
   const students = (res.payload as { students?: Array<{ id: string; email?: string | null }> }).students ?? [];
   const match = students.find((s) => String(s.id) === String(studentId));

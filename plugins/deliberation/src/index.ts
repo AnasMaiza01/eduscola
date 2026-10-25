@@ -334,7 +334,7 @@ const deliberation: PluginModule = {
           : null;
 
       // Program formula per student (program_id from students.list, deduped).
-      const studentsRes = await ctx.request('students', 'list', 1, {});
+      const studentsRes = await ctx.request('students', 'getBasics', 1, { ids: roster.map((s) => s.id) });
       const programByStudent = new Map<string, string | null>();
       if (studentsRes.ok) {
         for (const s of ((studentsRes.payload as { students?: Array<{ id: string; program_id?: string | null }> }).students ?? [])) {

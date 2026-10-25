@@ -1247,7 +1247,7 @@ const students: PluginModule = {
     });
 
     /**
-     * id, name and programme of the students ASKED FOR. The cross-plugin name lookups (grades,
+     * id, name, email, first/last name and programme of the students ASKED FOR. The cross-plugin name lookups (grades,
      * attendance, exams, payments…) used to call `list {}` — every student of the school, ~2 000
      * rows — to read a handful of names; this is that read, bounded by the ids given. Same
      * columns and precedence as `list`, so a caller can swap one for the other.
@@ -1257,7 +1257,7 @@ const students: PluginModule = {
       const numeric = [...new Set(ids.map((x) => String(x ?? '').trim()).filter((x) => /^\d+$/.test(x)))];
       if (!numeric.length) return { students: [] };
       const students = await ctx.db.allYears().query(
-        `SELECT ${withEnrollment('id, name, program_id')} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = ANY($1::bigint[])`,
+        `SELECT ${withEnrollment('id, name, email, first_name, last_name, program_id')} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = ANY($1::bigint[])`,
         [numeric],
       );
       return { students };

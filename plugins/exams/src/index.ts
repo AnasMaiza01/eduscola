@@ -128,7 +128,7 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
 async function resolveAbsences(ctx: PluginExecutionContext, rows: Array<{ exam_id: string; student_id: string; reason: string | null; marked_at: string }>): Promise<ExamAbsenceResponse[]> {
   const names = new Map<string, string>();
   if (rows.length) {
-    const sres = await ctx.request('students', 'list', 1, {});
+    const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
     if (sres.ok) {
       for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
         names.set(String(s.id), s.name);
@@ -620,7 +620,7 @@ const exams: PluginModule = {
       );
       const names = new Map<string, string>();
       if (rows.length) {
-        const sres = await ctx.request('students', 'list', 1, {});
+        const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (sres.ok) {
           for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
             names.set(String(s.id), s.name);

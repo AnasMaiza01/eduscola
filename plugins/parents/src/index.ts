@@ -240,7 +240,7 @@ const parents: PluginModule = {
         [parentId],
       );
       const byId = new Map<string, { id: string; name: string; email: string }>();
-      const sres = await ctx.request('students', 'list', 1, {});
+      const sres = await ctx.request('students', 'getBasics', 1, { ids: links.map((l) => l.student_id) });
       if (sres.ok) for (const s of (sres.payload as { students?: Array<{ id: string; name: string; email: string }> }).students ?? []) byId.set(String(s.id), s);
       const children: ParentChild[] = links.map((l) => {
         const s = byId.get(String(l.student_id));
