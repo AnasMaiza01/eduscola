@@ -558,7 +558,7 @@ export class PdfService {
   /** A ruled, paginated table. Widths are fractions of the content width and must sum to 1. */
   private table(
     doc: PDFKit.PDFDocument,
-    columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }>,
+    columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center'; vertical?: boolean }>,
     rows: string[][],
     opts: { rowHeight?: number; minRowsBeforeBreak?: number; fontSize?: number; pad?: number } = {},
   ): void {
@@ -582,9 +582,28 @@ export class PdfService {
       doc.font('Helvetica-Bold').fontSize(fontSize);
       let x = left;
       const y = doc.y;
-      const height = heightOf(columns.map((c) => c.label));
-      columns.forEach((c) => {
-        doc.text(c.label, x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
+      // A `vertical` label (a subject name over a 25-pt grade column) reads bottom-to-top and sets the
+      // header's height; one longer than the cap is cut with an ellipsis (the legend carries it whole).
+      const maxVertical = 130;
+      const verticalLabel = (label: string) => {
+        let l = label;
+        while (l.length > 1 && doc.widthOfString(l) > maxVertical) l = `${l.slice(0, -2).trimEnd()}…`;
+        return l;
+      };
+      const vertical = columns.map((c) => (c.vertical ? verticalLabel(c.label) : null));
+      const verticalHeight = Math.max(0, ...vertical.map((l) => (l === null ? 0 : doc.widthOfString(l) + 10)));
+      const height = Math.max(heightOf(columns.map((c) => (c.vertical ? '' : c.label))), verticalHeight);
+      columns.forEach((c, i) => {
+        const v = vertical[i];
+        if (v !== null) {
+          doc.save();
+          doc.translate(x + (c.width * total) / 2, y + height - 6);
+          doc.rotate(-90);
+          doc.text(v, 0, -fontSize / 2, { lineBreak: false });
+          doc.restore();
+        } else {
+          doc.text(c.label, x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
+        }
         x += c.width * total;
       });
       const lineY = y + height - 2;
@@ -1111,18 +1130,8 @@ export class PdfService {
     } else {
       // A whole year does not fit one A4 width (24 modules + 12 UEs on the iTeam programme), so each
       // semester is its own table, the year's average and the decision closing the last one.
-      // Columns are labelled M1…Mn / UE1…UEn across the year and decoded by the legend below: a
-      // module's name does not fit a 30-pt column, and the legend carries its coefficient and ECTS.
-      const moduleLabels = new Map<string, string>();
-      const unitLabels = new Map<string, string>();
-      let m = 0;
-      let u = 0;
-      for (const sem of semesters) {
-        for (const unit of sem.units) {
-          unitLabels.set(`${sem.semester}:${unit.name}`, `UE${++u}`);
-          for (const mod of unit.modules) moduleLabels.set(mod.moduleId, `M${++m}`);
-        }
-      }
+      // Columns carry the subject's own name, written vertically (feedback #569: the school reads the
+      // subjects, not M1…Mn codes); the legend below adds each one's coefficient and ECTS.
       const yearLabel = year.studyYear === 1 ? '1ère année' : `${year.studyYear}ème année`;
       semesters.forEach((sem, si) => {
         const last = si === semesters.length - 1;
@@ -1138,8 +1147,8 @@ export class PdfService {
           { label: 'N°', width: 0.03, align: 'right' },
           { label: 'Étudiant(e)', width: 0.14 },
           ...sem.units.flatMap((unit) => [
-            ...unit.modules.map((mod) => ({ label: moduleLabels.get(mod.moduleId) ?? '', width: gradeW, align: 'right' as const })),
-            { label: unitLabels.get(`${sem.semester}:${unit.name}`) ?? '', width: gradeW, align: 'right' as const },
+            ...unit.modules.map((mod) => ({ label: mod.name, width: gradeW, align: 'right' as const, vertical: true })),
+            { label: `Moy. UE — ${unit.name}`, width: gradeW, align: 'right' as const, vertical: true },
           ]),
           { label: `Moy. S${sem.semester}`, width: 0.05, align: 'center' },
           ...(last
@@ -1174,11 +1183,11 @@ export class PdfService {
       for (const sem of semesters) {
         doc.font('Helvetica-Bold').text(`Semestre ${sem.semester}`);
         for (const unit of sem.units) {
-          doc.font('Helvetica-Bold').text(`  ${unitLabels.get(`${sem.semester}:${unit.name}`)} — ${unit.name} · coef. ${PdfService.fmtNum(unit.coefficient)} · ${PdfService.fmtNum(unit.credits)} ECTS`);
+          doc.font('Helvetica-Bold').text(`  ${unit.name} · coef. ${PdfService.fmtNum(unit.coefficient)} · ${PdfService.fmtNum(unit.credits)} ECTS`);
           doc.font('Helvetica');
           for (const mod of unit.modules) {
             const coef = mod.coefficient === null ? '—' : PdfService.fmtNum(mod.coefficient);
-            doc.text(`     ${moduleLabels.get(mod.moduleId)} — ${mod.name} (coef. ${coef} · ${PdfService.fmtNum(mod.credits)} ECTS)`);
+            doc.text(`     ${mod.name} (coef. ${coef} · ${PdfService.fmtNum(mod.credits)} ECTS)`);
           }
         }
       }
