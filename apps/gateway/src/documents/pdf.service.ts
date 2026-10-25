@@ -1129,7 +1129,8 @@ export class PdfService {
       doc.x = doc.page.margins.left; // the table leaves the cursor in its last column
     } else {
       // A whole year does not fit one A4 width (24 modules + 12 UEs on the iTeam programme), so each
-      // semester is its own table, the year's average and the decision closing the last one.
+      // semester is its own table, the final average and the decision closing the last one. No
+      // per-semester average column: the PV carries the final average only (feedback #570).
       // Columns carry the subject's own name, written vertically (feedback #569: the school reads the
       // subjects, not M1…Mn codes); the legend below adds each one's coefficient and ECTS.
       const yearLabel = year.studyYear === 1 ? '1ère année' : `${year.studyYear}ème année`;
@@ -1139,10 +1140,10 @@ export class PdfService {
         doc.fontSize(11).font('Helvetica-Bold').text(`${yearLabel} · Semestre ${sem.semester} · ${PdfService.fmtNum(sem.credits)} ECTS`);
         doc.font('Helvetica');
         doc.moveDown(0.5);
-        // Fixed columns take 0.415 of the width on the last table (0.22 on the others); every module
+        // Fixed columns take 0.365 of the width on the last table (0.17 on the others); every module
         // and UE column shares the rest.
         const gradeCols = sem.units.reduce((c, unit) => c + unit.modules.length + 1, 0);
-        const gradeW = (last ? 0.585 : 0.78) / Math.max(gradeCols, 1);
+        const gradeW = (last ? 0.635 : 0.83) / Math.max(gradeCols, 1);
         const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }> = [
           { label: 'N°', width: 0.03, align: 'right' },
           { label: 'Étudiant(e)', width: 0.14 },
@@ -1150,7 +1151,6 @@ export class PdfService {
             ...unit.modules.map((mod) => ({ label: mod.name, width: gradeW, align: 'right' as const, vertical: true })),
             { label: `Moy. UE — ${unit.name}`, width: gradeW, align: 'right' as const, vertical: true },
           ]),
-          { label: `Moy. S${sem.semester}`, width: 0.05, align: 'center' },
           ...(last
             ? [
                 { label: 'Moy.', width: 0.05, align: 'center' as const },
@@ -1169,7 +1169,6 @@ export class PdfService {
               ...unit.modules.map((mod) => PdfService.fmt(r.moduleAverages?.[mod.moduleId])),
               PdfService.fmt(mine?.unitAverages[unit.name]),
             ]),
-            PdfService.fmt(mine?.average),
             ...(last ? [PdfService.fmt(r.finalAverage), decisionOf(r), r.mention ?? '—'] : []),
           ];
         });
@@ -1192,7 +1191,7 @@ export class PdfService {
         }
       }
       doc.moveDown(0.3);
-      doc.fillColor('#555555').text('Moy. S = moyenne du semestre ; Moy. = moyenne de l\'année, sur laquelle la décision est prise. Moyennes d\'UE, de semestre et d\'année pondérées par les coefficients des modules notés.');
+      doc.fillColor('#555555').text('Moy. = moyenne finale, sur laquelle la décision est prise. Moyennes d\'UE et moyenne finale pondérées par les coefficients des modules notés.');
       doc.fillColor('#000000');
     }
 
