@@ -104,33 +104,36 @@ async function resolveCourseId(ctx: PluginExecutionContext, classId: string): Pr
  */
 async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Promise<GradeResponse[]> {
   const classInfo = new Map<string, { className: string | null; courseName: string | null }>();
-  for (const id of new Set(rows.map((r) => r.class_id))) {
-    const res = await ctx.request('classes', 'getById', 1, { id });
-    const cls = res.ok ? (res.payload as { class?: { name?: string; course_name?: string | null } }).class : null;
-    classInfo.set(id, { className: cls?.name ?? null, courseName: cls?.course_name ?? null });
-  }
-
   // The grade's OWN subject wins over the class's legacy single course: since
   // #439 a mark is entered per (class, matière), and a cohort has no course.
   const courseNames = new Map<string, string | null>();
-  for (const id of new Set(rows.map((r) => r.course_id).filter((x): x is string => !!x))) {
-    const res = await ctx.request('courses', 'getById', 1, { id });
-    courseNames.set(id, res.ok ? ((res.payload as { course?: { name?: string } }).course?.name ?? null) : null);
-  }
-
   const teacherNames = new Map<string, string | null>();
-  for (const id of new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))) {
-    const res = await ctx.request('teachers', 'getById', 1, { id });
-    teacherNames.set(id, res.ok ? ((res.payload as { teacher?: { name?: string } }).teacher?.name ?? null) : null);
-  }
-
   const studentNames = new Map<string, string>();
-  const sres = await ctx.request('students', 'list', 1, {});
-  if (sres.ok) {
-    for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
-      studentNames.set(String(s.id), s.name);
-    }
-  }
+
+  // Independent lookups, each unique id asked once — all in flight together instead of one after the other.
+  await Promise.all([
+    ...[...new Set(rows.map((r) => r.class_id))].map(async (id) => {
+      const res = await ctx.request('classes', 'getById', 1, { id });
+      const cls = res.ok ? (res.payload as { class?: { name?: string; course_name?: string | null } }).class : null;
+      classInfo.set(id, { className: cls?.name ?? null, courseName: cls?.course_name ?? null });
+    }),
+    ...[...new Set(rows.map((r) => r.course_id).filter((x): x is string => !!x))].map(async (id) => {
+      const res = await ctx.request('courses', 'getById', 1, { id });
+      courseNames.set(id, res.ok ? ((res.payload as { course?: { name?: string } }).course?.name ?? null) : null);
+    }),
+    ...[...new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))].map(async (id) => {
+      const res = await ctx.request('teachers', 'getById', 1, { id });
+      teacherNames.set(id, res.ok ? ((res.payload as { teacher?: { name?: string } }).teacher?.name ?? null) : null);
+    }),
+    // Only the students these rows are about — not the whole school's list.
+    (async () => {
+      const ids = [...new Set(rows.map((r) => String(r.student_id)))];
+      if (!ids.length) return;
+      const sres = await ctx.request('students', 'getBasics', 1, { ids });
+      if (!sres.ok) return;
+      for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) studentNames.set(String(s.id), s.name);
+    })(),
+  ]);
 
   return rows.map((r) => ({
     id: r.id,
@@ -748,7 +751,7 @@ const grades: PluginModule = {
       const semesterFinals = semester ? perClass.filter((e) => e.semester === semester).map((e) => e.finalAverage).filter((x): x is number => x !== null) : [];
 
       // Student name (best-effort over the bus).
-      const sres = await ctx.request('students', 'list', 1, {});
+      const sres = await ctx.request('students', 'getBasics', 1, { ids: [studentId] });
       let studentName: string | null = null;
       if (sres.ok) {
         const s = ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []).find((x) => String(x.id) === String(studentId));

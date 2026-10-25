@@ -297,6 +297,7 @@ const courses: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountByModule', version: 1 },
+      { operation: 'getCountsByModules', version: 1 },
       { operation: 'statsMeta', version: 1 },
     ],
     entitlement: 'courses',
@@ -702,6 +703,18 @@ const courses: PluginModule = {
         [moduleId],
       );
       return { count: rows[0]?.count ?? 0 };
+    });
+
+    // The same count for MANY modules in one round trip (a list of 700 modules was 700 bus calls).
+    reg.onRequest('getCountsByModules', 1, async (payload, ctx) => {
+      const ids = ((payload as { moduleIds?: unknown }).moduleIds ?? []) as unknown[];
+      const moduleIds = [...new Set(ids.map((x) => String(x ?? '').trim()).filter(Boolean))];
+      if (!moduleIds.length) return { counts: {} };
+      const rows = await ctx.db.query<{ module_id: string; count: number }>(
+        'SELECT module_id, count(*)::int AS count FROM courses__course WHERE module_id = ANY($1::text[]) AND deleted_at IS NULL GROUP BY module_id',
+        [moduleIds],
+      );
+      return { counts: Object.fromEntries(rows.map((r) => [String(r.module_id), r.count])) };
     });
 
     // Consume our own created event — proof the backbone delivers it.

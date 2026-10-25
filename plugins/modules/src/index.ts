@@ -142,12 +142,31 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
   };
 }
 
-/** List of rows → responses, resolving each unique program name once (courseCount per row). */
+/**
+ * Course counts for a set of modules in ONE bus call. Falls back to the per-module call if the
+ * batch is unavailable, so a degraded courses plugin still yields counts where it can.
+ */
+async function resolveCourseCounts(ctx: PluginExecutionContext, moduleIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!moduleIds.length) return out;
+  const res = await ctx.request('courses', 'getCountsByModules', 1, { moduleIds });
+  if (res.ok) {
+    const counts = (res.payload as { counts?: Record<string, number> }).counts ?? {};
+    for (const id of moduleIds) out.set(id, counts[id] ?? 0);
+    return out;
+  }
+  await Promise.all(moduleIds.map(async (id) => { out.set(id, await resolveCourseCount(ctx, id)); }));
+  return out;
+}
+
+/** List of rows → responses, resolving each unique program name once and every course count in one call. */
 async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Promise<ModuleResponse[]> {
   const names = new Map<string, string | null>();
-  for (const pid of new Set(rows.map((r) => r.program_id))) {
-    names.set(pid, await resolveProgramName(ctx, pid));
-  }
+  const programIds = [...new Set(rows.map((r) => r.program_id))];
+  const [counts] = await Promise.all([
+    resolveCourseCounts(ctx, rows.map((r) => r.id)),
+    Promise.all(programIds.map(async (pid) => { names.set(pid, await resolveProgramName(ctx, pid)); })),
+  ]);
   return Promise.all(
     rows.map(async (row) => ({
       id: row.id,
@@ -169,7 +188,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       prerequisites: parsePrerequisites(row.prerequisites),
       academicYearId: row.academic_year_id ?? null,
       academicYearIds: yearsOf(row),
-      courseCount: await resolveCourseCount(ctx, row.id),
+      courseCount: counts.get(row.id) ?? 0,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),

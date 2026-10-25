@@ -448,6 +448,7 @@ const students: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountsByClass', version: 1 },
+      { operation: 'getBasics', version: 1 },
       { operation: 'statsEnrollment', version: 1 },
       { operation: 'statsMeta', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
@@ -1241,6 +1242,23 @@ const students: PluginModule = {
         `SELECT ${withEnrollment(cols)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}
           ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.id DESC`,
         params,
+      );
+      return { students };
+    });
+
+    /**
+     * id, name and programme of the students ASKED FOR. The cross-plugin name lookups (grades,
+     * attendance, exams, payments…) used to call `list {}` — every student of the school, ~2 000
+     * rows — to read a handful of names; this is that read, bounded by the ids given. Same
+     * columns and precedence as `list`, so a caller can swap one for the other.
+     */
+    reg.onRequest('getBasics', 1, async (payload, ctx) => {
+      const ids = ((payload as { ids?: unknown }).ids ?? []) as unknown[];
+      const numeric = [...new Set(ids.map((x) => String(x ?? '').trim()).filter((x) => /^\d+$/.test(x)))];
+      if (!numeric.length) return { students: [] };
+      const students = await ctx.db.allYears().query(
+        `SELECT ${withEnrollment('id, name, program_id')} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = ANY($1::bigint[])`,
+        [numeric],
       );
       return { students };
     });
