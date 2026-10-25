@@ -286,6 +286,10 @@ function JuryTab() {
     }
   }
 
+  // The Semester selector: the class's own year only, so its entries read "Semestre 1" / "Semestre 2" (#572).
+  const semesterOptions = !viewing ? data?.year?.options : undefined;
+  const singleYear = !!semesterOptions && new Set(semesterOptions.map((x) => x.studyYear)).size === 1;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -300,7 +304,7 @@ function JuryTab() {
         <button onClick={() => compute()} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} {t('Compute')}
         </button>
-        {!viewing && data?.year?.options && data.year.options.length > 1 && (
+        {data?.year && semesterOptions && semesterOptions.length > 1 && (
           <select
             value={`${data.year.studyYear}:${data.year.semester ?? ''}`}
             onChange={(e) => {
@@ -311,8 +315,8 @@ function JuryTab() {
             aria-label={t('Semester')}
             className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
           >
-            {data.year.options.map((o) => (
-              <option key={`${o.studyYear}:${o.semester}`} value={`${o.studyYear}:${o.semester}`}>{semesterLabel(o.studyYear, o.semester, lang)}</option>
+            {semesterOptions.map((o) => (
+              <option key={`${o.studyYear}:${o.semester}`} value={`${o.studyYear}:${o.semester}`}>{singleYear ? t('Semester {semester}', { semester: o.semester }) : semesterLabel(o.studyYear, o.semester, lang)}</option>
             ))}
           </select>
         )}

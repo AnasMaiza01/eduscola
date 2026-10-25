@@ -468,6 +468,7 @@ async function main(): Promise<void> {
   const dflt = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation.year;
   check('nothing picked → the latest semester with marks (year 1, semester 2)', dflt?.studyYear === 1 && dflt.semester === 2 && dflt.semesters.length === 1 && dflt.semesters[0].semester === 2);
   check('the selector lists every semester with modules, the header-only year 2 excluded', JSON.stringify(dflt?.options) === '[{"studyYear":1,"semester":1},{"studyYear":1,"semester":2}]');
+  check('the selector offers ONE year: just semester 1 and semester 2 (feedback #572)', new Set((dflt?.options ?? []).map((o: any) => o.studyYear)).size === 1 && dflt.options.length === 2);
   const sem1 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1, semester: 1 })).body.deliberation;
   const adaSem1 = sem1.results.find((r: any) => String(r.studentId) === String(ada.id));
   check('semester 1 → only semester 1 is covered', sem1.year.semester === 1 && sem1.year.semesters.length === 1 && sem1.year.semesters[0].semester === 1 && sem1.year.credits === 6);

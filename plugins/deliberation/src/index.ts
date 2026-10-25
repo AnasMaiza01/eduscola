@@ -84,6 +84,8 @@ async function yearBreakdown(
   programId: string | null,
   studentIds: string[],
   pick: { studyYear?: number; semester?: number },
+  // The study year the class itself sits in (its stored level, « 3ème année » → 3), when the programme has it.
+  classYear: number | undefined,
   // Which of the subject sheet's averages a module takes: 'final' (CC and DS kept, the better of the
   // two exams — what Saisie des notes shows) or 'principale' (the first session alone).
   field: 'final' | 'principale' = 'final',
@@ -171,7 +173,10 @@ async function yearBreakdown(
   if (chosen !== undefined && !years.includes(chosen)) throw new Error('study year not found for this class\'s programme');
   if (chosen === undefined && chosenSemester === undefined) {
     // Latest semester with at least one mark; the first one when the class has none yet.
-    const ordered = [...semesters].sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester);
+    // A class is in ONE year of its programme: look there first, so a class with no marks yet opens on
+    // its own Semester 1 and not on the programme's first year.
+    const own = classYear !== undefined && years.includes(classYear) ? semesters.filter((x) => x.studyYear === classYear) : semesters;
+    const ordered = [...own].sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester);
     for (const sem of [...ordered].reverse()) {
       if (hasMark(sem, await loadYear(sem.studyYear))) { chosen = sem.studyYear; chosenSemester = sem.semester; break; }
     }
@@ -222,7 +227,10 @@ async function yearBreakdown(
       studyYear: chosen,
       credits: yearSemesters.reduce((a, x) => a + x.credits, 0),
       available: years,
-      options: [...semesters]
+      // The picker offers Semester 1 / Semester 2 of the class's own year (feedback #572), not every
+      // semester of the programme.
+      options: semesters
+        .filter((x) => x.studyYear === (classYear !== undefined && years.includes(classYear) ? classYear : chosen))
         .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)
         .map((x) => ({ studyYear: x.studyYear, semester: x.semester })),
       ...(chosenSemester !== undefined ? { semester: chosenSemester } : {}),
@@ -299,7 +307,7 @@ const deliberation: PluginModule = {
       pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {},
     ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
-      const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null } }).class : null;
+      const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null; level?: string | null } }).class : null;
       if (!cls) throw new Error('class not found');
 
       const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: classId });
@@ -397,6 +405,7 @@ const deliberation: PluginModule = {
 
       const breakdown = await yearBreakdown(
         ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), yearPick,
+        Number(/\d+/.exec(cls.level ?? '')?.[0]) || undefined,
         engineering && session === 'principale' ? 'principale' : 'final',
       );
       if (breakdown) {
