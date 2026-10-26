@@ -788,8 +788,20 @@ export class AuthController {
 
     try {
       const target = await this.core.getUserByEmail(email);
-      const tenant = target?.tenant_id ? await this.core.getTenant(target.tenant_id).catch(() => null) : null;
-      await this.core.requestPasswordReset(email, this.resetLinkBase(target?.tenant_id ?? null), tenant?.name ?? null);
+      // Point the link (and the school named in the mail) at the school the
+      // person asked from, not blindly at their HOME school: an account that
+      // belongs to several schools would otherwise get a link to the wrong one.
+      // Only a school the account is really a member of qualifies, so the
+      // request's tenant context cannot steer the link anywhere else; otherwise
+      // fall back to the home school, as before.
+      let tenantId = target?.tenant_id ?? null;
+      const asked = this.tenants.resolveFromRequest((req ?? {}) as { headers?: Record<string, unknown> });
+      if (target && asked && asked !== tenantId) {
+        const memberships = await this.core.listMemberships(target.id).catch(() => []);
+        if (memberships.some((m) => m.tenant_id === asked && !m.deleted_at)) tenantId = asked;
+      }
+      const tenant = tenantId ? await this.core.getTenant(tenantId).catch(() => null) : null;
+      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null);
     } catch (e) {
       // A core/mail failure must not become a signal either.
       this.log.warn(`password reset request failed: ${(e as Error).message}`);
