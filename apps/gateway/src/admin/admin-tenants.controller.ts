@@ -83,7 +83,11 @@ export class AdminTenantsController {
             `Organisation: ${tenantName}\n\n` +
             `It has been added to your existing account (${email}) — sign in with your ` +
             `usual password and pick "${tenantName}" from the school switcher.\n\n` +
-            where
+            where + '\n' +
+            // An existing password is only ever a hash, so it cannot be re-sent;
+            // the reset page is the way to a working credential for someone who
+            // does not remember it.
+            `Don't remember your password? Set a new one here: ${loginUrl.replace(/\/login$/, '/forgot-password')}`
           : `A platform administrator created your organisation on EduScola.\n\n` +
             `Organisation: ${tenantName}\n` +
             `${where}\n` +

@@ -120,7 +120,7 @@ export function CreateTenantModal({
                 This address already had an EduScola account — it was added to the new school as its Admin.
               </p>
               <p className="mt-1 text-sm text-sky-700">
-                No password was set: they sign in with the one they already use, then pick{' '}
+                No password was set: they sign in with the one they already use (the email links them to "Forgot password" if they don't remember it), then pick{' '}
                 <span className="font-semibold">{result.name}</span> from the school switcher in the header.
                 {result.emailed ? ' They have been emailed to that effect.' : ' The email failed, so tell them yourself.'}
               </p>
