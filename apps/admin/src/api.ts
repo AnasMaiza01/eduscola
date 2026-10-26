@@ -430,6 +430,8 @@ export interface CreateTenantResult {
    * operator a credential that does not work.
    */
   temporaryPassword: string | null;
+  /** Where the Admin signs in. */
+  loginUrl: string;
   /** The Admin is an existing account that now also belongs to this school. */
   attachedExisting: boolean;
   emailed: boolean;

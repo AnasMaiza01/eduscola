@@ -136,6 +136,8 @@ export interface AdminCreateTenantResult {
    * the operator a credential that does not work.
    */
   temporaryPassword: string | null;
+  /** Where the Admin signs in (the tenant's own host when subdomains are live). */
+  loginUrl: string;
   attachedExisting: boolean;
   emailed: boolean;
 }

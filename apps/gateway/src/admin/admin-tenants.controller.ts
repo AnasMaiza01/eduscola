@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { v4 as uuid } from 'uuid';
-import { AdminCreateTenantSchema, AdminCreateTenantResult, DeleteTenantResult, ListTenantsSchema, RestoreTenantResult, SuspendTenantSchema, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
+import { AdminCreateTenantSchema, AdminCreateTenantResult, DeleteTenantResult, ListTenantsSchema, RestoreTenantResult, SuspendTenantSchema, TENANT_CODE_RE, tenantSlugFromCode, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { AuthService } from '../auth/auth.service';
@@ -69,6 +69,10 @@ export class AdminTenantsController {
     // credentials still stand — so it must be neither emailed nor returned, or
     // the operator would hand the prospect a password that does not work.
     const attached = result.attachedExisting;
+    const { url: loginUrl, needsCode } = this.loginUrlFor(result.tenantId);
+    const where =
+      `Sign in at: ${loginUrl}\n` +
+      (needsCode ? `School code: ${result.tenantId}\n` : '');
     let emailed = false;
     try {
       emailed = await this.core.sendMail({
@@ -78,10 +82,11 @@ export class AdminTenantsController {
           ? `A platform administrator created a new organisation for you on EduScola.\n\n` +
             `Organisation: ${tenantName}\n\n` +
             `It has been added to your existing account (${email}) — sign in with your ` +
-            `usual password and pick "${tenantName}" from the school switcher.`
+            `usual password and pick "${tenantName}" from the school switcher.\n\n` +
+            where
           : `A platform administrator created your organisation on EduScola.\n\n` +
             `Organisation: ${tenantName}\n` +
-            `Sign in at the organisation's login page with:\n\n` +
+            `${where}\n` +
             `Email: ${email}\n` +
             `Temporary password: ${temporaryPassword}\n\n` +
             `Please sign in and change it immediately.`,
@@ -97,9 +102,26 @@ export class AdminTenantsController {
       name: tenantName,
       adminEmail: email,
       temporaryPassword: attached ? null : temporaryPassword,
+      loginUrl,
       attachedExisting: attached,
       emailed,
     };
+  }
+
+  /**
+   * Where the new school's members sign in. Composed ONLY from server-side
+   * configuration (same rule as the password-reset link): the tenant's own
+   * `{slug}.{PUBLIC_DOMAIN}` host when subdomains are live, else the single web
+   * origin — where the school code must be typed, hence `needsCode`.
+   */
+  private loginUrlFor(tenantId: string): { url: string; needsCode: boolean } {
+    const domain = process.env.PUBLIC_DOMAIN?.trim().replace(/^\.+|\.+$/g, '');
+    if (process.env.TENANT_SUBDOMAINS === 'true' && domain && TENANT_CODE_RE.test(tenantId)) {
+      return { url: `https://${tenantSlugFromCode(tenantId)}.${domain}/login`, needsCode: false };
+    }
+    const explicit = process.env.PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+    const base = explicit || (domain ? `https://${domain}` : 'http://localhost:5180');
+    return { url: `${base}/login`, needsCode: true };
   }
 
   @Get(':id')

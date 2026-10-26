@@ -105,6 +105,10 @@ export function CreateTenantModal({
             <p className="mt-1 text-sm text-emerald-700">
               Its Admin is <span className="font-semibold">{result.adminEmail}</span>.
             </p>
+            <p className="mt-1 text-sm text-emerald-700">
+              Sign-in URL: <a className="font-semibold underline" href={result.loginUrl} target="_blank" rel="noreferrer">{result.loginUrl}</a>
+              {result.emailed ? ' (included in the email).' : ''}
+            </p>
           </div>
 
           {/* That address already had an account, so it was ENROLLED as this
