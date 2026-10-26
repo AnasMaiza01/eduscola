@@ -46,7 +46,6 @@ const navigation = {
   'role::Teacher': 'Enseignant',
   'role::Student': 'Étudiant',
   'role::Parent': 'Parent',
-  'Switch school': 'Changer d’établissement',
   'unavailable': 'indisponible',
   'now': 'à l’instant',
   '{count}m': '{count} min',
