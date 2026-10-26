@@ -130,10 +130,10 @@ export interface AdminCreateTenantResult {
   name: string;
   adminEmail: string;
   /**
-   * NULL when `attachedExisting` — the address already had an account, which
-   * was enrolled as this school's Admin (0036) with its OWN password intact.
-   * No password was set, so there is none to show; presenting one would hand
-   * the operator a credential that does not work.
+   * The password the Admin was given. Also set for an `attachedExisting`
+   * account — its previous password is REPLACED. NULL only when that rotation
+   * failed, so the account keeps its old password and showing a new one would
+   * hand the operator a credential that does not work.
    */
   temporaryPassword: string | null;
   /** Where the Admin signs in (the tenant's own host when subdomains are live). */

@@ -5,6 +5,7 @@ import { AdminCreateTenantSchema, AdminCreateTenantResult, DeleteTenantResult, L
 import { AuthGuard } from '../auth/auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { AuthService } from '../auth/auth.service';
+import { TokenBlacklistService } from '../auth/token-blacklist.service';
 import { CoreClient } from '../core-client.service';
 import { actorOf, firstIssue, mapCoreError, RequestWithUser } from './admin.util';
 
@@ -23,6 +24,7 @@ export class AdminTenantsController {
   constructor(
     private readonly core: CoreClient,
     private readonly auth: AuthService,
+    private readonly blacklist: TokenBlacklistService,
   ) {}
 
   @Get()
@@ -65,10 +67,25 @@ export class AdminTenantsController {
     }
 
     // The email already had an account and was ENROLLED as this school's Admin
-    // (0036). The temporary password above was never applied — their existing
-    // credentials still stand — so it must be neither emailed nor returned, or
-    // the operator would hand the prospect a password that does not work.
+    // (0036), which leaves its password alone. The platform owner wants every
+    // new school's owner to receive working credentials, so the account gets the
+    // freshly minted password too (same path as POST /admin/users/:id/reset-password,
+    // which rotates the hash and kills the account's existing sessions). If that
+    // rotation fails the account keeps its old password, so we must not hand out
+    // the new one — fall back to the "use your usual password" mail.
     const attached = result.attachedExisting;
+    let passwordApplied = !attached;
+    if (attached) {
+      try {
+        const reset = await this.core.adminResetUserPassword(result.userId, passwordHash, actorOf(req));
+        if (reset.ok) {
+          this.blacklist.bumpUser(result.userId);
+          passwordApplied = true;
+        }
+      } catch {
+        passwordApplied = false;
+      }
+    }
     const { url: loginUrl, needsCode } = this.loginUrlFor(result.tenantId);
     const where =
       `Sign in at: ${loginUrl}\n` +
@@ -78,22 +95,23 @@ export class AdminTenantsController {
       emailed = await this.core.sendMail({
         to: email,
         subject: 'Your EduScola account is ready',
-        text: attached
-          ? `A platform administrator created a new organisation for you on EduScola.\n\n` +
-            `Organisation: ${tenantName}\n\n` +
-            `It has been added to your existing account (${email}) — sign in with your ` +
-            `usual password and pick "${tenantName}" from the school switcher.\n\n` +
-            where + '\n' +
-            // An existing password is only ever a hash, so it cannot be re-sent;
-            // the reset page is the way to a working credential for someone who
-            // does not remember it.
-            `Don't remember your password? Set a new one here: ${loginUrl.replace(/\/login$/, '/forgot-password')}`
-          : `A platform administrator created your organisation on EduScola.\n\n` +
+        text: passwordApplied
+          ? `A platform administrator created your organisation on EduScola.\n\n` +
             `Organisation: ${tenantName}\n` +
             `${where}\n` +
             `Email: ${email}\n` +
             `Temporary password: ${temporaryPassword}\n\n` +
-            `Please sign in and change it immediately.`,
+            (attached
+              ? `This email already had an EduScola account, so this password replaces the ` +
+                `previous one for all your schools.\n\n`
+              : '') +
+            `Please sign in and change it immediately.`
+          : `A platform administrator created a new organisation for you on EduScola.\n\n` +
+            `Organisation: ${tenantName}\n\n` +
+            `It has been added to your existing account (${email}) — sign in with your ` +
+            `usual password and pick "${tenantName}" from the school switcher.\n\n` +
+            where + '\n' +
+            `Don't remember your password? Set a new one here: ${loginUrl.replace(/\/login$/, '/forgot-password')}`,
         lang: 'en',
       });
     } catch {
@@ -105,7 +123,7 @@ export class AdminTenantsController {
       code: result.tenantId,
       name: tenantName,
       adminEmail: email,
-      temporaryPassword: attached ? null : temporaryPassword,
+      temporaryPassword: passwordApplied ? temporaryPassword : null,
       loginUrl,
       attachedExisting: attached,
       emailed,
