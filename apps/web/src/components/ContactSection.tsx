@@ -72,8 +72,8 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
         message: form.message.trim(),
         utm: readUtm(),
         pageUrl: currentPagePath(),
-        // `true` or omitted — never `false`. A refusal must not be recorded as
-        // an acceptance, and the server rejects an explicit false.
+        // `true` or omitted — never `false`. The checkbox is required, so this
+        // is always `true` here; the guard keeps a `false` off the wire anyway.
         ...(consent ? { consent: true as const } : {}),
         ...antiSpam.payload(),
       };
@@ -201,10 +201,12 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
 }
 
 /**
- * The privacy-notice tick. OPTIONAL by design, matching the server contract
- * (`consent: literal(true).optional()`): the form still works for a visitor who
- * does not tick it, and only an explicit acceptance is ever recorded — with a
- * SERVER-side timestamp, never the browser's clock.
+ * The privacy-notice tick. REQUIRED in the browser: the visitor cannot send the
+ * contact or demo form without ticking it (native `required`, so the submit is
+ * blocked before `onSubmit` runs). The server contract stays
+ * `consent: literal(true).optional()` — other callers post the minimal payload —
+ * and only an explicit acceptance is ever recorded, with a SERVER-side
+ * timestamp, never the browser's clock.
  */
 export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   const { rich } = useI18n();
@@ -215,6 +217,7 @@ export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onCha
         className="mt-0.5 h-4 w-4 rounded border-surface-300 text-brand-600"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
+        required
       />
       <span>
         {rich('I agree that my details may be used to answer my request, as described in the <link>privacy policy</link>.', {
