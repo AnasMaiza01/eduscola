@@ -246,6 +246,24 @@ async function main(): Promise<void> {
   const after = (await send('GET', `/deliberation?classId=${cls.id}`, acme)).body.deliberations[0];
   check('stored PV is a stable snapshot (grade changes do not alter it)', after.data.summary.classAverage === 10.75);
 
+  // A PV saved before the name parts existed (feedback #575) is read back WITH them, so the page can order
+  // it by the school's name order — and its frozen figures stay exactly as saved.
+  await db.tenantQuery(
+    'acme',
+    `UPDATE deliberation__deliberation
+        SET data = jsonb_set(data, '{results}', (SELECT jsonb_agg(r - 'firstName' - 'lastName') FROM jsonb_array_elements(data->'results') r))
+      WHERE id = $1`,
+    [saved.id],
+  );
+  const legacyList = (await send('GET', `/deliberation?classId=${cls.id}`, acme)).body.deliberations[0];
+  const legacyOne = (await send('GET', `/deliberation/${saved.id}`, acme)).body.deliberation;
+  check('an old snapshot without name parts is returned with them (list and by id)',
+    [legacyList, legacyOne].every((d) => d.data.results.length > 0 && d.data.results.every((r: any) => 'firstName' in r && 'lastName' in r)));
+  check('…and its stored figures and names are untouched',
+    legacyList.data.summary.classAverage === 10.75
+    && JSON.stringify(legacyList.data.results.map((r: any) => [r.studentId, r.studentName, r.finalAverage]))
+      === JSON.stringify(after.data.results.map((r: any) => [r.studentId, r.studentName, r.finalAverage])));
+
   // ==========================================================================
   banner('4. Module debts');
   const debts = (await send('GET', '/deliberation/module-debts', acme)).body.debts as any[];

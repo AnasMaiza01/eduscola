@@ -63,6 +63,37 @@ const toResponse = (r: DelibRow): DeliberationResponse => ({
   createdAt: r.created_at,
 });
 
+/**
+ * A PV saved before the name parts existed holds only `studentName`, so a reader cannot order it by
+ * the school's name order (feedback #575). Fill the parts in from the students — names only, the
+ * frozen figures and the stored `studentName` stay exactly as saved.
+ */
+async function withNameParts(ctx: PluginExecutionContext, rows: DelibRow[]): Promise<DeliberationResponse[]> {
+  const missing = new Set<string>();
+  for (const r of rows) {
+    for (const s of r.data?.results ?? []) {
+      if (s.firstName === undefined && s.lastName === undefined) missing.add(String(s.studentId));
+    }
+  }
+  const parts = new Map<string, { first_name?: string | null; last_name?: string | null }>();
+  if (missing.size) {
+    const res = await ctx.request('students', 'getBasics', 1, { ids: [...missing] });
+    if (res.ok) {
+      for (const s of (res.payload as { students?: Array<{ id: string; first_name?: string | null; last_name?: string | null }> }).students ?? []) {
+        parts.set(String(s.id), s);
+      }
+    }
+  }
+  return rows.map((r) => {
+    if (!missing.size) return toResponse(r);
+    const results = (r.data?.results ?? []).map((s) => {
+      const p = parts.get(String(s.studentId));
+      return s.firstName === undefined && s.lastName === undefined && p ? { ...s, firstName: p.first_name ?? null, lastName: p.last_name ?? null } : s;
+    });
+    return toResponse({ ...r, data: { ...r.data, results } });
+  });
+}
+
 const wavg = (grades: Array<{ value: number; coefficient: number }>): number | null => {
   if (!grades.length) return null;
   const den = grades.reduce((s, g) => s + g.coefficient, 0);
@@ -487,7 +518,7 @@ const deliberation: PluginModule = {
       const rows = classId
         ? await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE class_id = $1 ORDER BY id DESC', [classId])
         : await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation ORDER BY id DESC');
-      return { deliberations: rows.map(toResponse) };
+      return { deliberations: await withNameParts(ctx, rows) };
     });
 
     reg.onRequest('getById', 1, async (payload, ctx) => {
@@ -495,7 +526,7 @@ const deliberation: PluginModule = {
       if (!id) throw new Error('id is required');
       const rows = await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]);
       if (!rows[0]) throw new Error('deliberation not found');
-      return { deliberation: toResponse(rows[0]) };
+      return { deliberation: (await withNameParts(ctx, [rows[0]]))[0] };
     });
 
     reg.onRequest('validatePV', 1, async (payload, ctx) => {
@@ -516,7 +547,7 @@ const deliberation: PluginModule = {
         t.emit('deliberation.pv.validated', 1, { id });
       });
       const row = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
-      return { deliberation: toResponse(row) };
+      return { deliberation: (await withNameParts(ctx, [row]))[0] };
     });
 
     reg.onRequest('updatePvStatus', 1, async (payload, ctx) => {
@@ -549,7 +580,7 @@ const deliberation: PluginModule = {
         t.emit('deliberation.pv.status-changed', 1, { id, status: next });
       });
       const updated = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
-      return { deliberation: toResponse(updated) };
+      return { deliberation: (await withNameParts(ctx, [updated]))[0] };
     });
 
     // Students whose per-MODULE average (across all classes of the module's
