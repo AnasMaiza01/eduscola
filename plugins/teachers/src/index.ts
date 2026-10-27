@@ -56,8 +56,12 @@ const EDITABLE_COLUMNS = [
 /** NOT NULL in the table — an empty value must leave them untouched, not null them. */
 const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
 
-// Lists read surname first, then first name (feedback #573); `name` covers rows with no split columns.
-const NAME_ORDER_SQL = `lower(COALESCE(NULLIF(last_name, ''), name)), lower(COALESCE(first_name, '')), id`;
+// Lists follow the school's name order setting (feedback #573; tenants.student_name_order, default surname first).
+// `name` covers rows with no split columns. Both branches are fixed strings — never a caller's value.
+const nameOrderSql = (order: unknown) =>
+  order === 'first'
+    ? `lower(COALESCE(NULLIF(first_name, ''), name)), lower(COALESCE(last_name, '')), id`
+    : `lower(COALESCE(NULLIF(last_name, ''), name)), lower(COALESCE(first_name, '')), id`;
 
 /** The years a teacher is on file for, as a column expression over the membership table. */
 const YEAR_IDS_SQL =
@@ -315,7 +319,7 @@ const teachers: PluginModule = {
       }
       const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const teachers = await ctx.db.query(
-        `SELECT id, name, email, subject, created_at, updated_at, ${YEAR_IDS_SQL} FROM teachers__teacher ${whereSql} ORDER BY ${NAME_ORDER_SQL}`,
+        `SELECT id, name, email, subject, created_at, updated_at, ${YEAR_IDS_SQL} FROM teachers__teacher ${whereSql} ORDER BY ${nameOrderSql((payload as { nameOrder?: unknown })?.nameOrder)}`,
         params,
       );
       return { teachers };
@@ -360,9 +364,9 @@ const teachers: PluginModule = {
      * because it is the whole PII surface at once; the narrow `list` above is
      * what scoped roles and pickers reach.
      */
-    reg.onRequest('listFull', 1, async (_payload, ctx) => {
+    reg.onRequest('listFull', 1, async (payload, ctx) => {
       const teachers = await ctx.db.query(
-        `SELECT ${FULL_COLUMNS} FROM teachers__teacher ORDER BY ${NAME_ORDER_SQL}`,
+        `SELECT ${FULL_COLUMNS} FROM teachers__teacher ORDER BY ${nameOrderSql((payload as { nameOrder?: unknown })?.nameOrder)}`,
       );
       return { teachers };
     });

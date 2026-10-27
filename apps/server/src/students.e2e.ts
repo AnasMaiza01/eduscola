@@ -649,6 +649,24 @@ async function main(): Promise<void> {
   check('deletePhoto clears both sizes',
     (cleared.payload as any)?.photo?.photo === null && (cleared.payload as any)?.photo?.thumbnail === null);
 
+  banner("16. Lists follow the school's name order (feedback #573)");
+  const orderIds: string[] = [];
+  for (const [first, last] of [['Zoe', 'Adams'], ['Adam', 'Zimmer'], ['Mia', 'Baker']]) {
+    const made = await call('create', { firstName: first, lastName: last, name: `${first} ${last}`, email: `nameorder-${first.toLowerCase()}@acme.test` });
+    orderIds.push(String((made.payload as any)?.student?.id ?? ''));
+  }
+  const names = async (nameOrder?: string) =>
+    (((await call('list', { search: 'nameorder', ...(nameOrder ? { nameOrder } : {}) })).payload?.students ?? []) as Array<Record<string, unknown>>)
+      .map((x) => `${x.first_name} ${x.last_name}`);
+  check('default order is surname, then first name', (await names()).join('|') === 'Zoe Adams|Mia Baker|Adam Zimmer');
+  check("nameOrder 'last' is the same", (await names('last')).join('|') === 'Zoe Adams|Mia Baker|Adam Zimmer');
+  check("nameOrder 'first' sorts by first name, then surname", (await names('first')).join('|') === 'Adam Zimmer|Mia Baker|Zoe Adams');
+  check('an unknown value falls back to the default (never reaches SQL)', (await names("x'; DROP TABLE students__student;--")).join('|') === 'Zoe Adams|Mia Baker|Adam Zimmer');
+  const exported = ((await call('listFull', { nameOrder: 'first' })).payload?.students ?? []) as Array<Record<string, unknown>>;
+  const exportedMine = exported.filter((x) => orderIds.includes(String(x.id))).map((x) => String(x.first_name));
+  check("the export honours 'first' too", exportedMine.join('|') === 'Adam|Mia|Zoe');
+  for (const id of orderIds) if (id) await call('delete', { id });
+
   banner('Students plugin — Phase 2.1 regression net');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

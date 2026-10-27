@@ -27,6 +27,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AuthService, UserClaims } from '../auth/auth.service';
 import { enrolExistingAccount, sendEnrolledEmail } from '../auth/enroll-existing-account';
+import { tenantNameOrder } from '../branding/name-order';
 import { CoreClient } from '../core-client.service';
 import { ScopeService } from '../scope/scope.service';
 
@@ -125,6 +126,7 @@ export class StudentsController {
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
         ...(excludeStatus ? { excludeStatus } : {}),
+        nameOrder: await tenantNameOrder(this.core, ctx.tenantId),
       },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
@@ -382,7 +384,10 @@ export class StudentsController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   async exportAll(@Query('academicYearId') academicYearId?: string) {
-    return this.call('students', 'listFull', { ...(academicYearId ? { academicYearId } : {}) });
+    return this.call('students', 'listFull', {
+      ...(academicYearId ? { academicYearId } : {}),
+      nameOrder: await tenantNameOrder(this.core, this.context.get().tenantId),
+    });
   }
 
   // --------------------------------------------------------- photos ---------

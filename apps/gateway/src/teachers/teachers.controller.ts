@@ -20,6 +20,7 @@ import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
+import { tenantNameOrder } from '../branding/name-order';
 import { CoreClient } from '../core-client.service';
 
 /**
@@ -62,6 +63,7 @@ export class TeachersController {
     if (query.specialization?.trim()) payload.specialization = query.specialization.trim();
     if (query.isActive === 'true' || query.isActive === 'false') payload.isActive = query.isActive === 'true';
     if (query.academicYearId?.trim()) payload.academicYearId = query.academicYearId.trim();
+    payload.nameOrder = await tenantNameOrder(this.core, this.context.get().tenantId);
     const res = await this.call('list', payload);
     // An out-of-enum `type` (or any other bad filter) is a client input
     // error, not a server fault — was 500, which also used to be moot
@@ -83,7 +85,7 @@ export class TeachersController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   async exportAll() {
-    const res = await this.call('listFull', {});
+    const res = await this.call('listFull', { nameOrder: await tenantNameOrder(this.core, this.context.get().tenantId) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'export failed');
     return res.payload; // { teachers }
   }

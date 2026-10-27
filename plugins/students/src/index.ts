@@ -76,8 +76,12 @@ const FULL_COLUMNS = [
  */
 const HAS_PHOTO_SQL = `(s.photo LIKE 'data:image/%') AS has_photo`;
 
-// Lists read surname first, then first name (feedback #573); `name` covers rows with no split columns.
-const NAME_ORDER_SQL = `lower(COALESCE(NULLIF(s.last_name, ''), s.name)), lower(COALESCE(s.first_name, '')), s.id`;
+// Lists follow the school's name order setting (feedback #573; tenants.student_name_order, default surname first).
+// `name` covers rows with no split columns. Both branches are fixed strings — never a caller's value.
+const nameOrderSql = (order: unknown) =>
+  order === 'first'
+    ? `lower(COALESCE(NULLIF(s.first_name, ''), s.name)), lower(COALESCE(s.last_name, '')), s.id`
+    : `lower(COALESCE(NULLIF(s.last_name, ''), s.name)), lower(COALESCE(s.first_name, '')), s.id`;
 
 /**
  * The export projection: every column EXCEPT the photo bytes, which are
@@ -1243,7 +1247,7 @@ const students: PluginModule = {
       // `listPhotos` for and leaves the transfer to that bounded call.
       const students = await readDb(ctx, academicYearId).query(
         `SELECT ${withEnrollment(cols)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}
-          ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${NAME_ORDER_SQL}`,
+          ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${nameOrderSql(p.nameOrder)}`,
         params,
       );
       return { students };
@@ -1279,7 +1283,7 @@ const students: PluginModule = {
       const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE s.academic_year_id = $1` : '';
       const params = where ? [String(academicYearId)] : [];
       const students = await readDb(ctx, academicYearId).query(
-        `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY ${NAME_ORDER_SQL}`,
+        `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY ${nameOrderSql((payload as { nameOrder?: unknown }).nameOrder)}`,
         params,
       );
       return { students };
