@@ -786,7 +786,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
   const [classId, setClassId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ emailed: boolean } | null>(null);
+  const [result, setResult] = useState<{ emailed: boolean; linked: boolean } | null>(null);
 
   useEffect(() => { apiListPrograms().then(setPrograms).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
 
@@ -797,7 +797,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
     setError(null);
     try {
       const res = await apiRegisterStudent(String(student.id), { programId, classId: classId || undefined });
-      setResult({ emailed: Boolean(res.credentials?.emailed) });
+      setResult({ emailed: Boolean(res.credentials?.emailed), linked: Boolean(res.credentials?.linked) });
       toast(t('Student registered'), 'success');
     } catch (err) {
       setError((err as Error).message);
@@ -817,7 +817,9 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
           <div className="flex flex-col items-center gap-3 py-4 text-center">
             <CheckCircle2 size={40} className="text-emerald-500" />
             <p className="text-sm text-surface-600 dark:text-surface-300">
-              {t('Registered.')} {result.emailed ? t('Login credentials were emailed to the student.') : t('The student row was updated, but the credentials email could not be sent.')}
+              {t('Registered.')} {result.linked
+                ? t('This email already has an account at another school. The student now has access here and signs in with their existing password.')
+                : result.emailed ? t('Login credentials were emailed to the student.') : t('The student row was updated, but the credentials email could not be sent.')}
             </p>
             <button onClick={onSaved} className="btn-primary mt-2 justify-center px-6">{t('Done')}</button>
           </div>

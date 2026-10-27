@@ -647,14 +647,15 @@ export type SettableRole = 'Student' | 'Teacher' | 'Parent';
  * POST /auth/admin/set-password — give someone in your school a password,
  * creating their login if they don't have one yet (bulk-imported students and
  * teachers usually don't). `role` is only used when the account is created; it
- * never re-roles an existing user.
+ * never re-roles an existing user. An email whose account lives at another school is
+ * enrolled here with its own password untouched (`linked: true`), never refused.
  */
 export async function apiAdminSetPassword(
   email: string,
   newPassword: string,
   role: SettableRole,
   fullName?: string,
-): Promise<{ created: boolean; emailed: boolean }> {
+): Promise<{ created: boolean; emailed: boolean; linked?: boolean }> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/auth/admin/set-password`, {
@@ -1062,7 +1063,7 @@ export async function apiListStudents(filters?: string | {
 export async function apiCreateStudent(
   fields: Partial<StudentDetail> & { name: string; email: string },
   credentials?: { sendEmail?: boolean; password?: string },
-): Promise<StudentDetail & { credentials?: { created: boolean; emailed: boolean } | null }> {
+): Promise<StudentDetail & { credentials?: { created: boolean; emailed: boolean; linked?: boolean } | null }> {
   const res = await fetch(`${BASE}/students`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -1195,7 +1196,7 @@ export async function apiPreEnroll(fields: {
 export async function apiRegisterStudent(
   id: string,
   fields: { programId: string; classId?: string; academicYearId?: string; password?: string },
-): Promise<StudentDetail & { credentials: { created: boolean; emailed: boolean } | null }> {
+): Promise<StudentDetail & { credentials: { created: boolean; emailed: boolean; linked?: boolean } | null }> {
   const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },

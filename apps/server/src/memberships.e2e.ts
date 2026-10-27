@@ -194,13 +194,15 @@ async function main(): Promise<void> {
     check('…or says they are already a member, when they are', dupeHere.status === 409 && /already a member/i.test(String(dupeHere.body.message)));
 
     // ======================================================================
-    banner('8. A password is one global credential — no cross-school reset');
+    banner('8. A password is one global credential — never set cross-school, but never a refusal either');
     const steal = await send('POST', '/auth/admin/set-password', tokenA, {
-      email: SOLO, newPassword: 'Attacker!chosen1', role: 'Teacher',
+      email: SOLO, newPassword: 'Attacker!chosen1', role: 'Student',
     });
-    check("an Admin cannot set a guest's password (their account lives elsewhere) → 409", steal.status === 409);
+    check("set-password on a guest (account lives elsewhere) is NOT refused → 200 (feedback lerno #2)", steal.status === 200);
+    check('…it reports the account as linked, nothing created', steal.body.linked === true && steal.body.created === false);
     const stolen = await repo.getUserByEmail(SOLO);
     check('…and the password is genuinely unchanged', await auth.verifyPassword(stolen!.password_hash, PASSWORD));
+    check('…and the role they already hold HERE is not changed (Teacher, not the Student asked for)', (await repo.getUserForTenant(soloRow!.id, A))?.role === 'Teacher');
 
     // ======================================================================
     banner('9. Un-enrolment removes the membership, not the account');
@@ -215,6 +217,19 @@ async function main(): Promise<void> {
     let lastSchoolRefused = false;
     await repo.removeMembership(soloId, C).catch(() => { lastSchoolRefused = true; });
     check('removing an account\'s ONLY school is refused (it could never sign in again)', lastSchoolRefused);
+
+    // ======================================================================
+    banner('9b. A known email from another school is ENROLLED by set-password, not refused');
+    const enrol = await send('POST', '/auth/admin/set-password', tokenA, { email: SOLO, newPassword: 'Attacker!chosen2', role: 'Student' });
+    check('set-password for a known email that is not a member here → 200, linked', enrol.status === 200 && enrol.body.linked === true);
+    check('…they are now a member of this school, with the requested role', (await repo.getUserForTenant(soloId, A))?.role === 'Student');
+    const enrolled = await repo.getUserByEmail(SOLO);
+    check('…their password is the one they already had', await auth.verifyPassword(enrolled!.password_hash, PASSWORD));
+    check('…their home school is untouched', enrolled?.tenant_id === C);
+    const soloStudent = await login(SOLO, PASSWORD, A);
+    check('…and they sign in here with their EXISTING password, as a Student', soloStudent.ok && claims(soloStudent.body.token).role === 'Student');
+    check('…while the attacker-chosen password does not work anywhere', (await login(SOLO, 'Attacker!chosen2', A)).status === 401);
+    await repo.removeMembership(soloId, A); // leave school A with its one real member for section 12
 
     // ======================================================================
     banner('10. A suspended school is listed but cannot be entered');

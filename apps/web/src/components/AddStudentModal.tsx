@@ -193,7 +193,7 @@ export function AddStudentModal({
   const [error, setError] = useState<string | null>(null);
   // After a successful create: what happened to the login, and the password to
   // hand over (shown once, here — it is never retrievable afterwards).
-  const [done, setDone] = useState<{ name: string; email: string; login: { created: boolean; emailed: boolean } | null } | null>(null);
+  const [done, setDone] = useState<{ name: string; email: string; login: { created: boolean; emailed: boolean; linked?: boolean } | null } | null>(null);
 
   const sections = preEnrollment ? PRE_SECTIONS : SECTIONS;
   const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
@@ -273,7 +273,11 @@ export function AddStudentModal({
                 : t('{name} — {email}: the student record was created.', { name: done.name, email: done.email })}
             </p>
             {done.login && (
-              done.login.created || done.login.emailed ? (
+              done.login.linked ? (
+                <p className="rounded-lg border border-surface-200 p-4 text-sm dark:border-surface-700">
+                  {t('This email already has an account at another school. The student now has access here and signs in with their existing password.')}
+                </p>
+              ) : done.login.created || done.login.emailed ? (
                 <div className="rounded-lg border border-surface-200 p-4 text-sm dark:border-surface-700">
                   <p className="font-medium">{t("The student's login is ready.")}</p>
                   <p className="mt-1 text-surface-500">

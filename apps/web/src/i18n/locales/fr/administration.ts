@@ -52,6 +52,7 @@ const administration = {
   "This person": "Cette personne",
   "Login created and password set.": "Compte créé et mot de passe défini.",
   "Password updated.": "Mot de passe mis à jour.",
+  "This email already has an account at another school. It now has access here and keeps its own password, which was not changed.": "Cette adresse e-mail a déjà un compte dans une autre école. Elle a désormais accès ici et conserve son propre mot de passe, qui n’a pas été modifié.",
   "The new password was emailed to them.": "Le nouveau mot de passe lui a été envoyé par e-mail.",
   "(Email was not sent — check the mail settings.)": "(L’e-mail n’a pas été envoyé — vérifiez les paramètres de messagerie.)",
   "Hide": "Masquer",

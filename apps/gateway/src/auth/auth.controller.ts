@@ -36,6 +36,7 @@ import {
   validatePassword,
   normalizeRolePermissions,
 } from '@eduscola/contracts';
+import { enrolExistingAccount, sendEnrolledEmail } from './enroll-existing-account';
 import { CoreClient, UserRecord } from '../core-client.service';
 import { AuthService, UserClaims } from './auth.service';
 import { AuthGuard } from './auth.guard';
@@ -1002,10 +1003,15 @@ export class AuthController {
     const email = parsed.data.email.trim().toLowerCase();
 
     // HOME school only — see adminResetPassword above for why a membership
-    // check would be an escalation across tenants.
+    // check would be an escalation across tenants. An account that lives at
+    // another school is therefore never given a password here: it is ENROLLED
+    // in this school (own credentials kept) and told so, instead of refused —
+    // one person may legitimately belong to several schools.
     const existing = await this.core.getUserByEmail(email);
     if (existing && existing.tenant_id !== caller.tenantId) {
-      throw new ConflictException('That email belongs to an account in another school');
+      const added = await enrolExistingAccount(this.core, existing.id, caller.tenantId, parsed.data.role);
+      const emailed = added ? await sendEnrolledEmail(this.core, email, caller.tenantId, '').catch(() => false) : false;
+      return { ok: true, email, created: false, emailed, linked: true };
     }
 
     const hash = await this.auth.hashPassword(parsed.data.newPassword);
