@@ -478,7 +478,8 @@ async function main(): Promise<void> {
   const pvYearText = pdfText(pvYear.buf);
   check('year PV → 200 PDF', pvYear.status === 200 && pvYear.type.includes('application/pdf'));
   check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
-  check('year PV legend lists the UEs and their modules', pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit') && pvYearText.includes('coef. 3'));
+  // No "Légende" block under the tables (feedback #577): the UEs and modules are named by the column headers.
+  check('year PV has no legend block, its column headers name the UEs and modules', !pvYearText.includes('Légende') && !pvYearText.includes('coef. 3') && pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit'));
   check('year PV prints Ada\'s Algèbre, Probabilités and year averages', pvYearText.includes('10.00') && pvYearText.includes('14.00') && pvYearText.includes(adaYear.toFixed(2)));
 
   // ==========================================================================

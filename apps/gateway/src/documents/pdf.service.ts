@@ -1177,20 +1177,7 @@ export class PdfService {
         doc.moveDown(0.8);
       });
 
-      doc.fontSize(10).font('Helvetica-Bold').text('Légende');
       doc.font('Helvetica').fontSize(9);
-      for (const sem of semesters) {
-        doc.font('Helvetica-Bold').text(`Semestre ${sem.semester}`);
-        for (const unit of sem.units) {
-          doc.font('Helvetica-Bold').text(`  ${unit.name} · coef. ${PdfService.fmtNum(unit.coefficient)} · ${PdfService.fmtNum(unit.credits)} ECTS`);
-          doc.font('Helvetica');
-          for (const mod of unit.modules) {
-            const coef = mod.coefficient === null ? '—' : PdfService.fmtNum(mod.coefficient);
-            doc.text(`     ${mod.name} (coef. ${coef} · ${PdfService.fmtNum(mod.credits)} ECTS)`);
-          }
-        }
-      }
-      doc.moveDown(0.3);
       doc.fillColor('#555555').text('Moy. = moyenne finale, sur laquelle la décision est prise. Moyennes d\'UE et moyenne finale pondérées par les coefficients des modules notés.');
       doc.fillColor('#000000');
     }
