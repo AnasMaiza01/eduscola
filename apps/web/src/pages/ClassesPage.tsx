@@ -38,6 +38,8 @@ import { ConfirmModal, Modal, Overlay } from '../components/ui/Modal';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
+import { useBranding } from '../branding';
+import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { semesterKey, semesterLabel, storedStudyYear, studyYearLabel } from '../utils/studyYear';
 import { matchPlanToCourses } from '../utils/planMatch';
 
@@ -1194,6 +1196,10 @@ export function ClassStudentsSection({
   const enrolledIds = new Set(roster.map((r) => r.id));
   const available = students.filter((s) => !enrolledIds.has(String(s.id)));
 
+  // Alphabetical in the school's name order ("Nom Prénom" by default), not by enrolment — as in Saisie des notes (#576).
+  const nameOrder = useBranding().branding?.studentNameOrder ?? 'last';
+  const sortedRoster = useMemo(() => [...roster].sort((a, b) => compareStudentNames(a, b, nameOrder)), [roster, nameOrder]);
+
   async function enroll() {
     if (!pick) return;
     setBusy(true);
@@ -1270,12 +1276,12 @@ export function ClassStudentsSection({
           <p className="py-8 text-center text-sm text-surface-500">{t('No students enrolled yet.')}</p>
         ) : (
           <ul className="divide-y divide-surface-100 dark:divide-surface-800/60">
-            {roster.map((s) => (
+            {sortedRoster.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className="flex min-w-0 items-center gap-2.5">
                   <StudentAvatar name={s.name} photo={rosterPhotos[String(s.id)]} size="sm" />
                   <span className="min-w-0 truncate">
-                    <span className="font-medium">{s.name ?? `#${s.id}`}</span>
+                    <span className="font-medium">{studentDisplayName(s, nameOrder) ?? `#${s.id}`}</span>
                     {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
                   </span>
                 </span>
