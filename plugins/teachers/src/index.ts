@@ -56,6 +56,9 @@ const EDITABLE_COLUMNS = [
 /** NOT NULL in the table — an empty value must leave them untouched, not null them. */
 const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
 
+// Lists read surname first, then first name (feedback #573); `name` covers rows with no split columns.
+const NAME_ORDER_SQL = `lower(COALESCE(NULLIF(last_name, ''), name)), lower(COALESCE(first_name, '')), id`;
+
 /** The years a teacher is on file for, as a column expression over the membership table. */
 const YEAR_IDS_SQL =
   `COALESCE((SELECT array_agg(ty.academic_year_id ORDER BY ty.academic_year_id) FROM teachers__teacher_year ty WHERE ty.teacher_id = teachers__teacher.id), '{}') AS academic_year_ids`;
@@ -312,7 +315,7 @@ const teachers: PluginModule = {
       }
       const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const teachers = await ctx.db.query(
-        `SELECT id, name, email, subject, created_at, updated_at, ${YEAR_IDS_SQL} FROM teachers__teacher ${whereSql} ORDER BY id DESC`,
+        `SELECT id, name, email, subject, created_at, updated_at, ${YEAR_IDS_SQL} FROM teachers__teacher ${whereSql} ORDER BY ${NAME_ORDER_SQL}`,
         params,
       );
       return { teachers };
@@ -359,7 +362,7 @@ const teachers: PluginModule = {
      */
     reg.onRequest('listFull', 1, async (_payload, ctx) => {
       const teachers = await ctx.db.query(
-        `SELECT ${FULL_COLUMNS} FROM teachers__teacher ORDER BY id DESC`,
+        `SELECT ${FULL_COLUMNS} FROM teachers__teacher ORDER BY ${NAME_ORDER_SQL}`,
       );
       return { teachers };
     });

@@ -76,6 +76,9 @@ const FULL_COLUMNS = [
  */
 const HAS_PHOTO_SQL = `(s.photo LIKE 'data:image/%') AS has_photo`;
 
+// Lists read surname first, then first name (feedback #573); `name` covers rows with no split columns.
+const NAME_ORDER_SQL = `lower(COALESCE(NULLIF(s.last_name, ''), s.name)), lower(COALESCE(s.first_name, '')), s.id`;
+
 /**
  * The export projection: every column EXCEPT the photo bytes, which are
  * replaced by a boolean.
@@ -1240,7 +1243,7 @@ const students: PluginModule = {
       // `listPhotos` for and leaves the transfer to that bounded call.
       const students = await readDb(ctx, academicYearId).query(
         `SELECT ${withEnrollment(cols)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}
-          ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.id DESC`,
+          ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${NAME_ORDER_SQL}`,
         params,
       );
       return { students };
@@ -1276,7 +1279,7 @@ const students: PluginModule = {
       const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE s.academic_year_id = $1` : '';
       const params = where ? [String(academicYearId)] : [];
       const students = await readDb(ctx, academicYearId).query(
-        `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY s.id`,
+        `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY ${NAME_ORDER_SQL}`,
         params,
       );
       return { students };

@@ -139,7 +139,7 @@ const parents: PluginModule = {
         params.push(`%${search.trim()}%`);
         where = `WHERE (p.name ILIKE $1 OR p.email ILIKE $1)`;
       }
-      const rows = await ctx.db.query<ParentRow>(`SELECT ${PARENT_COLUMNS} FROM parents__parent p ${where} ORDER BY p.id DESC`, params);
+      const rows = await ctx.db.query<ParentRow>(`SELECT ${PARENT_COLUMNS} FROM parents__parent p ${where} ORDER BY lower(p.name), p.id DESC`, params);
       return { parents: rows.map(toParent) };
     });
 
