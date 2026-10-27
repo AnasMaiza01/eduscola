@@ -41,8 +41,9 @@ via the in-app widget; feedback is stored per tenant with statuses
 
 ### Available scripts
 
-- `./scripts/load-next-feedback.sh [tenant]` — load the next unresolved feedback (saves screenshot to `.ai-fixer/` for viewing)
-- `./scripts/update-feedback.sh <id> <status> [tenant]` — update a feedback's status
+- `node scripts/list-feedback.mjs [--status=…] [--env=prod|dev|all] [tenant…] [<id> --details]` — browse feedback across **every environment and every active tenant** (tenants are discovered from each stack's control plane, never hardcoded; a tenant may exist on one stack only, e.g. `lerno_academy` is prod-only)
+- `FEEDBACK_ENV=prod|dev ./scripts/load-next-feedback.sh [tenant]` — load the next unresolved feedback (saves screenshot to `.ai-fixer/` for viewing). `FEEDBACK_ENV` picks the stack (gateway + secret via `scripts/lib/feedback-env.mjs`; prod's secret comes from the pm2 process, never `.env.production`); unset = dev, as before
+- `FEEDBACK_ENV=prod|dev ./scripts/update-feedback.sh <id> <status> [tenant]` — update a feedback's status. **Use the same `FEEDBACK_ENV` the item was loaded from** (feedback ids restart per tenant and per stack; the loader prints the exact command)
   - Statuses: `pending`, `analyzing`, `fixing`, `resolved`, `failed`
   - Optional: `RESOLUTION_LOG="what was changed" ./scripts/update-feedback.sh …` to store a note
 - `./scripts/fix-feedback.sh <id> [tenant]` — queue a feedback for the automated watcher instead
@@ -55,14 +56,14 @@ When the user asks to "fix next feedback", "fix the feedbacks", "resolve the
 pending feedback" or similar:
 
 1. **Stop the watcher first** (avoid racing it): `./scripts/stop-automation.sh` (ignore errors if it isn't running)
-2. **Load the feedback**: run `./scripts/load-next-feedback.sh`
+2. **Load the feedback**: the `fix next feedback` hook scans prod then dev, every tenant, and loads the first pending item (it prints `environment` + `tenant`). Manually: `FEEDBACK_ENV=<env> ./scripts/load-next-feedback.sh <tenant>`
 3. **View the screenshot**: Read the saved image file to understand the visual context
-4. **Mark in progress**: `./scripts/update-feedback.sh <id> fixing`
+4. **Mark in progress**: `FEEDBACK_ENV=<env> ./scripts/update-feedback.sh <id> fixing <tenant>`
 5. **Investigate and fix**: analyze the code, find the bug, apply a minimal targeted fix
 6. **Verify**: `npm run build` (and the relevant `npm run e2e:*` suite if one covers the area)
-7. **Mark resolved**: `RESOLUTION_LOG="<short summary of the change>" ./scripts/update-feedback.sh <id> resolved`
+7. **Mark resolved**: `RESOLUTION_LOG="<short summary of the change>" FEEDBACK_ENV=<env> ./scripts/update-feedback.sh <id> resolved <tenant>`
    (if the feedback cannot be fixed, mark it `failed` with a RESOLUTION_LOG explaining why)
-8. **Next one**: repeat from `./scripts/load-next-feedback.sh` until it prints "No pending feedback found."
+8. **Next one**: repeat from the loader until it prints "No pending feedback found."
 9. **Restart the watcher** if it was running before: `./scripts/start-automation.sh`
 
 Notes:

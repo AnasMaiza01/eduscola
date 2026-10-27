@@ -3,20 +3,21 @@
 #   ./scripts/update-feedback.sh <feedback_id> <status> [tenant]
 # Statuses: pending, analyzing, fixing, resolved, failed.
 # With no id, falls back to the one saved by load-next-feedback.sh.
-# Env: GATEWAY_URL (default http://localhost:4010), AUTH_SECRET (from .env if
-# unset), RESOLUTION_LOG (optional note stored on the record).
+# Env: FEEDBACK_ENV=dev|prod picks the stack (see load-next-feedback.sh; load-next-feedback.sh
+# saves it with the id, so a no-argument call updates the same stack it loaded from).
+# Unset = the old behaviour: GATEWAY_URL (default http://localhost:4010), AUTH_SECRET (from .env).
+# RESOLUTION_LOG (optional note stored on the record).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FEEDBACK_ID="${1:-}"
 NEW_STATUS="${2:-}"
 TENANT="${3:-${TENANT:-}}"
-GATEWAY_URL="${GATEWAY_URL:-http://localhost:4010}"
-
 if [ -z "$FEEDBACK_ID" ] && [ -f /tmp/eduscola_current_feedback ]; then
-  read -r FEEDBACK_ID SAVED_TENANT < /tmp/eduscola_current_feedback
+  read -r FEEDBACK_ID SAVED_TENANT SAVED_ENV < /tmp/eduscola_current_feedback
   TENANT="${TENANT:-$SAVED_TENANT}"
-  echo "Using saved feedback ID: $FEEDBACK_ID (tenant: $TENANT)"
+  FEEDBACK_ENV="${FEEDBACK_ENV:-${SAVED_ENV:-}}"
+  echo "Using saved feedback ID: $FEEDBACK_ID (tenant: $TENANT${FEEDBACK_ENV:+, env: $FEEDBACK_ENV})"
 fi
 TENANT="${TENANT:-acme}"
 
@@ -34,6 +35,12 @@ case "$NEW_STATUS" in
     exit 1
     ;;
 esac
+
+FEEDBACK_ENV="${FEEDBACK_ENV:-}"
+if [ -n "$FEEDBACK_ENV" ]; then
+  eval "$(node scripts/lib/feedback-env.mjs shell "$FEEDBACK_ENV")" || { echo "cannot resolve FEEDBACK_ENV=$FEEDBACK_ENV"; exit 1; }
+fi
+GATEWAY_URL="${GATEWAY_URL:-http://localhost:4010}"
 
 if [ -z "${AUTH_SECRET:-}" ] && [ -f .env ]; then
   AUTH_SECRET="$(grep -E '^AUTH_SECRET=' .env | head -1 | cut -d= -f2-)"
@@ -76,5 +83,5 @@ echo "$RESPONSE" | node -e '
 if [ "$NEW_STATUS" = "resolved" ] || [ "$NEW_STATUS" = "failed" ]; then
   rm -f /tmp/eduscola_current_feedback
   echo ""
-  echo "Run ./scripts/load-next-feedback.sh $TENANT to get the next feedback"
+  echo "Run ${FEEDBACK_ENV:+FEEDBACK_ENV=$FEEDBACK_ENV }./scripts/load-next-feedback.sh $TENANT to get the next feedback"
 fi

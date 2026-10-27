@@ -2,12 +2,20 @@
 # Load the next unresolved feedback for an interactive Claude session to fix
 # (the AutoFeed workflow — see CLAUDE.md "fix next feedback").
 #   ./scripts/load-next-feedback.sh [tenant]
-# Env: GATEWAY_URL (default http://localhost:4010), TENANT (or $1, default acme),
-#      AUTH_SECRET (read from .env if unset).
+# Env: FEEDBACK_ENV=dev|prod picks the stack (gateway, secret and tenant set all come from
+#        scripts/lib/feedback-env.mjs — prod's secret is read from the pm2 process, never .env.production).
+#        Unset = the old behaviour: GATEWAY_URL (default http://localhost:4010) + AUTH_SECRET from .env.
+#      TENANT (or $1, default acme).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TENANT="${1:-${TENANT:-acme}}"
+FEEDBACK_ENV="${FEEDBACK_ENV:-}"
+# FEEDBACK_ENV_PRERESOLVED=1: the caller (the fix-next-feedback hook, which loops over every tenant) already
+# resolved this environment once and passes GATEWAY_URL/AUTH_SECRET — skips a pm2 lookup per tenant.
+if [ -n "$FEEDBACK_ENV" ] && [ "${FEEDBACK_ENV_PRERESOLVED:-}" != "1" ]; then
+  eval "$(node scripts/lib/feedback-env.mjs shell "$FEEDBACK_ENV")" || { echo "cannot resolve FEEDBACK_ENV=$FEEDBACK_ENV"; exit 1; }
+fi
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:4010}"
 
 if [ -z "${AUTH_SECRET:-}" ] && [ -f .env ]; then
@@ -28,7 +36,7 @@ TOKEN="$(AUTH_SECRET="$AUTH_SECRET" TENANT="$TENANT" node -e '
 # written to a file so Claude can Read them instead of flooding the terminal).
 curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
   -H "Authorization: Bearer $TOKEN" \
-| TENANT="$TENANT" node -e '
+| TENANT="$TENANT" FEEDBACK_ENV="$FEEDBACK_ENV" node -e '
   const fs = require("fs");
   const path = require("path");
   let raw = "";
@@ -37,7 +45,8 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
     const f = (JSON.parse(raw) || {}).feedback;
     if (!f) { console.log("No pending feedback found."); return; }
     console.log("==============================================");
-    console.log(`FEEDBACK #${f.id} (tenant: ${process.env.TENANT})`);
+    const envTag = process.env.FEEDBACK_ENV ? `, env: ${process.env.FEEDBACK_ENV}` : "";
+    console.log(`FEEDBACK #${f.id} (tenant: ${process.env.TENANT}${envTag})`);
     console.log("==============================================\n");
     console.log(`Status: ${f.status}`);
     console.log(`Type: ${f.type}`);
@@ -52,7 +61,9 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
     if (m) {
       const dir = path.join(process.cwd(), ".ai-fixer");
       fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `feedback-${f.id}-screenshot.${m[1] === "jpeg" ? "jpg" : m[1]}`);
+      // env+tenant in the name: ids restart at 1 per tenant, so "feedback-2" would collide across stacks.
+      const scope = [process.env.FEEDBACK_ENV, process.env.TENANT].filter(Boolean).join("-");
+      const file = path.join(dir, `feedback-${scope}-${f.id}-screenshot.${m[1] === "jpeg" ? "jpg" : m[1]}`);
       fs.writeFileSync(file, Buffer.from(m[2], "base64"));
       console.log(`Screenshot saved to: ${file}`);
       console.log("(use the Read tool to view it)");
@@ -63,9 +74,10 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
     }
     console.log("\n==============================================");
     console.log("To update this feedback, run:");
-    console.log(`  ./scripts/update-feedback.sh ${f.id} fixing ${process.env.TENANT}`);
-    console.log(`  ./scripts/update-feedback.sh ${f.id} resolved ${process.env.TENANT}`);
+    const pre = process.env.FEEDBACK_ENV ? `FEEDBACK_ENV=${process.env.FEEDBACK_ENV} ` : "";
+    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} fixing ${process.env.TENANT}`);
+    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} resolved ${process.env.TENANT}`);
     console.log("==============================================");
-    fs.writeFileSync("/tmp/eduscola_current_feedback", `${f.id} ${process.env.TENANT}\n`);
+    fs.writeFileSync("/tmp/eduscola_current_feedback", `${f.id} ${process.env.TENANT} ${process.env.FEEDBACK_ENV || ""}\n`);
   });
 '

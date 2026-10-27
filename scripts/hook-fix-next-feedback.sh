@@ -12,10 +12,14 @@
 # Best-effort by design: it must NEVER block the prompt, so every step is
 # guarded and the script always exits 0.
 #
-# Config (optional env): FEEDBACK_TENANTS = space/comma-separated tenant list to
-# scan. When unset (the normal case) the list is discovered dynamically from
-# control_plane.tenants, so every tenant — including any created later — is
-# scanned with no config change. GATEWAY_URL passes through to the loaders.
+# Scans EVERY environment (prod, then dev — feedback arrives on both) and, in each,
+# every active tenant of THAT environment's control plane, so a tenant that exists on
+# one stack only (lerno_academy: prod) or is created later is never missed. Where the
+# stacks live and how to authenticate is scripts/lib/feedback-env.mjs.
+#
+# Config (optional env): FEEDBACK_TENANTS = space/comma-separated tenant list that
+# restricts the scan (applied to each environment). FEEDBACK_ENVS = space/comma-separated
+# environments to scan (default: prod dev).
 set -uo pipefail
 
 # Emit a JSON string safely (handles quotes/newlines) using python3, falling
@@ -34,35 +38,21 @@ json_string() {
   fi
 }
 
-# Discover the tenants to scan. An explicit FEEDBACK_TENANTS override wins (for
-# restricting the scan); otherwise enumerate every active tenant straight from
-# the control plane so a newly-created tenant is picked up automatically. This
-# is best-effort like the rest of the hook: if the DB is unreachable we fall
-# back to the default tenant rather than scanning NONE (which would silently
-# swallow every report — the very failure this replaces).
+# Tenants to scan in one environment: that environment's active tenants from its control
+# plane. An explicit FEEDBACK_TENANTS override restricts the scan instead. If the database
+# can't be read we fall back to the override or `acme` rather than scanning NONE (which
+# would silently swallow every report — the very failure this replaces).
 discover_tenants() {
+  local env="$1" ids=""
+  ids=$(node scripts/lib/feedback-env.mjs tenants "$env" 2>/dev/null | tr '\n' ' ')
   if [ -n "${FEEDBACK_TENANTS:-}" ]; then
-    printf '%s' "${FEEDBACK_TENANTS//,/ }"
+    local want=" ${FEEDBACK_TENANTS//,/ } " t out=""
+    if [ -z "${ids// /}" ]; then printf '%s' "${want}"; return 0; fi
+    for t in $ids; do case "$want" in *" $t "*) out="$out $t" ;; esac; done
+    printf '%s' "$out"
     return 0
   fi
-
-  local db="${DATABASE_URL:-}"
-  if [ -z "$db" ] && [ -f .env ]; then
-    db="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)"
-  fi
-
-  local ids=""
-  if [ -n "$db" ] && command -v psql >/dev/null 2>&1; then
-    ids=$(psql "$db" -Atc \
-      "SELECT id FROM control_plane.tenants WHERE status = 'active' ORDER BY id" \
-      2>/dev/null | tr '\n' ' ')
-  fi
-
-  if [ -n "${ids// /}" ]; then
-    printf '%s' "$ids"
-  else
-    printf '%s' "acme"
-  fi
+  if [ -n "${ids// /}" ]; then printf '%s' "$ids"; else printf '%s' "acme"; fi
 }
 
 # 1. Read the prompt out of the hook's stdin JSON.
@@ -81,30 +71,40 @@ cd "${CLAUDE_PROJECT_DIR:-$(pwd)}" || exit 0
 # 3. Stop the watcher so it doesn't race the interactive fix (ignore if absent).
 ./scripts/stop-automation.sh >/dev/null 2>&1 || true
 
-# 4. Find the first tenant with a pending feedback and load it. The list is
-#    discovered dynamically (see discover_tenants) — no hardcoded tenants.
-tenants=$(discover_tenants)
+# 4. Find the first tenant with a pending feedback and load it — prod first, then dev. Each
+#    environment's tenant list is discovered dynamically (see discover_tenants).
+envs="${FEEDBACK_ENVS:-prod dev}"
+envs="${envs//,/ }"
 loaded=""
 tenant_found=""
-for t in $tenants; do
-  out=$(./scripts/load-next-feedback.sh "$t" 2>&1) || true
-  if ! printf '%s' "$out" | grep -qi "No pending feedback found"; then
-    loaded="$out"
-    tenant_found="$t"
-    break
-  fi
+env_found=""
+scanned=""
+for e in $envs; do
+  tenants=$(discover_tenants "$e")
+  scanned="$scanned $e[${tenants# }]"
+  # Resolve the stack ONCE per environment (a pm2 lookup per tenant would eat the hook's timeout).
+  resolved=$(node scripts/lib/feedback-env.mjs shell "$e" 2>/dev/null) || { scanned="$scanned(unreachable)"; continue; }
+  for t in $tenants; do
+    out=$(eval "$resolved"; FEEDBACK_ENV="$e" FEEDBACK_ENV_PRERESOLVED=1 GATEWAY_URL="$GATEWAY_URL" AUTH_SECRET="$AUTH_SECRET" ./scripts/load-next-feedback.sh "$t" 2>&1) || true
+    if ! printf '%s' "$out" | grep -qi "No pending feedback found"; then
+      loaded="$out"
+      tenant_found="$t"
+      env_found="$e"
+      break 2
+    fi
+  done
 done
 
 # 5. Build the additionalContext and hand it back to the model.
 if [ -n "$loaded" ]; then
-  ctx="The user asked to 'fix next feedback'. The next unresolved feedback (tenant: ${tenant_found}) has been loaded automatically:
+  ctx="The user asked to 'fix next feedback'. The next unresolved feedback (environment: ${env_found}, tenant: ${tenant_found}) has been loaded automatically:
 
 ${loaded}
 
-Now follow the feedback resolution workflow in CLAUDE.md: view the screenshot if present, mark the item 'fixing', apply a minimal targeted fix (or mark it 'failed' with a reason if it cannot / should not be fixed — e.g. security-unsafe requests), verify with the build/e2e, then mark it 'resolved' with a RESOLUTION_LOG. The watcher has been stopped; restart it afterward only if it was running."
-  msg="AI Fixer: loaded next feedback (tenant ${tenant_found}) into context."
+Now follow the feedback resolution workflow in CLAUDE.md: view the screenshot if present, mark the item 'fixing', apply a minimal targeted fix (or mark it 'failed' with a reason if it cannot / should not be fixed — e.g. security-unsafe requests), verify with the build/e2e, then mark it 'resolved' with a RESOLUTION_LOG. Run every update-feedback.sh call with FEEDBACK_ENV=${env_found} (the loaded item lives on that stack; the commands above already carry it). The watcher has been stopped; restart it afterward only if it was running."
+  msg="AI Fixer: loaded next feedback (${env_found}/${tenant_found}) into context."
 else
-  ctx="The user asked to 'fix next feedback', but no unresolved feedback was found for tenant(s): ${tenants}. (If the gateway isn't running, start it with 'npm run core' + 'npm run gateway', or set FEEDBACK_TENANTS to scan other tenants.)"
+  ctx="The user asked to 'fix next feedback', but no unresolved feedback was found. Scanned (environment[tenants]):${scanned}. (If a gateway isn't running, start it with 'npm run core' + 'npm run gateway'; set FEEDBACK_TENANTS / FEEDBACK_ENVS to change the scan.)"
   msg="AI Fixer: no pending feedback found."
 fi
 

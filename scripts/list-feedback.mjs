@@ -24,32 +24,24 @@
  * page calls — instead of querying feedback__feedback directly, so it goes
  * through the plugin's own read path rather than reaching past it.
  *
- * Defaults to the PROD gateway (4020): real user feedback is submitted there,
- * not the dev stack (CLAUDE.md "User Feedback Management"; load-next-feedback.sh
- * and update-feedback.sh default to dev/4010 for local iteration, but actual
- * reports live in prod). Point at dev instead with:
- *   GATEWAY_URL=http://localhost:4010 node scripts/list-feedback.mjs
+ * Scans EVERY environment (prod 4020 + dev 4010) and, in each, EVERY active tenant of
+ * that environment's control plane — discovered, not hardcoded, so a tenant created later
+ * (or one that exists on one stack only, like lerno_academy) is never missed. Real user
+ * feedback mostly lands on prod, but it arrives on both (CLAUDE.md "User Feedback Management").
  *
- * AUTH_SECRET is auto-detected from the pm2 process matching GATEWAY_URL's
- * port, looked up by NAME via `pm2 jlist` — prod's pm2 id drifts across
- * restarts (it is NOT reliably 11), so never hardcode it. Falls back to
- * .env's AUTH_SECRET (dev only — .env.production is stale, same gotcha
- * documented for load-next-feedback.sh). Override by exporting AUTH_SECRET
- * yourself if neither applies (e.g. running from outside the VPS).
+ *   node scripts/list-feedback.mjs --env=prod                # one environment only (prod | dev | all)
+ *   node scripts/list-feedback.mjs lerno_academy             # bare names restrict the tenants (any environment holding them)
+ *   FEEDBACK_TENANTS="a,b" node scripts/list-feedback.mjs    # same, as an env var (the hook's name for it)
  *
- * Tenants default to the known feedback-bearing set; override with
- * FEEDBACK_TENANTS="a,b,c" or by passing tenant names as bare arguments —
- * same env var name the UserPromptSubmit "no unresolved feedback" hook uses.
+ * Per environment, AUTH_SECRET / GATEWAY_URL / DATABASE_URL come from scripts/lib/feedback-env.mjs
+ * (dev: .env; prod: the pm2 process `eduscola2-prod`, looked up by NAME — never .env.production,
+ * whose secret is stale). To point at some OTHER gateway by hand, export both GATEWAY_URL and
+ * AUTH_SECRET: that runs a single "custom" environment and skips discovery.
  */
-import { execSync } from 'child_process';
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
-
-const DEFAULT_TENANTS = [
-  'iteam_university', 'acme', 'eduscola_platform',
-  'test_tenant_2026', 'showcase', 'iteam_sante', 'digital_academy',
-];
+import { ENVIRONMENTS, resolveEnv, discoverTenants } from './lib/feedback-env.mjs';
 
 const args = process.argv.slice(2);
 const statusArg = args.find((a) => a.startsWith('--status='));
@@ -57,45 +49,24 @@ const statusFilter = statusArg ? statusArg.slice('--status='.length) : null;
 const detailsMode = args.some((a) => a === '--details' || a === '-d' || a === '--full');
 const idArg = args.find((a) => /^\d+$/.test(a));
 const idFilter = idArg ? Number(idArg) : null;
-const tenantArgs = args.filter((a) => !a.startsWith('-') && a !== idArg);
-const tenants = tenantArgs.length > 0
-  ? tenantArgs
-  : (process.env.FEEDBACK_TENANTS ? process.env.FEEDBACK_TENANTS.split(',').map((t) => t.trim()) : DEFAULT_TENANTS);
-
-const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4020';
-
-function findAuthSecret() {
-  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
-
-  const port = (GATEWAY_URL.match(/:(\d+)/) || [])[1];
-  const pm2Name = port === '4020' ? 'eduscola2-prod' : port === '4010' ? 'eduscola2-backend' : null;
-  if (pm2Name) {
-    try {
-      const list = JSON.parse(execSync('pm2 jlist', { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
-      const proc = list.find((p) => p.name === pm2Name);
-      if (proc) {
-        const envOut = execSync(`pm2 env ${proc.pm_id}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
-        // `pm2 env` colours its output — left in, the ANSI codes corrupt the secret.
-        const clean = envOut.replace(/\x1b\[[0-9;]*m/g, '');
-        const match = clean.match(/^AUTH_SECRET:\s*(.+)$/m);
-        if (match) return match[1].trim();
-      }
-    } catch {
-      /* pm2 unavailable or process not found — fall through to .env */
-    }
-  }
-
-  if (existsSync('.env')) {
-    const match = readFileSync('.env', 'utf8').match(/^AUTH_SECRET=(.*)$/m);
-    if (match) return match[1].trim();
-  }
-
-  console.error('AUTH_SECRET not found (checked env, pm2, .env). Set it explicitly:');
-  console.error('  AUTH_SECRET=... node scripts/list-feedback.mjs');
+const envArg = args.find((a) => a.startsWith('--env='));
+const envChoice = envArg ? envArg.slice('--env='.length) : 'all';
+if (envChoice !== 'all' && !ENVIRONMENTS.includes(envChoice)) {
+  console.error(`--env must be one of: all, ${ENVIRONMENTS.join(', ')}`);
   process.exit(1);
 }
+const tenantArgs = args.filter((a) => !a.startsWith('-') && a !== idArg);
+const tenantRestriction = tenantArgs.length > 0
+  ? tenantArgs
+  : (process.env.FEEDBACK_TENANTS ? process.env.FEEDBACK_TENANTS.split(/[\s,]+/).filter(Boolean) : null);
 
-const AUTH_SECRET = findAuthSecret();
+/** The environments to scan: a manual GATEWAY_URL+AUTH_SECRET pair is one "custom" stack, otherwise the real ones. */
+function targets() {
+  if (process.env.GATEWAY_URL && process.env.AUTH_SECRET) {
+    return [{ name: 'custom', gatewayUrl: process.env.GATEWAY_URL, authSecret: process.env.AUTH_SECRET, databaseUrl: process.env.DATABASE_URL }];
+  }
+  return (envChoice === 'all' ? ENVIRONMENTS : [envChoice]).map(resolveEnv);
+}
 
 const STATUS_COLOR = {
   pending: '\x1b[33m', // yellow
@@ -106,22 +77,22 @@ const STATUS_COLOR = {
 };
 const RESET = '\x1b[0m';
 
-function mintToken(tenantId) {
+function mintToken(env, tenantId) {
   return jwt.sign(
     { userId: 'list-feedback-cli', email: `list-feedback@${tenantId}.local`, tenantId, role: 'Admin' },
-    AUTH_SECRET,
+    env.authSecret,
     { algorithm: 'HS256', expiresIn: 120 },
   );
 }
 
-async function listForTenant(tenantId) {
-  const token = mintToken(tenantId);
+async function listForTenant(env, tenantId) {
+  const token = mintToken(env, tenantId);
   const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-  const res = await fetch(`${GATEWAY_URL}/feedback/admin${qs}`, {
+  const res = await fetch(`${env.gatewayUrl}/feedback/admin${qs}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    console.log(`  (${tenantId}: HTTP ${res.status} — skipped, likely no feedback plugin/tenant)`);
+    console.log(`  (${env.name}/${tenantId}: HTTP ${res.status} — skipped, likely no feedback plugin/tenant)`);
     return [];
   }
   const body = await res.json();
@@ -153,23 +124,23 @@ function printCompact(f) {
 }
 
 /** Inline images only (same whitelist as load-next-feedback.sh): written under .ai-fixer/ so they can be viewed. */
-function saveScreenshot(f) {
+function saveScreenshot(f, env, tenantId) {
   const m = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/.exec(f.screenshotUrl ?? '');
   if (!m) return null;
   const dir = path.join(process.cwd(), '.ai-fixer');
   mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `feedback-${f.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+  const file = path.join(dir, `feedback-${env}-${tenantId}-${f.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
   writeFileSync(file, Buffer.from(m[2], 'base64'));
   return file;
 }
 
-function printDetails(f) {
+function printDetails(f, env, tenantId) {
   const color = STATUS_COLOR[f.status] ?? '';
   console.log(`\n  #${f.id} ${color}${f.status}${RESET} · ${f.type} · ${f.createdAt ?? ''}`);
   console.log(`    Page:       ${f.pageUrl ?? '—'}`);
   console.log(`    Reporter:   ${f.userId ?? '—'}`);
   console.log(`    Screenshot: ${f.screenshotUrl ? 'yes' : 'no'}`);
-  const shot = saveScreenshot(f);
+  const shot = saveScreenshot(f, env, tenantId);
   if (shot) console.log(`    Saved to:   ${shot}  (view it with the Read tool)`);
   console.log('    Description:');
   console.log(wrap((f.description ?? '').trim()));
@@ -180,28 +151,42 @@ function printDetails(f) {
 }
 
 let grandTotal = 0;
-for (const tenantId of tenants) {
-  let items;
-  try {
-    items = await listForTenant(tenantId);
-  } catch (err) {
-    console.log(`  (${tenantId}: ${err.message} — skipped, is the gateway running at ${GATEWAY_URL}?)`);
-    continue;
+let scanned = 0;
+for (const env of targets()) {
+  let tenants = env.name === 'custom' ? null : await discoverTenants(env);
+  if (!tenants) {
+    if (!tenantRestriction) {
+      console.log(`  (${env.name}: cannot discover tenants — pass tenant names as arguments, or check the control-plane database)`);
+      continue;
+    }
+    tenants = tenantRestriction; // discovery unavailable: trust the caller's list
+  } else if (tenantRestriction) {
+    tenants = tenants.filter((t) => tenantRestriction.includes(t));
   }
-  if (idFilter !== null) items = items.filter((f) => Number(f.id) === idFilter);
-  if (items.length === 0) continue;
-  grandTotal += items.length;
+  for (const tenantId of tenants) {
+    let items;
+    try {
+      items = await listForTenant(env, tenantId);
+    } catch (err) {
+      console.log(`  (${env.name}/${tenantId}: ${err.message} — skipped, is the gateway running at ${env.gatewayUrl}?)`);
+      continue;
+    }
+    scanned++;
+    if (idFilter !== null) items = items.filter((f) => Number(f.id) === idFilter);
+    if (items.length === 0) continue;
+    grandTotal += items.length;
 
-  console.log(`\n=== ${tenantId} (${items.length}) ===`);
-  for (const f of [...items].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))) {
-    if (detailsMode) printDetails(f);
-    else printCompact(f);
+    console.log(`\n=== ${env.name} / ${tenantId} (${items.length}) ===`);
+    for (const f of [...items].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))) {
+      if (detailsMode) printDetails(f, env.name, tenantId);
+      else printCompact(f);
+    }
   }
 }
 
 if (grandTotal === 0) {
   const what = idFilter !== null ? `#${idFilter}` : statusFilter ? `status "${statusFilter}"` : null;
-  console.log(what ? `No feedback matching ${what} found.` : 'No feedback found.');
+  console.log(what ? `No feedback matching ${what} found (${scanned} tenant(s) checked).` : `No feedback found (${scanned} tenant(s) checked).`);
 } else {
-  console.log(`\n${grandTotal} total across ${tenants.length} tenant(s) checked.`);
+  console.log(`\n${grandTotal} total across ${scanned} tenant(s) checked.`);
 }
