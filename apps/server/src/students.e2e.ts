@@ -294,6 +294,27 @@ async function main(): Promise<void> {
   );
   check('the original row is untouched (no data moved)', Number(rowsCopy[0]?.c) === 1);
 
+  // A carried-forward row has its own identity and enrolment, and stays editable (a school edits each
+  // year's record on its own — e.g. the program). It used to be inserted with no person_id, and the
+  // next edit then collided with its enrolment row (students__enrollment_student_year_active_key).
+  const personOf = async (studentId: string | undefined) => (await db.tenantQuery<{ sp: string | null; ep: string | null }>(
+    'acme',
+    `SELECT s.person_id::text AS sp, (SELECT e.person_id::text FROM students__enrollment e WHERE e.student_id = s.id AND e.deleted_at IS NULL) AS ep
+       FROM students__student s WHERE s.id = $1`,
+    [String(studentId)],
+  ))[0];
+  const carried = await personOf(newRow?.id);
+  check('a carried-forward row gets its identity, mirrored on its enrolment', !!carried?.sp && carried?.sp === carried?.ep);
+  const editCarried = await call('update', { id: newRow?.id, specialization: 'Informatique' });
+  check('a carried-forward row can be edited', editCarried.ok === true);
+
+  // A row carried forward BEFORE the fix: no identity on the student nor on its enrolment. Its next edit heals both.
+  await db.tenantQuery('acme', 'UPDATE students__enrollment SET person_id = NULL WHERE student_id = $1', [String(newRow?.id)]);
+  await db.tenantQuery('acme', 'UPDATE students__student SET person_id = NULL WHERE id = $1', [String(newRow?.id)]);
+  const healed = await call('update', { id: newRow?.id, specialization: 'Réseaux' });
+  const afterHeal = await personOf(newRow?.id);
+  check('editing an identity-less carried-forward row works and gives it its identity back', healed.ok === true && !!afterHeal?.sp && afterHeal?.sp === afterHeal?.ep);
+
   // ==========================================================================
   /*
    * students__enrollment — the per-year enrolment record, held apart from the

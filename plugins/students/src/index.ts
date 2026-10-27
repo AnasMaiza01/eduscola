@@ -335,6 +335,27 @@ async function resolvePersonForStudent(
 }
 
 /**
+ * resolvePersonForStudent, plus the identity on any enrolment row that was written without one.
+ * A row carried forward by `enrollStudent` used to be inserted with no person_id; the enrolment
+ * upsert is keyed on (person_id, year), so editing that row then tried a second insert and hit
+ * students__enrollment_student_year_active_key. Running this before the mirror makes such a row
+ * heal itself on its next edit. A no-op for a row that already has its identity.
+ */
+async function linkPersonForStudent(
+  t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+  studentId: string,
+): Promise<void> {
+  await resolvePersonForStudent(t, studentId);
+  await t.query(
+    `UPDATE students__enrollment e SET person_id = s.person_id, updated_at = now()
+       FROM students__student s
+      WHERE s.id = $1 AND e.student_id = s.id AND e.person_id IS NULL
+        AND s.person_id IS NOT NULL AND e.deleted_at IS NULL`,
+    [studentId],
+  );
+}
+
+/**
  * DUAL-WRITE: mirror one student's per-year state into students__enrollment.
  *
  * Runs INSIDE the caller's transaction, so the student row and its enrolment
@@ -1452,6 +1473,9 @@ const students: PluginModule = {
           values,
         );
         if (!updated[0]) throw new Error('student not found');
+        // A row without an identity (carried forward before enrollStudent linked one) gets it here,
+        // else the mirror below collides with its identity-less enrolment row.
+        await linkPersonForStudent(t, id);
         // Dual-write: the per-year state follows the row it was edited on.
         await syncEnrollmentFromStudent(t, id);
         return updated;
@@ -1777,6 +1801,9 @@ const students: PluginModule = {
           `INSERT INTO students__student (${cols.join(', ')}) VALUES (${placeholders}) RETURNING id`,
           vals,
         );
+        // Identity first, as in create — the enrolment mirror copies person_id off the row, and a CIN
+        // match makes this year's row the same person as last year's.
+        await linkPersonForStudent(t, rows[0].id);
         // The new row is a new enrolment year — mirror it like create/update do.
         await syncEnrollmentFromStudent(t, rows[0].id, 'reenroll');
         t.emit('students.student.enrolled', 1, { id: rows[0].id, fromId: id, academicYearId });
