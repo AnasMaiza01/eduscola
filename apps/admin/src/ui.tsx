@@ -241,6 +241,11 @@ export function Modal({
   );
 }
 
+/** A school's code as people see and type it (hyphens). The id/code stays underscore internally. */
+export function schoolCode(code: string): string {
+  return code.replace(/_/g, '-');
+}
+
 export function fmtDate(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);

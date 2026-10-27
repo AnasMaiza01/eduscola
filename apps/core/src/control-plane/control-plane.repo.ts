@@ -812,7 +812,8 @@ export class ControlPlaneRepo {
     limit: number;
     offset: number;
   }): Promise<{ rows: Array<TenantRow & { user_count: number }>; total: number }> {
-    const where = `WHERE ($1::text IS NULL OR t.id ILIKE '%'||$1||'%' OR t.name ILIKE '%'||$1||'%')
+    // The id is matched on its hyphen form too: people type "iteam-university", the id is iteam_university.
+    const where = `WHERE ($1::text IS NULL OR t.id ILIKE '%'||replace($1, '-', '_')||'%' OR t.name ILIKE '%'||$1||'%')
                      AND ($2::boolean IS NULL OR t.is_suspended = $2)
                      AND ($3::text IS NULL OR t.subscription_tier = $3)`;
     const filter = [opts.search ?? null, opts.suspended ?? null, opts.tier ?? null];

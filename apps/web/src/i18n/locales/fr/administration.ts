@@ -77,8 +77,8 @@ const administration = {
   "An organization code is required.": "Un code d’organisation est obligatoire.",
   "Too short — use at least 2 characters.": "Trop court — au moins 2 caractères.",
   "Too long — use at most 40 characters.": "Trop long — 40 caractères au maximum.",
-  "Lowercase letters, digits and underscores only, starting with a letter.": "Lettres minuscules, chiffres et tirets bas uniquement, en commençant par une lettre.",
-  "The code must not end with an underscore.": "Le code ne doit pas se terminer par un tiret bas.",
+  "Lowercase letters, digits and hyphens only, starting with a letter.": "Lettres minuscules, chiffres et tirets uniquement, en commençant par une lettre.",
+  "The code must not end with a hyphen.": "Le code ne doit pas se terminer par un tiret.",
   // Two-factor authentication card
   "Add a second step at sign-in using an authenticator app (Google Authenticator, Authy, 1Password…).": "Ajoutez une seconde étape à la connexion avec une application d’authentification (Google Authenticator, Authy, 1Password…).",
   "mfa::On": "Activée",

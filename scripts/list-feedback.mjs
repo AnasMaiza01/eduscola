@@ -55,10 +55,13 @@ if (envChoice !== 'all' && !ENVIRONMENTS.includes(envChoice)) {
   console.error(`--env must be one of: all, ${ENVIRONMENTS.join(', ')}`);
   process.exit(1);
 }
-const tenantArgs = args.filter((a) => !a.startsWith('-') && a !== idArg);
+// People type the hyphen form (lerno-academy); the internal id is underscore. Both are accepted.
+const asId = (t) => t.trim().toLowerCase().replace(/-/g, '_');
+const asName = (t) => t.replace(/_/g, '-');
+const tenantArgs = args.filter((a) => !a.startsWith('-') && a !== idArg).map(asId);
 const tenantRestriction = tenantArgs.length > 0
   ? tenantArgs
-  : (process.env.FEEDBACK_TENANTS ? process.env.FEEDBACK_TENANTS.split(/[\s,]+/).filter(Boolean) : null);
+  : (process.env.FEEDBACK_TENANTS ? process.env.FEEDBACK_TENANTS.split(/[\s,]+/).filter(Boolean).map(asId) : null);
 
 /** The environments to scan: a manual GATEWAY_URL+AUTH_SECRET pair is one "custom" stack, otherwise the real ones. */
 function targets() {
@@ -92,7 +95,7 @@ async function listForTenant(env, tenantId) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    console.log(`  (${env.name}/${tenantId}: HTTP ${res.status} — skipped, likely no feedback plugin/tenant)`);
+    console.log(`  (${env.name}/${asName(tenantId)}: HTTP ${res.status} — skipped, likely no feedback plugin/tenant)`);
     return [];
   }
   const body = await res.json();
@@ -129,7 +132,7 @@ function saveScreenshot(f, env, tenantId) {
   if (!m) return null;
   const dir = path.join(process.cwd(), '.ai-fixer');
   mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `feedback-${env}-${tenantId}-${f.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+  const file = path.join(dir, `feedback-${env}-${asName(tenantId)}-${f.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
   writeFileSync(file, Buffer.from(m[2], 'base64'));
   return file;
 }
@@ -168,7 +171,7 @@ for (const env of targets()) {
     try {
       items = await listForTenant(env, tenantId);
     } catch (err) {
-      console.log(`  (${env.name}/${tenantId}: ${err.message} — skipped, is the gateway running at ${env.gatewayUrl}?)`);
+      console.log(`  (${env.name}/${asName(tenantId)}: ${err.message} — skipped, is the gateway running at ${env.gatewayUrl}?)`);
       continue;
     }
     scanned++;
@@ -176,7 +179,7 @@ for (const env of targets()) {
     if (items.length === 0) continue;
     grandTotal += items.length;
 
-    console.log(`\n=== ${env.name} / ${tenantId} (${items.length}) ===`);
+    console.log(`\n=== ${env.name} / ${asName(tenantId)} (${items.length}) ===`);
     for (const f of [...items].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))) {
       if (detailsMode) printDetails(f, env.name, tenantId);
       else printCompact(f);

@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url);
 const jwt = require('jsonwebtoken');
 
 const GATEWAY = process.env.GATEWAY_URL ?? 'http://localhost:4010';
-const TENANT = process.env.TENANT;
+const TENANT = process.env.TENANT?.replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const SECRET = process.env.AUTH_SECRET;
 const APPLY = process.argv.includes('--apply');
 const DELAY = Number(process.env.WRITE_DELAY_MS ?? 120);

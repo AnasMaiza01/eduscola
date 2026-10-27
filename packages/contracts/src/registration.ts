@@ -36,6 +36,30 @@ export function tenantCodeFromSlug(slug: string): string {
   return slug.replace(/-/g, '_');
 }
 
+/**
+ * What a PERSON types or sees when naming a school is the hyphen form ("iteam-university") — the same
+ * string as the hostname label. Underscores are still accepted on input and converted, so older links, bookmarks
+ * and scripts keep working; the internal code (JWT, schema `t_<code>`, every comparison) stays underscore.
+ */
+export function normaliseTenantCode(input: string): string {
+  return tenantCodeFromSlug(input.trim().toLowerCase());
+}
+
+/** A school code as typed (hyphen or underscore form) → validated internal code. */
+export const tenantCodeInput = (min: number, max: number) =>
+  z
+    .string()
+    .transform(normaliseTenantCode)
+    .pipe(
+      z
+        .string()
+        .min(min)
+        .max(max)
+        .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or hyphens, starting with a letter')
+        // The slug is a DNS label: a trailing hyphen (an internal trailing underscore) is not a valid hostname.
+        .refine((c) => !c.endsWith('_'), 'code must not end with a hyphen'),
+    );
+
 /** Organization types offered by the registration wizard (Step 2). */
 export const ORG_TYPES = [
   'university',
@@ -85,14 +109,7 @@ export const RegisterSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   tenantName: z.string().min(1),
-  tenantCode: z
-    .string()
-    .min(2)
-    .max(40)
-    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter')
-    // The code's public slug (`_` → `-`) is a DNS label; a trailing underscore
-    // would make it end in `-`, which is not a valid hostname.
-    .refine((c) => !c.endsWith('_'), 'code must not end with an underscore'),
+  tenantCode: tenantCodeInput(2, 40),
   userFullName: z.string().min(1).optional(),
   timezone: z.string().min(1).default('UTC'),
 

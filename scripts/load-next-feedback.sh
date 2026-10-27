@@ -10,6 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TENANT="${1:-${TENANT:-acme}}"
+TENANT="${TENANT//-/_}"   # people type the hyphen form (iteam-university); the id is underscore
 FEEDBACK_ENV="${FEEDBACK_ENV:-}"
 # FEEDBACK_ENV_PRERESOLVED=1: the caller (the fix-next-feedback hook, which loops over every tenant) already
 # resolved this environment once and passes GATEWAY_URL/AUTH_SECRET — skips a pm2 lookup per tenant.
@@ -46,7 +47,8 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
     if (!f) { console.log("No pending feedback found."); return; }
     console.log("==============================================");
     const envTag = process.env.FEEDBACK_ENV ? `, env: ${process.env.FEEDBACK_ENV}` : "";
-    console.log(`FEEDBACK #${f.id} (tenant: ${process.env.TENANT}${envTag})`);
+    const shown = process.env.TENANT.replace(/_/g, "-");
+    console.log(`FEEDBACK #${f.id} (tenant: ${shown}${envTag})`);
     console.log("==============================================\n");
     console.log(`Status: ${f.status}`);
     console.log(`Type: ${f.type}`);
@@ -62,7 +64,7 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
       const dir = path.join(process.cwd(), ".ai-fixer");
       fs.mkdirSync(dir, { recursive: true });
       // env+tenant in the name: ids restart at 1 per tenant, so "feedback-2" would collide across stacks.
-      const scope = [process.env.FEEDBACK_ENV, process.env.TENANT].filter(Boolean).join("-");
+      const scope = [process.env.FEEDBACK_ENV, shown].filter(Boolean).join("-");
       const file = path.join(dir, `feedback-${scope}-${f.id}-screenshot.${m[1] === "jpeg" ? "jpg" : m[1]}`);
       fs.writeFileSync(file, Buffer.from(m[2], "base64"));
       console.log(`Screenshot saved to: ${file}`);
@@ -75,8 +77,8 @@ curl -sS "$GATEWAY_URL/feedback/next-pending?includePending=true" \
     console.log("\n==============================================");
     console.log("To update this feedback, run:");
     const pre = process.env.FEEDBACK_ENV ? `FEEDBACK_ENV=${process.env.FEEDBACK_ENV} ` : "";
-    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} fixing ${process.env.TENANT}`);
-    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} resolved ${process.env.TENANT}`);
+    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} fixing ${shown}`);
+    console.log(`  ${pre}./scripts/update-feedback.sh ${f.id} resolved ${shown}`);
     console.log("==============================================");
     fs.writeFileSync("/tmp/eduscola_current_feedback", `${f.id} ${process.env.TENANT} ${process.env.FEEDBACK_ENV || ""}\n`);
   });

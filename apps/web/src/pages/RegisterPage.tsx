@@ -15,6 +15,7 @@ import {
   detectTimezone,
   toCode,
   codeError,
+  typedCode,
 } from '../registration-options';
 
 const STEPS: TranslationKey[] = [msg('Personal'), msg('Organization'), msg('Confirm')];
@@ -218,7 +219,7 @@ export function RegisterPage() {
     if (!contactEdited) setContactPerson(v);
   }
 
-  const normalizedCode = tenantCode.trim().toLowerCase();
+  const normalizedCode = typedCode(tenantCode.trim());
   const step2CodeError = codeError(normalizedCode);
 
   // Only worth showing the mismatch once they've actually typed a confirmation.
@@ -410,13 +411,13 @@ export function RegisterPage() {
                 required
               />
             </Field>
-            <Field label={t('Organization code')} hint={t('Your workspace address. Lowercase letters, digits and underscores.')}>
+            <Field label={t('Organization code')} hint={t('Your workspace address. Lowercase letters, digits and hyphens.')}>
               <input
                 className="field font-mono"
                 value={tenantCode}
                 onChange={(e) => {
                   setCodeEdited(true);
-                  setTenantCode(e.target.value.toLowerCase());
+                  setTenantCode(typedCode(e.target.value));
                 }}
                 placeholder="acme"
                 translate="no"

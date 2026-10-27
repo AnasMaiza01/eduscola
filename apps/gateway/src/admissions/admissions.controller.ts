@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
 import { EventBus, RequestContextService } from '@eduscola/bus';
+import { normaliseTenantCode } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -68,7 +69,8 @@ export class AdmissionsController {
   @Public()
   @Post('public')
   async submitPublic(@Body() body: Record<string, unknown>) {
-    const tenantId = String((body.tenantId ?? body.tenantCode ?? '') as string).trim();
+    // Typed by a visitor, so the hyphen form ("iteam-university") is what arrives; the bus wants the internal code.
+    const tenantId = normaliseTenantCode(String((body.tenantId ?? body.tenantCode ?? '') as string));
     if (!tenantId) throw new BadRequestException('tenantId (institution code) is required');
     const { tenantId: _t, tenantCode: _c, ...payload } = body;
     const res = await this.bus.request({

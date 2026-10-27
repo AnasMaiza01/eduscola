@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SUBSCRIPTION_TIERS } from './subscription';
-import { ISO_COUNTRY_CODES, ORG_TYPES, REGISTRATION_LANGUAGES, TENANT_CODE_RE } from './registration';
+import { ISO_COUNTRY_CODES, ORG_TYPES, REGISTRATION_LANGUAGES, tenantCodeInput } from './registration';
 
 /**
  * Super Admin backoffice contracts — the platform-owner control panel.
@@ -94,16 +94,7 @@ export type SuspendTenantDto = z.infer<typeof SuspendTenantSchema>;
  */
 export const AdminCreateTenantSchema = z.object({
   tenantName: z.string().trim().min(1).max(200),
-  tenantCode: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(2)
-    .max(40)
-    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter')
-    // Same rule as RegisterSchema: the public slug (`_` → `-`) is a DNS label
-    // and must not end in a hyphen.
-    .refine((c) => !c.endsWith('_'), 'code must not end with an underscore'),
+  tenantCode: tenantCodeInput(2, 40),
   /** The new tenant's first Admin. */
   email: z.string().trim().toLowerCase().email().max(200),
   userFullName: z.string().trim().min(1).max(200).optional(),

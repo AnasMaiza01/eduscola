@@ -47,6 +47,7 @@ discover_tenants() {
   ids=$(node scripts/lib/feedback-env.mjs tenants "$env" 2>/dev/null | tr '\n' ' ')
   if [ -n "${FEEDBACK_TENANTS:-}" ]; then
     local want=" ${FEEDBACK_TENANTS//,/ } " t out=""
+    want="${want//-/_}"   # people type the hyphen form; the ids are underscore
     if [ -z "${ids// /}" ]; then printf '%s' "${want}"; return 0; fi
     for t in $ids; do case "$want" in *" $t "*) out="$out $t" ;; esac; done
     printf '%s' "$out"
@@ -97,14 +98,14 @@ done
 
 # 5. Build the additionalContext and hand it back to the model.
 if [ -n "$loaded" ]; then
-  ctx="The user asked to 'fix next feedback'. The next unresolved feedback (environment: ${env_found}, tenant: ${tenant_found}) has been loaded automatically:
+  ctx="The user asked to 'fix next feedback'. The next unresolved feedback (environment: ${env_found}, tenant: ${tenant_found//_/-}) has been loaded automatically:
 
 ${loaded}
 
 Now follow the feedback resolution workflow in CLAUDE.md: view the screenshot if present, mark the item 'fixing', apply a minimal targeted fix (or mark it 'failed' with a reason if it cannot / should not be fixed — e.g. security-unsafe requests), verify with the build/e2e, then mark it 'resolved' with a RESOLUTION_LOG. Run every update-feedback.sh call with FEEDBACK_ENV=${env_found} (the loaded item lives on that stack; the commands above already carry it). The watcher has been stopped; restart it afterward only if it was running."
-  msg="AI Fixer: loaded next feedback (${env_found}/${tenant_found}) into context."
+  msg="AI Fixer: loaded next feedback (${env_found}/${tenant_found//_/-}) into context."
 else
-  ctx="The user asked to 'fix next feedback', but no unresolved feedback was found. Scanned (environment[tenants]):${scanned}. (If a gateway isn't running, start it with 'npm run core' + 'npm run gateway'; set FEEDBACK_TENANTS / FEEDBACK_ENVS to change the scan.)"
+  ctx="The user asked to 'fix next feedback', but no unresolved feedback was found. Scanned (environment[tenants]):${scanned//_/-}. (If a gateway isn't running, start it with 'npm run core' + 'npm run gateway'; set FEEDBACK_TENANTS / FEEDBACK_ENVS to change the scan.)"
   msg="AI Fixer: no pending feedback found."
 fi
 

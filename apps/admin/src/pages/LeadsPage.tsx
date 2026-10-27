@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Mail, Megaphone, UserPlus } from 'lucide-react';
 import { CreateTenantResult, LeadResponse, LEAD_KINDS, LEAD_STATUSES, ListLeadsResult, getLead, listLeads, updateLead } from '../api';
-import { ErrorNote, Modal, PageHeader, Spinner, fmtDate } from '../ui';
+import { ErrorNote, Modal, PageHeader, Spinner, fmtDate, schoolCode } from '../ui';
 import { CreateTenantModal } from '../components/CreateTenantModal';
 
 const PAGE = 25;
@@ -238,7 +238,7 @@ function DetailModal({ id, onClose, onChanged }: { id: string; onClose: () => vo
    *  success (while the password panel is still up), so it must not close
    *  anything; the CreateTenantModal's own "Done" does that. */
   async function onProvisioned(result: CreateTenantResult) {
-    const newNotes = (notes.trim() ? notes.trim() + '\n' : '') + `Client provisioned: ${result.code}`;
+    const newNotes = (notes.trim() ? notes.trim() + '\n' : '') + `Client provisioned: ${schoolCode(result.code)}`;
     try {
       await updateLead(id, { status: 'won', notes: newNotes });
     } catch {

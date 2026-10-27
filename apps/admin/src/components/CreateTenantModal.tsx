@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Check, Copy, Loader2, Users } from 'lucide-react';
 import { CreateTenantInput, CreateTenantResult, createTenant } from '../api';
-import { ErrorNote, Modal } from '../ui';
+import { ErrorNote, Modal, schoolCode } from '../ui';
 
 const ORG_TYPES = [
   'university',
@@ -75,7 +75,7 @@ export function CreateTenantModal({
     try {
       const payload: CreateTenantInput = {
         tenantName: form.tenantName.trim(),
-        tenantCode: form.tenantCode.trim().toLowerCase(),
+        tenantCode: schoolCode(form.tenantCode.trim().toLowerCase()),
         email: form.email.trim().toLowerCase(),
         ...(form.userFullName?.trim() ? { userFullName: form.userFullName.trim() } : {}),
         ...(form.phone?.trim() ? { phone: form.phone.trim() } : {}),
@@ -100,7 +100,7 @@ export function CreateTenantModal({
         <div className="space-y-3">
           <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3">
             <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
-              <Check size={16} /> {result.name} ({result.code}) is live.
+              <Check size={16} /> {result.name} ({schoolCode(result.code)}) is live.
             </p>
             <p className="mt-1 text-sm text-emerald-700">
               Its Admin is <span className="font-semibold">{result.adminEmail}</span>.
@@ -147,7 +147,7 @@ export function CreateTenantModal({
                 </button>
               </div>
               <p className="mt-2 text-xs text-amber-700">
-                The prospect signs in at <code>{result.code}.&lt;domain&gt;/login</code> and should change it immediately.
+                The prospect signs in at <code>{schoolCode(result.code)}.&lt;domain&gt;/login</code> and should change it immediately.
               </p>
             </div>
           )}
@@ -178,11 +178,11 @@ export function CreateTenantModal({
               <input
                 className="field font-mono"
                 value={form.tenantCode}
-                onChange={(e) => set('tenantCode', e.target.value)}
+                onChange={(e) => set('tenantCode', schoolCode(e.target.value.toLowerCase()))}
                 placeholder="my-school"
                 required
               />
-              <span className="mt-1 block text-xs text-surface-400">Lowercase letters, digits, underscores — used for the login subdomain.</span>
+              <span className="mt-1 block text-xs text-surface-400">Lowercase letters, digits, hyphens — used for the login subdomain.</span>
             </label>
           </div>
           <div>

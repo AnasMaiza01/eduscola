@@ -901,7 +901,7 @@ export class ControlPlaneRpc implements OnModuleInit {
         let matched = type ? all.filter((f) => String(f.type) === type) : all;
         if (search) {
           matched = matched.filter((f) => {
-            const hay = [f.description, f.pageUrl, f.tenantName, f.tenantId, f.type, emailOf(f), f.userId]
+            const hay = [f.description, f.pageUrl, f.tenantName, f.tenantId, typeof f.tenantId === 'string' ? f.tenantId.replace(/_/g, '-') : null, f.type, emailOf(f), f.userId]
               .filter(Boolean)
               .join(' ')
               .toLowerCase();

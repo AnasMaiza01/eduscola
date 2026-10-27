@@ -47,7 +47,7 @@ const XLSX = require('xlsx');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const GATEWAY = process.env.GATEWAY_URL ?? 'http://localhost:4020';
-const TENANT = process.env.TENANT ?? 'iteam_university';
+const TENANT = (process.env.TENANT ?? 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'anas.maiza@iteam-univ.tn';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 

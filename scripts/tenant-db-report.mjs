@@ -27,7 +27,7 @@ const flag = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-const TENANT = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1]?.startsWith('--') !== true) || 'iteam_university';
+const TENANT = (args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1]?.startsWith('--') !== true) || 'iteam_university').replace(/-/g, '_'); // hyphen form accepted
 const DB = flag('db', 'eduscola2_prod');
 const OUT_DIR = flag('out', path.resolve('test-output'));
 const SCHEMA = `t_${TENANT}`;

@@ -49,7 +49,7 @@ import jwt from 'jsonwebtoken';
 const APPLY = process.argv.includes('--apply');
 const ROLLBACK = process.argv.includes('--rollback');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4020';
-const TENANT = process.env.TENANT || 'iteam_university';
+const TENANT = (process.env.TENANT || 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const STATE_DIR = '.ai-fixer';
 const STATE_FILE = `${STATE_DIR}/seed-pedagogique-${TENANT}.json`;
 const MARK = '[DEMO]';

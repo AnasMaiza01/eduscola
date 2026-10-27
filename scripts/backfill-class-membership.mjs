@@ -52,7 +52,7 @@ const flag = (name, fallback) => {
 };
 const DB = flag('db', 'eduscola2_prod');
 const APPLY = args.includes('--apply');
-const ONLY_TENANT = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--db');
+const ONLY_TENANT = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
 
 /** psql field separator: a control byte no name or id can contain. */
 const SEP = '\x1f';

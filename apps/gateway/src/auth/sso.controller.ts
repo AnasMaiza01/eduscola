@@ -1,6 +1,6 @@
 import { Controller, Get, Logger, NotFoundException, Param, Query, Req, Res } from '@nestjs/common';
 import { Response } from 'express';
-import { tenantSlugFromCode } from '@eduscola/contracts';
+import { normaliseTenantCode, tenantSlugFromCode } from '@eduscola/contracts';
 import { randomBytes } from 'crypto';
 import { v4 as uuid } from 'uuid';
 import { CoreClient, UserRecord } from '../core-client.service';
@@ -77,7 +77,7 @@ export class SsoController {
     if (!this.sso.isProvider(provider) || !this.sso.config(provider)) {
       throw new NotFoundException('SSO provider not configured');
     }
-    const tenantHint = (tenant ?? req.tenantCode ?? undefined) as string | undefined;
+    const tenantHint = ((tenant ? normaliseTenantCode(tenant) : undefined) ?? req.tenantCode ?? undefined) as string | undefined;
     const state = this.auth.issueSsoState({ provider, tenant: tenantHint });
     res.redirect(302, this.sso.authorizeUrl(provider, this.callbackUri(req, provider), state));
   }

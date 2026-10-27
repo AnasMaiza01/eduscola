@@ -47,7 +47,7 @@ const ONLY_YEAR = opt('--year');
 const PER_CLASS = Math.max(1, Math.min(15, Number(opt('--per-class') || 8)));
 
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4010';
-const TENANT = process.env.TENANT || 'iteam_university';
+const TENANT = (process.env.TENANT || 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const WRITE_DELAY_MS = Number(process.env.SEED_WRITE_DELAY_MS || 150);
 const MARK = '[DEMO] Emploi du temps de démonstration';
 

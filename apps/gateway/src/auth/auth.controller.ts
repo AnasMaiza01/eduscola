@@ -27,6 +27,7 @@ import {
   ForgotPasswordSchema,
   ResetPasswordSchema,
   TENANT_CODE_RE,
+  normaliseTenantCode,
   tenantSlugFromCode,
   MfaVerifySchema,
   MfaDisableSchema,
@@ -184,7 +185,7 @@ export class AuthController {
     req?: { headers?: Record<string, string> },
   ): Promise<UserRecord> {
     const requested =
-      (bodyCode ?? '').trim().toLowerCase() || this.tenants.resolveFromRequest(req ?? {}) || null;
+      normaliseTenantCode(bodyCode ?? '') || this.tenants.resolveFromRequest(req ?? {}) || null;
     if (!requested || requested === account.tenant_id) return account;
     const member = await this.core.getUserForTenant(account.id, requested);
     if (!member) {

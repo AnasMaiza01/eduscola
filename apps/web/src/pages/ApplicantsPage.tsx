@@ -4,7 +4,7 @@ import { modalHost } from '../components/ui/Modal';
 import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap, Copy, Check, Globe } from 'lucide-react';
 import {
   apiListApplicants, apiApplicantStats, apiGetApplicant, apiUpdateApplicant, apiDeleteApplicant, apiVerifyDocument, apiConvertApplicant,
-  apiListPrograms, tenantPublicUrl,
+  apiListPrograms, tenantPublicUrl, tenantSlugFromCode,
   Applicant, ApplicantStats, ApplicantStatus, DocumentStatus, Program,
 } from '../api';
 import { msg, useI18n, type TranslationKey } from '../i18n';
@@ -349,7 +349,7 @@ function PublicFormLink() {
   const [copied, setCopied] = useState(false);
   const code = user?.tenantId;
   if (!code) return null;
-  const url = tenantPublicUrl(code, '/apply') ?? `${window.location.origin}/apply?org=${encodeURIComponent(code)}`;
+  const url = tenantPublicUrl(code, '/apply') ?? `${window.location.origin}/apply?org=${encodeURIComponent(tenantSlugFromCode(code))}`;
 
   async function copyLink() {
     try {

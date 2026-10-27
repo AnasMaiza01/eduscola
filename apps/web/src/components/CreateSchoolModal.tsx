@@ -9,6 +9,7 @@ import {
   detectTimezone,
   toCode,
   codeError,
+  typedCode,
 } from '../registration-options';
 import { Modal } from './ui/Modal';
 
@@ -43,7 +44,7 @@ export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
     if (!codeEdited) setCode(toCode(v));
   }
 
-  const normalizedCode = code.trim().toLowerCase();
+  const normalizedCode = typedCode(code.trim());
   const codeProblem = normalizedCode ? codeError(normalizedCode) : null;
   const valid = name.trim().length > 0 && !codeError(normalizedCode);
 
@@ -102,7 +103,7 @@ export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
             value={code}
             onChange={(e) => {
               setCodeEdited(true);
-              setCode(e.target.value.toLowerCase());
+              setCode(typedCode(e.target.value));
             }}
             required
           />

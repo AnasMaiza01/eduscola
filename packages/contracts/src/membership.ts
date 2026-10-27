@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TENANT_CODE_RE } from './registration';
+import { tenantCodeInput } from './registration';
 
 /**
  * School memberships (0036) — one account, several schools.
@@ -22,13 +22,7 @@ import { TENANT_CODE_RE } from './registration';
  *    new token rather than widening the current one.
  */
 
-const TENANT_CODE = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .min(1)
-  .max(63)
-  .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter');
+const TENANT_CODE = tenantCodeInput(1, 63);
 
 /**
  * `POST /auth/switch-school` — re-scope the current session to another school

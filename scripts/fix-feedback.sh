@@ -13,6 +13,7 @@ cd "$(dirname "$0")/.."
 
 ID="${1:?usage: fix-feedback.sh <feedback-id> [tenant]}"
 TENANT="${2:-${TENANT:-acme}}"
+TENANT="${TENANT//-/_}"   # people type the hyphen form (iteam-university)
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:4010}"
 
 if [ -z "${AUTH_SECRET:-}" ] && [ -f .env ]; then

@@ -232,6 +232,19 @@ async function main(): Promise<void> {
   check('invalid tenant code → 400', (await send('POST', '/auth/register', undefined, { email: 'x@dup.test', password: NEW_PASSWORD, tenantName: 'Bad', tenantCode: '1 bad code' })).status === 400);
   check('short password → 400', (await send('POST', '/auth/register', undefined, { email: 'x@dup.test', password: 'short', tenantName: 'Short', tenantCode: 'shortpwco' })).status === 400);
 
+  // ==========================================================================
+  banner('2b. A school code is typed in its HYPHEN form (lerno-academy), stored as the internal id');
+  const HYPH_EMAIL = 'founder@hyph.test';
+  const hyph = await send('POST', '/auth/register', undefined, { email: HYPH_EMAIL, password: NEW_PASSWORD, tenantName: 'Hyph', tenantCode: 'Hyph-Co' });
+  check('register with a hyphenated, mixed-case code → 2xx', hyph.ok);
+  check('…the school is stored under the internal id (hyph_co)', (await db.controlQuery('SELECT id FROM tenants WHERE id=$1', ['hyph_co'])).length === 1);
+  check('…and the session is for that school', claims(hyph.body.token ?? '')?.tenantId === 'hyph_co');
+  check('the same code in its underscore form is the SAME school → 409', (await send('POST', '/auth/register', undefined, { email: 'y@hyph.test', password: NEW_PASSWORD, tenantName: 'Hyph2', tenantCode: 'hyph_co' })).status === 409);
+  check('a code ending in a hyphen → 400 (not a valid hostname)', (await send('POST', '/auth/register', undefined, { email: 'z@hyph.test', password: NEW_PASSWORD, tenantName: 'Hyph3', tenantCode: 'hyphbad-' })).status === 400);
+  check('a code with spaces → 400', (await send('POST', '/auth/register', undefined, { email: 'z@hyph.test', password: NEW_PASSWORD, tenantName: 'Hyph3', tenantCode: 'hyph bad' })).status === 400);
+  await provisioning.deprovisionTenant('hyph_co').catch(() => undefined);
+  await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[HYPH_EMAIL, 'y@hyph.test', 'z@hyph.test']]);
+
   // Registration from a TENANT context is refused — creating a new organisation
   // is an apex-only action, never offered on an institution's own sign-in page.
   // The X-Tenant-Code header (what a tenant subdomain's SPA sends) makes the

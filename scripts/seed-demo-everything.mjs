@@ -74,7 +74,7 @@ const ONLY = (() => {
 })();
 
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4020';
-const TENANT = process.env.TENANT || 'iteam_university';
+const TENANT = (process.env.TENANT || 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const WRITE_DELAY_MS = Number(process.env.SEED_WRITE_DELAY_MS || 650);
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || '';
 

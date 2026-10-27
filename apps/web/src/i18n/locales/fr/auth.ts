@@ -55,8 +55,8 @@ const auth = {
   'Organization name': 'Nom de l’organisation',
   'Acme Institute': 'Institut Acme',
   'Organization code': 'Code de l’organisation',
-  'Your workspace address. Lowercase letters, digits and underscores.':
-    'L’adresse de votre espace. Lettres minuscules, chiffres et tirets bas.',
+  'Your workspace address. Lowercase letters, digits and hyphens.':
+    'L’adresse de votre espace. Lettres minuscules, chiffres et tirets.',
   'Organization type': 'Type d’organisation',
   'Select organization type…': 'Choisissez le type d’organisation…',
   'Select a country…': 'Choisissez un pays…',
@@ -75,9 +75,9 @@ const auth = {
   'An organization code is required.': 'Un code d’organisation est obligatoire.',
   'Too short — use at least 2 characters.': 'Trop court — au moins 2 caractères.',
   'Too long — use at most 40 characters.': 'Trop long — 40 caractères au maximum.',
-  'Lowercase letters, digits and underscores only, starting with a letter.':
-    'Lettres minuscules, chiffres et tirets bas uniquement, en commençant par une lettre.',
-  'The code must not end with an underscore.': 'Le code ne doit pas se terminer par un tiret bas.',
+  'Lowercase letters, digits and hyphens only, starting with a letter.':
+    'Lettres minuscules, chiffres et tirets uniquement, en commençant par une lettre.',
+  'The code must not end with a hyphen.': 'Le code ne doit pas se terminer par un tiret.',
 
   // ── e-mail verification (VerifyPage; the French was the page's original copy) ──
   'Activating your account.': 'Activation de votre compte.',

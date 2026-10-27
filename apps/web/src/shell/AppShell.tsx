@@ -21,7 +21,7 @@ import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { ImpersonationBanner } from '../components/ImpersonationBanner';
 import { PdfPreviewHost } from '../components/PdfPreviewHost';
-import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
+import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse, tenantSlugFromCode } from '../api';
 import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
 /**
@@ -838,7 +838,7 @@ export function AppShell() {
                 anyone who belongs to more than one. */}
             <SchoolSwitcher school={user?.school ?? ''} />
             <span className="hidden rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400 2xl:inline">
-              {me?.tenantId ?? user?.tenantId ?? '—'}
+              {tenantSlugFromCode(me?.tenantId ?? user?.tenantId ?? '—')}
             </span>
           </div>
           {/*

@@ -20,6 +20,7 @@ if [ -z "$FEEDBACK_ID" ] && [ -f /tmp/eduscola_current_feedback ]; then
   echo "Using saved feedback ID: $FEEDBACK_ID (tenant: $TENANT${FEEDBACK_ENV:+, env: $FEEDBACK_ENV})"
 fi
 TENANT="${TENANT:-acme}"
+TENANT="${TENANT//-/_}"   # people type the hyphen form (iteam-university); the id is underscore
 
 if [ -z "$FEEDBACK_ID" ] || [ -z "$NEW_STATUS" ]; then
   echo "Usage: $0 <feedback_id> <status> [tenant]"
@@ -83,5 +84,5 @@ echo "$RESPONSE" | node -e '
 if [ "$NEW_STATUS" = "resolved" ] || [ "$NEW_STATUS" = "failed" ]; then
   rm -f /tmp/eduscola_current_feedback
   echo ""
-  echo "Run ${FEEDBACK_ENV:+FEEDBACK_ENV=$FEEDBACK_ENV }./scripts/load-next-feedback.sh $TENANT to get the next feedback"
+  echo "Run ${FEEDBACK_ENV:+FEEDBACK_ENV=$FEEDBACK_ENV }./scripts/load-next-feedback.sh ${TENANT//_/-} to get the next feedback"
 fi

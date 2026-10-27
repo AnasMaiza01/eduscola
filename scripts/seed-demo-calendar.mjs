@@ -36,7 +36,7 @@ const require = createRequire(import.meta.url);
 const jwt = require('jsonwebtoken');
 
 const GATEWAY = (process.env.GATEWAY_URL ?? 'http://localhost:4010').replace(/\/$/, '');
-const TENANT = process.env.TENANT ?? 'iteam_university';
+const TENANT = (process.env.TENANT ?? 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
 const APPLY = process.argv.includes('--apply');
 const REMOVE = process.argv.includes('--remove');
 const SECRET = process.env.AUTH_SECRET;

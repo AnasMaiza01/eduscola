@@ -39,7 +39,8 @@ export function AccessPage() {
 
   // Same shape the gateway enforces (TENANT_CODE_RE) — mirrored, since the web
   // app does not import @eduscola/contracts.
-  const normalise = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  // People type the hyphen form ("iteam-university"); an underscore is accepted and shown as a hyphen.
+  const normalise = (v: string) => v.trim().toLowerCase().replace(/_/g, '-').replace(/[^a-z0-9-]/g, '');
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

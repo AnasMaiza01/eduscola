@@ -65,7 +65,7 @@ const args = process.argv.slice(2);
 const argOf = (f) => { const i = args.indexOf(f); return i === -1 ? null : args[i + 1]; };
 const APPLY = args.includes('--apply');
 const FORCE = args.includes('--force');
-const TENANT = argOf('--tenant') ?? process.env.TENANT ?? '';
+const TENANT = (argOf('--tenant') ?? process.env.TENANT ?? '').replace(/-/g, '_'); // hyphen form accepted (iteam-university)
 const YEAR_ARG = argOf('--year');
 const DAY_BASE_ARG = argOf('--day-base');
 

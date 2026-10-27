@@ -16,32 +16,36 @@ import { msg, type TranslationKey } from './i18n';
 import { getLanguage, intlLocaleOf } from './i18n/runtime';
 
 /**
- * Slugify an org name into a schema-safe code: lowercase, letters/digits/underscore.
- * Shared by the public registration wizard and the in-app "create another
+ * Slugify an org name into a school code, in the form people see and type: lowercase letters, digits and
+ * hyphens ("iteam-university"). The server converts it to the internal id. Shared by the public registration wizard and the in-app "create another
  * organisation" modal — two entry points to the same provisioning, so they must
  * propose the same code for the same name.
  */
 export function toCode(name: string): string {
   return name
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .replace(/^([0-9])/, 'org_$1')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^([0-9])/, 'org-$1')
     .slice(0, 40);
 }
 
-/** Mirrors TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts. */
-const CODE_RE = /^[a-z][a-z0-9_]*$/;
+/** The hyphen form of TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts (which also accept underscores and convert them). */
+const CODE_RE = /^[a-z][a-z0-9-]*$/;
+
+/** Whatever a person types for a school code → the one form we show and send (lowercase, hyphens). */
+export function typedCode(v: string): string {
+  return v.toLowerCase().replace(/_/g, '-');
+}
 
 /** Client-side echo of the server's code rules — null when the code is valid (a key: render it with `t()`). */
 export function codeError(code: string): TranslationKey | null {
   if (!code) return msg('An organization code is required.');
   if (code.length < 2) return msg('Too short — use at least 2 characters.');
   if (code.length > 40) return msg('Too long — use at most 40 characters.');
-  if (!CODE_RE.test(code)) return msg('Lowercase letters, digits and underscores only, starting with a letter.');
-  // The code's public slug (`_` → `-`) is a DNS label; a trailing underscore
-  // would make it end in `-`, which is not a valid hostname.
-  if (code.endsWith('_')) return msg('The code must not end with an underscore.');
+  if (!CODE_RE.test(code)) return msg('Lowercase letters, digits and hyphens only, starting with a letter.');
+  // The code is also the hostname label; a trailing hyphen is not a valid hostname.
+  if (code.endsWith('-')) return msg('The code must not end with a hyphen.');
   return null;
 }
 
