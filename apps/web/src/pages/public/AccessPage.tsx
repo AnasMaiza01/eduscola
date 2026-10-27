@@ -51,8 +51,14 @@ export function AccessPage() {
     setBusy(true);
     try {
       const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
-      const res = await fetch(`${BASE}/tenants/branding`, { headers: { 'X-Tenant-Code': c } });
-      if (!res.ok) {
+      // `credentials: 'omit'`: this is a PUBLIC lookup and must not carry a session. On the apex the call is
+      // same-origin, so a visitor still signed in to ANOTHER school sent that cookie, and the host/token guard
+      // answered 403 "Token does not belong to this tenant subdomain" for a perfectly valid code.
+      const res = await fetch(`${BASE}/tenants/branding`, { headers: { 'X-Tenant-Code': c }, credentials: 'omit' });
+      // Only 404/400 mean "no such school" (same rule as apiGetPublicBranding). Anything else — 403, 429, a
+      // restart's 5xx — is a failure of the CHECK, not an answer about the code: fall through to the login
+      // page like a network error does, rather than telling a real school's user it does not exist.
+      if (res.status === 404 || res.status === 400) {
         setBusy(false);
         setError({ kind: 'not-found', code: c });
         return;

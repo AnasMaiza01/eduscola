@@ -5470,7 +5470,9 @@ export async function apiGetPublicBranding(tenantCode?: string): Promise<PublicB
   // tenant — the browser's subdomain only appears in the address bar. The
   // header (from window.location) is how the server learns whose sign-in page
   // this is, and it outranks the Host exactly like every authenticated call.
-  const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader(tenantCode) });
+  // No credentials: a public lookup must not carry a session — a cookie for ANOTHER school makes the host/token
+  // guard answer 403 on the apex (same-origin) even though the school exists.
+  const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader(tenantCode), credentials: 'omit' });
   // 404 (no such school) and 400 (no school named) are the only answers that mean
   // "nothing here". Anything else — 429, 5xx, a gateway restart — is a TRANSIENT
   // failure and must not be shown as "Institution not found", so it throws.
