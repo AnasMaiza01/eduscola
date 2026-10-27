@@ -308,6 +308,32 @@ export function StudentDetailPage() {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
     return (cid: unknown) => (cid == null ? '' : real.get(String(cid)) ?? m.get(String(cid)) ?? `#${cid}`);
   }, [cohorts, realClasses]);
+
+  // The edit form's class dropdown reads the SAME list as the Classes module — `GET /classes` for the
+  // student's academic year, which is real classes or (cohort tenant) cohorts, year rules applied by the
+  // server — not the cohorts table, which diverges from it as soon as a tenant has real classes.
+  const [yearClasses, setYearClasses] = useState<ClassItem[]>([]);
+  const formYear = form.academic_year_id ?? '';
+  useEffect(() => {
+    if (!editing) return;
+    let live = true;
+    apiListClasses(formYear || undefined).then((c) => live && setYearClasses(c)).catch(() => live && setYearClasses([]));
+    return () => { live = false; };
+  }, [editing, formYear]);
+  const lookupClass = (cid: unknown): Cohort | undefined => {
+    const hit = [...yearClasses, ...realClasses, ...cohorts].find((c) => String(c.id) === String(cid));
+    return hit && { id: String(hit.id), name: hit.name, program_id: hit.program_id, academic_year_id: hit.academic_year_id };
+  };
+  const classChoices: Cohort[] = useMemo(() => {
+    const list: Cohort[] = yearClasses.map((c) => ({ id: String(c.id), name: c.name, program_id: c.program_id, academic_year_id: c.academic_year_id }));
+    const cur = form.class_id;
+    // The stored class stays listed so an unrelated save can't clear it.
+    if (cur && !list.some((c) => c.id === String(cur))) {
+      const hit = [...realClasses, ...cohorts].find((c) => String(c.id) === String(cur));
+      if (hit) list.push({ id: String(hit.id), name: hit.name, program_id: hit.program_id, academic_year_id: hit.academic_year_id });
+    }
+    return list;
+  }, [yearClasses, realClasses, cohorts, form.class_id]);
   /** The filière of the class the student is in (feedback #488) — null when it has none / is unknown. */
   const classProgramName = useMemo(() => {
     const byId = new Map<string, string | null>();
@@ -823,21 +849,20 @@ export function StudentDetailPage() {
                       def={f}
                       value={form[f.key as string] ?? ''}
                       programs={programs}
-                      cohorts={cohorts}
+                      cohorts={classChoices}
                       academicYears={academicYears}
                       programId={form.program_id ?? ''}
-                      academicYearId={form.academic_year_id ?? ''}
                       onChange={(v) =>
                         setForm((p) => {
                           const next = { ...p, [f.key as string]: v };
                           // A new programme drops a class that belongs to another one.
                           if (f.key === 'program_id' && next.class_id) {
-                            const c = cohorts.find((x) => String(x.id) === String(next.class_id));
+                            const c = lookupClass(next.class_id);
                             if (c && c.program_id != null && String(c.program_id) !== String(v)) next.class_id = '';
                           }
                           // Likewise for a class that belongs to another academic year.
                           if (f.key === 'academic_year_id' && next.class_id && v) {
-                            const c = cohorts.find((x) => String(x.id) === String(next.class_id));
+                            const c = lookupClass(next.class_id);
                             if (c && c.academic_year_id != null && String(c.academic_year_id) !== String(v)) next.class_id = '';
                           }
                           return next;
@@ -1770,7 +1795,7 @@ function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }
 }
 
 function FieldInput({
-  def, value, programs, cohorts, academicYears, programId, academicYearId, onChange,
+  def, value, programs, cohorts, academicYears, programId, onChange,
 }: {
   def: FieldDef;
   value: string;
@@ -1779,8 +1804,6 @@ function FieldInput({
   academicYears: Array<{ id: string; name: string }>;
   /** Selected programme: the class list narrows to its classes. */
   programId: string;
-  /** The student's academic year: the class list narrows to the classes of that year (feedback #563). */
-  academicYearId: string;
   onChange: (v: string) => void;
 }) {
   const { t } = useI18n();
@@ -1866,12 +1889,10 @@ function FieldInput({
     // saving an unrelated field can't silently clear the class.
     // Only the selected programme's classes are offered; the class already
     // stored stays listed so an unrelated save can't clear it.
-    // Same for the academic year: last year's classes (and undated leftovers) are not offered for
-    // this year's student — only the ones that exist in the student's year.
+    // The academic-year narrowing (feedback #563) is done by the parent, which loads this list from
+    // `GET /classes?academicYearId=` — the Classes module's own source.
     const offered = cohorts.filter((c) =>
-      String(c.id) === value
-      || ((!programId || String(c.program_id ?? '') === String(programId))
-        && (!academicYearId || String(c.academic_year_id ?? '') === String(academicYearId))));
+      String(c.id) === value || !programId || String(c.program_id ?? '') === String(programId));
     const known = cohorts.some((c) => String(c.id) === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
