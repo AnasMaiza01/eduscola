@@ -583,15 +583,33 @@ export class PdfService {
       let x = left;
       const y = doc.y;
       // A `vertical` label (a subject name over a 25-pt grade column) reads bottom-to-top and sets the
-      // header's height; one longer than the cap is cut with an ellipsis (the legend carries it whole).
+      // header's height. A name longer than the cap wraps onto a second line at a word boundary — the PV
+      // no longer carries a legend, so a name cut with an ellipsis would be unrecoverable (#580); only
+      // what still overflows two lines is cut.
       const maxVertical = 130;
-      const verticalLabel = (label: string) => {
+      const maxLines = 2;
+      const ellipsize = (label: string) => {
         let l = label;
         while (l.length > 1 && doc.widthOfString(l) > maxVertical) l = `${l.slice(0, -2).trimEnd()}…`;
         return l;
       };
-      const vertical = columns.map((c) => (c.vertical ? verticalLabel(c.label) : null));
-      const verticalHeight = Math.max(0, ...vertical.map((l) => (l === null ? 0 : doc.widthOfString(l) + 10)));
+      const verticalLines = (label: string): string[] => {
+        const lines: string[] = [];
+        let rest = label.trim();
+        while (rest && lines.length < maxLines - 1 && doc.widthOfString(rest) > maxVertical) {
+          const words = rest.split(/\s+/);
+          let take = 0;
+          while (take < words.length && doc.widthOfString(words.slice(0, take + 1).join(' ')) <= maxVertical) take++;
+          if (take === 0 || take === words.length) break; // one over-long word: ellipsize it below
+          lines.push(words.slice(0, take).join(' '));
+          rest = words.slice(take).join(' ');
+        }
+        lines.push(ellipsize(rest));
+        return lines;
+      };
+      const lineHeight = fontSize * 1.15;
+      const vertical = columns.map((c) => (c.vertical ? verticalLines(c.label) : null));
+      const verticalHeight = Math.max(0, ...vertical.map((ls) => (ls === null ? 0 : Math.max(...ls.map((l) => doc.widthOfString(l))) + 10)));
       const height = Math.max(heightOf(columns.map((c) => (c.vertical ? '' : c.label))), verticalHeight);
       columns.forEach((c, i) => {
         const v = vertical[i];
@@ -599,7 +617,8 @@ export class PdfService {
           doc.save();
           doc.translate(x + (c.width * total) / 2, y + height - 6);
           doc.rotate(-90);
-          doc.text(v, 0, -fontSize / 2, { lineBreak: false });
+          // Lines stack left to right on the page, the block centred on the column.
+          v.forEach((line, k) => doc.text(line, 0, (k - v.length / 2) * lineHeight + (lineHeight - fontSize) / 2, { lineBreak: false }));
           doc.restore();
         } else {
           doc.text(c.label, x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
