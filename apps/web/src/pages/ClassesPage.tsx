@@ -90,13 +90,17 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
     reload();
   }, [academicYearId]);
 
+  // Class, then group: names read "ING TC 1ère G2", so a numeric-aware compare
+  // puts G2 before G11 (a plain one would not) — #578.
+  const sorted = useMemo(
+    () => [...classes].sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' })),
+    [classes]
+  );
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return classes;
-    return classes.filter((c) =>
-      [c.name, c.course_name, c.teacher_name].some((v) => v?.toLowerCase().includes(q))
-    );
-  }, [classes, search]);
+    if (!q) return sorted;
+    return sorted.filter((c) => c.name.toLowerCase().includes(q));
+  }, [sorted, search]);
   useEffect(() => {
     setPage(1);
   }, [search]);
@@ -152,7 +156,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
               className="field pl-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('Search by class, course or teacher')}
+              placeholder={t('Search by class')}
               aria-label={t('Search classes')}
             />
           </div>

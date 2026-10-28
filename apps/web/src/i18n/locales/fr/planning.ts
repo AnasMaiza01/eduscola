@@ -327,7 +327,7 @@ const planning = {
   'Timetable — {name}': 'Emploi du temps — {name}',
   'No session or exam in this period for {name}.': 'Aucune séance ni examen sur cette période pour {name}.',
   // Classes list, class dialog, class subjects / roster sections
-  'Search by class, course or teacher': 'Rechercher par classe, matière ou enseignant',
+  'Search by class': 'Rechercher par classe',
   'No classes match your search.': 'Aucune classe ne correspond à votre recherche.',
   '{name} — {count} of {capacity} enrolled': '{name} — {count} inscrits sur {capacity}',
   '{count} class · page {page} of {pages}': '{count} classe · page {page} sur {pages}',
