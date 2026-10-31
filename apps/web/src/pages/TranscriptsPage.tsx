@@ -159,7 +159,6 @@ export function TranscriptsPage() {
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">{t('Student')}</th>
                   <th className="px-4 py-3 font-medium">{t('Generated')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Classes')}</th>
                   <th className="px-4 py-3 font-medium">{t('Overall avg')}</th>
                   <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
@@ -169,7 +168,6 @@ export function TranscriptsPage() {
                   <tr key={tr.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3 font-medium">{tr.studentName ?? `#${tr.studentId}`}</td>
                     <td className="px-4 py-3 text-surface-500">{formatDateTime(tr.generatedAt)}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tr.data.classes.length}</td>
                     <td className="px-4 py-3 font-semibold">{fmt(tr.data.overallAverage)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">

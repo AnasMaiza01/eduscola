@@ -1,5 +1,5 @@
-import { useEffect, useState, FormEvent } from 'react';
-import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Wrench, X } from 'lucide-react';
+import { useEffect, useRef, useState, FormEvent, PointerEvent } from 'react';
+import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Undo2, Wrench, X } from 'lucide-react';
 import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
@@ -37,6 +37,67 @@ const TYPES: { value: FeedbackType; label: TranslationKey; icon: typeof Bug }[] 
 ];
 
 type ScreenshotMode = 'full' | 'area' | 'none';
+type ScreenshotPoint = { x: number; y: number };
+type ScreenshotStroke = { points: ScreenshotPoint[] };
+const MAX_SCREENSHOT_DATA_URI_LENGTH = 2_000_000;
+
+function drawStrokes(
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  strokes: ScreenshotStroke[],
+) {
+  context.strokeStyle = '#e11d48';
+  context.lineWidth = Math.max(4, width * 0.006);
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  for (const stroke of strokes) {
+    const [first, ...rest] = stroke.points;
+    if (!first) continue;
+    context.beginPath();
+    context.moveTo(first.x * width, first.y * height);
+    for (const point of rest) context.lineTo(point.x * width, point.y * height);
+    if (rest.length === 0) context.lineTo(first.x * width, first.y * height);
+    context.stroke();
+  }
+}
+
+async function createAnnotatedScreenshot(
+  original: string,
+  strokes: ScreenshotStroke[],
+  errorMessage: string,
+): Promise<string> {
+  const image = new Image();
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error(errorMessage));
+    image.src = original;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(errorMessage);
+  context.drawImage(image, 0, 0);
+  drawStrokes(context, canvas.width, canvas.height, strokes);
+  let encodedCanvas = canvas;
+  for (let scale = 1; scale >= 0.5; scale *= 0.8) {
+    if (scale < 1) {
+      const resized = document.createElement('canvas');
+      resized.width = Math.round(canvas.width * scale);
+      resized.height = Math.round(canvas.height * scale);
+      const resizedContext = resized.getContext('2d');
+      if (!resizedContext) throw new Error(errorMessage);
+      resizedContext.drawImage(canvas, 0, 0, resized.width, resized.height);
+      encodedCanvas = resized;
+    }
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const dataUrl = encodedCanvas.toDataURL('image/jpeg', quality);
+      if (dataUrl.length <= MAX_SCREENSHOT_DATA_URI_LENGTH) return dataUrl;
+    }
+  }
+  throw new Error(errorMessage);
+}
 
 // html2canvas renders the page's FULL SCROLL HEIGHT, not just the viewport —
 // a scale derived from width alone left a long page (a big roster, a long
@@ -84,6 +145,11 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   // drawn) so the preview below can show it, unlike 'full' page capture,
   // which stays lazy (happens at submit) exactly as it always has.
   const [areaImage, setAreaImage] = useState<string | null>(null);
+  const [annotations, setAnnotations] = useState<ScreenshotStroke[]>([]);
+  const [annotating, setAnnotating] = useState(false);
+  const previewImageRef = useRef<HTMLImageElement>(null);
+  const annotationCanvasRef = useRef<HTMLCanvasElement>(null);
+  const activePointerId = useRef<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [sending, setSending] = useState(false);
   const [capturingShot, setCapturingShot] = useState(false);
@@ -110,7 +176,10 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
 
   function chooseMode(mode: ScreenshotMode) {
     setScreenshotMode(mode);
-    if (mode !== 'area') setAreaImage(null);
+    if (mode !== 'area') {
+      setAreaImage(null);
+      setAnnotations([]);
+    }
   }
 
   function startSelection() {
@@ -118,12 +187,70 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   }
   function onAreaCaptured(dataUrl: string) {
     setAreaImage(dataUrl);
+    setAnnotations([]);
     setScreenshotMode('area');
     setSelecting(false);
     setOpen(true); // the selector portals above everything; make sure the panel is there to return to
   }
   function onSelectionCancelled() {
     setSelecting(false);
+  }
+
+  function redrawAnnotations() {
+    const image = previewImageRef.current;
+    const canvas = annotationCanvasRef.current;
+    if (!image?.naturalWidth || !image.naturalHeight || !canvas) return;
+    if (canvas.width !== image.naturalWidth) canvas.width = image.naturalWidth;
+    if (canvas.height !== image.naturalHeight) canvas.height = image.naturalHeight;
+    canvas.style.width = `${image.clientWidth}px`;
+    canvas.style.height = `${image.clientHeight}px`;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    drawStrokes(context, canvas.width, canvas.height, annotations);
+  }
+
+  useEffect(() => {
+    if (!annotating) return;
+    redrawAnnotations();
+    const image = previewImageRef.current;
+    if (!image) return;
+    const observer = new ResizeObserver(redrawAnnotations);
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [areaImage, annotations, annotating]);
+
+  function pointerPoint(event: PointerEvent<HTMLCanvasElement>): ScreenshotPoint {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left) / bounds.width,
+      y: (event.clientY - bounds.top) / bounds.height,
+    };
+  }
+
+  function startStroke(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    activePointerId.current = event.pointerId;
+    const point = pointerPoint(event);
+    setAnnotations((current) => [...current, { points: [point] }]);
+  }
+
+  function continueStroke(event: PointerEvent<HTMLCanvasElement>) {
+    if (activePointerId.current !== event.pointerId) return;
+    event.preventDefault();
+    const point = pointerPoint(event);
+    setAnnotations((current) => {
+      const updated = [...current];
+      const last = updated[updated.length - 1];
+      if (last) updated[updated.length - 1] = { points: [...last.points, point] };
+      return updated;
+    });
+  }
+
+  function endStroke(event: PointerEvent<HTMLCanvasElement>) {
+    if (activePointerId.current === event.pointerId) activePointerId.current = null;
   }
 
   async function submit(e: FormEvent) {
@@ -134,7 +261,9 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     try {
       let screenshotUrl: string | undefined;
       if (screenshotMode === 'area' && areaImage) {
-        screenshotUrl = areaImage;
+        screenshotUrl = annotations.length
+          ? await createAnnotatedScreenshot(areaImage, annotations, t('Unable to prepare screenshot annotations'))
+          : areaImage;
       } else if (screenshotMode === 'full') {
         setCapturingShot(true);
         // html2canvas does its DOM-clone/style-compute work synchronously before
@@ -159,6 +288,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
       });
       setDescription('');
       setAreaImage(null);
+      setAnnotations([]);
       setScreenshotMode('full');
       setToast(t('Thanks — your report was sent to the team.'));
     } catch (err) {
@@ -254,12 +384,24 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
                 </div>
 
                 {screenshotMode === 'area' && areaImage && (
-                  <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
-                    <img src={areaImage} alt={t('Selected area preview')} className="max-h-40 w-full bg-surface-50 object-contain dark:bg-surface-800" />
-                    <button type="button" onClick={startSelection}
-                      className="absolute right-1.5 top-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white hover:bg-black/80">
-                      {t('Reselect')}
-                    </button>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-surface-500 dark:text-surface-400">
+                      <span>{t('Draw on screenshot')}</span>
+                    </div>
+                    <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
+                      <img src={areaImage} alt={t('Selected area preview')}
+                        className="block max-h-64 w-full bg-surface-50 object-contain dark:bg-surface-800" />
+                      <div className="absolute right-2 top-2 flex gap-1.5">
+                        <button type="button" onClick={() => setAnnotating(true)}
+                          className="rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
+                          {t('Annotate')}
+                        </button>
+                        <button type="button" onClick={startSelection}
+                          className="rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
+                          {t('Reselect')}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -273,6 +415,43 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
             </form>
           </div>
         </>
+      )}
+
+      {annotating && areaImage && (
+        <div className="fixed inset-0 z-[80] flex flex-col bg-surface-950 p-3 text-white sm:p-5" data-feedback-widget>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">{t('Draw on screenshot')}</h2>
+              <p className="text-sm text-white/70">{t('Draw with your mouse or finger')}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setAnnotations((current) => current.slice(0, -1))}
+                disabled={annotations.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/20 disabled:opacity-40">
+                <Undo2 size={16} /> {t('Undo last stroke')}
+              </button>
+              <button type="button" onClick={() => setAnnotations([])} disabled={annotations.length === 0}
+                className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/20 disabled:opacity-40">
+                {t('Clear annotations')}
+              </button>
+              <button type="button" onClick={() => setAnnotating(false)}
+                className="rounded-lg bg-accent-600 px-4 py-2 text-sm font-semibold hover:bg-accent-700">
+                {t('Done')}
+              </button>
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-black/30 p-2 sm:p-4">
+            <div className="relative inline-block max-h-full max-w-full">
+              <img ref={previewImageRef} src={areaImage} alt={t('Selected area preview')}
+                onLoad={redrawAnnotations}
+                className="block max-h-[calc(100vh-9rem)] max-w-full rounded object-contain" />
+              <canvas ref={annotationCanvasRef} role="img" aria-label={t('Draw on screenshot')}
+                onPointerDown={startStroke} onPointerMove={continueStroke}
+                onPointerUp={endStroke} onPointerCancel={endStroke}
+                className="absolute inset-0 h-full w-full touch-none cursor-crosshair" />
+            </div>
+          </div>
+        </div>
       )}
 
       {selecting && (

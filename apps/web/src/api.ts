@@ -6482,7 +6482,41 @@ export async function apiDeleteInternshipDocument(internshipId: string, docId: s
 export type DocumentRequestStatus = 'requested' | 'ready' | 'delivered' | 'rejected';
 /** Hand-mirrors DOCUMENT_PDF_KINDS in packages/contracts (apps/web never imports contracts). */
 export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'payment-certificate' | 'invoice' | 'teacher-payslip' | 'attendance-report' | 'student-card';
-/** Hand-mirrors FINANCE_TEMPLATE_KINDS — the pdf_kinds the Finances page's template picker covers (flat-token merge engine only; the multi-line student-invoice stays on the built-in layout). */
+/** All generated PDFs, including class-wide, timetable, and internship outputs. */
+export const GENERATED_DOCUMENT_TEMPLATE_KINDS = [
+  'enrollment-certificate',
+  'success-attestation',
+  'transcript',
+  'payment-receipt',
+  'payment-certificate',
+  'invoice',
+  'teacher-payslip',
+  'attendance-report',
+  'student-card',
+  'payment-sheet',
+  'student-invoice',
+  'grade-report',
+  'class-grade-sheet',
+  'exam-convocation',
+  'module-sheet',
+  'course-sheet',
+  'deliberation-pv',
+  'deliberation-laureat',
+  'deliberation-rattrapage',
+  'deliberation-emargement',
+  'timetable',
+  'internship-convention',
+  'internship-demande',
+  'internship-attestation-assurance',
+  'internship-livret',
+  'internship-journal',
+  'internship-fiche-evaluation',
+  'internship-autorisation-pfe',
+  'internship-charte',
+  'internship-cahier-charges',
+] as const;
+export type GeneratedDocumentTemplateKind = (typeof GENERATED_DOCUMENT_TEMPLATE_KINDS)[number];
+/** Hand-mirrors FINANCE_TEMPLATE_KINDS — the requestable kinds covered by the Finances page picker. */
 export const FINANCE_TEMPLATE_KINDS: DocumentPdfKind[] = ['payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip'];
 /**
  * The jury printables. Deliberately NOT part of `DocumentPdfKind`: that union is
@@ -6511,6 +6545,20 @@ export interface DocumentType {
   fileType: 'docx' | 'pdf' | null;
   /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
   isDefaultForFinance: boolean;
+}
+export interface GeneratedDocumentTemplate {
+  kind: GeneratedDocumentTemplateKind;
+  filename: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  uploadedAt: string;
+  placeholders: string[];
+  fileType: 'docx' | 'pdf';
+}
+export interface GeneratedDocumentTemplateCatalogEntry {
+  kind: GeneratedDocumentTemplateKind;
+  template: GeneratedDocumentTemplate | null;
+  legacyType: Pick<DocumentType, 'id' | 'name' | 'templateFilename' | 'placeholders' | 'fileType'> | null;
 }
 export interface DocumentRequest {
   id: string;
@@ -6579,6 +6627,38 @@ export async function apiDeleteDocumentTypeTemplate(id: string): Promise<Documen
   const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) return documentError(res, msg('Failed to remove the template'));
   return (await res.json()).type as DocumentType;
+}
+export async function apiListGeneratedDocumentTemplates(): Promise<GeneratedDocumentTemplateCatalogEntry[]> {
+  const res = await fetch(`${BASE}/documents/generated-templates`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to load generated document templates'));
+  return (await res.json()).templates as GeneratedDocumentTemplateCatalogEntry[];
+}
+export async function apiUploadGeneratedDocumentTemplate(
+  kind: GeneratedDocumentTemplateKind,
+  input: { originalName: string; mimeType?: string; dataBase64: string },
+): Promise<void> {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) await documentError(res, msg('Failed to upload the template'));
+}
+export async function apiDeleteGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind): Promise<void> {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to remove the template'));
+}
+export async function apiDownloadGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind, filename: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}/file`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to download the template'));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 /** Render the template with sample data (each placeholder filled with its own bracketed name) — never real student data. Opens the PDF in a new tab. */
 export async function apiPreviewDocumentTypeTemplate(id: string): Promise<void> {
@@ -6881,6 +6961,8 @@ export type DeliberationSession = 'principale' | 'rattrapage';
 export interface DeliberationStudentResult {
   studentId: string;
   studentName: string | null;
+  /** Competition rank by final average; tied students share a rank. Absent on older snapshots. */
+  rank?: number | null;
   /** Name parts — absent on older saved PVs, which then keep the name as stored. */
   firstName?: string | null;
   lastName?: string | null;
@@ -6899,6 +6981,10 @@ export interface DeliberationStudentResult {
   /** Engineering rules only: the UEs under 8/20, and the ECTS of the graded modules under 10. */
   ueBelowFloor?: string[];
   creditsOwed?: number;
+  /** ECTS of graded modules at or above 10. */
+  creditsCapitalized?: number;
+  /** ECTS of groups (UEs) whose weighted average is at or above 10. */
+  creditsValidated?: number;
 }
 export interface DeliberationModuleColumn {
   moduleId: string;

@@ -1,6 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
+import { useAuth } from '../auth';
 import { modalHost, ConfirmModal } from '../components/ui/Modal';
 import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
@@ -13,10 +14,13 @@ import {
   apiCreateDocumentType,
   apiDeleteDocumentType,
   apiDeleteDocumentTypeTemplate,
+  apiDeleteGeneratedDocumentTemplate,
   apiDownloadDocumentTypeTemplate,
+  apiDownloadGeneratedDocumentTemplate,
   apiListArchivedDocumentRequests,
   apiListDocumentRequests,
   apiListDocumentTypes,
+  apiListGeneratedDocumentTemplates,
   apiListStudents,
   apiOpenDocumentPdf,
   apiPreviewDocumentTypeTemplate,
@@ -25,12 +29,16 @@ import {
   apiUpdateDocumentRequestStatus,
   apiUpdateDocumentType,
   apiUploadDocumentTypeTemplate,
+  apiUploadGeneratedDocumentTemplate,
   DOCUMENT_TEMPLATE_CATEGORIES,
+  GENERATED_DOCUMENT_TEMPLATE_KINDS,
   DocumentPdfKind,
   DocumentRequest,
   DocumentRequestStatus,
   DocumentTemplateCategory,
   DocumentType,
+  GeneratedDocumentTemplateCatalogEntry,
+  GeneratedDocumentTemplateKind,
   Student,
 } from '../api';
 import { PageTabs } from '../components/ui/Tabs';
@@ -81,6 +89,38 @@ const PDF_KIND_LABEL: Record<DocumentPdfKind, TranslationKey> = {
   'attendance-report': msg('Attendance report'),
   'student-card': msg('Student card'),
 };
+const GENERATED_KIND_LABEL: Record<GeneratedDocumentTemplateKind, TranslationKey> = {
+  'enrollment-certificate': msg('Enrollment certificate'),
+  'success-attestation': msg('Pass certificate'),
+  transcript: msg('Transcript'),
+  'payment-receipt': msg('Payment receipt'),
+  'payment-certificate': msg('Payment certificate'),
+  invoice: msg('Invoice'),
+  'teacher-payslip': msg('Teacher payslip'),
+  'attendance-report': msg('Attendance report'),
+  'student-card': msg('Student card'),
+  'payment-sheet': msg('Payment sheet'),
+  'student-invoice': msg('Student invoice'),
+  'grade-report': msg('Grade report'),
+  'class-grade-sheet': msg('Class grade sheet'),
+  'exam-convocation': msg('Exam convocation'),
+  'module-sheet': msg('Module sheet'),
+  'course-sheet': msg('Course sheet'),
+  'deliberation-pv': msg('Deliberation PV'),
+  'deliberation-laureat': msg('Laureates list'),
+  'deliberation-rattrapage': msg('Resit convocation'),
+  'deliberation-emargement': msg('Attendance sheet'),
+  timetable: msg('Timetable'),
+  'internship-convention': msg('Internship agreement'),
+  'internship-demande': msg('Internship request'),
+  'internship-attestation-assurance': msg('Internship insurance certificate'),
+  'internship-livret': msg('Internship logbook'),
+  'internship-journal': msg('Internship journal'),
+  'internship-fiche-evaluation': msg('Internship evaluation form'),
+  'internship-autorisation-pfe': msg('Final-project authorization'),
+  'internship-charte': msg('Internship charter'),
+  'internship-cahier-charges': msg('Internship specifications'),
+};
 const CATEGORY_LABEL: Record<DocumentTemplateCategory, TranslationKey> = {
   payment: msg('Payment'),
   certificate: msg('Certificate'),
@@ -96,11 +136,12 @@ const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
 };
 
 export function DocumentsPage() {
+  const { user } = useAuth();
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('documents');
   const { t } = useI18n();
-  const [tab, setTab] = useState<'requests' | 'types'>('requests');
+  const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => user?.role === 'Admin' ? 'generated' : 'requests');
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
@@ -114,10 +155,175 @@ export function DocumentsPage() {
         tabs={[
           { key: 'requests' as const, label: t('Requests'), icon: <Inbox size={16} /> },
           { key: 'types' as const, label: t('Document types'), icon: <FileText size={16} /> },
+          { key: 'generated' as const, label: t('Generated PDFs'), icon: <FileDown size={16} /> },
         ]}
       >
-        {tab === 'requests' ? <RequestsTab /> : <TypesTab />}
+        {tab === 'requests' ? <RequestsTab /> : tab === 'types' ? <TypesTab /> : <GeneratedTemplatesTab />}
       </PageTabs>
+    </div>
+  );
+}
+
+function GeneratedTemplatesTab() {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const mayManage = user?.role === 'Admin';
+  const [entries, setEntries] = useState<GeneratedDocumentTemplateCatalogEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [uploadingKind, setUploadingKind] = useState<GeneratedDocumentTemplateKind | null>(null);
+  const [pendingKind, setPendingKind] = useState<GeneratedDocumentTemplateKind | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setEntries(await apiListGeneratedDocumentTemplates());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  async function onUpload(kind: GeneratedDocumentTemplateKind, file: File | undefined) {
+    if (!file) return;
+    setUploadingKind(kind);
+    setError(null);
+    try {
+      const dataBase64 = await readAsBase64(file);
+      await apiUploadGeneratedDocumentTemplate(kind, {
+        originalName: file.name,
+        mimeType: file.type || undefined,
+        dataBase64,
+      });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploadingKind(null);
+    }
+  }
+
+  async function removeTemplate() {
+    if (!pendingKind) return;
+    setPendingBusy(true);
+    try {
+      await apiDeleteGeneratedDocumentTemplate(pendingKind);
+      setPendingKind(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setPendingKind(null);
+    } finally {
+      setPendingBusy(false);
+    }
+  }
+
+  const entryByKind = new Map(entries.map((entry) => [entry.kind, entry]));
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-surface-500">
+        {t('Configure the PDF generated by each module. Templates are stored separately for each school.')}
+      </p>
+      <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs text-brand-800 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-200">
+        {t('DOCX templates support repeating tables with {{#items}} and {{/items}}. PDFs must contain named form fields and support fixed fields only.')}
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {loading ? (
+          <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">{t('Generated document')}</th>
+                <th className="px-4 py-3">{t('Current template')}</th>
+                <th className="px-4 py-3">{t('Placeholders')}</th>
+                {mayManage && <th className="px-4 py-3 text-right">{t('Actions')}</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {GENERATED_DOCUMENT_TEMPLATE_KINDS.map((kind) => {
+                const entry = entryByKind.get(kind);
+                const template = entry?.template;
+                const legacyType = entry?.legacyType;
+                return (
+                  <tr key={kind}>
+                    <td className="px-4 py-3 font-medium">{t(GENERATED_KIND_LABEL[kind])}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {template ? (
+                        <button
+                          onClick={() => apiDownloadGeneratedDocumentTemplate(kind, template.filename).catch((e) => setError((e as Error).message))}
+                          title={template.filename}
+                          className="flex max-w-[16rem] items-center gap-1 truncate font-medium text-brand-600 hover:underline"
+                        >
+                          <Download size={12} className="shrink-0" />
+                          <span className="truncate">{template.filename}</span>
+                        </button>
+                      ) : legacyType ? (
+                        <span className="text-surface-500">{t('Document-type template: {name}', { name: legacyType.name })}</span>
+                      ) : (
+                        <span className="text-surface-400">{t('Built-in layout')}</span>
+                      )}
+                    </td>
+                    <td className="max-w-[18rem] px-4 py-3 text-xs text-surface-500">
+                      {template?.placeholders.length
+                        ? template.placeholders.join(', ')
+                        : legacyType?.placeholders.length
+                          ? legacyType.placeholders.join(', ')
+                          : '—'}
+                    </td>
+                    {mayManage && (
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
+                            {uploadingKind === kind ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                            {template ? t('Replace') : t('Upload')}
+                            <input
+                              type="file"
+                              accept=".docx,.pdf"
+                              className="hidden"
+                              disabled={uploadingKind === kind}
+                              onChange={(event) => {
+                                void onUpload(kind, event.target.files?.[0]);
+                                event.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {template && (
+                            <button
+                              onClick={() => setPendingKind(kind)}
+                              title={t('Remove template')}
+                              className="rounded-lg p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {pendingKind && (
+        <ConfirmModal
+          title={t('Remove the generated-document template?')}
+          description={t('Generated PDFs will use the document-type template, if one is set, or the built-in layout.')}
+          confirmLabel={t('Remove')}
+          busy={pendingBusy}
+          onConfirm={() => void removeTemplate()}
+          onClose={() => setPendingKind(null)}
+        />
+      )}
     </div>
   );
 }

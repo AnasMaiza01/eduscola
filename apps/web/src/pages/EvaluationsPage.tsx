@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ClipboardList,
   Gavel,
@@ -77,7 +78,8 @@ export function EvaluationsPage() {
   const { user } = useAuth();
   const isTeacher = user?.role === 'Teacher';
   const tabs = isTeacher ? TABS.filter((tb) => TEACHER_TABS.includes(tb.key)) : TABS;
-  const [tab, setTab] = useState<Tab>('entry');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => !isTeacher && searchParams.get('tab') === 'pv' ? 'pv' : 'entry');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>

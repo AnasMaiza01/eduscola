@@ -75,10 +75,109 @@ test.describe('feedback widget — screenshot area selection', () => {
     await adminPage.mouse.up();
 
     await adminPage.getByRole('button', { name: 'Capture' }).click();
-    await expect(adminPage.getByAltText('Selected area preview')).toBeVisible();
+    const preview = adminPage.getByAltText('Selected area preview');
+    await expect(preview).toBeVisible();
+    const originalScreenshot = await preview.getAttribute('src');
 
     await adminPage.locator('textarea').fill(`[e2e] area-selected screenshot ${Date.now()}`);
+    const submitRequest = adminPage.waitForRequest((request) =>
+      request.url().endsWith('/feedback') && request.method() === 'POST');
     await adminPage.getByRole('button', { name: 'Submit report' }).click();
+    const payload = (await submitRequest).postDataJSON() as { screenshotUrl?: string };
+    expect(payload.screenshotUrl).toBe(originalScreenshot);
+    await expect(adminPage.getByText('Thanks — your report was sent to the team.')).toBeVisible();
+  });
+
+  test('drawn annotations are included in the submitted screenshot', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard');
+    await adminPage.getByRole('button', { name: 'Report a problem' }).click();
+    await adminPage.getByRole('button', { name: 'Select area' }).click();
+    await expect(adminPage.getByText('Drag to select an area')).toBeVisible();
+
+    const vp = adminPage.viewportSize()!;
+    await adminPage.mouse.move(vp.width * 0.2, vp.height * 0.2);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(vp.width * 0.6, vp.height * 0.6, { steps: 10 });
+    await adminPage.mouse.up();
+    await adminPage.getByRole('button', { name: 'Capture' }).click();
+
+    const preview = adminPage.getByAltText('Selected area preview');
+    await expect(preview).toBeVisible();
+    const originalScreenshot = await preview.getAttribute('src');
+    await adminPage.getByRole('button', { name: 'Annotate' }).click();
+    const annotationCanvas = adminPage.getByRole('img', { name: 'Draw on screenshot' });
+    await expect(annotationCanvas).toBeVisible();
+    const bounds = (await annotationCanvas.boundingBox())!;
+    const y = bounds.y + bounds.height / 2;
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.2, y);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.8, y, { steps: 20 });
+    await adminPage.mouse.up();
+    const clearAnnotations = adminPage.getByRole('button', { name: 'Clear annotations' });
+    await expect(clearAnnotations).toBeVisible();
+    const centerAlpha = () => annotationCanvas.evaluate((canvas) => {
+      const context = (canvas as HTMLCanvasElement).getContext('2d')!;
+      return context.getImageData(Math.floor(context.canvas.width / 2), Math.floor(context.canvas.height / 2), 1, 1).data[3];
+    });
+    await expect.poll(centerAlpha).toBeGreaterThan(0);
+    const undoAnnotation = adminPage.getByRole('button', { name: 'Undo last stroke' });
+    await expect(undoAnnotation).toBeEnabled();
+    await undoAnnotation.click();
+    await expect.poll(centerAlpha).toBe(0);
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.2, y);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.8, y, { steps: 20 });
+    await adminPage.mouse.up();
+    await clearAnnotations.click();
+    await expect(clearAnnotations).toHaveCount(0);
+    await expect.poll(centerAlpha).toBe(0);
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.2, y);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(bounds.x + bounds.width * 0.8, y, { steps: 20 });
+    await adminPage.mouse.up();
+    await adminPage.getByRole('button', { name: 'Done' }).click();
+    await expect(annotationCanvas).toHaveCount(0);
+
+    await adminPage.locator('textarea').fill(`[e2e] annotated screenshot ${Date.now()}`);
+    const submitRequest = adminPage.waitForRequest((request) =>
+      request.url().endsWith('/feedback') && request.method() === 'POST');
+    await adminPage.getByRole('button', { name: 'Submit report' }).click();
+    const payload = (await submitRequest).postDataJSON() as { screenshotUrl?: string };
+    expect(payload.screenshotUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(payload.screenshotUrl!.length).toBeLessThanOrEqual(2_000_000);
+    expect(payload.screenshotUrl).not.toBe(originalScreenshot);
+
+    const addedRedPixels = await adminPage.evaluate(async ({ original, annotated }) => {
+      function imageData(dataUrl: string): Promise<ImageData> {
+        return new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext('2d');
+            if (!context) return reject(new Error('No canvas context'));
+            context.drawImage(image, 0, 0);
+            resolve(context.getImageData(0, 0, canvas.width, canvas.height));
+          };
+          image.onerror = reject;
+          image.src = dataUrl;
+        });
+      }
+
+      const [before, after] = await Promise.all([imageData(original), imageData(annotated)]);
+      let added = 0;
+      for (const x of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+        const index = (Math.floor(after.height / 2) * after.width + Math.floor(after.width * x)) * 4;
+        const isRed = (data: ImageData) =>
+          data.data[index] > 140 &&
+          data.data[index] - data.data[index + 1] > 70 &&
+          data.data[index] - data.data[index + 2] > 50;
+        if (isRed(after) && !isRed(before)) added++;
+      }
+      return added;
+    }, { original: originalScreenshot!, annotated: payload.screenshotUrl! });
+    expect(addedRedPixels).toBeGreaterThanOrEqual(3);
     await expect(adminPage.getByText('Thanks — your report was sent to the team.')).toBeVisible();
   });
 

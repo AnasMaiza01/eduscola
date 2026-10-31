@@ -12,7 +12,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import { DOCUMENT_TEMPLATE_KINDS, eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
 import parentsPlugin from '@eduscola/plugin-parents';
 import transcriptsPlugin from '@eduscola/plugin-transcripts';
@@ -20,10 +20,12 @@ import documentsPlugin from '@eduscola/plugin-documents';
 import paymentsPlugin from '@eduscola/plugin-payments';
 import * as jwt from 'jsonwebtoken';
 import PizZip from 'pizzip';
+import { PDFDocument } from 'pdf-lib';
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { GatewayModule } from '../../gateway/src/gateway.module';
+import { TemplateRenderer } from '../../gateway/src/documents/template-renderer.service';
 
 /* eslint-disable no-console */
 /**
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
+    for (const tbl of ['documents__generated_template', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -117,6 +119,66 @@ async function main(): Promise<void> {
   };
 
   const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
+
+  // ==========================================================================
+  banner('0. Tenant-wide generated PDF template catalog');
+  const catalog = await send('GET', '/documents/generated-templates', acme);
+  const catalogKinds = ((catalog.body.templates ?? []) as Array<{ kind: string }>).map((x) => x.kind);
+  check(
+    'catalog lists every generated PDF, including internship and class-wide documents',
+    catalog.ok &&
+      catalogKinds.length === DOCUMENT_TEMPLATE_KINDS.length &&
+      DOCUMENT_TEMPLATE_KINDS.every((kind) => catalogKinds.includes(kind)),
+  );
+  const formPdf = await PDFDocument.create();
+  const formPage = formPdf.addPage();
+  const studentNameField = formPdf.getForm().createTextField('studentName');
+  studentNameField.addToPage(formPage, { x: 40, y: 700, width: 220, height: 24 });
+  const templateBase64 = Buffer.from(await formPdf.save()).toString('base64');
+  const manager = token('acme', 'manager@acme.test', 'Manager');
+  check(
+    'only an Admin can upload a generated-document template',
+    (await send('POST', '/documents/generated-templates/enrollment-certificate', manager, {
+      originalName: 'enrollment.pdf',
+      dataBase64: templateBase64,
+    })).status === 403,
+  );
+  const uploaded = await send('POST', '/documents/generated-templates/enrollment-certificate', acme, {
+    originalName: 'enrollment.pdf',
+    mimeType: 'application/pdf',
+    dataBase64: templateBase64,
+  });
+  check('Admin uploads a fillable PDF template', uploaded.ok);
+  const configured = await send('GET', '/documents/generated-templates', acme);
+  const enrollmentTemplate = ((configured.body.templates ?? []) as any[]).find((x) => x.kind === 'enrollment-certificate');
+  check(
+    'catalog reflects the template filename and extracted form field',
+    enrollmentTemplate?.template?.filename === 'enrollment.pdf' &&
+      enrollmentTemplate.template.placeholders.includes('studentName'),
+  );
+  const downloadedTemplate = await fetch(`${B}/documents/generated-templates/enrollment-certificate/file`, {
+    headers: { Authorization: 'Bearer ' + acme },
+  });
+  check(
+    'Admin can download the stored template',
+    downloadedTemplate.ok && Buffer.from(await downloadedTemplate.arrayBuffer()).subarray(0, 4).toString() === '%PDF',
+  );
+  const renderedByTemplate = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, {
+    headers: { Authorization: 'Bearer ' + acme },
+  });
+  check(
+    'generated certificate uses the tenant template',
+    renderedByTemplate.ok && renderedByTemplate.headers.get('x-document-source') === 'template',
+  );
+  const globexCatalog = await send('GET', '/documents/generated-templates', globex);
+  check(
+    'templates are isolated between tenants',
+    !((globexCatalog.body.templates ?? []) as any[]).find((x) => x.kind === 'enrollment-certificate')?.template,
+  );
+  check(
+    'Admin removes a generated-document template',
+    (await send('DELETE', '/documents/generated-templates/enrollment-certificate', acme)).ok,
+  );
 
   // ==========================================================================
   banner('1. Document type catalogue');
@@ -367,6 +429,34 @@ async function main(): Promise<void> {
       console.log(`  (producer: ${producerOf(first.bytes) || 'unknown'})`);
       check('the PDF came out of the template engine (LibreOffice/Chromium), not pdfkit', engine(first.bytes));
       check('a second render also uses the template (engine reused)', second.source === 'template' && engine(second.bytes));
+
+      const loopZip = new PizZip(readFileSync(tokenizedDocx));
+      const docXml = loopZip.file('word/document.xml')!.asText();
+      const loopParagraph =
+        '<w:p><w:r><w:t>{{#installments}}{{dueDate}}:{{amount}}; {{/installments}}</w:t></w:r></w:p>';
+      loopZip.file('word/document.xml', docXml.replace('</w:body>', `${loopParagraph}</w:body>`));
+      const loopDocx = loopZip.generate({ type: 'nodebuffer' }) as Buffer;
+      const loopPdf = await app.get(TemplateRenderer).renderDocxTemplate(loopDocx, {
+        installments: [
+          { dueDate: 'ROW-ONE', amount: '100' },
+          { dueDate: 'ROW-TWO', amount: '200' },
+        ],
+      });
+      let loopText = '';
+      if (existsSync('/usr/bin/pdftotext')) {
+        const path = join(process.cwd(), '.tmp-doc-render', `e2e-template-loop-${process.pid}.pdf`);
+        try {
+          writeFileSync(path, loopPdf);
+          loopText = execFileSync('pdftotext', [path, '-'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8');
+        } finally {
+          rmSync(path, { force: true });
+        }
+      }
+      check(
+        'DOCX template renders structured repeating data',
+        loopPdf.subarray(0, 4).toString() === '%PDF' &&
+          (!existsSync('/usr/bin/pdftotext') || (loopText.includes('ROW-ONE') && loopText.includes('ROW-TWO'))),
+      );
     } else {
       // No silent fallback (feedback #408): with a template attached and no way
       // to render it, the endpoint must ERROR, never quietly serve the built-in.

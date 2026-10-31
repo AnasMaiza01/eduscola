@@ -16,6 +16,8 @@ import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
 import classesPlugin from '@eduscola/plugin-classes';
 import schedulingPlugin from '@eduscola/plugin-scheduling';
+import documentsPlugin from '@eduscola/plugin-documents';
+import { PDFDocument } from 'pdf-lib';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -68,7 +70,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, schedulingPlugin];
+  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, schedulingPlugin, documentsPlugin];
   for (const p of plugins) await runtime.register(p);
   // Subscription: these suites exercise Professional/Enterprise features — upgrade the tenants.
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
@@ -77,7 +79,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['scheduling__timetable_slot', 'scheduling__room', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
+    for (const tbl of ['documents__generated_template', 'scheduling__timetable_slot', 'scheduling__room', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -254,8 +256,23 @@ async function main(): Promise<void> {
   const csvText = await csv.text();
   check('CSV export → text/csv + header + row', csv.status === 200 && (csv.headers.get('content-type') ?? '').includes('text/csv') && csvText.startsWith('Day,Start,End,Class,Course,Teacher,Room,Type'));
   check('CSV export contains the course row', csvText.includes('Thermodynamics'));
+  const timetableTemplatePdf = await PDFDocument.create();
+  const timetableTemplatePage = timetableTemplatePdf.addPage();
+  timetableTemplatePdf.getForm().createTextField('title').addToPage(timetableTemplatePage, { x: 40, y: 700, width: 350, height: 24 });
+  const templateUpload = await send('POST', '/documents/generated-templates/timetable', acme, {
+    originalName: 'timetable.pdf',
+    mimeType: 'application/pdf',
+    dataBase64: Buffer.from(await timetableTemplatePdf.save()).toString('base64'),
+  });
+  check('Admin configures a tenant-wide timetable template', templateUpload.ok);
   const pdf = await fetch(`${B}/timetable/export/class/${labClass.id}/pdf`, { headers: { Authorization: `Bearer ${acme}` } });
-  check('PDF export → application/pdf', pdf.status === 200 && (pdf.headers.get('content-type') ?? '').includes('application/pdf'));
+  check(
+    'PDF export uses the configured template',
+    pdf.status === 200 &&
+      (pdf.headers.get('content-type') ?? '').includes('application/pdf') &&
+      pdf.headers.get('x-document-source') === 'template',
+  );
+  await send('DELETE', '/documents/generated-templates/timetable', acme);
   check('bad export scope → 400', (await send('GET', `/timetable/export/bogus/${labClass.id}?format=ical`, acme)).status === 400);
 
   // ==========================================================================

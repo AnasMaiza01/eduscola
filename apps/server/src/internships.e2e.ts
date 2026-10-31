@@ -15,6 +15,8 @@ import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import internshipsPlugin from '@eduscola/plugin-internships';
+import documentsPlugin from '@eduscola/plugin-documents';
+import { PDFDocument } from 'pdf-lib';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -67,7 +69,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin];
+  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, documentsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -75,7 +77,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['internships__internship', 'students__student', 'teachers__teacher']) {
+    for (const tbl of ['documents__generated_template', 'internships__internship', 'students__student', 'teachers__teacher']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -111,7 +113,7 @@ async function main(): Promise<void> {
   const sendPdf = async (path: string, tok: string) => {
     const r = await fetch(`${B}${path}`, { headers: { Authorization: `Bearer ${tok}` } });
     const buf = Buffer.from(await r.arrayBuffer());
-    return { status: r.status, type: r.headers.get('content-type'), buf };
+    return { status: r.status, type: r.headers.get('content-type'), source: r.headers.get('x-document-source'), buf };
   };
   const adminToken = jwt.sign({ userId: 'e2e-admin', email: 'admin@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const studentToken = jwt.sign({ userId: 'e2e-ada', email: 'ada@acme.test', tenantId: 'acme', role: 'Student' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
@@ -201,11 +203,24 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('9. Internship paperwork PDFs (M2)');
   const kinds = ['convention', 'demande', 'attestation-assurance', 'livret', 'journal', 'fiche-evaluation', 'autorisation-pfe', 'charte', 'cahier-charges'] as const;
+  const conventionTemplatePdf = await PDFDocument.create();
+  const conventionTemplatePage = conventionTemplatePdf.addPage();
+  conventionTemplatePdf.getForm().createTextField('studentName').addToPage(conventionTemplatePage, { x: 40, y: 700, width: 220, height: 24 });
+  const templateUpload = await send('POST', '/documents/generated-templates/internship-convention', adminToken, {
+    originalName: 'convention.pdf',
+    mimeType: 'application/pdf',
+    dataBase64: Buffer.from(await conventionTemplatePdf.save()).toString('base64'),
+  });
+  check('Admin configures a tenant-wide internship template', templateUpload.ok);
   for (const k of kinds) {
     const pdf = await sendPdf(`/internships/${stage.id}/documents/${k}`, adminToken);
     check(
-      `pdf ${k} → 200 application/pdf with %PDF header`,
-      pdf.status === 200 && pdf.type === 'application/pdf' && pdf.buf.length > 1000 && pdf.buf.subarray(0, 4).toString('latin1') === '%PDF',
+      k === 'convention' ? 'internship convention uses its configured template' : `pdf ${k} → 200 application/pdf with %PDF header`,
+      pdf.status === 200 &&
+        pdf.type === 'application/pdf' &&
+        pdf.buf.length > 1000 &&
+        pdf.buf.subarray(0, 4).toString('latin1') === '%PDF' &&
+        (k !== 'convention' || pdf.source === 'template'),
     );
   }
   check('unknown kind → 400', (await sendPdf(`/internships/${stage.id}/documents/nonsense`, adminToken)).status === 400);
@@ -213,6 +228,7 @@ async function main(): Promise<void> {
   check('pdf without token → 401', (await sendPdf(`/internships/${stage.id}/documents/convention`, '')).status === 401);
   const own = await sendPdf(`/internships/${stage.id}/documents/convention`, studentToken);
   check('a student can print their own convention', own.status === 200 && own.buf.subarray(0, 4).toString('latin1') === '%PDF');
+  await send('DELETE', '/documents/generated-templates/internship-convention', adminToken);
 
   // ==========================================================================
   banner('10. Internship document upload + e-signature (P3)');

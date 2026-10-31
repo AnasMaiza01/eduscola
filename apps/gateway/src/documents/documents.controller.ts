@@ -16,7 +16,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { compareStudentNames, EnrolledStudent, isStoredStudentPhoto, studentDisplayName, StudentNameOrder } from '@eduscola/contracts';
+import {
+  compareStudentNames,
+  DOCUMENT_TEMPLATE_KINDS,
+  DocumentTemplateKind,
+  EnrolledStudent,
+  isStoredStudentPhoto,
+  studentDisplayName,
+  StudentNameOrder,
+} from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -26,6 +34,7 @@ import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from './pdf.service';
 import { TemplateRenderer } from './template-renderer.service';
+import { GeneratedDocumentTemplateService } from './generated-document-template.service';
 
 /**
  * Documents — document-type catalogue + student document requests (workflow in
@@ -110,6 +119,35 @@ function customTokens(raw: unknown): Record<string, string> {
   return out;
 }
 
+function templateTokenExists(data: Record<string, unknown>, rawToken: string): boolean {
+  const token = rawToken.trim();
+  if (token === '.' || token.startsWith('@')) return true;
+  const path = token.replace(/^(?:[#/^!]|(\.\.\/))+/, '').split('.').filter(Boolean);
+  let values: unknown[] = [data];
+  for (const part of path) {
+    const next: unknown[] = [];
+    for (const value of values) {
+      const candidates = Array.isArray(value) ? value : [value];
+      for (const candidate of candidates) {
+        if (candidate && typeof candidate === 'object' && part in candidate) {
+          next.push((candidate as Record<string, unknown>)[part]);
+        }
+      }
+    }
+    if (!next.length) {
+      const hasNestedKey = (value: unknown): boolean => {
+        if (Array.isArray(value)) return value.some(hasNestedKey);
+        if (!value || typeof value !== 'object') return false;
+        const record = value as Record<string, unknown>;
+        return part in record || Object.values(record).some(hasNestedKey);
+      };
+      return hasNestedKey(data);
+    }
+    values = next;
+  }
+  return path.length > 0;
+}
+
 const PDF_KIND_FEATURE: Record<string, string> = {
   'enrollment-certificate': 'students',
   'student-card': 'students',
@@ -168,6 +206,7 @@ export class DocumentsController {
     private readonly core: CoreClient,
     private readonly pdf: PdfService,
     private readonly renderer: TemplateRenderer,
+    private readonly generatedTemplates: GeneratedDocumentTemplateService,
   ) {}
 
   private async call(targetPlugin: string, operation: string, payload: Record<string, unknown>) {
@@ -218,10 +257,19 @@ export class DocumentsController {
    */
   private async tryTemplateOverride(
     pdfKind: string,
-    data: Record<string, string>,
+    data: Record<string, unknown>,
     logoDataUri: string | null | undefined,
     outcome?: TemplateOutcome,
   ): Promise<Buffer | null> {
+    const generatedKind = DOCUMENT_TEMPLATE_KINDS.find((kind) => kind === pdfKind);
+    if (generatedKind) {
+      const generated = await this.generatedTemplates.render(generatedKind, data, logoDataUri);
+      if (generated) {
+        if (outcome) outcome.source = 'template';
+        return generated.buffer;
+      }
+    }
+
     let type: any = null;
     try {
       ({ type } = await this.call('documents', 'getTypeByPdfKind', { pdfKind }));
@@ -231,7 +279,7 @@ export class DocumentsController {
     }
     if (!type || !type.fileType) return null;
 
-    const unmapped = ((type.placeholders ?? []) as string[]).filter((p) => !(p in data));
+    const unmapped = ((type.placeholders ?? []) as string[]).filter((p) => !templateTokenExists(data, p));
     if (unmapped.length) {
       this.logger.warn(
         `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") uses placeholders this document has no mapping for: ` +
@@ -444,6 +492,87 @@ export class DocumentsController {
   @Get('types')
   listTypes() {
     return this.call('documents', 'listTypes', {}); // { types }
+  }
+
+  @Feature('documents')
+  @Get('generated-templates')
+  async listGeneratedTemplates() {
+    const [{ templates: stored }, { types }] = await Promise.all([
+      this.call('documents', 'listGeneratedTemplates', {}),
+      this.call('documents', 'listTypes', {}),
+    ]);
+    const templatesByKind = new Map((stored ?? []).map((template: any) => [template.kind, template]));
+    const legacyTypes = (types ?? []).filter((type: any) =>
+      type.pdfKind && type.isActive && type.fileType && (type.placeholders?.length || type.isDefaultForFinance),
+    );
+    return {
+      templates: DOCUMENT_TEMPLATE_KINDS.map((kind) => ({
+        kind,
+        template: templatesByKind.get(kind) ?? null,
+        legacyType:
+          legacyTypes.find((type: any) => type.pdfKind === kind && type.isDefaultForFinance) ??
+          legacyTypes.find((type: any) => type.pdfKind === kind) ??
+          null,
+      })),
+    };
+  }
+
+  private documentTemplateKind(value: string): DocumentTemplateKind {
+    const kind = DOCUMENT_TEMPLATE_KINDS.find((candidate) => candidate === value);
+    if (!kind) throw new BadRequestException(`unknown generated document kind: ${value}`);
+    return kind;
+  }
+
+  /** Upload the tenant-wide template for one generated PDF kind. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Feature('documents')
+  @Post('generated-templates/:kind')
+  async uploadGeneratedTemplate(@Param('kind') rawKind: string, @Body() body: Record<string, unknown>) {
+    const kind = this.documentTemplateKind(rawKind);
+    const originalName = String(body?.originalName ?? '').trim();
+    const data = String(body?.dataBase64 ?? '').replace(/\s+/g, '');
+    if (!originalName || !data) throw new BadRequestException('originalName and dataBase64 are required');
+    const buf = Buffer.from(data, 'base64');
+    if (!buf.length) throw new BadRequestException('data does not contain any file bytes');
+    if (buf.length > this.MAX_TEMPLATE_BYTES) throw new BadRequestException('file is larger than 5MB');
+    const ext = originalName.toLowerCase().split('.').pop();
+    if (ext !== 'docx' && ext !== 'pdf') throw new BadRequestException('template must be a .docx or .pdf file');
+    let placeholders: string[];
+    try {
+      placeholders = await this.renderer.extractPlaceholders(buf, ext);
+    } catch (error) {
+      throw new BadRequestException(`could not inspect template: ${(error as Error).message}`);
+    }
+    if (!placeholders.length) {
+      throw new BadRequestException('template must contain at least one {{placeholder}} or named PDF form field');
+    }
+    return this.call('documents', 'uploadGeneratedTemplate', {
+      kind,
+      originalName,
+      ...(typeof body?.mimeType === 'string' && body.mimeType.trim() ? { mimeType: body.mimeType.trim() } : {}),
+      data,
+      placeholders,
+    });
+  }
+
+  @Feature('documents')
+  @Get('generated-templates/:kind/file')
+  async downloadGeneratedTemplate(@Param('kind') rawKind: string, @Res() res: any) {
+    const kind = this.documentTemplateKind(rawKind);
+    const { template } = await this.call('documents', 'getGeneratedTemplate', { kind });
+    if (!template) throw new NotFoundException('generated document template not found');
+    res.setHeader('Content-Type', template.mimeType ?? 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${String(template.filename).replace(/[^\w.\- ]/g, '')}"`);
+    res.end(Buffer.from(template.dataBase64, 'base64'));
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Feature('documents')
+  @Delete('generated-templates/:kind')
+  deleteGeneratedTemplate(@Param('kind') rawKind: string) {
+    return this.call('documents', 'deleteGeneratedTemplate', { kind: this.documentTemplateKind(rawKind) });
   }
 
   @UseGuards(RolesGuard)
@@ -727,15 +856,15 @@ export class DocumentsController {
     if (!classId) throw new BadRequestException('classId is required');
     this.scope.assertClass(pdfScope, classId);
     const meta = await this.classMeta(classId);
-    // What the PV is broken down by: ?studyYear=&semester= is one semester (the page's selector),
-    // ?studyYear= alone the whole year, both of its semesters.
+    // What the PV is broken down by: ?studyYear=&semester= is one semester (the page's selector);
+    // studyYear alone or a session alone covers the whole year.
     const studyYear = Number(pick.studyYear);
     const semester = Number(pick.semester);
     const year = Number.isInteger(studyYear) && studyYear > 0
       ? { studyYear, ...(Number.isInteger(semester) && semester > 0 ? { semester } : {}) }
       : {};
-    // Only the engineering rules read the session; any other value is dropped rather than forwarded.
-    const session = pick.session === 'principale' || pick.session === 'rattrapage' ? { session: pick.session } : {};
+    // Sessions compute the annual result; only the engineering rules vary the selected marks.
+    const session = { session: pick.session === 'rattrapage' ? 'rattrapage' : 'principale' };
     const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year, ...session });
     // The school's name order (feedback #562): the PV, lauréats and résit lists read like Saisie des notes.
     const data = deliberation as any;
@@ -864,7 +993,10 @@ export class DocumentsController {
           transcript = ((transcripts as any[]) ?? [])[0];
           if (!transcript) throw new NotFoundException('no transcript generated for this student yet');
         }
-        buffer = await this.pdf.transcript(header, { ...transcript.data, generatedAt: transcript.generatedAt });
+        const transcriptData = { ...transcript.data, generatedAt: transcript.generatedAt };
+        buffer =
+          (await this.tryTemplateOverride('transcript', transcriptData, header.logoDataUri, outcome)) ??
+          (await this.pdf.transcript(header, transcriptData));
         filename = `releve-notes-${transcript.id}.pdf`;
         break;
       }
@@ -943,7 +1075,16 @@ export class DocumentsController {
           throw new BadRequestException("aucune fiche de paiement n'existe pour cet étudiant");
         }
         const tokens = await this.identityTokens(s, header);
-        buffer = await this.pdf.paymentSheet(header, { name: s.name, id: String(s.id), programLabel: tokens.programLabel || null }, tokens.academicYear || null, mine);
+        const student = { name: s.name, id: String(s.id), programLabel: tokens.programLabel || null };
+        const academicYear = tokens.academicYear || null;
+        buffer =
+          (await this.tryTemplateOverride(
+            'payment-sheet',
+            { student, academicYear, plans: mine },
+            header.logoDataUri,
+            outcome,
+          )) ??
+          (await this.pdf.paymentSheet(header, student, academicYear, mine));
         filename = `fiche-paiement-${s.id}.pdf`;
         break;
       }
@@ -982,7 +1123,9 @@ export class DocumentsController {
         if (!invoice) throw new NotFoundException('invoice not found');
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, invoice.studentId);
-        buffer = await this.pdf.studentInvoice(header, invoice);
+        buffer =
+          (await this.tryTemplateOverride('student-invoice', invoice as unknown as Record<string, unknown>, header.logoDataUri, outcome)) ??
+          (await this.pdf.studentInvoice(header, invoice));
         filename = `facture-${invoice.invoiceNumber}.pdf`;
         break;
       }
@@ -1035,13 +1178,16 @@ export class DocumentsController {
           studentId: s.id,
           ...(semester ? { semester } : {}),
         });
-        buffer = await this.pdf.gradeReport(header, {
+        const report = {
           student: { name: s.name, id: s.id },
           perClass: averages?.perClass ?? [],
           semesterAverage: averages?.semesterAverage ?? null,
           overallAverage: averages?.overallAverage ?? null,
           semester: semester ?? null,
-        });
+        };
+        buffer =
+          (await this.tryTemplateOverride('grade-report', report, header.logoDataUri, outcome)) ??
+          (await this.pdf.gradeReport(header, report));
         filename = `bulletin-notes-${s.id}.pdf`;
         break;
       }
@@ -1074,7 +1220,7 @@ export class DocumentsController {
           .catch(() => ({ photo: null }));
         const stored = (studentPhoto as { photo?: string | null } | null)?.photo ?? null;
         const photoBase64 = isStoredStudentPhoto(stored) ? stored.slice(stored.indexOf(',') + 1) : null;
-        buffer = await this.pdf.studentCard(header, {
+        const card = {
           name: s.name,
           id: String(s.id),
           programName: (program as any)?.name ?? null,
@@ -1083,7 +1229,10 @@ export class DocumentsController {
           dateOfBirth: s.date_of_birth ?? null,
           email: s.email ?? null,
           photoBase64,
-        });
+        };
+        buffer =
+          (await this.tryTemplateOverride('student-card', card, header.logoDataUri, outcome)) ??
+          (await this.pdf.studentCard(header, card));
         filename = `carte-etudiant-${s.id}.pdf`;
         break;
       }
@@ -1108,7 +1257,7 @@ export class DocumentsController {
         }
         const { seating } = await this.call('exams', 'getSeating', { examId });
         const seat = ((seating as any[]) ?? []).find((x) => String(x.studentId) === String(s.id));
-        buffer = await this.pdf.examConvocation(header, {
+        const convocation = {
           studentName: s.name,
           studentId: String(s.id),
           examName: exam.name ?? null,
@@ -1120,7 +1269,10 @@ export class DocumentsController {
           room: exam.roomName ?? exam.room ?? null,
           seatNumber: seat?.seatNumber ?? null,
           invigilatorNames: exam.invigilatorNames ?? [],
-        });
+        };
+        buffer =
+          (await this.tryTemplateOverride('exam-convocation', convocation, header.logoDataUri, outcome)) ??
+          (await this.pdf.examConvocation(header, convocation));
         filename = `convocation-${s.id}-${exam.id}.pdf`;
         break;
       }
@@ -1159,10 +1311,15 @@ export class DocumentsController {
           .slice()
           .sort((a, b) => compareStudentNames(named(a), named(b), nameOrder))
           .map((r) => ({ ...r, studentName: studentDisplayName(named(r), nameOrder) }));
-        buffer = await this.pdf.classGradeSheet(
-          header,
-          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName, weights: (sheet as any)?.weights ?? null, regime: (sheet as any)?.regime ?? null },
-          sheetRows.map((r) => ({
+        const gradeSheet = {
+          meta: {
+            className: meta.className,
+            courseName: (sheet as any)?.courseName ?? meta.courseName,
+            teacherName,
+            weights: (sheet as any)?.weights ?? null,
+            regime: (sheet as any)?.regime ?? null,
+          },
+          rows: sheetRows.map((r) => ({
             studentName: r.studentName ?? null,
             studentId: String(r.studentId),
             cc: r.cc ?? null,
@@ -1172,7 +1329,10 @@ export class DocumentsController {
             rattrapage: r.rattrapage ?? null,
             final: r.final ?? null,
           })),
-        );
+        };
+        buffer =
+          (await this.tryTemplateOverride('class-grade-sheet', gradeSheet, header.logoDataUri, outcome)) ??
+          (await this.pdf.classGradeSheet(header, gradeSheet.meta, gradeSheet.rows));
         filename = `fiche-notes-${classId}${courseId ? `-${courseId}` : ''}.pdf`;
         break;
       }
@@ -1189,7 +1349,7 @@ export class DocumentsController {
           const { program } = await this.call('programs', 'getById', { id: mod.programId }).catch(() => ({ program: null }));
           formula = (program as any)?.gradeFormula ?? null;
         }
-        buffer = await this.pdf.moduleSheet(header, {
+        const moduleSheet = {
           name: mod.name ?? null,
           code: mod.code ?? null,
           programName: mod.programName ?? null,
@@ -1203,7 +1363,10 @@ export class DocumentsController {
           prerequisites: (mod.prerequisites ?? []).join(', ') || undefined,
           description: mod.description ?? null,
           gradeFormula: formula,
-        });
+        };
+        buffer =
+          (await this.tryTemplateOverride('module-sheet', moduleSheet, header.logoDataUri, outcome)) ??
+          (await this.pdf.moduleSheet(header, moduleSheet));
         filename = `fiche-matiere-${mod.id}.pdf`;
         break;
       }
@@ -1218,7 +1381,7 @@ export class DocumentsController {
         const { course } = await this.call('courses', 'getById', { id: courseId });
         if (!course) throw new NotFoundException('course not found');
         const c = course as any;
-        buffer = await this.pdf.courseSheet(header, {
+        const courseSheet = {
           name: c.name,
           code: c.code ?? null,
           moduleName: c.module_name ?? null,
@@ -1245,7 +1408,10 @@ export class DocumentsController {
           learningOutcomes: c.learning_outcomes ?? null,
           teachingMethods: c.teaching_methods ?? null,
           bibliography: c.bibliography ?? null,
-        });
+        };
+        buffer =
+          (await this.tryTemplateOverride('course-sheet', courseSheet, header.logoDataUri, outcome)) ??
+          (await this.pdf.courseSheet(header, courseSheet));
         filename = `fiche-matiere-cours-${c.id}.pdf`;
         break;
       }
@@ -1265,10 +1431,16 @@ export class DocumentsController {
         const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, year: data.year, rules: data.rules, session: data.session });
+          const pvData = { results, summary: data.summary, year: data.year, rules: data.rules, session: data.session };
+          buffer =
+            (await this.tryTemplateOverride('deliberation-pv', { meta, ...pvData }, header.logoDataUri, outcome)) ??
+            (await this.pdf.deliberationPv(header, meta, pvData));
           filename = `pv-deliberation-${classId}.pdf`;
         } else if (kind === 'deliberation-laureat') {
-          buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis' || r.decision === 'admis_credit'));
+          const laureates = results.filter((r) => r.decision === 'admis' || r.decision === 'admis_credit');
+          buffer =
+            (await this.tryTemplateOverride('deliberation-laureat', { meta, results: laureates }, header.logoDataUri, outcome)) ??
+            (await this.pdf.deliberationLaureat(header, meta, laureates));
           filename = `laureats-${classId}.pdf`;
         } else {
           // 'rattrapage', NOT "everything under 10": a student below 8 is
@@ -1277,7 +1449,10 @@ export class DocumentsController {
           // Engineering cycle: whoever did not validate the year in the first session sits the resit
           // (that is `ajourne` there, whatever the average); elsewhere only the 8–10 band does.
           const resitDecision = data.rules === 'ingenieur' ? 'ajourne' : 'rattrapage';
-          buffer = await this.pdf.deliberationRattrapage(header, meta, results.filter((r) => r.decision === resitDecision));
+          const resitCandidates = results.filter((r) => r.decision === resitDecision);
+          buffer =
+            (await this.tryTemplateOverride('deliberation-rattrapage', { meta, results: resitCandidates }, header.logoDataUri, outcome)) ??
+            (await this.pdf.deliberationRattrapage(header, meta, resitCandidates));
           filename = `rattrapage-${classId}.pdf`;
         }
         break;
@@ -1307,11 +1482,21 @@ export class DocumentsController {
         if (!seats.length) {
           throw new BadRequestException('no seating plan generated for this exam yet — generate the seating first');
         }
-        buffer = await this.pdf.deliberationEmargement(
-          header,
-          { className: cls.className, courseName: cls.courseName, examName: exam.name ?? null, room: exam.room ?? exam.roomName ?? null, date: exam.date ?? null },
-          seats,
-        );
+        const emargementMeta = {
+          className: cls.className,
+          courseName: cls.courseName,
+          examName: exam.name ?? null,
+          room: exam.room ?? exam.roomName ?? null,
+          date: exam.date ?? null,
+        };
+        buffer =
+          (await this.tryTemplateOverride(
+            'deliberation-emargement',
+            { meta: emargementMeta, seats },
+            header.logoDataUri,
+            outcome,
+          )) ??
+          (await this.pdf.deliberationEmargement(header, emargementMeta, seats));
         filename = `emargement-${classId}-${exam.id}.pdf`;
         break;
       }

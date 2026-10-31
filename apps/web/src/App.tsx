@@ -126,7 +126,6 @@ const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) =>
 const StagesPage = lazy(() => import('./pages/StagesPage').then((m) => ({ default: m.StagesPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const TeacherSessionsPage = lazy(() => import('./pages/TeacherSessionsPage').then((m) => ({ default: m.TeacherSessionsPage })));
-const DeliberationPage = lazy(() => import('./pages/DeliberationPage').then((m) => ({ default: m.DeliberationPage })));
 const EvaluationsPage = lazy(() => import('./pages/EvaluationsPage').then((m) => ({ default: m.EvaluationsPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
@@ -510,13 +509,13 @@ export default function App() {
                     already-scoped GET /students a Parent can already reach. */}
                 <Route path="my-child" element={<MyChildPage />} />
                 <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title={msg('Teacher Sessions')}><TeacherSessionsPage /></FeatureGate>} />
-                <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title={msg('Deliberation')}><DeliberationPage /></FeatureGate></AdminOnly>} />
+                <Route path="deliberation" element={<AdminOnly><Navigate to="/dashboard/evaluations?tab=pv" replace /></AdminOnly>} />
                 {/* Unified Evaluations module: grade entry, formulas, averages/
                     ranking, PV workflow, retakes, publication and transcripts/
-                    certificates. Admin/Manager get all 7 tabs; a Teacher
+                    certificates. Admin/Manager get all five tabs; a Teacher
                     (permanent or vacataire) also reaches this route but
                     EvaluationsPage renders only its Grade entry/Averages
-                    tabs for them (see EvaluationsAccess above) — 5 of the 7
+                    tab for them (see EvaluationsAccess above); the remaining
                     tabs embed or extend the Admin-only deliberation surface. */}
                 <Route path="evaluations" element={<EvaluationsAccess><FeatureGate feature="grades" title={msg('Evaluations')}><EvaluationsPage /></FeatureGate></EvaluationsAccess>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />

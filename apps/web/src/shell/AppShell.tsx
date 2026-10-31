@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -292,7 +292,6 @@ export function AppShell() {
           // "evaluate their own students in their own classes", not administer
           // the grading lifecycle tenant-wide.
           { to: '/dashboard/evaluations', icon: ClipboardCheck, label: msg('Evaluations'), show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
-          { to: '/dashboard/deliberation', icon: Gavel, label: msg('Deliberation'), show: isStaffAdmin && hasFeature('grades') },
           { to: '/dashboard/transcripts', icon: FileText, label: msg('Transcripts'), show: hasFeature('transcripts') && hasFeature('students') },
           // Admin manages exams via the Pédagogiques → "Examens/DS" tab
           // instead (old /dashboard/exams now redirects Admin there, see

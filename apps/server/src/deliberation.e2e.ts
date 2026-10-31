@@ -225,6 +225,7 @@ async function main(): Promise<void> {
   const alanRes = computed.results.find((r: any) => String(r.studentId) === String(alan.id));
   check('class name resolved', computed.className === 'INF-A');
   check('Ada: cc=16, exam=12, final=14 (CC_50_EX_50)', adaRes.ccAverage === 16 && adaRes.examAverage === 12 && adaRes.finalAverage === 14);
+  check('PV ranks students by final average', adaRes.rank === 1 && alanRes.rank === 2);
   check('Ada: decision admis, mention Bien', adaRes.decision === 'admis' && adaRes.mention === 'Bien');
   check('Alan: rattrapage 9 replaces exam 4 → final 7.5', alanRes.rattrapageAverage === 9 && alanRes.finalAverage === 7.5);
   check('Alan: decision ajourné, no mention', alanRes.decision === 'ajourne' && alanRes.mention === null);
@@ -332,7 +333,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('7. Deliberation printables (PV / émargement / lauréat / rattrapage)');
   /**
-   * A third student, added HERE rather than with the other fixtures so the
+   * Additional students, added HERE rather than with the other fixtures so the
    * exact-arithmetic assertions in section 2 keep their known counts.
    *
    * Grace exists specifically to occupy the RATTRAPAGE band (8 ≤ x < 10):
@@ -346,6 +347,14 @@ async function main(): Promise<void> {
   const withGrace = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
   const graceRes = withGrace.results.find((r: any) => String(r.studentId) === String(grace.id));
   check('Grace: 9/9 → final 9 → decision rattrapage', graceRes.finalAverage === 9 && graceRes.decision === 'rattrapage');
+  const tied = (await send('POST', '/students', acme, { name: 'Gina Turing', email: 'gina@acme.test', programId: program.id })).body.student;
+  await send('POST', `/classes/${cls.id}/students`, acme, { studentId: tied.id });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: tied.id, value: 9, category: 'cc' });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: tied.id, value: 9, category: 'exam' });
+  const withTie = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  const tiedGrace = withTie.results.find((r: any) => String(r.studentId) === String(grace.id));
+  const tiedGina = withTie.results.find((r: any) => String(r.studentId) === String(tied.id));
+  check('students tied on average share a rank', tiedGrace.finalAverage === 9 && tiedGina.finalAverage === 9 && tiedGrace.rank === tiedGina.rank);
 
   /** Fetch a PDF as raw bytes (fetch() JSON-parsing would corrupt it). */
   const getPdf = async (path: string, tok?: string) => {
@@ -379,7 +388,7 @@ async function main(): Promise<void> {
   );
   check('PV shows all three decision labels present in the data', pvText.includes('Admis') && pvText.includes('Rattrapage') && pvText.includes('Ajourn'));
   check('PV carries the jury signature block', pvText.includes('jury'));
-  check('PV carries the synthèse totals', pvText.includes(`Inscrits : ${withGrace.summary.total}`));
+  check('PV carries the synthèse totals', pvText.includes(`Inscrits : ${withTie.summary.total}`));
 
   const laureat = await getPdf(`/documents/pdf/deliberation-laureat?classId=${cls.id}`, acme);
   const laureatText = pdfText(laureat.buf);
@@ -465,23 +474,50 @@ async function main(): Promise<void> {
   check('Ada: semester 1 average equals her only UE', adaS1.average === adaS1.unitAverages['UE Sciences']);
   check('Ada: semester 2 average = 14', adaS2.average === 14 && adaS2.unitAverages['UE S2'] === 14);
   const adaYear = Math.round(((analyse * 2 + 10 + 14) / 4) * 100) / 100;
+  const expectedCapitalized = yr.semesters.flatMap((s: any) => s.units).flatMap((u: any) => u.modules)
+    .filter((m: any) => adaBd.moduleAverages[m.moduleId] !== null && adaBd.moduleAverages[m.moduleId] >= 10)
+    .reduce((sum: number, m: any) => sum + m.credits, 0);
+  const expectedValidated = yr.semesters.reduce((sum: number, s: any) => sum + s.units
+    .filter((u: any) => adaBd.semesters.find((x: any) => x.semester === s.semester)?.unitAverages[u.name] >= 10)
+    .reduce((unitSum: number, u: any) => unitSum + u.credits, 0), 0);
+  const expectedOwed = yr.semesters.flatMap((s: any) => s.units).flatMap((u: any) => u.modules)
+    .filter((m: any) => adaBd.moduleAverages[m.moduleId] !== null && adaBd.moduleAverages[m.moduleId] < 10)
+    .reduce((sum: number, m: any) => sum + m.credits, 0);
+  check('PV reports credits capitalized by subject and validated by UE', adaBd.creditsCapitalized === expectedCapitalized && adaBd.creditsValidated === expectedValidated);
+  check('PV reports subject credits below 10', adaBd.creditsOwed === expectedOwed);
   check('Ada: year average = every graded module weighted by coefficient', adaBd.yearAverage === adaYear);
   check('Ada: the year average IS the final average, and the decision / mention follow it',
     adaBd.finalAverage === adaYear && adaBd.decision === (adaYear >= 10 ? 'admis' : adaYear >= 8 ? 'rattrapage' : 'ajourne'));
+  const principalYear = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
+  const resitYear = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  const adaPrincipal = principalYear.results.find((r: any) => String(r.studentId) === String(ada.id));
+  const adaResit = resitYear.results.find((r: any) => String(r.studentId) === String(ada.id));
+  check('each session computes the whole study year across both semesters',
+    principalYear.year.semester === undefined && principalYear.year.semesters.length === 2 &&
+      resitYear.year.semester === undefined && resitYear.year.semesters.length === 2);
+  check('each session uses one annual average for the result',
+    adaPrincipal.finalAverage === adaYear && adaPrincipal.yearAverage === adaYear &&
+      adaResit.finalAverage === adaYear && adaResit.yearAverage === adaYear);
   check('Alan: ungraded Algèbre is null, not 0', alanBd.moduleAverages[mod2.id] === null);
   check('modules follow the programme order (by code): UE1 Maths before UE2 Algèbre', unit.modules[0].moduleId === String(mod.id) && unit.modules[1].moduleId === String(mod2.id));
   check('a study year the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 5 })).status === 404);
   const savedYear = (await send('POST', '/deliberation/save', acme, { classId: cls.id, studyYear: 1 })).body.deliberation;
   check('the saved PV snapshot keeps the year breakdown', savedYear.data.year?.studyYear === 1 && savedYear.data.year.semesters.length === 2 && savedYear.data.results[0].moduleAverages !== undefined);
 
-  const pvYear = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1`, acme);
+  const pvYear = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=principale`, acme);
   const pvYearText = pdfText(pvYear.buf);
+  const pvYearFlatText = pvYearText.replace(/\s+/g, ' ');
   check('year PV → 200 PDF', pvYear.status === 200 && pvYear.type.includes('application/pdf'));
   check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
+  check('year PV prints rank', pvYearText.includes('Rang') && pvYearText.includes(String(adaBd.rank)));
+  check('year PV prints the general average column', pvYearFlatText.includes('Moyenne générale'));
+  check('year PV prints capitalized and validated credit columns',
+    pvYearFlatText.includes('ECTS capitalisés') && pvYearFlatText.includes('ECTS UE validés'));
+  check('year PV prints Ada’s capitalized and validated credit totals',
+    pvYearText.includes(String(adaBd.creditsCapitalized)) && pvYearText.includes(String(adaBd.creditsValidated)));
   // No "Légende" block under the tables (feedback #577): the UEs and modules are named by the column headers.
   check('year PV has no legend block, its column headers name the UEs and modules', !pvYearText.includes('Légende') && !pvYearText.includes('coef. 3') && pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit'));
   check('year PV prints Ada\'s Algèbre, Probabilités and year averages', pvYearText.includes('10.00') && pvYearText.includes('14.00') && pvYearText.includes(adaYear.toFixed(2)));
-
   // ==========================================================================
   banner('8b. PV of ONE semester, chosen by the Semester selector (feedback #568)');
   const dflt = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation.year;
@@ -530,6 +566,7 @@ async function main(): Promise<void> {
   check('an ajourné student gets no mention', adaOf(eng1).mention === null);
   const eng2 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('rattrapage: UE B still < 8, 3 ECTS owed (≤ 4) → admis avec crédit', adaOf(eng2).decision === 'admis_credit' && adaOf(eng2).creditsOwed === 3 && adaOf(eng2).mention === 'Passable');
+  check('engineering PV exposes the unvalidated subject credits', adaOf(eng2).creditsOwed === 3);
   check('summary counts admis avec crédit', eng2.summary.admisCredit >= 1 && eng2.summary.redoublant === 0);
   await send('PATCH', `/modules/${modB.id}`, acme, { credits: 5 });
   const eng3 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
@@ -542,8 +579,10 @@ async function main(): Promise<void> {
   check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5).finalAverage === 11 && adaOf(eng5).decision === 'ajourne');
   const engSaved = (await send('POST', '/deliberation/save', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('the saved snapshot keeps the rules and session', engSaved.data.rules === 'ingenieur' && engSaved.data.session === 'rattrapage');
-  const engPv = pdfText((await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=rattrapage`, acme)).buf);
-  check('PV titles the session and shows the credit / repeat counts', engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
+  const engPvResponse = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=rattrapage`, acme);
+  const engPv = pdfText(engPvResponse.buf);
+  check('PV titles the session and shows the credit / repeat counts',
+    engPvResponse.status === 200 && engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
   const engResit = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
   check('resit convocation (engineering) lists the first-session failures', engResit.status === 200 && pdfText(engResit.buf).includes('Total convoqu'));
   // The PV lists the class by last name then first name (feedback #562), not by enrolment order.

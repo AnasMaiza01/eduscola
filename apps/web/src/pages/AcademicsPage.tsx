@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   apiListPrograms, apiListModules, apiListCourses, apiDeleteProgram, apiDeleteModule, apiDeleteCourse,
-  Program, Module, Course, courseTeacherNames,
+  Program, Module, Course,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
@@ -302,7 +302,7 @@ function StaffAcademicsPage() {
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
   const courseMatchesQuery = (c: Course) =>
-    c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || courseTeacherNames(c).toLowerCase().includes(q);
+    c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q);
 
   /** Which modules/courses survive the search, when one is active. */
   const matches = useMemo(() => {
@@ -381,9 +381,18 @@ function StaffAcademicsPage() {
   }
 
   function openModule(position: { studyYear: number; semester: number } | undefined, unit: string | null) {
-    setCrumbSemester(position ?? null);
+    const targetPosition = position ?? crumbSemester ?? nextSemester ?? semesters[0] ?? { studyYear: 1, semester: 1 };
+    setCrumbSemester(targetPosition);
     setCrumbUnit(unit);
-    setModuleModal({ module: null, defaults: { programId: selectedId ?? undefined, studyYear: position?.studyYear, semester: position?.semester, unit: unit ?? undefined } });
+    setModuleModal({
+      module: null,
+      defaults: {
+        programId: selectedId ?? undefined,
+        studyYear: targetPosition.studyYear,
+        semester: targetPosition.semester,
+        unit: unit ?? undefined,
+      },
+    });
   }
 
   function confirmAddUnit() {
@@ -422,7 +431,7 @@ function StaffAcademicsPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('Search modules, courses or teachers…')}
+          placeholder={t('Search modules or courses…')}
           className="field w-full py-2 pl-9 pr-9 sm:max-w-md"
         />
         {searching && (
@@ -746,17 +755,6 @@ function StaffAcademicsPage() {
                                     {t('{count} ECTS', { count: mods.reduce((s, m) => s + moduleEcts(m), 0) })}
                                   </span>
                                 </h4>
-                                {canWriteModules && (
-                                  <button
-                                    className="btn-secondary !py-1 !text-xs"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openModule(position, unit);
-                                    }}
-                                  >
-                                    <Plus size={12} className="mr-1" /> {t('Add Module')}
-                                  </button>
-                                )}
                               </header>
                               {unitOpen && (
                                 <ul className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -814,6 +812,7 @@ function StaffAcademicsPage() {
           defaultUnit={moduleModal.defaults?.unit}
           defaultStudyYear={moduleModal.defaults?.studyYear != null ? String(moduleModal.defaults.studyYear) : undefined}
           defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
+          fixedPlacement
           onClose={() => setModuleModal(null)}
           onSaved={async () => {
             setModuleModal(null);
@@ -1045,8 +1044,9 @@ function ModuleRow({
                     <th className="px-3 py-2 font-medium">{t('Code')}</th>
                     <th className="px-3 py-2 font-medium">{t('Name')}</th>
                     <th className="px-3 py-2 font-medium">{t('Type')}</th>
-                    <th className="px-3 py-2 font-medium">{t('Hours')}</th>
-                    <th className="px-3 py-2 font-medium">{t('Teacher')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Credits')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Coefficient')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Hours / week')}</th>
                     <th className="px-3 py-2 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
@@ -1062,17 +1062,16 @@ function ModuleRow({
                       <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
                         {c.type ? (
                           <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                            {c.type}
+                            {moduleRegimeLabel(c.type)}
                           </span>
                         ) : (
                           <span className="text-surface-400">—</span>
                         )}
                       </td>
+                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{c.credits}</td>
+                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{c.coefficient ?? '—'}</td>
                       <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
                         {c.hours_per_week != null ? t('{hours}h/w', { hours: c.hours_per_week }) : '—'}
-                      </td>
-                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
-                        {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
                       </td>
                       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
@@ -1134,8 +1133,9 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
                 <th className="px-4 py-2 font-medium">{t('Code')}</th>
                 <th className="px-4 py-2 font-medium">{t('Name')}</th>
                 <th className="px-4 py-2 font-medium">{t('Type')}</th>
-                <th className="px-4 py-2 font-medium">{t('Hours')}</th>
-                <th className="px-4 py-2 font-medium">{t('Teacher')}</th>
+                <th className="px-4 py-2 font-medium">{t('Credits')}</th>
+                <th className="px-4 py-2 font-medium">{t('Coefficient')}</th>
+                <th className="px-4 py-2 font-medium">{t('Hours / week')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1146,17 +1146,16 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
                     {c.type ? (
                       <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                        {c.type}
+                        {moduleRegimeLabel(c.type)}
                       </span>
                     ) : (
                       <span className="text-surface-400">—</span>
                     )}
                   </td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">{c.credits}</td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">{c.coefficient ?? '—'}</td>
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
                     {c.hours_per_week != null ? t('{hours}h/w', { hours: c.hours_per_week }) : '—'}
-                  </td>
-                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
-                    {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
                   </td>
                 </tr>
               ))}
@@ -1244,4 +1243,3 @@ function DeleteConfirm({
     </Overlay>
   );
 }
-

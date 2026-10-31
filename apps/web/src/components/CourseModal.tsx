@@ -3,6 +3,7 @@ import { Loader2, Trash2, X } from 'lucide-react';
 import { apiListTeachers, apiListPrograms, apiListModules, apiCreateCourse, apiUpdateCourse, Course, Teacher, Program, Module } from '../api';
 import { Modal, Overlay } from './ui/Modal';
 import { useI18n } from '../i18n';
+import { MODULE_REGIME_LABEL, normalizeModuleRegime } from '../utils/moduleRegime';
 
 /**
  * Create/edit modal for a Course, shared by the Courses list page and the
@@ -32,7 +33,7 @@ export function CourseModal({
   const [code, setCode] = useState(course?.code ?? '');
   const [description, setDescription] = useState(course?.description ?? '');
   const [credits, setCredits] = useState(String(course?.credits ?? 0));
-  const [type, setType] = useState(course?.type ?? '');
+  const [type, setType] = useState(normalizeModuleRegime(course?.type) ?? course?.type ?? '');
   const [hoursPerWeek, setHoursPerWeek] = useState(course?.hours_per_week != null ? String(course.hours_per_week) : '');
   const [coefficient, setCoefficient] = useState(course?.coefficient != null ? String(course.coefficient) : '');
   // A course is taught by a SET of teachers (0..N), edited as one control.
@@ -161,9 +162,10 @@ export function CourseModal({
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')} <span className="text-surface-400">{t('(optional)')}</span></label>
           <select className="field" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">—</option>
-            <option value="CM">{t('CM (lecture)')}</option>
-            <option value="TD">{t('TD (tutorial)')}</option>
-            <option value="TP">{t('TP (practical)')}</option>
+            <option value="MX">{t(MODULE_REGIME_LABEL.MX)}</option>
+            <option value="CC">{t(MODULE_REGIME_LABEL.CC)}</option>
+            <option value="P">{t(MODULE_REGIME_LABEL.P)}</option>
+            {type && !normalizeModuleRegime(type) && <option value={type}>{type}</option>}
           </select>
         </div>
         <div>
@@ -335,4 +337,3 @@ export function CourseDeleteConfirm({
     </Overlay>
   );
 }
-

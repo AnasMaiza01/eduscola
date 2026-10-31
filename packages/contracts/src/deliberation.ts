@@ -12,8 +12,8 @@ import { z } from 'zod';
 
 /**
  * `studyYear` + `semester` pick the semester of the class's programme the PV breaks down by UE /
- * module; both omitted = the latest semester that has marks. They only shape the DISPLAY: the
- * decision keeps coming from `finalAverage`.
+ * module; `studyYear` alone or a session alone covers the full study year. With neither, the PV
+ * defaults to the latest semester that has marks.
  */
 /**
  * The jury session. Only the engineering cycle (programme level 'Ingénieur') follows it — principale
@@ -25,8 +25,8 @@ export type DeliberationSession = (typeof DELIBERATION_SESSIONS)[number];
 
 /**
  * `studyYear` + `semester` = the semester of the class's programme the PV covers (what the page's
- * Semester selector sends). `studyYear` alone = that whole year, both semesters side by side (the
- * PV printout's `?studyYear=`); neither = the latest semester that has marks.
+ * Semester selector sends). `studyYear` alone or a session alone = the whole year, both semesters
+ * side by side; neither = the latest semester that has marks.
  */
 export const ComputeDeliberationSchema = z.object({
   classId: z.string().min(1),
@@ -54,6 +54,8 @@ export type DeliberationMention = 'Très Bien' | 'Bien' | 'Assez Bien' | 'Passab
 export interface DeliberationStudentResult {
   studentId: string;
   studentName: string | null;
+  /** Competition rank by final average; tied students share a rank. Absent on older snapshots. */
+  rank?: number | null;
   /** The student's name parts, so a reader can order / write the name the school's way. Absent on older snapshots. */
   firstName?: string | null;
   lastName?: string | null;
@@ -74,6 +76,10 @@ export interface DeliberationStudentResult {
   ueBelowFloor?: string[];
   /** Engineering rules only: ECTS of the graded modules below 10 (what an admission with credit carries as debt). */
   creditsOwed?: number;
+  /** ECTS of graded modules at or above 10. */
+  creditsCapitalized?: number;
+  /** ECTS of groups (UEs) whose weighted average is at or above 10. */
+  creditsValidated?: number;
   /** Older (single-semester) snapshots only. */
   unitAverages?: Record<string, number | null>;
   semesterAverage?: number | null;

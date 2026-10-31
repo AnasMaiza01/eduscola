@@ -238,6 +238,7 @@ export function ModulesPage() {
           programs={programs}
           academicYearId={academicYearId}
           defaultProgramId={prefillProgram ?? undefined}
+          fixedProgram={Boolean(prefillProgram)}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -285,4 +286,3 @@ function ModuleDeleteConfirm({ module, onCancel, onConfirm }: { module: Module; 
     </Overlay>
   );
 }
-

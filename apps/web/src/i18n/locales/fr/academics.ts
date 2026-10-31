@@ -3,7 +3,7 @@
  * written in the source; values are the reviewed French. See ../../config.ts and scripts/i18n-namespaces.mjs.
  */
 const academics = {
-  'Search modules, courses or teachers…': 'Rechercher des modules, des matières ou des enseignants…',
+  'Search modules or courses…': 'Rechercher des modules ou des matières…',
   Semesters: 'Semestres',
   Unassigned: 'Non affecté',
   'No modules match your search.': 'Aucun module ne correspond à votre recherche.',

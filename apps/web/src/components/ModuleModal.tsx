@@ -29,6 +29,8 @@ export function ModuleModal({
   defaultUnit,
   defaultStudyYear,
   defaultSemester,
+  fixedProgram = false,
+  fixedPlacement = false,
   onClose,
   onSaved,
 }: {
@@ -39,6 +41,8 @@ export function ModuleModal({
   defaultUnit?: string;
   defaultStudyYear?: string;
   defaultSemester?: string;
+  fixedProgram?: boolean;
+  fixedPlacement?: boolean;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -61,8 +65,8 @@ export function ModuleModal({
   // null = the filière's formula; otherwise the subject's own (weights for Mixte, text for CC).
   const [ownFormula, setOwnFormula] = useState<string | null>(module?.gradeFormula ?? null);
   const [weights, setWeights] = useState(() => parseFormula(module?.gradeFormula));
-  const [prerequisites, setPrerequisites] = useState((module?.prerequisites ?? []).join(', '));
-  const [description, setDescription] = useState(module?.description ?? '');
+  const prerequisites = module?.prerequisites ?? [];
+  const description = module?.description ?? '';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /*
@@ -124,10 +128,6 @@ export function ModuleModal({
     setSaving(true);
     setError(null);
     try {
-      const prereq = prerequisites
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
       const payload: ModuleInput = {
         programId,
         name: name.trim(),
@@ -143,7 +143,7 @@ export function ModuleModal({
         heuresTp: heuresTp === '' ? null : Number(heuresTp),
         regime: regime || null,
         gradeFormula: isProjectRegime ? null : ownFormula?.trim() || null,
-        prerequisites: prereq.length > 0 ? prereq : null,
+        prerequisites: prerequisites.length > 0 ? prerequisites : null,
         academicYearIds: validity === 'years' ? yearIds : null,
       };
       if (module) await apiUpdateModule(module.id, payload);
@@ -174,16 +174,43 @@ export function ModuleModal({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
-          <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>
-            {programs.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.code} — {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!fixedPlacement && (
+          <>
+            {!fixedProgram && (
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
+                <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>
+                  {programs.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                {t('Year of study')} {yearMax ? <span className="text-surface-400">(1–{yearMax})</span> : null}
+              </label>
+              {yearOptions ? (
+                <select className="field" value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required>
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>{studyYearLabel(y, lang)}</option>
+                  ))}
+                </select>
+              ) : (
+                <input className="field" type="number" min={1} value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required />
+              )}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
+              <select className="field" value={semester} onChange={(e) => setSemester(e.target.value)} required>
+                <option value="1">{t('Semester {semester}', { semester: 1 })}</option>
+                <option value="2">{t('Semester {semester}', { semester: 2 })}</option>
+              </select>
+            </div>
+          </>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
           <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
@@ -191,27 +218,6 @@ export function ModuleModal({
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Code')}</label>
           <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            {t('Year of study')} {yearMax ? <span className="text-surface-400">(1–{yearMax})</span> : null}
-          </label>
-          {yearOptions ? (
-            <select className="field" value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>{studyYearLabel(y, lang)}</option>
-              ))}
-            </select>
-          ) : (
-            <input className="field" type="number" min={1} value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required />
-          )}
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
-          <select className="field" value={semester} onChange={(e) => setSemester(e.target.value)} required>
-            <option value="1">{t('Semester {semester}', { semester: 1 })}</option>
-            <option value="2">{t('Semester {semester}', { semester: 2 })}</option>
-          </select>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
@@ -334,21 +340,8 @@ export function ModuleModal({
               : t('The module is listed under each ticked academic year only.')}
           </p>
         </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            {t('Prerequisites')} <span className="text-surface-400">{t('(comma-separated)')}</span>
-          </label>
-          <input className="field" value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} placeholder={t('e.g. MATH101, PHYS201')} />
-        </div>
-      </div>
-      <div className="mt-4">
-        <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-          {t('Description')} <span className="text-surface-400">{t('(optional)')}</span>
-        </label>
-        <textarea className="field min-h-[64px]" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
     </Modal>
   );
 }
-

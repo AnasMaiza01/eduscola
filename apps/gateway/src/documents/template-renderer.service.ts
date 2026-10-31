@@ -205,7 +205,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async renderDocxTemplate(buf: Buffer, data: Record<string, string>, logoDataUri?: string | null): Promise<Buffer> {
+  async renderDocxTemplate(buf: Buffer, data: Record<string, unknown>, logoDataUri?: string | null): Promise<Buffer> {
     // 1. Merge the data INTO the Word file (layout untouched).
     let filledDocx = fillDocx(buf, data);
     // 1b. The Admin's "show logo on documents" toggle (default true — see
@@ -309,7 +309,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async renderPdfFormTemplate(buf: Buffer, data: Record<string, string>, logoDataUri?: string | null): Promise<Buffer> {
+  async renderPdfFormTemplate(buf: Buffer, data: Record<string, unknown>, logoDataUri?: string | null): Promise<Buffer> {
     const doc = await PDFDocument.load(buf);
     const form = doc.getForm();
     const fields = form.getFields();
@@ -317,7 +317,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     const byLowerKey = new Map(Object.entries(data).map(([k, v]) => [k.toLowerCase(), v]));
     for (const field of fields) {
       const value = byLowerKey.get(field.getName().toLowerCase());
-      if (value === undefined) continue;
+      if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue;
       try {
         // @ts-expect-error setText only exists on text-like fields; others are skipped.
         field.setText?.(String(value));
@@ -652,7 +652,7 @@ class CdpBrowser {
  * it must not fail the document. A malformed template (unclosed `{{`, …) DOES
  * throw, with docxtemplater's own explanation, so the admin can fix the file.
  */
-function fillDocx(buf: Buffer, data: Record<string, string>): Buffer {
+function fillDocx(buf: Buffer, data: Record<string, unknown>): Buffer {
   try {
     const doc = new Docxtemplater(new PizZip(buf), {
       paragraphLoop: true,

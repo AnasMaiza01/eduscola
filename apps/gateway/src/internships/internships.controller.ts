@@ -15,7 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { INTERNSHIP_DOCUMENT_KINDS } from '@eduscola/contracts';
+import { DocumentTemplateKind, INTERNSHIP_DOCUMENT_KINDS } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -24,6 +24,7 @@ import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from '../documents/pdf.service';
+import { GeneratedDocumentTemplateService } from '../documents/generated-document-template.service';
 
 /**
  * Internships administration — CRUD + report submission + evaluation. Thin
@@ -47,6 +48,7 @@ export class InternshipsController {
     private readonly scope: ScopeService,
     private readonly core: CoreClient,
     private readonly pdf: PdfService,
+    private readonly generatedTemplates: GeneratedDocumentTemplateService,
   ) {}
 
   private async call(operation: string, payload: Record<string, unknown>) {
@@ -329,7 +331,7 @@ export class InternshipsController {
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
     const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: logoDataUriFor(tenant as any) };
 
-    const buffer = await this.pdf.internshipDocument(header, kind as any, {
+    const data = {
       studentName: internship.studentName ?? '…',
       studentId: internship.studentId,
       programName,
@@ -343,9 +345,17 @@ export class InternshipsController {
       endDate: internship.endDate,
       compensation: internship.compensation,
       evaluationGrade: internship.evaluationGrade,
-    });
+    };
+    const generated = await this.generatedTemplates.render(
+      `internship-${kind}` as DocumentTemplateKind,
+      data,
+      header.logoDataUri,
+    );
+    const buffer = generated?.buffer ?? (await this.pdf.internshipDocument(header, kind as any, data));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${kind}-${internship.id}.pdf"`);
+    res.setHeader('X-Document-Source', generated ? 'template' : 'builtin');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Document-Source');
     res.end(buffer);
   }
 

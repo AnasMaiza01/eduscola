@@ -1098,6 +1098,10 @@ export class PdfService {
         finalAverage: number | null;
         decision: string | null;
         mention: string | null;
+        rank?: number | null;
+        creditsOwed?: number;
+        creditsCapitalized?: number;
+        creditsValidated?: number;
         moduleAverages?: Record<string, number | null>;
         semesters?: Array<{ semester: number; unitAverages: Record<string, number | null>; average: number | null }>;
         yearAverage?: number | null;
@@ -1132,7 +1136,7 @@ export class PdfService {
 
     if (!year) {
       const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }> = [
-        { label: 'N°', width: 0.06, align: 'right' },
+        { label: 'Rang', width: 0.06, align: 'right' },
         { label: 'Étudiant(e)', width: 0.34 },
         { label: 'CC', width: 0.1, align: 'right' },
         { label: 'Examen', width: 0.11, align: 'right' },
@@ -1141,8 +1145,8 @@ export class PdfService {
         { label: 'Mention', width: 0.13 },
       ];
       // Every student on the roster appears, including ungraded ones.
-      const rows = (data.results ?? []).map((r, i) => [
-        String(i + 1), r.studentName ?? `#${r.studentId}`, PdfService.fmt(r.ccAverage), PdfService.fmt(r.examAverage), PdfService.fmt(r.finalAverage), decisionOf(r), r.mention ?? '—',
+      const rows = (data.results ?? []).map((r) => [
+        String(r.rank ?? '—'), r.studentName ?? `#${r.studentId}`, PdfService.fmt(r.ccAverage), PdfService.fmt(r.examAverage), PdfService.fmt(r.finalAverage), decisionOf(r), r.mention ?? '—',
       ]);
       this.table(doc, columns, rows);
       doc.x = doc.page.margins.left; // the table leaves the cursor in its last column
@@ -1151,7 +1155,7 @@ export class PdfService {
       // semester is its own table, the final average and the decision closing the last one. No
       // per-semester average column: the PV carries the final average only (feedback #570).
       // Columns carry the subject's own name, written vertically (feedback #569: the school reads the
-      // subjects, not M1…Mn codes); the legend below adds each one's coefficient and ECTS.
+      // subjects, not M1…Mn codes); UE headers carry their coefficient and ECTS.
       const yearLabel = year.studyYear === 1 ? '1ère année' : `${year.studyYear}ème année`;
       semesters.forEach((sem, si) => {
         const last = si === semesters.length - 1;
@@ -1159,36 +1163,54 @@ export class PdfService {
         doc.fontSize(11).font('Helvetica-Bold').text(`${yearLabel} · Semestre ${sem.semester} · ${PdfService.fmtNum(sem.credits)} ECTS`);
         doc.font('Helvetica');
         doc.moveDown(0.5);
-        // Fixed columns take 0.365 of the width on the last table (0.17 on the others); every module
-        // and UE column shares the rest.
+        // Keep the result/credit columns narrow so the curriculum columns share the remaining width.
         const gradeCols = sem.units.reduce((c, unit) => c + unit.modules.length + 1, 0);
-        const gradeW = (last ? 0.635 : 0.83) / Math.max(gradeCols, 1);
+        const creditColumns = data.rules === 'ingenieur'
+          ? [{ label: 'ECTS non validés', width: 0.075 }]
+          : [{ label: 'ECTS capitalisés', width: 0.075 }, { label: 'ECTS UE validés', width: 0.075 }];
+        const rankWidth = 0.045;
+        const studentWidth = 0.14;
+        const averageWidth = 0.05;
+        const decisionWidth = 0.075;
+        const mentionWidth = 0.07;
+        const fixedWidth = rankWidth + studentWidth + (last ? averageWidth + decisionWidth + mentionWidth + creditColumns.reduce((sum, c) => sum + c.width, 0) : 0);
+        const gradeW = (1 - fixedWidth) / Math.max(gradeCols, 1);
         const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }> = [
-          { label: 'N°', width: 0.03, align: 'right' },
-          { label: 'Étudiant(e)', width: 0.14 },
+          { label: 'Rang', width: rankWidth, align: 'right' },
+          { label: 'Étudiant(e)', width: studentWidth },
           ...sem.units.flatMap((unit) => [
             ...unit.modules.map((mod) => ({ label: mod.name, width: gradeW, align: 'right' as const, vertical: true })),
             { label: `Moy. UE — ${unit.name}`, width: gradeW, align: 'right' as const, vertical: true },
           ]),
           ...(last
             ? [
-                { label: 'Moy.', width: 0.05, align: 'center' as const },
-                { label: 'Décision', width: 0.075 },
-                { label: 'Mention', width: 0.07 },
+                { label: 'Moyenne générale', width: averageWidth, align: 'center' as const },
+                { label: 'Décision', width: decisionWidth },
+                { label: 'Mention', width: mentionWidth },
+                ...creditColumns,
               ]
             : []),
         ];
         // Every student on the roster appears, including ungraded ones.
-        const rows = (data.results ?? []).map((r, i) => {
+        const rows = (data.results ?? []).map((r) => {
           const mine = r.semesters?.find((x) => x.semester === sem.semester);
           return [
-            String(i + 1),
+            String(r.rank ?? '—'),
             r.studentName ?? `#${r.studentId}`,
             ...sem.units.flatMap((unit) => [
               ...unit.modules.map((mod) => PdfService.fmt(r.moduleAverages?.[mod.moduleId])),
               PdfService.fmt(mine?.unitAverages[unit.name]),
             ]),
-            ...(last ? [PdfService.fmt(r.finalAverage), decisionOf(r), r.mention ?? '—'] : []),
+            ...(last
+              ? [
+                  PdfService.fmt(r.finalAverage),
+                  decisionOf(r),
+                  r.mention ?? '—',
+                  ...(data.rules === 'ingenieur'
+                    ? [String(r.creditsOwed ?? '—')]
+                    : [String(r.creditsCapitalized ?? '—'), String(r.creditsValidated ?? '—')]),
+                ]
+              : []),
           ];
         });
         this.table(doc, columns, rows, { fontSize: gradeCols > 18 ? 6.5 : 7.5, pad: 1.5, rowHeight: 15 });

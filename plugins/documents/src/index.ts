@@ -6,6 +6,7 @@ import {
   DocumentRequestResponse,
   DocumentRequestStatus,
   DocumentPdfKind,
+  DOCUMENT_TEMPLATE_KINDS,
   FINANCE_TEMPLATE_KINDS,
   CreateDocumentTypeSchema,
   UpdateDocumentTypeSchema,
@@ -14,6 +15,7 @@ import {
   ArchiveDocumentRequestSchema,
   UploadStudentDocumentSchema,
   UploadDocumentTypeTemplateSchema,
+  UploadGeneratedDocumentTemplateSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -132,6 +134,10 @@ const documents: PluginModule = {
       { operation: 'deleteType', version: 1 },
       { operation: 'uploadTypeTemplate', version: 1 },
       { operation: 'getTypeTemplateFile', version: 1 },
+      { operation: 'listGeneratedTemplates', version: 1 },
+      { operation: 'getGeneratedTemplate', version: 1 },
+      { operation: 'uploadGeneratedTemplate', version: 1 },
+      { operation: 'deleteGeneratedTemplate', version: 1 },
       { operation: 'deleteTypeTemplate', version: 1 },
       { operation: 'getTypeByPdfKind', version: 1 },
       { operation: 'setDefaultForFinance', version: 1 },
@@ -268,6 +274,47 @@ const documents: PluginModule = {
           DROP INDEX IF EXISTS idx_documents__document_type_default_per_kind;
           ALTER TABLE documents__document_type
             DROP COLUMN IF EXISTS is_default_for_finance;`,
+      },
+      {
+        id: '0008_generated_document_templates',
+        up: `
+          CREATE TABLE IF NOT EXISTS documents__generated_template (
+            kind           TEXT PRIMARY KEY,
+            original_name  TEXT NOT NULL,
+            mime_type      TEXT,
+            size_bytes     INTEGER NOT NULL,
+            data           BYTEA NOT NULL,
+            placeholders   JSONB NOT NULL DEFAULT '[]'::jsonb,
+            uploaded_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: 'DROP TABLE IF EXISTS documents__generated_template;',
+      },
+      {
+        // Earlier tenant installs used the same finance-default flag under
+        // this name. Rename it in place so existing choices survive.
+        id: '0009_finance_template_default_alignment',
+        up: `
+          DO $$
+          BEGIN
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema()
+                 AND table_name = 'documents__document_type'
+                 AND column_name = 'is_default_for_kind'
+            ) AND NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema()
+                 AND table_name = 'documents__document_type'
+                 AND column_name = 'is_default_for_finance'
+            ) THEN
+              ALTER TABLE documents__document_type RENAME COLUMN is_default_for_kind TO is_default_for_finance;
+            END IF;
+          END $$;
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS is_default_for_finance BOOLEAN NOT NULL DEFAULT false;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_documents__document_type_default_per_kind
+            ON documents__document_type (pdf_kind) WHERE is_default_for_finance = true;`,
+        down: 'SELECT 1;',
       },
     ],
   },
@@ -430,6 +477,102 @@ const documents: PluginModule = {
       ))[0];
       if (!row || !row.template_data) throw new Error('template not found');
       return { template: { filename: row.template, mimeType: row.template_mime_type, dataBase64: row.template_data.toString('base64') } };
+    });
+
+    reg.onRequest('listGeneratedTemplates', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<{
+        kind: string;
+        original_name: string;
+        mime_type: string | null;
+        size_bytes: number;
+        placeholders: string[];
+        uploaded_at: string;
+      }>(
+        `SELECT kind, original_name, mime_type, size_bytes, placeholders, uploaded_at
+           FROM documents__generated_template ORDER BY kind`,
+      );
+      return {
+        templates: rows.map((row) => ({
+          kind: row.kind,
+          filename: row.original_name,
+          mimeType: row.mime_type,
+          sizeBytes: row.size_bytes,
+          placeholders: row.placeholders ?? [],
+          uploadedAt: row.uploaded_at,
+          fileType: row.original_name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
+        })),
+      };
+    });
+
+    reg.onRequest('getGeneratedTemplate', 1, async (payload, ctx) => {
+      const kind = String((payload as { kind?: unknown }).kind ?? '').trim();
+      if (!(DOCUMENT_TEMPLATE_KINDS as readonly string[]).includes(kind)) throw new Error('unknown generated document kind');
+      const row = (await ctx.db.query<{
+        kind: string;
+        original_name: string;
+        mime_type: string | null;
+        size_bytes: number;
+        data: Buffer;
+        placeholders: string[];
+        uploaded_at: string;
+      }>(
+        `SELECT kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at
+           FROM documents__generated_template WHERE kind = $1`,
+        [kind],
+      ))[0];
+      if (!row) return { template: null };
+      return {
+        template: {
+          kind: row.kind,
+          filename: row.original_name,
+          mimeType: row.mime_type,
+          sizeBytes: row.size_bytes,
+          placeholders: row.placeholders ?? [],
+          uploadedAt: row.uploaded_at,
+          fileType: row.original_name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
+          dataBase64: row.data.toString('base64'),
+        },
+      };
+    });
+
+    reg.onRequest('uploadGeneratedTemplate', 1, async (payload, ctx) => {
+      const parsed = UploadGeneratedDocumentTemplateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('kind, originalName and data are required');
+      const p = parsed.data;
+      const base64 = p.data.replace(/\s+/g, '');
+      const buf = Buffer.from(base64, 'base64');
+      if (!buf.length) throw new Error('data does not contain any file bytes');
+      if (buf.length > MAX_TEMPLATE_BYTES) throw new Error('file is larger than 5MB');
+      const ext = p.originalName.toLowerCase().split('.').pop();
+      if (ext !== 'docx' && ext !== 'pdf') throw new Error('template must be a .docx or .pdf file');
+      if (!p.placeholders?.length) throw new Error('template must contain at least one fillable placeholder or form field');
+      await ctx.tx(async (t) => {
+        await t.query(
+          `INSERT INTO documents__generated_template
+             (kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
+           ON CONFLICT (kind) DO UPDATE SET
+             original_name = EXCLUDED.original_name,
+             mime_type = EXCLUDED.mime_type,
+             size_bytes = EXCLUDED.size_bytes,
+             data = EXCLUDED.data,
+             placeholders = EXCLUDED.placeholders,
+             uploaded_at = now()`,
+          [p.kind, p.originalName.slice(0, 200), p.mimeType ?? null, buf.length, buf, JSON.stringify(p.placeholders)],
+        );
+      });
+      ctx.logger.info('generated document template uploaded', { kind: p.kind, bytes: buf.length, placeholders: p.placeholders.length });
+      return { kind: p.kind, uploaded: true };
+    });
+
+    reg.onRequest('deleteGeneratedTemplate', 1, async (payload, ctx) => {
+      const kind = String((payload as { kind?: unknown }).kind ?? '').trim();
+      if (!(DOCUMENT_TEMPLATE_KINDS as readonly string[]).includes(kind)) throw new Error('unknown generated document kind');
+      const rows = await ctx.tx((t) =>
+        t.query<{ kind: string }>('DELETE FROM documents__generated_template WHERE kind = $1 RETURNING kind', [kind]),
+      );
+      if (!rows[0]) throw new Error('generated document template not found');
+      return { kind, deleted: true };
     });
 
     /**

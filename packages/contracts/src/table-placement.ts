@@ -94,6 +94,7 @@ export const SHARED_TABLES: readonly string[] = [
   'scheduling__room_equipment',
   'planning__slot',
   'documents__document_type',
+  'documents__generated_template',
   'documents__student_document',
   'iso_competency__competency',
   'iso_competency__course_competency',

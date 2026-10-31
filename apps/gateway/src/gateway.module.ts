@@ -67,6 +67,7 @@ import { InternshipsController } from './internships/internships.controller';
 import { DocumentsController } from './documents/documents.controller';
 import { PdfService } from './documents/pdf.service';
 import { TemplateRenderer } from './documents/template-renderer.service';
+import { GeneratedDocumentTemplateService } from './documents/generated-document-template.service';
 import { TeacherSessionsController, TeacherAttendanceController } from './teacher-sessions/teacher-sessions.controller';
 import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
@@ -203,6 +204,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AudienceService,
     PdfService,
     TemplateRenderer,
+    GeneratedDocumentTemplateService,
     AntiSpamService,
     AdminCapabilityGuard,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

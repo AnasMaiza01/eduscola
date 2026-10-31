@@ -42,7 +42,7 @@ const STATUS_CLS: Record<PvStatus, string> = {
 };
 
 /**
- * Jury deliberation (/dashboard/deliberation, Admin-only) — pick a class,
+ * Jury deliberation (Evaluations → Annual PVs) — pick a class,
  * compute per-student results (category averages × the program grade formula,
  * rattrapage replacing the exam component when better), then save the PV
  * snapshot and validate it. The Module debts tab lists students with a
@@ -117,15 +117,24 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
         <thead className="text-xs uppercase tracking-wide text-surface-400">
           <tr className="border-b border-surface-100 dark:border-surface-800">
             <th rowSpan={3} className="sticky left-0 z-10 bg-white px-4 py-3 text-left align-bottom dark:bg-surface-900">{t('Student')}</th>
+            <th rowSpan={3} className={`${th} ${edge}`}>{t('Rank')}</th>
             {semesters.map((s) => (
               <th key={s.semester} colSpan={s.units.reduce((c, u) => c + u.modules.length + 1, 0) + (single ? 0 : 1)} className={`${edge} bg-brand-50 px-2 py-2 text-center normal-case dark:bg-brand-500/10`}>
                 <span className="text-sm font-bold text-brand-700 dark:text-brand-300">{t('Semester {semester}', { semester: s.semester })}</span>
                 <span className="ml-1 text-[11px] font-normal text-brand-600/80 dark:text-brand-300/80">· {num(s.credits)} ECTS</span>
               </th>
             ))}
-            <th rowSpan={3} className={`${th} ${edge}`}>{single ? t('Average') : t('Year avg')}</th>
+            <th rowSpan={3} className={`${th} ${edge}`}>{single ? t('Average') : t('Overall average')}</th>
             <th rowSpan={3} className={`${th} text-left`}>{t('Decision')}</th>
             <th rowSpan={3} className={`${th} text-left`}>{t('Mention')}</th>
+            {data.rules === 'ingenieur' ? (
+              <th rowSpan={3} className={`${th} ${edge}`}>{t('Unvalidated credits')}</th>
+            ) : (
+              <>
+                <th rowSpan={3} className={`${th} ${edge}`}>{t('Credits capitalized')}</th>
+                <th rowSpan={3} className={th}>{t('Credits validated')}</th>
+              </>
+            )}
           </tr>
           <tr className="border-b border-surface-100 dark:border-surface-800">
             {semesters.flatMap((s) => [
@@ -154,6 +163,7 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
           {data.results.map((r) => (
             <tr key={r.studentId}>
               <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-2 font-medium dark:bg-surface-900">{r.studentName ?? r.studentId}</td>
+              <td className={`${edge} px-2 py-2 text-center`}>{r.rank ?? '—'}</td>
               {semesters.flatMap((s) => {
                 const mine = r.semesters?.find((x) => x.semester === s.semester);
                 return [
@@ -179,6 +189,14 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
                 )}
               </td>
               <td className="px-2 py-2 text-xs">{r.mention ? (MENTION_LABEL[r.mention] ? t(MENTION_LABEL[r.mention]) : r.mention) : '—'}</td>
+              {data.rules === 'ingenieur' ? (
+                <td className={`${edge} px-2 py-2 text-center`}>{r.creditsOwed ?? '—'}</td>
+              ) : (
+                <>
+                  <td className={`${edge} px-2 py-2 text-center`}>{r.creditsCapitalized ?? '—'}</td>
+                  <td className="px-2 py-2 text-center">{r.creditsValidated ?? '—'}</td>
+                </>
+              )}
             </tr>
           ))}
         </tbody>
@@ -208,6 +226,7 @@ function JuryTab() {
   const [saved, setSaved] = useState<Deliberation[]>([]);
   // A saved PV opened in the results view (frozen snapshot, not the live marks); null = live results.
   const [viewing, setViewing] = useState<Deliberation | null>(null);
+  const [session, setSession] = useState<DeliberationSession>('principale');
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState<DeliberationPdfKind | 'class-grade-sheet' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -226,10 +245,18 @@ function JuryTab() {
     setPrinting(kind);
     setError(null);
     try {
-      // The PV follows the semester on screen; the other printables are not semester-shaped.
-      const yearParams = kind === 'deliberation-pv' && data?.year
-        ? { studyYear: String(data.year.studyYear), ...(data.year.semester !== undefined ? { semester: String(data.year.semester) } : {}) }
+      // Jury outcome documents use the selected session; the PV also follows an explicitly selected semester.
+      const jurySession = kind === 'deliberation-pv' || kind === 'deliberation-laureat' || kind === 'deliberation-rattrapage'
+        ? { session: kind === 'deliberation-rattrapage' ? 'principale' : session }
         : {};
+      const yearParams = kind === 'deliberation-pv'
+        ? {
+            ...jurySession,
+            ...(data?.year
+              ? { studyYear: String(data.year.studyYear), ...(data.year.semester !== undefined ? { semester: String(data.year.semester) } : {}) }
+              : {}),
+          }
+        : jurySession;
       await apiOpenDocumentPdf(kind, { classId: selected, ...yearParams });
     } catch (e) {
       setError((e as Error).message);
@@ -248,10 +275,12 @@ function JuryTab() {
 
   async function compute(pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {}) {
     if (!selected) return;
+    const nextSession = pick.session ?? session;
+    setSession(nextSession);
     setBusy(true);
     setError(null);
     try {
-      setData(await apiComputeDeliberation(selected, pick));
+      setData(await apiComputeDeliberation(selected, { ...pick, session: nextSession }));
       setViewing(null);
       await loadSaved(selected);
     } catch (e) {
@@ -266,7 +295,7 @@ function JuryTab() {
     setBusy(true);
     setError(null);
     try {
-      await apiSaveDeliberation(selected, { studyYear: data?.year?.studyYear, semester: data?.year?.semester });
+      await apiSaveDeliberation(selected, { studyYear: data?.year?.studyYear, semester: data?.year?.semester, session });
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -295,14 +324,17 @@ function JuryTab() {
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={selected}
-          onChange={(e) => { setSelected(e.target.value); setData(null); setViewing(null); if (e.target.value) loadSaved(e.target.value); }}
+          onChange={(e) => { setSelected(e.target.value); setData(null); setViewing(null); setSession('principale'); if (e.target.value) loadSaved(e.target.value); }}
           className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
         >
           <option value="">{t('Select a class…')}</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <button onClick={() => compute()} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} {t('Compute')}
+        <button onClick={() => compute({ session: 'principale' })} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+          {busy && session === 'principale' ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} {t('Compute Main Session PV')}
+        </button>
+        <button onClick={() => compute({ session: 'rattrapage' })} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          {busy && session === 'rattrapage' ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} {t('Compute Resit Session')}
         </button>
         {data?.year && semesterOptions && semesterOptions.length > 1 && (
           <select
@@ -420,6 +452,7 @@ function JuryTab() {
               <thead>
                 <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                   <th className="px-4 py-3">{t('Student')}</th>
+                  <th className="px-4 py-3">{t('Rank')}</th>
                   <th className="px-4 py-3">{t('Formula')}</th>
                   <th className="px-4 py-3">CC</th>
                   <th className="px-4 py-3">{t('Exam')}</th>
@@ -433,6 +466,7 @@ function JuryTab() {
                 {data.results.map((r) => (
                   <tr key={r.studentId}>
                     <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
+                    <td className="px-4 py-3 text-center">{r.rank ?? '—'}</td>
                     <td className="px-4 py-3 text-xs text-surface-400">{r.gradeFormula}</td>
                     <td className="px-4 py-3">{r.ccAverage ?? '—'}</td>
                     <td className="px-4 py-3">{r.examAverage ?? '—'}</td>
@@ -471,7 +505,7 @@ function JuryTab() {
                   </span>
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => { setData(d.data); setViewing(d); setError(null); }}
+                      onClick={() => { setData(d.data); setViewing(d); setSession(d.data.session ?? 'principale'); setError(null); }}
                       className="flex items-center gap-1 rounded-lg border border-surface-200 px-3 py-1 text-xs font-semibold hover:bg-surface-100 dark:border-surface-700 dark:hover:bg-surface-800"
                     >
                       <Eye size={12} /> {t('View')}

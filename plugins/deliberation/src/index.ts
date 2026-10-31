@@ -104,23 +104,23 @@ const round2 = (n: number | null): number | null => (n === null ? null : Math.ro
 
 /**
  * What the PV of the class's programme is broken down by — one semester (`pick.semester`, feedback
- * #568) or, with `pick.studyYear` alone, every semester of that year side by side as on the school's
- * own PV (feedback #557) — with every student's module, UE, semester and year averages (`yearAverage`
- * is the average over whatever the PV covers). Null when the class has no programme or the programme
- * has no modules. `pick` omitted = the latest semester with a mark for this class.
+ * #568), every semester of that year with `pick.studyYear` alone, or the class's whole study year
+ * when a session is selected — with every student's module, UE, semester and year averages
+ * (`yearAverage` is the average over whatever the PV covers). Null when the class has no programme
+ * or the programme has no modules. `pick` omitted = the latest semester with a mark for this class.
  */
 async function yearBreakdown(
   ctx: PluginExecutionContext,
   classId: string,
   programId: string | null,
   studentIds: string[],
-  pick: { studyYear?: number; semester?: number },
+  pick: { studyYear?: number; semester?: number; session?: DeliberationSession },
   // The study year the class itself sits in (its stored level, « 3ème année » → 3), when the programme has it.
   classYear: number | undefined,
   // Which of the subject sheet's averages a module takes: 'final' (CC and DS kept, the better of the
   // two exams — what Saisie des notes shows) or 'principale' (the first session alone).
   field: 'final' | 'principale' = 'final',
-): Promise<{ year: DeliberationYear; perStudent: Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage'>> } | null> {
+): Promise<{ year: DeliberationYear; perStudent: Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage' | 'creditsOwed' | 'creditsCapitalized' | 'creditsValidated'>> } | null> {
   if (!programId) return null;
   const curRes = await ctx.request('modules', 'getCurriculum', 1, { programId });
   if (!curRes.ok) return null;
@@ -201,6 +201,9 @@ async function yearBreakdown(
 
   let chosen = pick.studyYear;
   let chosenSemester = pick.semester;
+  if (chosen === undefined && pick.session !== undefined) {
+    chosen = classYear !== undefined && years.includes(classYear) ? classYear : years[years.length - 1];
+  }
   if (chosen !== undefined && !years.includes(chosen)) throw new Error('study year not found for this class\'s programme');
   if (chosen === undefined && chosenSemester === undefined) {
     // Latest semester with at least one mark; the first one when the class has none yet.
@@ -229,11 +232,14 @@ async function yearBreakdown(
     return den === 0 ? null : round2(got.reduce((a, p) => a + p.v * p.w, 0) / den);
   };
 
-  const perStudent = new Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage'>>();
+  const perStudent = new Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage' | 'creditsOwed' | 'creditsCapitalized' | 'creditsValidated'>>();
   for (const sid of studentIds) {
     const moduleAverages: Record<string, number | null> = {};
     const semesterResults: DeliberationStudentSemester[] = [];
     const year: Array<{ v: number | null; w: number }> = [];
+    let creditsOwed = 0;
+    let creditsCapitalized = 0;
+    let creditsValidated = 0;
     for (const sem of yearSemesters) {
       const unitAverages: Record<string, number | null> = {};
       const all: Array<{ v: number | null; w: number }> = [];
@@ -241,15 +247,26 @@ async function yearBreakdown(
         const parts = unit.modules.map((mod) => {
           const v = byModule.get(mod.id)?.get(sid) ?? null;
           moduleAverages[mod.id] = round2(v);
+          if (v !== null && v >= 10) creditsCapitalized += mod.credits;
+          else if (v !== null) creditsOwed += mod.credits;
           return { v, w: weight(mod.coefficient) };
         });
-        unitAverages[unit.name] = mean(parts);
+        const unitAverage = mean(parts);
+        unitAverages[unit.name] = unitAverage;
+        if (unitAverage !== null && unitAverage >= 10) creditsValidated += unit.credits;
         all.push(...parts);
       }
       semesterResults.push({ semester: sem.semester, unitAverages, average: mean(all) });
       year.push(...all);
     }
-    perStudent.set(sid, { moduleAverages, semesters: semesterResults, yearAverage: mean(year) });
+    perStudent.set(sid, {
+      moduleAverages,
+      semesters: semesterResults,
+      yearAverage: mean(year),
+      creditsOwed,
+      creditsCapitalized,
+      creditsValidated,
+    });
   }
 
   return {
@@ -432,16 +449,13 @@ const deliberation: PluginModule = {
         engineering = (level ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'ingenieur';
       }
       const session: DeliberationSession = pick.session ?? 'principale';
-      const { session: _session, ...yearPick } = pick;
 
       const breakdown = await yearBreakdown(
-        ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), yearPick,
+        ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick,
         Number(/\d+/.exec(cls.level ?? '')?.[0]) || undefined,
         engineering && session === 'principale' ? 'principale' : 'final',
       );
       if (breakdown) {
-        const creditOf = new Map<string, number>();
-        for (const sem of breakdown.year.semesters) for (const u of sem.units) for (const m of u.modules) creditOf.set(m.moduleId, m.credits);
         for (const r of results) {
           Object.assign(r, breakdown.perStudent.get(r.studentId));
           if (r.yearAverage !== null && r.yearAverage !== undefined) {
@@ -449,11 +463,7 @@ const deliberation: PluginModule = {
             if (engineering) {
               const ues = (r.semesters ?? []).flatMap((x) => Object.entries(x.unitAverages));
               r.ueBelowFloor = ues.filter(([, v]) => v !== null && v < ENGINEERING_UE_FLOOR).map(([name]) => name);
-              // ECTS of the modules the student has a mark in and has not validated (< 10).
-              r.creditsOwed = Object.entries(r.moduleAverages ?? {})
-                .filter(([, v]) => v !== null && v < 10)
-                .reduce((a, [id]) => a + (creditOf.get(id) ?? 0), 0);
-              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v), r.creditsOwed, session);
+              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v), r.creditsOwed ?? 0, session);
               r.mention = r.decision === 'admis' || r.decision === 'admis_credit' ? deliberationMention(r.yearAverage) : null;
             } else {
               r.decision = deliberationDecision(r.yearAverage);
@@ -462,6 +472,18 @@ const deliberation: PluginModule = {
           }
         }
       }
+      const ranked = results
+        .filter((r) => r.finalAverage !== null)
+        .sort((a, b) => (b.finalAverage as number) - (a.finalAverage as number));
+      let previousAverage: number | null = null;
+      let rank = 0;
+      ranked.forEach((r, index) => {
+        if (r.finalAverage !== previousAverage) rank = index + 1;
+        r.rank = rank;
+        previousAverage = r.finalAverage;
+      });
+      for (const r of results) if (r.finalAverage === null) r.rank = null;
+
       const rules = engineering && breakdown ? ({ rules: 'ingenieur', session } as const) : {};
 
       const graded = results.filter((r) => r.finalAverage !== null);
