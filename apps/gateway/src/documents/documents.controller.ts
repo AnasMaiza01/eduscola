@@ -108,6 +108,14 @@ const KIND_INPUT_TOKENS: Record<string, Record<string, string>> = {
   'payment-certificate': PAYMENT_INPUT_TOKENS,
   invoice: PAYMENT_INPUT_TOKENS,
 };
+const STUDENT_REQUEST_PDF_KINDS = new Set([
+  'enrollment-certificate',
+  'success-attestation',
+  'transcript',
+  'payment-certificate',
+  'attendance-report',
+  'student-card',
+]);
 
 /** Sanitised copy of a charge's stored custom-token values (defensive: the column is free JSON). */
 function customTokens(raw: unknown): Record<string, string> {
@@ -494,6 +502,8 @@ export class DocumentsController {
     return this.call('documents', 'listTypes', {}); // { types }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Feature('documents')
   @Get('generated-templates')
   async listGeneratedTemplates() {
@@ -556,6 +566,8 @@ export class DocumentsController {
     });
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Feature('documents')
   @Get('generated-templates/:kind/file')
   async downloadGeneratedTemplate(@Param('kind') rawKind: string, @Res() res: any) {
@@ -717,6 +729,36 @@ export class DocumentsController {
   async byStudent(@Param('studentId') studentId: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
     return this.call('documents', 'getByStudent', { studentId }); // { requests }
+  }
+
+  /** Download a generated PDF for the owning student once staff marks it ready. */
+  @Feature('documents')
+  @Get('requests/:id/download')
+  async downloadRequestPdf(@Param('id') id: string, @Res() res: any) {
+    const { request } = await this.call('documents', 'getRequestById', { id });
+    if (!request) throw new NotFoundException('document request not found');
+    this.scope.assertStudent(await this.scope.resolve(), request.studentId);
+    if (request.archivedAt) throw new NotFoundException('document request not found');
+    if (request.status !== 'ready') throw new BadRequestException('document request is not ready');
+    if (!request.pdfKind || !STUDENT_REQUEST_PDF_KINDS.has(request.pdfKind)) {
+      throw new BadRequestException('document type has no student-generatable PDF');
+    }
+    return this.renderPdf(
+      request.pdfKind,
+      String(request.studentId),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      res,
+    );
   }
 
   /** The archive — delivered/rejected requests an Admin moved out of the active ledger. */

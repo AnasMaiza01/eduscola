@@ -583,6 +583,9 @@ async function main(): Promise<void> {
   const engPv = pdfText(engPvResponse.buf);
   check('PV titles the session and shows the credit / repeat counts',
     engPvResponse.status === 200 && engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
+  check('engineering PV prints the year and included semester', engPv.includes('1ère année') && engPv.includes('Semestre 1'));
+  check('engineering PV prints the live curriculum modules', engPv.includes('Systèmes') && engPv.includes('Réseaux'));
+  check('engineering PV combines semesters in one dynamic template', engPv.includes('Semestres couverts'));
   const engResit = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
   check('resit convocation (engineering) lists the first-session failures', engResit.status === 200 && pdfText(engResit.buf).includes('Total convoqu'));
   // The PV lists the class by last name then first name (feedback #562), not by enrolment order.

@@ -683,11 +683,12 @@ const documents: PluginModule = {
       const p = parsed.data;
       await assertStudent(ctx, p.studentId);
       const id = await ctx.tx(async (t) => {
-        const type = await t.query<{ requires_signature: boolean }>(
-          'SELECT requires_signature FROM documents__document_type WHERE id = $1',
+        const type = await t.query<{ requires_signature: boolean; is_active: boolean }>(
+          'SELECT requires_signature, is_active FROM documents__document_type WHERE id = $1',
           [p.typeId],
         );
         if (!type[0]) throw new Error('document type not found');
+        if (!type[0].is_active) throw new Error('document type is inactive');
         const rows = await t.query<{ id: string }>(
           `INSERT INTO documents__document_request (student_id, type_id, notes, requires_signature)
            VALUES ($1,$2,$3,$4) RETURNING id`,

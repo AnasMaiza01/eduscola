@@ -124,18 +124,21 @@ async function main(): Promise<void> {
   banner('0. Tenant-wide generated PDF template catalog');
   const catalog = await send('GET', '/documents/generated-templates', acme);
   const catalogKinds = ((catalog.body.templates ?? []) as Array<{ kind: string }>).map((x) => x.kind);
+  const manager = token('acme', 'manager@acme.test', 'Manager');
+  const student = token('acme', 'student@acme.test', 'Student');
   check(
     'catalog lists every generated PDF, including internship and class-wide documents',
     catalog.ok &&
       catalogKinds.length === DOCUMENT_TEMPLATE_KINDS.length &&
       DOCUMENT_TEMPLATE_KINDS.every((kind) => catalogKinds.includes(kind)),
   );
+  check('a Manager can view the generated-document template catalog', (await send('GET', '/documents/generated-templates', manager)).ok);
+  check('a Student cannot view the generated-document template catalog', (await send('GET', '/documents/generated-templates', student)).status === 403);
   const formPdf = await PDFDocument.create();
   const formPage = formPdf.addPage();
   const studentNameField = formPdf.getForm().createTextField('studentName');
   studentNameField.addToPage(formPage, { x: 40, y: 700, width: 220, height: 24 });
   const templateBase64 = Buffer.from(await formPdf.save()).toString('base64');
-  const manager = token('acme', 'manager@acme.test', 'Manager');
   check(
     'only an Admin can upload a generated-document template',
     (await send('POST', '/documents/generated-templates/enrollment-certificate', manager, {
@@ -163,6 +166,14 @@ async function main(): Promise<void> {
     'Admin can download the stored template',
     downloadedTemplate.ok && Buffer.from(await downloadedTemplate.arrayBuffer()).subarray(0, 4).toString() === '%PDF',
   );
+  const managerTemplateDownload = await fetch(`${B}/documents/generated-templates/enrollment-certificate/file`, {
+    headers: { Authorization: `Bearer ${manager}` },
+  });
+  check('a Manager can download a generated-document template', managerTemplateDownload.ok);
+  const studentTemplateDownload = await fetch(`${B}/documents/generated-templates/enrollment-certificate/file`, {
+    headers: { Authorization: `Bearer ${student}` },
+  });
+  check('a Student cannot download a generated-document template', studentTemplateDownload.status === 403);
   const renderedByTemplate = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, {
     headers: { Authorization: 'Bearer ' + acme },
   });
@@ -214,10 +225,36 @@ async function main(): Promise<void> {
   check('request copies requiresSignature from type', request.requiresSignature === false);
   check('request for unknown student → 404', (await send('POST', '/documents/requests', acme, { studentId: '999999', typeId: certType.id })).status === 404);
   check('request for unknown type → 404', (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: '999999' })).status === 404);
+  const inactiveType = (await send('POST', '/documents/types', acme, { name: 'Inactive type', isActive: false })).body.type;
+  check(
+    'inactive document types cannot receive new requests',
+    (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: inactiveType.id })).status === 400,
+  );
+  await send('DELETE', `/documents/types/${inactiveType.id}`, acme);
 
   check('invalid transition requested→delivered → 400', (await send('PATCH', `/documents/requests/${request.id}/status`, acme, { status: 'delivered' })).status === 400);
+  const adaStudent = token('acme', 'ada@acme.test', 'Student');
+  const beforeReady = await fetch(`${B}/documents/requests/${request.id}/download`, {
+    headers: { Authorization: `Bearer ${adaStudent}` },
+  });
+  check('student cannot download a request before it is ready', beforeReady.status === 400);
   const ready = await send('PATCH', `/documents/requests/${request.id}/status`, acme, { status: 'ready' });
   check('requested→ready OK', ready.ok && ready.body.request.status === 'ready');
+  const requestPdf = await fetch(`${B}/documents/requests/${request.id}/download`, {
+    headers: { Authorization: `Bearer ${adaStudent}` },
+  });
+  const requestPdfBytes = Buffer.from(await requestPdf.arrayBuffer());
+  check(
+    'the owning student can download the ready request PDF',
+    requestPdf.status === 200 &&
+      String(requestPdf.headers.get('content-type')).includes('application/pdf') &&
+      requestPdfBytes.subarray(0, 4).toString() === '%PDF',
+  );
+  const unrelatedStudent = token('acme', 'unrelated@acme.test', 'Student');
+  const otherStudentDownload = await fetch(`${B}/documents/requests/${request.id}/download`, {
+    headers: { Authorization: `Bearer ${unrelatedStudent}` },
+  });
+  check('a different student cannot download the request PDF', otherStudentDownload.status === 404);
   const delivered = await send('PATCH', `/documents/requests/${request.id}/status`, acme, { status: 'delivered' });
   check('ready→delivered OK', delivered.ok && delivered.body.request.status === 'delivered');
   check('delivered→ready → 400', (await send('PATCH', `/documents/requests/${request.id}/status`, acme, { status: 'ready' })).status === 400);

@@ -1114,6 +1114,7 @@ export class PdfService {
       year?: {
         studyYear: number;
         credits: number;
+        semester?: number;
         semesters: Array<{
           semester: number;
           credits: number;
@@ -1134,7 +1135,90 @@ export class PdfService {
     this.classBlock(doc, meta);
     const decisionOf = (r: (typeof data.results)[number]) => (r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—');
 
-    if (!year) {
+    if (year && data.rules === 'ingenieur' && data.year?.semester === undefined) {
+      const sessionLabel = data.session === 'rattrapage' ? 'SESSION DE RATTRAPAGE' : 'SESSION PRINCIPALE';
+      doc.font('Helvetica-Bold').fontSize(11).text(
+        `${year.studyYear}${year.studyYear === 1 ? 'ère' : 'ème'} année — ${sessionLabel}`,
+      );
+      doc.font('Helvetica').fontSize(9);
+      doc.text(`Semestres couverts : ${semesters.map((sem) => `Semestre ${sem.semester}`).join(' · ')}`);
+      doc.moveDown(0.5);
+
+      const gradeColumnCount = semesters.reduce(
+        (sum, sem) => sum + sem.units.reduce((n, unit) => n + unit.modules.length + 1, 0),
+        0,
+      );
+      const rankWidth = 0.035;
+      const studentWidth = 0.13;
+      const averageWidth = 0.05;
+      const decisionWidth = 0.085;
+      const mentionWidth = 0.07;
+      const creditsWidth = 0.065;
+      const fixedWidth = rankWidth + studentWidth + averageWidth + decisionWidth + mentionWidth + creditsWidth;
+      const gradeWidth = (1 - fixedWidth) / Math.max(gradeColumnCount, 1);
+      const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center'; vertical?: boolean }> = [
+        { label: 'Rang', width: rankWidth, align: 'right' },
+        { label: 'Étudiant(e)', width: studentWidth },
+        ...semesters.flatMap((sem) =>
+          sem.units.flatMap((unit) => [
+            ...unit.modules.map((mod) => ({
+              label: `S${sem.semester} · ${mod.name}`,
+              width: gradeWidth,
+              align: 'right' as const,
+              vertical: true,
+            })),
+            {
+              label: `S${sem.semester} · Moy. UE ${unit.name}`,
+              width: gradeWidth,
+              align: 'right' as const,
+              vertical: true,
+            },
+          ]),
+        ),
+        { label: 'Moyenne générale', width: averageWidth, align: 'center' },
+        { label: 'Décision', width: decisionWidth },
+        { label: 'Mention', width: mentionWidth },
+        { label: 'ECTS non validés', width: creditsWidth, align: 'right' },
+      ];
+      const rows = (data.results ?? []).map((r) => [
+        String(r.rank ?? '—'),
+        r.studentName ?? `#${r.studentId}`,
+        ...semesters.flatMap((sem) => {
+          const studentSemester = r.semesters?.find((item) => item.semester === sem.semester);
+          return sem.units.flatMap((unit) => [
+            ...unit.modules.map((mod) => PdfService.fmt(r.moduleAverages?.[mod.moduleId])),
+            PdfService.fmt(studentSemester?.unitAverages[unit.name]),
+          ]);
+        }),
+        PdfService.fmt(r.finalAverage),
+        decisionOf(r),
+        r.mention ?? '—',
+        String(r.creditsOwed ?? '—'),
+      ]);
+      this.table(doc, columns, rows, {
+        fontSize: gradeColumnCount > 30 ? 5 : gradeColumnCount > 18 ? 6 : 7,
+        pad: 1,
+        rowHeight: 15,
+      });
+      doc.x = doc.page.margins.left;
+      doc.moveDown(0.8);
+
+      const summary = data.summary;
+      if (summary) {
+        doc.fontSize(9).font('Helvetica-Bold').text('Synthèse');
+        doc.font('Helvetica').fontSize(9);
+        const counts = [
+          `Admis : ${summary.admis}`,
+          ...(data.session === 'rattrapage'
+            ? [`Admis avec crédit : ${summary.admisCredit ?? 0}`, `Redoublants : ${summary.redoublant ?? 0}`]
+            : []),
+          `Ajournés : ${summary.ajourne}`,
+        ];
+        doc.text(`Inscrits : ${summary.total}    ${counts.join('    ')}    Non notés : ${summary.ungraded}`);
+        doc.text(`Moyenne de la classe : ${PdfService.fmt(summary.classAverage)}/20`);
+      }
+      this.jurySignatures(doc);
+    } else if (!year) {
       const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }> = [
         { label: 'Rang', width: 0.06, align: 'right' },
         { label: 'Étudiant(e)', width: 0.34 },

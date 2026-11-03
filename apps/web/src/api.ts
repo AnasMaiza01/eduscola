@@ -6816,6 +6816,21 @@ export async function apiDownloadDocumentPdf(
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+/** Download the generated PDF attached to a ready document request. */
+export async function apiDownloadDocumentRequestPdf(requestId: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/download`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `document-request-${requestId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 // Portal views
 export async function apiStudentMyDocuments(): Promise<DocumentRequest[]> {
   const res = await fetch(`${BASE}/portal/student/documents`, { headers: authHeader() });

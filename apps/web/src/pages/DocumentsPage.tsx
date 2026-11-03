@@ -12,6 +12,7 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import {
   apiArchiveDocumentRequest,
   apiCreateDocumentType,
+  apiDownloadDocumentRequestPdf,
   apiDeleteDocumentType,
   apiDeleteDocumentTypeTemplate,
   apiDeleteGeneratedDocumentTemplate,
@@ -65,6 +66,14 @@ function readAsBase64(file: File): Promise<string> {
  */
 
 const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip', 'attendance-report', 'student-card'];
+const STUDENT_REQUEST_PDF_KINDS = new Set<DocumentPdfKind>([
+  'enrollment-certificate',
+  'success-attestation',
+  'transcript',
+  'payment-certificate',
+  'attendance-report',
+  'student-card',
+]);
 const STATUS_CLS: Record<DocumentRequestStatus, string> = {
   requested: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   ready: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
@@ -88,6 +97,10 @@ const PDF_KIND_LABEL: Record<DocumentPdfKind, TranslationKey> = {
   'teacher-payslip': msg('Teacher payslip'),
   'attendance-report': msg('Attendance report'),
   'student-card': msg('Student card'),
+};
+const LEGACY_DOCUMENT_TYPE_LABEL: Record<string, TranslationKey> = {
+  attestation_inscription: msg('Enrollment certificate'),
+  attestation_presence: msg('Attendance certificate'),
 };
 const GENERATED_KIND_LABEL: Record<GeneratedDocumentTemplateKind, TranslationKey> = {
   'enrollment-certificate': msg('Enrollment certificate'),
@@ -137,11 +150,20 @@ const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
 
 export function DocumentsPage() {
   const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('documents');
   const { t } = useI18n();
-  const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => user?.role === 'Admin' ? 'generated' : 'requests');
+  const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => isStaff ? 'generated' : 'requests');
+  const activeTab = isStaff ? tab : 'requests';
+  const tabs = [
+    { key: 'requests' as const, label: t('Requests'), icon: <Inbox size={16} /> },
+    ...(isStaff ? [
+      { key: 'types' as const, label: t('Document types'), icon: <FileText size={16} /> },
+      { key: 'generated' as const, label: t('Generated PDFs'), icon: <FileDown size={16} /> },
+    ] : []),
+  ];
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
@@ -150,15 +172,11 @@ export function DocumentsPage() {
       </div>
       <PageTabs
         label={t('Document sections')}
-        value={tab}
+        value={activeTab}
         onChange={setTab}
-        tabs={[
-          { key: 'requests' as const, label: t('Requests'), icon: <Inbox size={16} /> },
-          { key: 'types' as const, label: t('Document types'), icon: <FileText size={16} /> },
-          { key: 'generated' as const, label: t('Generated PDFs'), icon: <FileDown size={16} /> },
-        ]}
+        tabs={tabs}
       >
-        {tab === 'requests' ? <RequestsTab /> : tab === 'types' ? <TypesTab /> : <GeneratedTemplatesTab />}
+        {activeTab === 'requests' ? <RequestsTab /> : activeTab === 'types' ? <TypesTab /> : <GeneratedTemplatesTab />}
       </PageTabs>
     </div>
   );
@@ -360,10 +378,14 @@ function RequestsTab() {
     if (mayManage) apiListArchivedDocumentRequests().then(setArchived).catch(() => setArchived([]));
   }, [mayManage, showArchived]);
 
+  const documentTypeName = (name: string) => {
+    const label = LEGACY_DOCUMENT_TYPE_LABEL[name];
+    return label ? t(label) : name;
+  };
   const exportCsv = () => downloadCsv('document-requests', requests, [
     { header: 'ID', value: (r) => r.id },
     { header: 'Student', value: (r) => r.studentName ?? r.studentId },
-    { header: 'Document', value: (r) => r.typeName },
+    { header: 'Document', value: (r) => documentTypeName(r.typeName) },
     { header: 'Status', value: (r) => r.status },
     { header: 'Requires signature', value: (r) => (r.requiresSignature ? 'yes' : 'no') },
     { header: 'Signed by', value: (r) => r.signedBy },
@@ -477,7 +499,7 @@ function RequestsTab() {
                 <tr key={r.id} className={showArchived ? 'text-surface-400' : ''}>
                   <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
                   <td className="px-4 py-3">
-                    <p>{r.typeName}</p>
+                    <p>{documentTypeName(r.typeName)}</p>
                     {r.notes && <p className="text-xs text-surface-400">{r.notes}</p>}
                   </td>
                   <td className="px-4 py-3">
@@ -495,10 +517,19 @@ function RequestsTab() {
                   <td className="px-4 py-3 text-xs text-surface-400">{formatDate(r.createdAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1.5">
-                      {r.pdfKind && (
+                      {mayManage && r.pdfKind && (
                         <button
                           onClick={() => apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId }).catch((e) => setError((e as Error).message))}
                           title={t('Generate PDF')}
+                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                        >
+                          <FileDown size={13} /> {t('PDF')}
+                        </button>
+                      )}
+                      {!mayManage && r.status === 'ready' && r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind) && (
+                        <button
+                          onClick={() => apiDownloadDocumentRequestPdf(r.id).catch((e) => setError((e as Error).message))}
+                          title={t('Download PDF')}
                           className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
                         >
                           <FileDown size={13} /> {t('PDF')}
@@ -594,7 +625,7 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
       // a self-service request never depends on picking yourself from a list.
       if (list.length === 1) setStudentId(String(list[0].id));
     }).catch(() => undefined);
-    apiListDocumentTypes().then(setTypes).catch(() => undefined);
+    apiListDocumentTypes().then((list) => setTypes(list.filter((type) => type.isActive))).catch(() => undefined);
   }, []);
 
   async function onSubmit(e: FormEvent) {
@@ -666,6 +697,7 @@ function TypesTab() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<DocumentType | null>(null);
   const [creating, setCreating] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
   // Destructive actions wait for a themed confirmation (not window.confirm).
   const [pending, setPending] = useState<{ kind: 'delete' | 'template'; type: DocumentType } | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
@@ -718,6 +750,9 @@ function TypesTab() {
     }
   }
 
+  const visibleTypes = showInactive ? types : types.filter((type) => type.isActive);
+  const inactiveCount = types.length - types.filter((type) => type.isActive).length;
+
   return (
     <div className="flex flex-col gap-3">
       {/* This tab IS the template manager: uploading a file here is what makes PDF
@@ -741,7 +776,18 @@ function TypesTab() {
         </p>
       )}
       {mayManage && (
-        <div className="flex justify-end">
+        <div className="flex justify-between">
+          {inactiveCount > 0 ? (
+            <button
+              type="button"
+              aria-pressed={showInactive}
+              onClick={() => setShowInactive((value) => !value)}
+              className="rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+            >
+              {showInactive ? t('Hide inactive types') : t('Show inactive types')}
+              <span className="ml-1.5 text-xs text-surface-500">({inactiveCount})</span>
+            </button>
+          ) : <span />}
           <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
             <Plus size={16} /> {t('New type')}
           </button>
@@ -751,8 +797,10 @@ function TypesTab() {
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {loading ? (
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
-        ) : types.length === 0 ? (
-          <div className="grid h-32 place-items-center text-sm text-surface-400">{t('No document types yet — create one (e.g. “Certificat de scolarité”).')}</div>
+        ) : visibleTypes.length === 0 ? (
+          <div className="grid h-32 place-items-center text-sm text-surface-400">
+            {types.length === 0 ? t('No document types yet — create one (e.g. “Certificat de scolarité”).') : t('No active document types.')}
+          </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -768,7 +816,7 @@ function TypesTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {types.map((dt) => (
+              {visibleTypes.map((dt) => (
                 <tr key={dt.id} className={dt.isActive ? undefined : 'opacity-50'}>
                   <td className="px-4 py-3 font-medium">{dt.name}{!dt.isActive && <span className="ml-1.5 text-xs font-normal text-surface-400">{t('(inactive)')}</span>}</td>
                   <td className="px-4 py-3 text-surface-500">{dt.description ?? '—'}</td>
