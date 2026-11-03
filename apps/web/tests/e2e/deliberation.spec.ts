@@ -13,6 +13,7 @@ test.describe('deliberation', () => {
 
     await adminPage.goto('/dashboard/deliberation');
     await expect(adminPage.getByRole('heading', { name: 'Deliberation', level: 1 })).toBeVisible();
+    await expect(adminPage.getByRole('combobox', { name: 'Semester' })).toHaveCount(0);
 
     await selectByText(adminPage.locator('select').first(), klass.name);
     await adminPage.getByRole('button', { name: 'Compute' }).click();

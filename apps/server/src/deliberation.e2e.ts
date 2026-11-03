@@ -374,19 +374,23 @@ async function main(): Promise<void> {
   const resitters = withGrace.results.filter((r: any) => r.decision === 'rattrapage');
   const others = (keep: any[]) => withGrace.results.filter((r: any) => !keep.includes(r));
 
-  const pv = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}`, acme);
+  const pv = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&session=rattrapage`, acme);
   const pvText = pdfText(pv.buf);
+  const ajournes = withTie.results.filter((r: any) => r.decision === 'ajourne');
   check('PV → 200 application/pdf', pv.status === 200 && pv.type.includes('application/pdf'));
   check('PV starts with the %PDF- magic bytes', pv.buf.subarray(0, 5).toString() === '%PDF-');
   check('PV is a non-trivial document (>1KB)', pv.buf.length > 1024);
   check('PV text contains the class name', pvText.includes('INF-A'));
   check('PV names the course and the teacher', pvText.includes('Analyse') && pvText.includes('Dr Grade'));
-  check('PV lists EVERY student on the roster', withGrace.results.every((r: any) => pvText.includes(nameOf(r))));
+  check('resit PV lists only students marked ajourné',
+    ajournes.length > 0
+      && ajournes.every((r: any) => pvText.includes(nameOf(r)))
+      && withTie.results.filter((r: any) => r.decision !== 'ajourne').every((r: any) => !pvText.includes(nameOf(r))));
   check(
     'PV prints each computed average to 2dp',
-    withGrace.results.every((r: any) => r.finalAverage === null || pvText.includes(Number(r.finalAverage).toFixed(2))),
+    ajournes.every((r: any) => r.finalAverage === null || pvText.includes(Number(r.finalAverage).toFixed(2))),
   );
-  check('PV shows all three decision labels present in the data', pvText.includes('Admis') && pvText.includes('Rattrapage') && pvText.includes('Ajourn'));
+  check('resit PV shows the ajourné decision', pvText.includes('Ajourné'));
   check('PV carries the jury signature block', pvText.includes('jury'));
   check('PV carries the synthèse totals', pvText.includes(`Inscrits : ${withTie.summary.total}`));
 
@@ -508,6 +512,7 @@ async function main(): Promise<void> {
   const pvYearText = pdfText(pvYear.buf);
   const pvYearFlatText = pvYearText.replace(/\s+/g, ' ');
   check('year PV → 200 PDF', pvYear.status === 200 && pvYear.type.includes('application/pdf'));
+  check('main-session year PV lists every student on the roster', withTie.results.every((r: any) => pvYearText.includes(nameOf(r))));
   check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
   check('year PV prints rank', pvYearText.includes('Rang') && pvYearText.includes(String(adaBd.rank)));
   check('year PV prints the general average column', pvYearFlatText.includes('Moyenne générale'));

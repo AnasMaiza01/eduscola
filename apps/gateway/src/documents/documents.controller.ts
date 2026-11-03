@@ -1473,7 +1473,10 @@ export class DocumentsController {
         const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          const pvData = { results, summary: data.summary, year: data.year, rules: data.rules, session: data.session };
+          const pvResults = session === 'rattrapage'
+            ? results.filter((r) => r.decision === 'ajourne')
+            : results;
+          const pvData = { results: pvResults, summary: data.summary, year: data.year, rules: data.rules, session: session ?? data.session };
           buffer =
             (await this.tryTemplateOverride('deliberation-pv', { meta, ...pvData }, header.logoDataUri, outcome)) ??
             (await this.pdf.deliberationPv(header, meta, pvData));

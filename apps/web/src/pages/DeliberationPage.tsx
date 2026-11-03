@@ -245,16 +245,14 @@ function JuryTab() {
     setPrinting(kind);
     setError(null);
     try {
-      // Jury outcome documents use the selected session; the PV also follows an explicitly selected semester.
+      // Jury outcome documents use the selected session.
       const jurySession = kind === 'deliberation-pv' || kind === 'deliberation-laureat' || kind === 'deliberation-rattrapage'
         ? { session: kind === 'deliberation-rattrapage' ? 'principale' : session }
         : {};
       const yearParams = kind === 'deliberation-pv'
         ? {
             ...jurySession,
-            ...(data?.year
-              ? { studyYear: String(data.year.studyYear), ...(data.year.semester !== undefined ? { semester: String(data.year.semester) } : {}) }
-              : {}),
+            ...(data?.year ? { studyYear: String(data.year.studyYear) } : {}),
           }
         : jurySession;
       await apiOpenDocumentPdf(kind, { classId: selected, ...yearParams });
@@ -295,7 +293,7 @@ function JuryTab() {
     setBusy(true);
     setError(null);
     try {
-      await apiSaveDeliberation(selected, { studyYear: data?.year?.studyYear, semester: data?.year?.semester, session });
+      await apiSaveDeliberation(selected, { studyYear: data?.year?.studyYear, session });
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -315,10 +313,6 @@ function JuryTab() {
     }
   }
 
-  // The Semester selector: the class's own year only, so its entries read "Semestre 1" / "Semestre 2" (#572).
-  const semesterOptions = !viewing ? data?.year?.options : undefined;
-  const singleYear = !!semesterOptions && new Set(semesterOptions.map((x) => x.studyYear)).size === 1;
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -336,22 +330,6 @@ function JuryTab() {
         <button onClick={() => compute({ session: 'rattrapage' })} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           {busy && session === 'rattrapage' ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} {t('Compute Resit Session')}
         </button>
-        {data?.year && semesterOptions && semesterOptions.length > 1 && (
-          <select
-            value={`${data.year.studyYear}:${data.year.semester ?? ''}`}
-            onChange={(e) => {
-              const [studyYear, semester] = e.target.value.split(':').map(Number);
-              compute({ studyYear, semester });
-            }}
-            disabled={busy}
-            aria-label={t('Semester')}
-            className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
-          >
-            {semesterOptions.map((o) => (
-              <option key={`${o.studyYear}:${o.semester}`} value={`${o.studyYear}:${o.semester}`}>{singleYear ? t('Semester {semester}', { semester: o.semester }) : semesterLabel(o.studyYear, o.semester, lang)}</option>
-            ))}
-          </select>
-        )}
         {data && !viewing && (
           <button onClick={save} disabled={busy} className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100 disabled:opacity-50 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300">
             <Save size={14} /> {t('Save PV snapshot')}
@@ -390,7 +368,7 @@ function JuryTab() {
       {viewing && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <span>{t('Showing saved PV #{id} — the figures frozen when it was saved, not the current marks.', { id: viewing.id })}</span>
-          <button onClick={() => compute({ studyYear: viewing.data.year?.studyYear, semester: viewing.data.year?.semester, session: viewing.data.session })} disabled={busy} className="font-semibold underline disabled:opacity-50">
+          <button onClick={() => compute({ studyYear: viewing.data.year?.studyYear, session: viewing.data.session })} disabled={busy} className="font-semibold underline disabled:opacity-50">
             {t('Back to live results')}
           </button>
         </div>
