@@ -13,11 +13,13 @@ test.describe('admissions', () => {
     await row.click();
     const drawer = adminPage.locator('div.fixed.inset-0.z-50');
     await expect(drawer.getByRole('heading', { name: `${seedData.applicant.firstName} ${seedData.applicant.lastName}` })).toBeVisible();
-    await drawer.getByRole('button', { name: '→ Under review' }).click();
+    await expect(drawer.getByRole('button', { name: 'Start review' })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Start review' }).click();
     await expect(drawer.getByText('Under review')).toBeVisible();
 
     // under_review → accepted.
-    await drawer.getByRole('button', { name: '→ Accepted' }).click();
+    await expect(drawer.getByRole('button', { name: 'Accept applicant' })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Accept applicant' }).click();
     await expect(drawer.getByText('Accepted', { exact: true })).toBeVisible();
     // "Convert to student" is now enabled — but converting would create a real
     // student row and complicate the fixture, so this smoke test stops at the

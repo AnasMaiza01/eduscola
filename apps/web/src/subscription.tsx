@@ -20,6 +20,7 @@ interface SubscriptionValue {
   loading: boolean;
   hasFeature: (feature: string) => boolean;
   canWrite: (feature: string) => boolean;
+  isPluginEnabled: (pluginId: string) => boolean;
   refresh: () => Promise<void>;
 }
 
@@ -63,8 +64,10 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const hasFeature = useCallback(
     (feature: string) => {
       const tierHas = subscription ? subscription.features.includes(feature) : true;
+      const pluginHas = !subscription?.pluginFeatures?.includes(feature)
+        || (subscription.enabledPluginFeatures ?? []).includes(feature);
       const roleHas = rolePermissions === null || rolePermissions.view.includes(feature);
-      return tierHas && roleHas;
+      return tierHas && pluginHas && roleHas;
     },
     [subscription, rolePermissions],
   );
@@ -74,14 +77,21 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const canWrite = useCallback(
     (feature: string) => {
       const tierHas = subscription ? subscription.features.includes(feature) : true;
+      const pluginHas = !subscription?.pluginFeatures?.includes(feature)
+        || (subscription.enabledPluginFeatures ?? []).includes(feature);
       const roleCan = rolePermissions === null || rolePermissions.write.includes(feature);
-      return tierHas && roleCan;
+      return tierHas && pluginHas && roleCan;
     },
     [subscription, rolePermissions],
   );
 
+  const isPluginEnabled = useCallback(
+    (pluginId: string) => (subscription?.enabledPlugins ?? []).includes(pluginId),
+    [subscription],
+  );
+
   return (
-    <SubscriptionContext.Provider value={{ subscription, usage, loading, hasFeature, canWrite, refresh }}>
+    <SubscriptionContext.Provider value={{ subscription, usage, loading, hasFeature, canWrite, isPluginEnabled, refresh }}>
       {children}
     </SubscriptionContext.Provider>
   );

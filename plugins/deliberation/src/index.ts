@@ -319,6 +319,12 @@ const deliberation: PluginModule = {
       { operation: 'moduleDebts', version: 1 },
     ],
     entitlement: 'deliberation',
+    marketplace: {
+      displayName: 'Deliberations',
+      description: 'Calculate and manage academic deliberation results.',
+      category: 'academic',
+      subscriptionFeature: 'grades',
+    },
     migrations: [
       {
         id: '0001_deliberation',

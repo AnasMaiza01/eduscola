@@ -97,6 +97,13 @@ const analytics: PluginModule = {
       { operation: 'getStatisticsFinance', version: 1 },
     ],
     entitlement: 'analytics',
+    marketplace: {
+      displayName: 'Analytics',
+      description: 'Explore institution-wide academic and operational analytics.',
+      category: 'research',
+      features: ['ai', 'statistics'],
+      subscriptionFeature: 'ai',
+    },
     migrations: [], // owns no data — pure aggregation over the bus
   },
 

@@ -460,6 +460,12 @@ const payments: PluginModule = {
       { operation: 'deleteInvoice', version: 1 },
     ],
     entitlement: 'payments',
+    marketplace: {
+      displayName: 'Payments',
+      description: 'Manage student payments, invoices, receipts and fee templates.',
+      category: 'finance',
+      subscriptionFeature: 'student-payments',
+    },
     migrations: [
       {
         id: '0001_payment',

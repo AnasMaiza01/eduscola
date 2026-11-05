@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Hospital } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -32,7 +32,7 @@ import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cooki
 export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
-  const { hasFeature, canWrite } = useSubscription();
+  const { hasFeature, canWrite, isPluginEnabled } = useSubscription();
   const { t } = useI18n();
   // Start in step with the tenant theme: BrandingProvider may already have added
   // the `dark` class (a dark theme). The header toggle is a per-session override
@@ -279,6 +279,7 @@ export function AppShell() {
             label: msg('Internships'),
             show: hasFeature('internships'),
           },
+          { to: '/dashboard/health-plugin/hospitals', icon: Hospital, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the
           // roster page above (feedback #533), so the separate list has no entry for
@@ -448,7 +449,7 @@ export function AppShell() {
             match: ['/dashboard/users', '/dashboard/roles'],
             // Same keys as AdministrationPage's TABS ('database' is the default, so absent).
             tabParam: 'tab',
-            tabs: { users: msg('Users & Roles'), archive: msg('Archiving'), backups: msg('Backups'), migration: msg('Migration') },
+            tabs: { users: msg('Users & Roles'), archive: msg('Archiving'), backups: msg('Backups'), migration: msg('Migration'), marketplace: msg('Marketplace') },
           },
           // No feature key on Import/Audit — Admin only (system administration
           // is outside Manager's finance/HR remit).

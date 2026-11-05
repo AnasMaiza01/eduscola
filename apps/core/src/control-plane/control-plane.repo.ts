@@ -67,6 +67,16 @@ export interface PluginRow {
   version: string;
   manifest: PluginManifest;
 }
+export interface PluginInstallationRow {
+  tenant_id: string;
+  plugin_id: string;
+  status: 'installed' | 'enabled' | 'disabled' | 'failed' | 'uninstalled';
+  installed_version: string | null;
+  installed_at: string | null;
+  updated_at: string | null;
+  has_configuration: boolean;
+  last_error: string | null;
+}
 export interface UserRow {
   id: string;
   email: string;
@@ -438,15 +448,43 @@ export class ControlPlaneRepo {
   async getSubscription(tenantId: string): Promise<{
     tier: SubscriptionTier;
     features: string[];
+    pluginFeatures: string[];
+    enabledPluginFeatures: string[];
+    enabledPlugins: string[];
     limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
     expiresAt: string | null;
   }> {
     const t = await this.getTenant(tenantId);
     if (!t) throw new Error('school not found');
     const tier = (t.subscription_tier ?? 'starter') as SubscriptionTier;
+    const [featureRows, enabledPluginRows] = await Promise.all([
+      this.db.controlQuery<{ feature: string; enabled: boolean }>(
+        `SELECT feature,
+                COALESCE(bool_or(i.status = 'enabled'), false) AS enabled
+           FROM plugins p
+           LEFT JOIN plugin_installations i ON i.plugin_id=p.id AND i.tenant_id=$1
+          CROSS JOIN LATERAL jsonb_array_elements_text(
+            COALESCE(
+              p.manifest->'marketplace'->'features',
+              jsonb_build_array(COALESCE(p.manifest->'marketplace'->>'subscriptionFeature', p.manifest->>'entitlement'))
+            )
+          ) AS declared(feature)
+          GROUP BY feature`,
+        [tenantId],
+      ),
+      this.db.controlQuery<{ plugin_id: string }>(
+        `SELECT plugin_id FROM plugin_installations WHERE tenant_id=$1 AND status='enabled'`,
+        [tenantId],
+      ),
+    ]);
+    const knownTierFeatures = new Set(Object.values(FEATURES_MAP).flat());
+    const pluginRows = featureRows.filter((row) => knownTierFeatures.has(row.feature));
     return {
       tier,
       features: FEATURES_MAP[tier] ?? [],
+      pluginFeatures: [...new Set(pluginRows.map((row) => row.feature))],
+      enabledPluginFeatures: [...new Set(pluginRows.filter((row) => row.enabled).map((row) => row.feature))],
+      enabledPlugins: enabledPluginRows.map((row) => row.plugin_id),
       limits: { maxStudents: t.max_students, maxTeachers: t.max_teachers, maxClasses: t.max_classes },
       expiresAt: t.subscription_expires_at,
     };
@@ -534,6 +572,137 @@ export class ControlPlaneRepo {
     const rows = await this.db.controlQuery<PluginRow>(`SELECT * FROM plugins WHERE id=$1`, [id]);
     return rows[0] ?? null;
   }
+  async listPluginInstallations(tenantId: string): Promise<PluginInstallationRow[]> {
+    const rows = await this.db.controlQuery<PluginInstallationRow>(
+      `SELECT tenant_id, plugin_id, status, installed_version, installed_at, updated_at,
+              (configuration IS NOT NULL AND configuration <> '') AS has_configuration, last_error
+         FROM plugin_installations WHERE tenant_id=$1 ORDER BY plugin_id`,
+      [tenantId],
+    );
+    return rows.map((row) => ({ ...row, has_configuration: Boolean(row.has_configuration) }));
+  }
+  async getPluginInstallation(tenantId: string, pluginId: string): Promise<PluginInstallationRow | null> {
+    return (await this.listPluginInstallations(tenantId)).find((row) => row.plugin_id === pluginId) ?? null;
+  }
+  async getPluginConfiguration(tenantId: string, pluginId: string): Promise<Record<string, unknown>> {
+    const rows = await this.db.controlQuery<{ configuration: string | null }>(
+      `SELECT configuration FROM plugin_installations
+        WHERE tenant_id=$1 AND plugin_id=$2 AND status IN ('installed','enabled','disabled')`,
+      [tenantId, pluginId],
+    );
+    if (!rows[0]?.configuration) return {};
+    const parsed: unknown = JSON.parse(decryptField(rows[0].configuration) ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Stored configuration for plugin "${pluginId}" is not a JSON object`);
+    }
+    return parsed as Record<string, unknown>;
+  }
+  async installPlugin(tenantId: string, pluginId: string, version: string): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO plugin_installations
+         (tenant_id, plugin_id, status, installed_version, installed_at, updated_at, last_error)
+       VALUES ($1,$2,'installed',$3,now(),now(),NULL)
+       ON CONFLICT (tenant_id, plugin_id) DO UPDATE SET
+         status='installed', installed_version=EXCLUDED.installed_version,
+         installed_at=now(), updated_at=now(), last_error=NULL`,
+      [tenantId, pluginId, version],
+    );
+    this.cache.invalidateAll(tenantId);
+  }
+  async setPluginInstallationStatus(
+    tenantId: string,
+    pluginId: string,
+    status: PluginInstallationRow['status'],
+  ): Promise<void> {
+    const rows = await this.db.controlQuery(
+      `UPDATE plugin_installations SET status=$3, updated_at=now(), last_error=NULL
+        WHERE tenant_id=$1 AND plugin_id=$2 RETURNING plugin_id`,
+      [tenantId, pluginId, status],
+    );
+    if (rows.length === 0) throw new Error(`Plugin "${pluginId}" is not installed for tenant "${tenantId}"`);
+    this.cache.invalidateAll(tenantId);
+  }
+  async updatePluginInstallationVersion(tenantId: string, pluginId: string, version: string): Promise<void> {
+    const rows = await this.db.controlQuery(
+      `UPDATE plugin_installations
+          SET installed_version=$3, updated_at=now(), last_error=NULL
+        WHERE tenant_id=$1 AND plugin_id=$2 AND status IN ('installed','enabled','disabled') RETURNING plugin_id`,
+      [tenantId, pluginId, version],
+    );
+    if (rows.length === 0) throw new Error(`Plugin "${pluginId}" is not installed for tenant "${tenantId}"`);
+  }
+  async setPluginConfiguration(tenantId: string, pluginId: string, configuration: Record<string, unknown>): Promise<void> {
+    const ciphertext = encryptField(JSON.stringify(configuration));
+    const rows = await this.db.controlQuery(
+      `UPDATE plugin_installations
+          SET configuration=$3, updated_at=now(), last_error=NULL
+        WHERE tenant_id=$1 AND plugin_id=$2 AND status IN ('installed','enabled','disabled') RETURNING plugin_id`,
+      [tenantId, pluginId, ciphertext],
+    );
+    if (rows.length === 0) throw new Error(`Plugin "${pluginId}" is not installed for tenant "${tenantId}"`);
+  }
+  async recordPluginLifecycleFailure(tenantId: string, pluginId: string, message: string): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO plugin_installations
+         (tenant_id, plugin_id, status, installed_at, updated_at, last_error)
+       VALUES ($1,$2,'failed',now(),now(),$3)
+       ON CONFLICT (tenant_id, plugin_id) DO UPDATE SET
+         status=CASE WHEN plugin_installations.status='enabled' THEN 'enabled' ELSE 'failed' END,
+         updated_at=now(), last_error=EXCLUDED.last_error`,
+      [tenantId, pluginId, message.slice(0, 1000)],
+    );
+    this.cache.invalidateAll(tenantId);
+  }
+  async withPluginLifecycleLock<T>(tenantId: string, pluginId: string, fn: () => Promise<T>): Promise<T> {
+    const key = `${tenantId}:${pluginId}`;
+    return this.db.withClient(async (client) => {
+      await client.query(`SELECT pg_advisory_lock(hashtext('plugin-lifecycle'), hashtext($1))`, [key]);
+      try {
+        return await fn();
+      } finally {
+        await client.query(`SELECT pg_advisory_unlock(hashtext('plugin-lifecycle'), hashtext($1))`, [key]);
+      }
+    });
+  }
+  async hasInstalledDependents(tenantId: string, pluginId: string): Promise<boolean> {
+    const rows = await this.db.controlQuery(
+      `SELECT 1 FROM plugin_installations dependent
+         JOIN plugins p ON p.id=dependent.plugin_id
+        WHERE dependent.tenant_id=$1
+          AND dependent.status IN ('installed','enabled','disabled')
+          AND p.manifest->'dependencies' ? $2
+        LIMIT 1`,
+      [tenantId, pluginId],
+    );
+    return rows.length > 0;
+  }
+  async recordPluginLifecycleOperation(
+    params: {
+      tenantId: string;
+      pluginId: string;
+      operation: 'install' | 'activate' | 'deactivate' | 'configure' | 'update' | 'uninstall';
+      status: 'succeeded' | 'failed';
+      actorUserId?: string | null;
+      actorEmail?: string | null;
+      detail?: string | null;
+    },
+  ): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO plugin_lifecycle_operations
+         (id, tenant_id, plugin_id, operation, status, actor_user_id, actor_email, detail)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        uuid(),
+        params.tenantId,
+        params.pluginId,
+        params.operation,
+        params.status,
+        params.actorUserId ?? null,
+        params.actorEmail ?? null,
+        params.detail?.slice(0, 1000) ?? null,
+      ],
+    );
+  }
 
   // --- entitlements --------------------------------------------------------
   async grantEntitlement(tenantId: string, entitlement: string): Promise<void> {
@@ -554,16 +723,21 @@ export class ControlPlaneRepo {
   // --- installations (per-tenant enablement) -------------------------------
   async enablePlugin(tenantId: string, pluginId: string): Promise<void> {
     await this.db.controlQuery(
-      `INSERT INTO plugin_installations (tenant_id, plugin_id, status) VALUES ($1,$2,'enabled')
-       ON CONFLICT (tenant_id, plugin_id) DO UPDATE SET status='enabled', enabled_at=now()`,
+      `INSERT INTO plugin_installations (tenant_id, plugin_id, status, installed_version, installed_at, updated_at, enabled_at)
+       SELECT $1,$2,'enabled',p.version,now(),now(),now() FROM plugins p WHERE p.id=$2
+       ON CONFLICT (tenant_id, plugin_id) DO UPDATE SET
+         status='enabled', enabled_at=now(), installed_version=COALESCE(plugin_installations.installed_version, EXCLUDED.installed_version),
+         installed_at=COALESCE(plugin_installations.installed_at, now()), updated_at=now(), last_error=NULL`,
       [tenantId, pluginId],
     );
+    this.cache.invalidateAll(tenantId);
   }
   async disablePlugin(tenantId: string, pluginId: string): Promise<void> {
     await this.db.controlQuery(
       `UPDATE plugin_installations SET status='disabled' WHERE tenant_id=$1 AND plugin_id=$2`,
       [tenantId, pluginId],
     );
+    this.cache.invalidateAll(tenantId);
   }
   async isEnabled(tenantId: string, pluginId: string): Promise<boolean> {
     const rows = await this.db.controlQuery(

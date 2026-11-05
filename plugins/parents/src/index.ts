@@ -70,6 +70,12 @@ const parents: PluginModule = {
       { operation: 'getParentsForStudent', version: 1 },
     ],
     entitlement: 'parents',
+    marketplace: {
+      displayName: 'Parent Services',
+      description: 'Manage parent records and connect them with student accounts.',
+      category: 'academic',
+      subscriptionFeature: 'parent-portal',
+    },
     migrations: [
       {
         id: '0001_parents',

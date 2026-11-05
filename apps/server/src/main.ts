@@ -68,6 +68,7 @@ import complaints from '@eduscola/plugin-complaints';
 import feedback from '@eduscola/plugin-feedback';
 import messages from '@eduscola/plugin-messages';
 import internships from '@eduscola/plugin-internships';
+import healthInternships from '@eduscola/plugin-health-internships';
 import documents from '@eduscola/plugin-documents';
 import teacherSessions from '@eduscola/plugin-teacher-sessions';
 import deliberation from '@eduscola/plugin-deliberation';
@@ -89,7 +90,7 @@ import planning from '@eduscola/plugin-planning';
  * boundary means the core LIBRARY must never import a business plugin, so the
  * concrete plugin list is wired here, in the host.
  */
-const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, cash, notifications, materials, complaints, planning];
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, healthInternships, documents, teacherSessions, deliberation, audit, cash, notifications, materials, complaints, planning];
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
@@ -111,16 +112,18 @@ async function bootstrap(): Promise<void> {
     await app.get(ProvisioningService).provisionTenant('acme', 'Acme Institute');
   }
 
-  // Load + enable business plugins for every tenant (idempotent).
+  // Load trusted local plugins; per-tenant activation remains persisted and is
+  // never reset to enabled at process start.
   const runtime = app.get(PluginRuntime);
   for (const plugin of LOADED_PLUGINS) await runtime.register(plugin);
+  runtime.validateRegistry();
   for (const tenant of await repo.listTenants()) {
     // Ensure the four default RBAC roles exist (idempotent) for every tenant.
     await repo.seedDefaultRoles(tenant.id);
-    for (const plugin of LOADED_PLUGINS) {
-      await repo.grantEntitlement(tenant.id, plugin.manifest.entitlement);
-      await runtime.enableForTenant(tenant.id, plugin.manifest.id);
+    if ((await repo.listPluginInstallations(tenant.id)).length === 0) {
+      await runtime.provisionDefaultPluginsForTenant(tenant.id);
     }
+    await runtime.migrateEnabledForTenant(tenant.id);
     // A tenant split into per-year schemas: bring each year up to the freshly migrated base
     // (no-op for a tenant without any).
     await app.get(YearSchemaService).syncAll(tenant.id);

@@ -33,6 +33,7 @@ interface ApplicantRow {
   email: string;
   phone: string | null;
   program_id: string;
+  converted_student_id: string | null;
   preferred_start_date: string | null;
   status: ApplicantStatus;
   documents: ApplicantDocument[] | null;
@@ -41,7 +42,7 @@ interface ApplicantRow {
   updated_at: string;
 }
 
-const COLUMNS = `id, first_name, last_name, email, phone, program_id,
+const COLUMNS = `id, first_name, last_name, email, phone, program_id, converted_student_id,
   preferred_start_date::text AS preferred_start_date, status, documents, notes, created_at, updated_at`;
 
 /** Resolve programName for a set of applicants (one programs.getById per unique program). */
@@ -59,6 +60,7 @@ async function resolveApplicants(ctx: PluginExecutionContext, rows: ApplicantRow
     phone: r.phone,
     programId: r.program_id,
     programName: programNames.get(r.program_id) ?? null,
+    studentId: r.converted_student_id,
     preferredStartDate: r.preferred_start_date,
     status: r.status,
     documents: r.documents ?? [],
@@ -137,6 +139,10 @@ const admissions: PluginModule = {
             DROP COLUMN IF EXISTS previous_education,
             DROP COLUMN IF EXISTS academic_year_id,
             DROP COLUMN IF EXISTS deleted_at;`,
+      },
+      {
+        id: '0003_converted_student',
+        up: 'ALTER TABLE admissions__applicant ADD COLUMN IF NOT EXISTS converted_student_id TEXT;',
       },
     ],
   },
@@ -317,16 +323,22 @@ const admissions: PluginModule = {
         applicantId,
       });
       if (!res.ok) throw new Error(res.error?.message ?? 'failed to create student');
-      const student = (res.payload as { student?: unknown }).student;
+      const student = (res.payload as { student?: { id?: string } }).student;
+      const studentId = student?.id;
+      if (!studentId) throw new Error('student conversion returned no student id');
       // True when the email already belonged to a student and the application was
       // linked to that record rather than creating a new one.
       const alreadyStudent = (res.payload as { alreadyStudent?: boolean }).alreadyStudent === true;
 
       await ctx.tx(async (t) => {
-        t.emit('admissions.applicant.converted', 1, { id: applicantId, studentId: (student as { id?: string })?.id ?? null });
+        await t.query(
+          'UPDATE admissions__applicant SET converted_student_id = $2, updated_at = now() WHERE id = $1',
+          [applicantId, studentId],
+        );
+        t.emit('admissions.applicant.converted', 1, { id: applicantId, studentId });
       });
       ctx.logger.info('applicant converted to student', { applicantId });
-      return { student, alreadyStudent, applicant: (await resolveApplicants(ctx, [applicant]))[0] };
+      return { student, alreadyStudent, applicant: (await resolveApplicants(ctx, [(await fetchRow(ctx, applicantId))!]))[0] };
     });
 
     reg.onRequest('getStats', 1, async (_payload, ctx) => {

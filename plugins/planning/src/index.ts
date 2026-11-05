@@ -310,6 +310,12 @@ const planning: PluginModule = {
       { operation: 'setSlots', version: 1 },
     ],
     entitlement: 'planning',
+    marketplace: {
+      displayName: 'Timetable Planning',
+      description: 'Create and manage recurring timetables, slots and planning conflicts.',
+      category: 'academic',
+      subscriptionFeature: 'timetabling',
+    },
     migrations: [
       {
         // matiere_id/professeur_id/classe_id/academic_year_id/salle_id are plain

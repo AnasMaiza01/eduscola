@@ -127,6 +127,8 @@ const common = {
   'Branding unavailable ({status})': 'Personnalisation indisponible ({status})',
   'Failed to load programs': 'Impossible de charger les filières',
   'Failed to load posts': 'Impossible de charger les articles',
+  'Failed to load marketplace plugins': 'Impossible de charger les extensions de la marketplace',
+  'Failed to update plugin installation': 'Impossible de modifier l’installation de l’extension',
   'Program not found': 'Programme introuvable',
   'Post not found': 'Article introuvable',
   'Please enter a valid email address': 'Veuillez saisir une adresse e-mail valide',

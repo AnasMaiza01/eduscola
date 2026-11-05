@@ -175,6 +175,7 @@ async function main(): Promise<void> {
   check('screenshotUrl as file path → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', screenshotUrl: '/root/eduscola2/.env' } })).status === 400);
   check('screenshotUrl as data:text/html → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', screenshotUrl: 'data:text/html;base64,PHNjcmlwdD4=' } })).status === 400);
   check('pageUrl with scheme/host → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', pageUrl: 'https://evil.example/steal' } })).status === 400);
+  check('whitespace-only description → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: '   \n\t  ' } })).status === 400);
   check('description with control chars → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'a\u0007b' } })).status === 400);
 
   const mine = await send('GET', '/feedback', { tok: acmeTeacher });

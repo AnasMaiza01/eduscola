@@ -9,6 +9,7 @@ const navigation = {
   'Back to my account': 'Revenir à mon compte',
   'Toggle theme': 'Changer de thème',
   Communication: 'Communication',
+  Marketplace: 'Marketplace',
   'My Absences': 'Mes absences',
   'My Documents': 'Mes documents',
   'My Competencies': 'Mes compétences',

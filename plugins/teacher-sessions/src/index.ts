@@ -90,6 +90,12 @@ const teacherSessions: PluginModule = {
       { operation: 'attendanceStats', version: 1 },
     ],
     entitlement: 'teacher-sessions',
+    marketplace: {
+      displayName: 'Teacher Sessions',
+      description: 'Track teacher sessions and attendance.',
+      category: 'academic',
+      subscriptionFeature: 'teacher-portal',
+    },
     migrations: [
       {
         id: '0001_teacher_sessions',

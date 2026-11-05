@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Database, Users as UsersIcon, Archive, HardDrive, FileSpreadsheet, Loader2,
   CheckCircle2, XCircle, RotateCcw, ServerCrash, ShieldAlert, HardDriveDownload, ShieldCheck,
+  Package, Search, RefreshCw, ExternalLink,
 } from 'lucide-react';
 import { UsersPage } from './UsersPage';
 import { RolesPage } from './RolesPage';
@@ -12,11 +13,13 @@ import {
   apiGetBackupStatus, BackupStatus,
   apiListArchivedDocumentRequests, apiRestoreDocumentRequest, DocumentRequest,
   apiListStudents, apiUpdateStudent, Student,
+  apiListMarketplacePlugins, apiMarketplacePluginAction, apiConfigureMarketplacePlugin, PluginMarketplacePlugin,
 } from '../api';
 import { Link } from 'react-router-dom';
 import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 import { PageTabs } from '../components/ui/Tabs';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { useI18n, msg, type TranslationKey } from '../i18n';
 import { formatNumber } from '../i18n/runtime';
 
@@ -29,7 +32,7 @@ import { formatNumber } from '../i18n/runtime';
  * a parallel system. Reused pages are embedded directly rather than re-built.
  */
 
-type Tab = 'database' | 'users' | 'archive' | 'backups' | 'migration';
+type Tab = 'database' | 'users' | 'archive' | 'backups' | 'migration' | 'marketplace';
 
 const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
   { key: 'database', label: msg('Database'), icon: <Database size={16} /> },
@@ -37,6 +40,7 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
   { key: 'archive', label: msg('Archiving'), icon: <Archive size={16} /> },
   { key: 'backups', label: msg('Backups'), icon: <HardDrive size={16} /> },
   { key: 'migration', label: msg('Migration'), icon: <FileSpreadsheet size={16} /> },
+  { key: 'marketplace', label: msg('Marketplace'), icon: <Package size={16} /> },
 ];
 
 export function AdministrationPage() {
@@ -52,7 +56,7 @@ export function AdministrationPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Administration')}</h1>
         <p className="mt-1 text-surface-500">
-          {t('Database health, users & roles, document archiving, backup status and data migration — in one place.')}
+          {t('Database health, users & roles, document archiving, backup status, data migration and installed plugins — in one place.')}
         </p>
       </div>
       <PageTabs label={t('Administration')} value={tab} onChange={setTab} tabs={TABS.map((tb) => ({ ...tb, label: t(tb.label) }))}>
@@ -61,6 +65,7 @@ export function AdministrationPage() {
         {tab === 'archive' && <ArchiveTab />}
         {tab === 'backups' && <BackupsTab />}
         {tab === 'migration' && <ImportPage />}
+        {tab === 'marketplace' && <MarketplaceTab />}
       </PageTabs>
     </div>
   );
@@ -473,7 +478,6 @@ function BackupsTab() {
           <p className="text-xs text-surface-500">{formatDateTime(b.timestamp)} · {b.file}{ok ? ` · ${formatBytes(b.sizeBytes)}` : ''}</p>
         </div>
       </div>
-
       <div className="grid gap-4 sm:grid-cols-3">
         {([
           [msg('Daily retention'), b.retention.dailyKept, b.retention.dailyMax],
@@ -488,7 +492,6 @@ function BackupsTab() {
           </div>
         ))}
       </div>
-
       <div className="flex items-start gap-2 rounded-lg bg-surface-100 px-3 py-2.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">
         <ShieldAlert size={15} className="mt-0.5 shrink-0" />
         <span>
@@ -499,3 +502,274 @@ function BackupsTab() {
     </div>
   );
 }
+
+  type MarketplaceView = 'discover' | 'installed' | 'updates';
+
+  const PLUGIN_CATEGORIES: Record<string, TranslationKey> = {
+    academic: msg('Academic Management'),
+    healthcare: msg('Healthcare'),
+    engineering: msg('Engineering'),
+    business: msg('Business & Industry'),
+    finance: msg('marketplace::Finance'),
+    research: msg('Research'),
+    integration: msg('Integrations'),
+    communication: msg('Communication'),
+    ai: msg('AI & Automation'),
+    other: msg('Other'),
+  };
+
+  const PLUGIN_STATUSES: Record<string, TranslationKey> = {
+    available: msg('Available'),
+    installed: msg('Installed'),
+    enabled: msg('Enabled'),
+    disabled: msg('Disabled'),
+    failed: msg('Failed'),
+    uninstalled: msg('Uninstalled'),
+  };
+  const PLUGIN_SUCCESS_MESSAGES: Record<'install' | 'activate' | 'deactivate' | 'update' | 'uninstall', TranslationKey> = {
+    install: msg('Plugin installed.'),
+    activate: msg('Plugin activated.'),
+    deactivate: msg('Plugin deactivated.'),
+    update: msg('Plugin updated.'),
+    uninstall: msg('Plugin uninstalled.'),
+  };
+
+  function MarketplaceTab() {
+    const { t } = useI18n();
+    const toast = useToast();
+    const { refresh: refreshSubscription } = useSubscription();
+    const [plugins, setPlugins] = useState<PluginMarketplacePlugin[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [search, setSearch] = useState('');
+    const [category, setCategory] = useState('all');
+    const [view, setView] = useState<MarketplaceView>('discover');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [configuring, setConfiguring] = useState<string | null>(null);
+    const [configurationText, setConfigurationText] = useState('{}');
+
+    async function reload(silent = false) {
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        setPlugins(await apiListMarketplacePlugins());
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+    useEffect(() => { void reload(); }, []);
+
+    async function runAction(plugin: PluginMarketplacePlugin, operation: 'install' | 'activate' | 'deactivate' | 'update' | 'uninstall') {
+      if (busy) return;
+      if (operation === 'deactivate' && !window.confirm(t('Deactivate {plugin}? Its data will be kept.', { plugin: plugin.displayName }))) return;
+      if (operation === 'uninstall' && !window.confirm(t('Uninstall {plugin}? Its data will be kept.', { plugin: plugin.displayName }))) return;
+      setBusy(plugin.id);
+      try {
+        await apiMarketplacePluginAction(plugin.id, operation);
+        toast(t(PLUGIN_SUCCESS_MESSAGES[operation]), 'success');
+        await refreshSubscription();
+        await reload(true);
+      } catch (e) {
+        toast((e as Error).message, 'error');
+      } finally {
+        setBusy(null);
+      }
+    }
+
+    async function saveConfiguration(plugin: PluginMarketplacePlugin) {
+      if (busy) return;
+      let configuration: unknown;
+      try {
+        configuration = JSON.parse(configurationText);
+      } catch {
+        toast(t('Configuration must be valid JSON.'), 'error');
+        return;
+      }
+      if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) {
+        toast(t('Configuration must be a JSON object.'), 'error');
+        return;
+      }
+      setBusy(plugin.id);
+      try {
+        await apiConfigureMarketplacePlugin(plugin.id, Object.fromEntries(Object.entries(configuration)));
+        setConfiguring(null);
+        toast(t('Plugin configuration saved.'), 'success');
+        await reload(true);
+      } catch (e) {
+        toast((e as Error).message, 'error');
+      } finally {
+        setBusy(null);
+      }
+    }
+
+    const installed = plugins.filter((plugin) => ['installed', 'enabled', 'disabled', 'failed'].includes(plugin.installationStatus));
+    const updates = plugins.filter((plugin) => plugin.updateAvailable);
+    const q = search.trim().toLowerCase();
+    const visible = (view === 'installed' ? installed : view === 'updates' ? updates : plugins)
+      .filter((plugin) => category === 'all' || plugin.category === category)
+      .filter((plugin) => !q || [plugin.displayName, plugin.name, plugin.description, plugin.publisher, plugin.id]
+        .some((value) => value.toLowerCase().includes(q)));
+    const pagedPlugins = usePaged(visible, 8);
+    const categories = [...new Set(plugins.map((plugin) => plugin.category))].sort();
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{t('Plugin Marketplace')}</h2>
+            <p className="mt-1 text-sm text-surface-500">{t('Discover and manage the official plugins available to your institution.')}</p>
+          </div>
+          <button
+            className="inline-flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={() => void reload(true)}
+            disabled={refreshing || loading}
+          >
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> {t('marketplace::Refresh')}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('Marketplace views')}>
+          {([
+            ['discover', msg('Discover'), plugins.length],
+            ['installed', msg('Installed plugins'), installed.length],
+            ['updates', msg('marketplace::Updates'), updates.length],
+          ] as const).map(([key, label, count]) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={view === key}
+              className={`rounded-lg px-3 py-2 text-sm font-medium ${view === key ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300'}`}
+              onClick={() => { setView(key); pagedPlugins.setPage(1); }}
+            >
+              {t(label)} <span className="ms-1 opacity-75">{count}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-[minmax(12rem,1fr)_minmax(12rem,16rem)]">
+          <label className="relative">
+            <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input className="field w-full ps-9" value={search} onChange={(event) => { setSearch(event.target.value); pagedPlugins.setPage(1); }} placeholder={t('Search plugins')} />
+          </label>
+          <select className="field w-full" value={category} onChange={(event) => { setCategory(event.target.value); pagedPlugins.setPage(1); }} aria-label={t('Filter by category')}>
+            <option value="all">{t('All categories')}</option>
+            {categories.map((value) => (
+              <option key={value} value={value}>{PLUGIN_CATEGORIES[value] ? t(PLUGIN_CATEGORIES[value]) : value}</option>
+            ))}
+          </select>
+        </div>
+
+        {error && <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</div>}
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading plugins…')}</div>
+        ) : visible.length === 0 ? (
+          <div className="card flex flex-col items-center gap-2 py-12 text-center">
+            <Package size={28} className="text-surface-400" />
+            <p className="text-sm font-medium">{view === 'installed' ? t('No plugins are installed yet.') : view === 'updates' ? t('All installed plugins are up to date.') : t('No plugins match your search.')}</p>
+          </div>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {pagedPlugins.rows.map((plugin) => {
+              const statusLabel = PLUGIN_STATUSES[plugin.installationStatus];
+              const isInstalled = installed.includes(plugin);
+              const lifecycleBlocked = !plugin.entitled || !plugin.compatible || !plugin.dependenciesSatisfied;
+              const canInstallOrActivate = !lifecycleBlocked && !plugin.required;
+              return (
+                <article key={plugin.id} className="card flex flex-col gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-xl bg-brand-50 p-3 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Package size={22} /></div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold">{plugin.displayName}</h3>
+                        {plugin.official && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Official')}</span>}
+                        {statusLabel && <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{t(statusLabel)}</span>}
+                        {plugin.updateAvailable && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{t('Update available')}</span>}
+                      </div>
+                      <p className="mt-1 text-xs text-surface-500">{PLUGIN_CATEGORIES[plugin.category] ? t(PLUGIN_CATEGORIES[plugin.category]) : plugin.category} · {plugin.publisher} · {t('Version {version}', { version: plugin.version })}</p>
+                    </div>
+                  </div>
+                  <p className="text-sm text-surface-600 dark:text-surface-300">{plugin.description}</p>
+
+                  {isInstalled && plugin.installedVersion && (
+                    <p className="text-xs text-surface-500">{t('Installed version {version}', { version: plugin.installedVersion })}</p>
+                  )}
+                  {plugin.lifecycleError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{plugin.lifecycleError}</p>}
+                  {!plugin.entitled && <p className="text-xs text-amber-700 dark:text-amber-300">{t('Requires a subscription plan that includes this plugin.')}</p>}
+                  {!plugin.compatible && <p className="text-xs text-red-700 dark:text-red-300">{t('This plugin is incompatible with the current platform version.')}</p>}
+                  {!plugin.dependenciesSatisfied && <p className="text-xs text-amber-700 dark:text-amber-300">{t('Install the required dependencies before installing this plugin.')}</p>}
+
+                  <details className="border-t border-surface-100 pt-3 text-sm dark:border-surface-800">
+                    <summary className="cursor-pointer font-medium text-brand-700 dark:text-brand-300">{t('Plugin details')}</summary>
+                    <div className="mt-3 space-y-3 text-xs text-surface-600 dark:text-surface-300">
+                      <p>{t('Compatibility')}: {plugin.compatibility.minPlatformVersion}{plugin.compatibility.maxPlatformVersion ? ` – ${plugin.compatibility.maxPlatformVersion}` : '+'}</p>
+                      {plugin.dependencies.length > 0 && <p>{t('Dependencies')}: {plugin.dependencies.join(', ')}</p>}
+                      {plugin.capabilities.length > 0 && <p>{t('Capabilities')}: {plugin.capabilities.join(', ')}</p>}
+                      {plugin.permissions.length > 0 && <p>{t('Requested permissions')}: {plugin.permissions.join(', ')}</p>}
+                      {plugin.documentationUrl && (
+                        <a className="inline-flex items-center gap-1 text-brand-700 hover:underline dark:text-brand-300" href={plugin.documentationUrl} target="_blank" rel="noreferrer">
+                          {t('Documentation')} <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </div>
+                  </details>
+
+                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+                    {!isInstalled && (
+                      <button className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50" disabled={busy !== null || !canInstallOrActivate} onClick={() => void runAction(plugin, 'install')}>
+                        {busy === plugin.id ? <Loader2 size={14} className="inline animate-spin" /> : t('Install')}
+                      </button>
+                    )}
+                    {isInstalled && plugin.installationStatus !== 'enabled' && !plugin.required && (
+                      <button className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50" disabled={busy !== null || !canInstallOrActivate} onClick={() => void runAction(plugin, 'activate')}>
+                        {busy === plugin.id ? <Loader2 size={14} className="inline animate-spin" /> : t('Activate')}
+                      </button>
+                    )}
+                    {isInstalled && plugin.installationStatus === 'enabled' && !plugin.required && (
+                      <button className="rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800" disabled={busy !== null} onClick={() => void runAction(plugin, 'deactivate')}>
+                        {busy === plugin.id ? <Loader2 size={14} className="inline animate-spin" /> : t('Deactivate')}
+                      </button>
+                    )}
+                    {plugin.updateAvailable && (
+                      <button className="rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800" disabled={busy !== null || lifecycleBlocked} onClick={() => void runAction(plugin, 'update')}>
+                        {busy === plugin.id ? <Loader2 size={14} className="inline animate-spin" /> : t('Update')}
+                      </button>
+                    )}
+                    {isInstalled && plugin.configurationSchema && (
+                      <button
+                        className="rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                        onClick={() => { setConfiguring(configuring === plugin.id ? null : plugin.id); setConfigurationText('{}'); }}
+                      >
+                        {t('Configure')}
+                      </button>
+                    )}
+                    {isInstalled && !plugin.required && plugin.installationStatus !== 'enabled' && (
+                      <button className="ms-auto rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10" disabled={busy !== null} onClick={() => void runAction(plugin, 'uninstall')}>
+                        {t('Uninstall')}
+                      </button>
+                    )}
+                  </div>
+                  {configuring === plugin.id && (
+                    <div className="space-y-2 rounded-lg bg-surface-50 p-3 dark:bg-surface-900">
+                      <label className="block text-xs font-medium" htmlFor={`plugin-config-${plugin.id}`}>{t('Configuration JSON')}</label>
+                      <textarea id={`plugin-config-${plugin.id}`} className="field min-h-28 w-full font-mono text-xs" value={configurationText} onChange={(event) => setConfigurationText(event.target.value)} spellCheck={false} />
+                      <p className="text-xs text-surface-500">{t('Saved configuration values are never displayed in this form.')}</p>
+                      <div className="flex gap-2">
+                        <button className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50" disabled={busy !== null} onClick={() => void saveConfiguration(plugin)}>{t('Save configuration')}</button>
+                        <button className="rounded-lg px-3 py-2 text-sm hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setConfiguring(null)}>{t('Cancel')}</button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+        {!loading && <Pager paged={pagedPlugins} />}
+      </div>
+    );
+  }

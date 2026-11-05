@@ -113,12 +113,9 @@ export class ProvisioningService {
         ],
       );
 
-      // 2. enable every registered plugin for the new tenant — this runs each
-      //    plugin's migrations INTO t_<code>, so the org is usable immediately.
-      for (const manifest of this.runtime.registeredPlugins()) {
-        await this.repo.grantEntitlement(code, manifest.entitlement);
-        await this.runtime.enableForTenant(code, manifest.id);
-      }
+      // 2. Install the starter ERP foundation. Other registered plugins remain
+      //    available in the tenant marketplace and are opt-in.
+      await this.runtime.provisionDefaultPluginsForTenant(code);
 
       // 3. the admin account. Either it already exists — in which case we only
       //    ENROL it here, leaving the person's credentials and profile alone —
@@ -214,10 +211,7 @@ export class ProvisioningService {
           code,
         ],
       );
-      for (const manifest of this.runtime.registeredPlugins()) {
-        await this.repo.grantEntitlement(code, manifest.entitlement);
-        await this.runtime.enableForTenant(code, manifest.id);
-      }
+      await this.runtime.provisionDefaultPluginsForTenant(code);
       // Membership + Admin here only. Their role in every other school — and
       // which school is their HOME — is untouched: this is an additional
       // school, not a move.

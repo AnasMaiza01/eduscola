@@ -65,6 +65,8 @@ export interface PluginExecutionContext {
   readonly academicYearId?: string;
   readonly correlationId: string;
   readonly causationId: string;
+  /** This plugin's decrypted tenant configuration; never another plugin's values. */
+  readonly configuration: Readonly<Record<string, unknown>>;
   readonly logger: PluginLogger;
   readonly db: TenantQuery;
 

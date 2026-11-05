@@ -40,6 +40,7 @@ import complaints from '@eduscola/plugin-complaints';
 import feedback from '@eduscola/plugin-feedback';
 import messages from '@eduscola/plugin-messages';
 import internships from '@eduscola/plugin-internships';
+import healthInternships from '@eduscola/plugin-health-internships';
 import documents from '@eduscola/plugin-documents';
 import teacherSessions from '@eduscola/plugin-teacher-sessions';
 import deliberation from '@eduscola/plugin-deliberation';
@@ -63,7 +64,7 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  * NATS) run here in one process. For a real two-process run, use
  * `EVENT_TRANSPORT=nats npm run core` + `EVENT_TRANSPORT=nats npm run gateway`.
  */
-const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, cash, notifications, materials, complaints, planning];
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, healthInternships, documents, teacherSessions, deliberation, audit, cash, notifications, materials, complaints, planning];
 
 @Module({ imports: [PlatformModule, GatewayModule] })
 class DevModule {}
@@ -129,14 +130,15 @@ async function bootstrap(): Promise<void> {
   }
   const runtime = app.get(PluginRuntime);
   for (const plugin of LOADED_PLUGINS) await runtime.register(plugin);
+  runtime.validateRegistry();
   for (const tenant of await repo.listTenants()) {
     // Ensure the four default RBAC roles exist (idempotent) — existing tenants
     // predate the roles migration, so provisionTenant alone wouldn't seed them.
     await repo.seedDefaultRoles(tenant.id);
-    for (const plugin of LOADED_PLUGINS) {
-      await repo.grantEntitlement(tenant.id, plugin.manifest.entitlement);
-      await runtime.enableForTenant(tenant.id, plugin.manifest.id);
+    if ((await repo.listPluginInstallations(tenant.id)).length === 0) {
+      await runtime.provisionDefaultPluginsForTenant(tenant.id);
     }
+    await runtime.migrateEnabledForTenant(tenant.id);
     // A tenant split into per-year schemas: bring each year up to the freshly migrated base
     // (no-op for a tenant without any).
     await app.get(YearSchemaService).syncAll(tenant.id);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { modalHost } from '../components/ui/Modal';
 import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap, Copy, Check, Globe } from 'lucide-react';
 import {
@@ -19,6 +20,12 @@ const STATUS_LABELS: Record<string, TranslationKey> = {
 };
 const NEXT: Record<ApplicantStatus, ApplicantStatus[]> = {
   submitted: ['under_review'], under_review: ['accepted', 'rejected'], accepted: ['rejected'], rejected: [],
+};
+const ACTION_LABELS: Record<ApplicantStatus, TranslationKey> = {
+  submitted: msg('Start review'),
+  under_review: msg('Start review'),
+  accepted: msg('Accept applicant'),
+  rejected: msg('Reject applicant'),
 };
 
 function StatusBadge({ status }: { status: ApplicantStatus }) {
@@ -158,7 +165,12 @@ export function ApplicantsPage() {
                         <div className="text-xs text-surface-400">{a.email}</div>
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{a.programName ?? <span className="text-surface-400">#{a.programId}</span>}</td>
-                      <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={a.status} />
+                          {a.studentId && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Student record linked')}</span>}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{a.createdAt.slice(0, 10)}</td>
                       <td className="px-4 py-3 text-right text-surface-500">{a.documents.length}</td>
                     </tr>
@@ -264,6 +276,14 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
               <div><dt className="text-surface-500">{t('Preferred start')}</dt><dd className="font-medium">{applicant.preferredStartDate ?? '—'}</dd></div>
               <div><dt className="text-surface-500">{t('Submitted')}</dt><dd className="font-medium">{applicant.createdAt.slice(0, 10)}</dd></div>
             </dl>
+            {applicant.studentId && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-500/10">
+                <p className="mb-1 font-medium text-emerald-800 dark:text-emerald-300">{t('Student record linked')}</p>
+                <Link to={`/dashboard/students/${applicant.studentId}`} className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline dark:text-emerald-300">
+                  {t('View student record')} <ExternalLink size={13} />
+                </Link>
+              </div>
+            )}
             {applicant.notes && <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800 dark:text-surface-300">{applicant.notes}</p>}
 
             {/* Documents */}
@@ -297,8 +317,20 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
               <div className="flex flex-wrap gap-2">
                 {NEXT[applicant.status].length === 0 && <span className="text-sm text-surface-400">{t('No further transitions.')}</span>}
                 {NEXT[applicant.status].map((s) => (
-                  <button key={s} disabled={busy} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={() => run(() => apiUpdateApplicant(applicant.id, { status: s }))}>
-                    → {STATUS_LABELS[s] ? t(STATUS_LABELS[s]) : s}
+                  <button
+                    key={s}
+                    disabled={busy}
+                    className={`rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-40 ${
+                      s === 'accepted'
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : s === 'rejected'
+                          ? 'border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-500/10'
+                          : 'border border-surface-300 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800'
+                    }`}
+                    onClick={() => run(() => apiUpdateApplicant(applicant.id, { status: s }))}
+                  >
+                    {s === 'accepted' ? <CheckCircle2 size={15} className="mr-1 inline" /> : s === 'rejected' ? <XCircle size={15} className="mr-1 inline" /> : null}
+                    {t(ACTION_LABELS[s])}
                   </button>
                 ))}
               </div>
@@ -308,12 +340,19 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 
             {/* Convert + delete */}
             <div className="flex items-center justify-between border-t border-surface-200 pt-4 dark:border-surface-800">
-              <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? t('Accept the applicant first') : t('Create a student')} onClick={() => run(async () => {
-                const done = await apiConvertApplicant(applicant.id);
-                toast(done.alreadyStudent ? t('This applicant already had a student record: the application is now linked to it.') : t('Student created from this application.'), 'success');
-              })}>
-                <GraduationCap size={16} /> {t('Convert to student')}
-              </button>
+              {applicant.studentId ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                  <CheckCircle2 size={16} /> {t('Student record linked')}
+                </span>
+              ) : (
+                <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? t('Accept the applicant first') : t('Create a student')} onClick={() => run(async () => {
+                  const done = await apiConvertApplicant(applicant.id);
+                  toast(done.alreadyStudent ? t('This applicant already had a student record: the application is now linked to it.') : t('Student created from this application.'), 'success');
+                  return done.applicant;
+                })}>
+                  <GraduationCap size={16} /> {t('Convert to student')}
+                </button>
+              )}
               <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => run(async () => { await apiDeleteApplicant(applicant.id); onClose(); })}>
                 <Trash2 size={16} /> {t('Delete')}
               </button>

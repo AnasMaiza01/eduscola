@@ -5,6 +5,11 @@
  * in common.ts, which the public site loads.
  */
 const errors = {
+  'Failed to load hospitals': 'Impossible de charger les hôpitaux',
+  'Failed to save hospital': 'Impossible d’enregistrer l’hôpital',
+  'Failed to save department': 'Impossible d’enregistrer le service',
+  'Failed to load hospital presets': 'Impossible de charger les hôpitaux prédéfinis',
+  'Failed to save student health clearance': 'Impossible d’enregistrer le dossier sanitaire de l’étudiant',
   'Could not open this session': 'Impossible d’ouvrir cette session',
   'No session to return to': 'Aucune session à laquelle revenir',
   'Could not start MFA setup': 'Impossible de lancer la configuration de l’authentification à deux facteurs',

@@ -169,6 +169,12 @@ export function tierHasFeature(tier: SubscriptionTier, feature: string): boolean
 export interface SubscriptionResponse {
   tier: SubscriptionTier;
   features: string[];
+  /** Tier feature keys backed by at least one registered plugin. */
+  pluginFeatures?: string[];
+  /** The subset currently enabled for this tenant. */
+  enabledPluginFeatures?: string[];
+  /** Plugin ids enabled for this tenant, independent of shared feature keys. */
+  enabledPlugins?: string[];
   limits: {
     maxStudents: number | null;
     maxTeachers: number | null;

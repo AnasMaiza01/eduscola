@@ -44,6 +44,7 @@ export * from './backoffice';
 export * from './feedback';
 export * from './message';
 export * from './internship';
+export * from './health-internship';
 export * from './document';
 export * from './teacher-session';
 export * from './deliberation';

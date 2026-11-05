@@ -4184,6 +4184,7 @@ export interface Applicant {
   phone: string | null;
   programId: string;
   programName: string | null;
+  studentId: string | null;
   preferredStartDate: string | null;
   status: ApplicantStatus;
   documents: ApplicantDocument[];
@@ -4717,6 +4718,9 @@ export type SubscriptionTier = 'starter' | 'professional' | 'enterprise';
 export interface Subscription {
   tier: SubscriptionTier;
   features: string[];
+  pluginFeatures?: string[];
+  enabledPluginFeatures?: string[];
+  enabledPlugins?: string[];
   limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
   expiresAt: string | null;
 }
@@ -6094,6 +6098,217 @@ export async function apiDeleteMessage(id: string): Promise<void> {
   if (!res.ok) await messageError(res, msg('Failed to delete message'));
 }
 
+// --- Health internships: Hospitals -------------------------------------------
+
+export type HealthHospitalType = 'CHU' | 'CHR' | 'Clinique';
+export interface HealthDepartment {
+  id: string;
+  hospitalId: string;
+  name: string;
+  nameAr: string | null;
+  chefDeServiceName: string | null;
+  maxQuota: number;
+  currentEnrolled: number;
+  isChefApproved: boolean;
+  authorizationDocFilename: string | null;
+  isAvailableForApply?: boolean;
+  missingClearances?: string[];
+}
+export interface HealthHospital {
+  id: string;
+  imageUrl: string | null;
+  nameFr: string;
+  nameAr: string | null;
+  type: HealthHospitalType;
+  region: string;
+  address: string | null;
+  conventionDocUrl: string | null;
+  conventionDocFilename: string | null;
+  conventionExpiresAt: string | null;
+  isInstitutionallyApproved: boolean;
+  departments: HealthDepartment[];
+}
+export interface HealthHospitalInput {
+  nameFr: string;
+  nameAr?: string | null;
+  type: HealthHospitalType;
+  region: string;
+  address?: string | null;
+  imageUrl?: string | null;
+  conventionDocUrl?: string | null;
+  conventionExpiresAt?: string | null;
+  departments?: Array<{ name: string; nameAr?: string | null; chefDeServiceName?: string | null; maxQuota: number }>;
+}
+export interface HealthHospitalPatch {
+  nameFr?: string;
+  nameAr?: string | null;
+  type?: HealthHospitalType;
+  region?: string;
+  address?: string | null;
+  imageUrl?: string | null;
+  conventionDocUrl?: string | null;
+  conventionExpiresAt?: string | null;
+  isInstitutionallyApproved?: boolean;
+}
+export interface HealthDepartmentPatch {
+  name?: string;
+  nameAr?: string | null;
+  chefDeServiceName?: string | null;
+  maxQuota?: number;
+  isChefApproved?: boolean;
+}
+
+export interface HealthApprovalDocumentInput {
+  filename: string;
+  dataBase64: string;
+}
+
+async function healthInternshipsError(res: Response, fallback: TranslationKey): Promise<never> {
+  handleUnauthorized(res);
+  const body = await res.json().catch(() => ({}));
+  throw new Error(body.message ?? translate(fallback));
+}
+
+export async function apiListHealthHospitals(): Promise<HealthHospital[]> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to load hospitals'));
+  return (await res.json()).hospitals as HealthHospital[];
+}
+
+export async function apiCreateHealthHospital(input: HealthHospitalInput): Promise<HealthHospital> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save hospital'));
+  return (await res.json()).hospital as HealthHospital;
+}
+
+export async function apiUpdateHealthHospital(id: string, patch: HealthHospitalPatch): Promise<HealthHospital> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save hospital'));
+  return (await res.json()).hospital as HealthHospital;
+}
+
+export async function apiUploadHealthHospitalConvention(id: string, input: HealthApprovalDocumentInput): Promise<HealthHospital> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}/convention-document`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to upload the file'));
+  return (await res.json()).hospital as HealthHospital;
+}
+
+export async function apiDownloadHealthHospitalConvention(id: string, filename: string): Promise<void> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}/convention-document`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to download the file'));
+  await downloadHealthApprovalDocument(res, filename);
+}
+
+export async function apiCreateHealthDepartment(
+  hospitalId: string,
+  input: { name: string; nameAr?: string | null; chefDeServiceName?: string | null; maxQuota: number },
+): Promise<HealthDepartment> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save department'));
+  return (await res.json()).department as HealthDepartment;
+}
+
+export async function apiUpdateHealthDepartment(
+  hospitalId: string,
+  departmentId: string,
+  patch: HealthDepartmentPatch,
+): Promise<HealthDepartment> {
+  const res = await fetch(
+    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save department'));
+  return (await res.json()).department as HealthDepartment;
+}
+
+export async function apiUploadHealthDepartmentAuthorization(
+  hospitalId: string,
+  departmentId: string,
+  input: HealthApprovalDocumentInput,
+): Promise<HealthDepartment> {
+  const res = await fetch(
+    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to upload the file'));
+  return (await res.json()).department as HealthDepartment;
+}
+
+export async function apiDownloadHealthDepartmentAuthorization(
+  hospitalId: string,
+  departmentId: string,
+  filename: string,
+): Promise<void> {
+  const res = await fetch(
+    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
+    { headers: authHeader() },
+  );
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to download the file'));
+  await downloadHealthApprovalDocument(res, filename);
+}
+
+export async function apiSeedTunisiaHealthHospitals(): Promise<HealthHospital[]> {
+  const res = await fetch(`${BASE}/health-plugin/hospitals/tunisia-preset`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to load hospital presets'));
+  return (await res.json()).hospitals as HealthHospital[];
+}
+
+export async function apiUpdateStudentHealthClearance(
+  studentId: string,
+  patch: {
+    hasRcInsurance?: boolean;
+    rcPolicyNumber?: string | null;
+    rcDocUrl?: string | null;
+    rcExpiresAt?: string | null;
+    hasVaccinationClearance?: boolean;
+    medicalFitnessDocUrl?: string | null;
+    isVerified?: boolean;
+  },
+): Promise<void> {
+  const res = await fetch(`${BASE}/health-plugin/student-clearance/${encodeURIComponent(studentId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) await healthInternshipsError(res, msg('Failed to save student health clearance'));
+}
+
+async function downloadHealthApprovalDocument(res: Response, filename: string): Promise<void> {
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 // --- Internships ----------------------------------------------------------------
 
 export type InternshipStatus = 'planned' | 'in-progress' | 'completed' | 'cancelled';
@@ -7309,6 +7524,64 @@ export interface BackupStatus {
   file: string;
   sizeBytes: number;
   retention: { dailyKept: number; weeklyKept: number; monthlyKept: number; dailyMax: number; weeklyMax: number; monthlyMax: number };
+}
+
+export type PluginMarketplaceStatus = 'available' | 'installed' | 'enabled' | 'disabled' | 'failed' | 'uninstalled';
+export interface PluginMarketplacePlugin {
+  id: string;
+  name: string;
+  displayName: string;
+  description: string;
+  category: string;
+  icon: string | null;
+  version: string;
+  publisher: string;
+  official: boolean;
+  documentationUrl: string | null;
+  compatibility: { minPlatformVersion: string; maxPlatformVersion?: string };
+  dependencies: string[];
+  capabilities: string[];
+  permissions: string[];
+  configurationSchema: Record<string, unknown> | null;
+  installationStatus: PluginMarketplaceStatus;
+  installedVersion: string | null;
+  hasConfiguration: boolean;
+  lifecycleError: string | null;
+  entitled: boolean;
+  compatible: boolean;
+  dependenciesSatisfied: boolean;
+  updateAvailable: boolean;
+  required: boolean;
+}
+
+/** GET /administration/marketplace — the tenant's view of the live plugin registry. */
+export async function apiListMarketplacePlugins(): Promise<PluginMarketplacePlugin[]> {
+  const res = await fetch(`${BASE}/administration/marketplace`, { headers: authHeader() });
+  if (!res.ok) return administrationError(res, msg('Failed to load marketplace plugins'));
+  return ((await res.json()) as { plugins: PluginMarketplacePlugin[] }).plugins;
+}
+
+export async function apiMarketplacePluginAction(
+  pluginId: string,
+  operation: 'install' | 'activate' | 'deactivate' | 'update' | 'uninstall',
+): Promise<void> {
+  const res = await fetch(`${BASE}/administration/marketplace/${encodeURIComponent(pluginId)}/${operation}`, {
+    method: 'POST',
+    headers: authHeader(),
+  });
+  if (!res.ok) return administrationError(res, msg('Failed to update plugin installation'));
+}
+
+export async function apiConfigureMarketplacePlugin(
+  pluginId: string,
+  configuration: Record<string, unknown>,
+): Promise<void> {
+  const res = await fetch(`${BASE}/administration/marketplace/${encodeURIComponent(pluginId)}/configuration`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(configuration),
+  });
+  if (!res.ok) return administrationError(res, msg('Failed to update plugin installation'));
 }
 /** GET /administration/backups/status — read-only status of the ops-run cron backup. No trigger, no restore. */
 export async function apiGetBackupStatus(): Promise<{ configured: boolean; backup: BackupStatus | null }> {

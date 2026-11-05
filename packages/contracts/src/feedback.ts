@@ -41,16 +41,27 @@ export const CreateFeedbackSchema = z.object({
   type: z.enum(FEEDBACK_TYPES),
   // Human bug/feature text only. Capped tighter than before and control-char
   // free — this is untrusted input to the AI-Fixer agent.
-  description: z.string().min(1).max(5_000).refine(NO_CONTROL_CHARS, { message: 'description contains control characters' }),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(5_000)
+    .refine(NO_CONTROL_CHARS, { message: 'description contains control characters' }),
   // Context only: a same-origin root-relative path (e.g. /dashboard/students).
   // No scheme, host, or whitespace — it is interpolated into the agent prompt.
   pageUrl: z
     .string()
+    .trim()
     .max(2_000)
     .regex(/^\/[^\s]*$/, { message: 'pageUrl must be a root-relative path (e.g. /dashboard/students)' })
     .optional(),
   // Inline image data URI only (~2MB cap). Anything else is rejected outright.
-  screenshotUrl: z.string().max(2_000_000).regex(SCREENSHOT_DATA_URI, { message: 'screenshotUrl must be an inline image data URI' }).optional(),
+  screenshotUrl: z
+    .string()
+    .trim()
+    .max(2_000_000)
+    .regex(SCREENSHOT_DATA_URI, { message: 'screenshotUrl must be an inline image data URI' })
+    .optional(),
 });
 export type CreateFeedbackDto = z.infer<typeof CreateFeedbackSchema>;
 

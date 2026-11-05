@@ -87,6 +87,7 @@ const PROBES: Probe[] = [
   { feature: 'teachers', path: '/teachers', label: 'GET /teachers' },
   { feature: 'classes', path: '/classes', label: 'GET /classes' },
   { feature: 'courses', path: '/courses', label: 'GET /courses' },
+  { feature: 'statistics', path: '/statistics/overview', label: 'GET /statistics/overview' },
   { feature: 'programs', path: '/programs', label: 'GET /programs' },
   { feature: 'modules', path: '/modules', label: 'GET /modules' },
   { feature: 'student-payments', path: '/payments', label: 'GET /payments' },

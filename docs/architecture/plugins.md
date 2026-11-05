@@ -117,17 +117,18 @@ and every declared dependency is enabled. It then runs the plugin's
 migrations for that tenant and marks it `enabled` in
 `plugin_installations`.
 
-**At every boot**, `dev.ts` runs, for every tenant and every registered
-plugin, `repo.grantEntitlement(tenant, plugin.manifest.entitlement)` then
-`enableForTenant`. Two consequences:
+At boot, the server registers the trusted local plugin set and preserves each
+tenant's stored installation status. Pending migrations run for plugins already
+enabled at the same installed version. A deployed version mismatch leaves the
+plugin inactive for an Admin-reviewed Marketplace update. New tenants receive
+the starter foundation only; other registered plugins are opt-in. See
+[plugin-marketplace.md](plugin-marketplace.md) for the lifecycle, subscription
+mapping, configuration and audit behavior.
 
-- every tenant is granted every plugin's entitlement. **Plugin entitlements
-  don't restrict anything in practice.** What restricts features per
-  subscription tier is the gateway's `FeatureGuard` (see [auth.md](auth.md));
-- new plugin migrations reach **all existing tenants on the next restart**.
-
-New tenants get the same treatment from `ProvisioningService`, which loops
-over `runtime.registeredPlugins()`.
+The legacy `enableForTenant()` path remains for existing tests and internal
+compatibility. Marketplace installation uses the current subscription tier
+when the manifest maps its entitlement to a `FEATURES_MAP` key; it does not
+create a second billing source of truth.
 
 ## Plugin migrations
 
@@ -136,7 +137,7 @@ over `runtime.registeredPlugins()`.
   Many declare a `down`.
 - Applied by `MigrationService.up(tenantId, manifest)`
   (`apps/core/src/migrations/migration.service.ts`, umzug), called through
-  `MigrationRunner.runPluginMigrations` from `enableForTenant`. Pending
+  `MigrationRunner.runPluginMigrations` from the plugin lifecycle. Pending
   migrations run inside `Database.withTenantTx`, with `search_path =
   "t_<tenant>", "control_plane"`.
 - Recorded in `control_plane.migration_ledger` with key

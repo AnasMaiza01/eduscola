@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './auth';
 import { BrandingProvider } from './branding';
-import { SubscriptionProvider, FeatureGate, withClasses } from './subscription';
+import { SubscriptionProvider, FeatureGate, useSubscription, withClasses } from './subscription';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { I18nProvider, msg } from './i18n';
 import { AcademicYearProvider } from './academic-year';
@@ -131,6 +131,7 @@ const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
+const HealthHospitalsPage = lazy(appPage(() => import('./pages/health/HealthHospitalsPage').then((m) => ({ default: m.HealthHospitalsPage }))));
 
 /** Route gate: only Admins may enter; everyone else bounces to the dashboard. */
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -148,6 +149,15 @@ function StaffOnly({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const staff = user?.role === 'Admin' || user?.role === 'Manager';
   return staff ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
+function HealthHospitalsAccess({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const { loading, isPluginEnabled } = useSubscription();
+  if (loading) return null;
+  const allowedRole = user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'Student';
+  const allowed = allowedRole && isPluginEnabled('health-internships');
+  return allowed ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
 
@@ -353,6 +363,7 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
+                <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests
                     is role-gated on the gateway). It lives in Scolarité → Demandes

@@ -152,6 +152,8 @@ async function main(): Promise<void> {
   banner('5. Convert accepted applicant → Student (linked via applicant_id)');
   const conv = await send('POST', `/applicants/${aid}/convert`, acme, {});
   check('convert accepted applicant → 2xx + student created', conv.ok && !!conv.body.student?.id);
+  check('converted applicant response includes linked student id', String(conv.body.applicant?.studentId) === String(conv.body.student?.id));
+  check('applicant detail retains converted student id', String((await send('GET', `/applicants/${aid}`, acme)).body.applicant?.studentId) === String(conv.body.student?.id));
   check('student links back via applicant_id', String(conv.body.student.applicant_id) === String(aid));
   check('student name/email carried from applicant', conv.body.student.name === 'Ada Lovelace' && conv.body.student.email === 'ada@apply.test');
   check('convert non-accepted applicant → 400', (await send('POST', `/applicants/${fresh.id}/convert`, acme, {})).status === 400);

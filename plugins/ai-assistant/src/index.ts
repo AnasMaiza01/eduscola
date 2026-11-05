@@ -120,6 +120,12 @@ const aiAssistant: PluginModule = {
     subscribes: [],
     rpc: [{ operation: 'ask', version: 1 }],
     entitlement: 'ai-assistant',
+    marketplace: {
+      displayName: 'AI Assistant',
+      description: 'Ask contextual questions using information available to your institution.',
+      category: 'ai',
+      subscriptionFeature: 'ai',
+    },
     migrations: [], // owns no data — read-only aggregation over the bus + LLM
   },
 

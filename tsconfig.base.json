@@ -56,6 +56,7 @@
       "@eduscola/plugin-feedback": ["plugins/feedback/src/index.ts"],
       "@eduscola/plugin-messages": ["plugins/messages/src/index.ts"],
       "@eduscola/plugin-internships": ["plugins/internships/src/index.ts"],
+      "@eduscola/plugin-health-internships": ["plugins/health-internships/src/index.ts"],
       "@eduscola/plugin-documents": ["plugins/documents/src/index.ts"],
       "@eduscola/plugin-teacher-sessions": ["plugins/teacher-sessions/src/index.ts"],
       "@eduscola/plugin-deliberation": ["plugins/deliberation/src/index.ts"],

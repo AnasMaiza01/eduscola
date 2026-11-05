@@ -67,6 +67,12 @@ const search: PluginModule = {
     subscribes: [],
     rpc: [{ operation: 'search', version: 1 }],
     entitlement: 'search',
+    marketplace: {
+      displayName: 'Global Search',
+      description: 'Search across the records and modules available to your institution.',
+      category: 'academic',
+      subscriptionFeature: 'ai',
+    },
     migrations: [], // owns no data — pure aggregation over the bus
   },
 

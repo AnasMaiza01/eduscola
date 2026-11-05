@@ -1,0 +1,44 @@
+import { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ClipboardList, Hospital, RotateCw, ShieldCheck } from 'lucide-react';
+import { msg, useI18n } from '../../i18n';
+
+const FUTURE_TABS = [
+  { label: msg('My rotations'), icon: RotateCw },
+  { label: msg('Evaluations'), icon: ClipboardList },
+  { label: msg('Shift rosters'), icon: ShieldCheck },
+] as const;
+
+export function HealthPluginLayout({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  const path = '/dashboard/health-plugin/hospitals';
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-wide text-brand-600">{t('Health internships')}</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">{t('Hospitals')}</h1>
+      </header>
+      <nav aria-label={t('Health internship modules')} className="flex flex-wrap gap-2 border-b border-surface-200 pb-3 dark:border-surface-800">
+        <Link
+          to={path}
+          aria-current="page"
+          className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white"
+        >
+          <Hospital size={16} /> {t('Hospitals')}
+        </Link>
+        {FUTURE_TABS.map(({ label, icon: Icon }) => (
+          <span
+            key={label}
+            aria-disabled="true"
+            title={t('Coming soon')}
+            className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm text-surface-400 dark:border-surface-800"
+          >
+            <Icon size={16} /> {t(label)}
+          </span>
+        ))}
+      </nav>
+      {children}
+    </div>
+  );
+}

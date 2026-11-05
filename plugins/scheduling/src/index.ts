@@ -416,6 +416,12 @@ const scheduling: PluginModule = {
       { operation: 'getRoomAvailability', version: 1 },
     ],
     entitlement: 'scheduling',
+    marketplace: {
+      displayName: 'Room & Calendar Scheduling',
+      description: 'Manage rooms, academic calendars and scheduling resources.',
+      category: 'academic',
+      subscriptionFeature: 'timetabling',
+    },
     migrations: [
       {
         id: '0001_scheduling',

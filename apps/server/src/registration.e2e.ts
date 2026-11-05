@@ -10,12 +10,55 @@ import {
   PluginRuntime,
   Database,
 } from '@eduscola/core';
+import { EventBus } from '@eduscola/bus';
+import type { PluginModule } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import coursesPlugin from '@eduscola/plugin-courses';
 import * as jwt from 'jsonwebtoken';
 import { v4 as uuid } from 'uuid';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { AuthService } from '../../gateway/src/auth/auth.service';
+
+const marketplaceTestPlugin: PluginModule = {
+  manifest: {
+    id: 'marketplace-test',
+    name: 'Marketplace Test',
+    version: '1.0.0',
+    dependencies: [],
+    data: { namespace: 'marketplace_test' },
+    publishes: [],
+    subscribes: [],
+    rpc: [{ operation: 'readConfig', version: 1 }],
+    entitlement: 'marketplace-test',
+    marketplace: {
+      category: 'integration',
+      configurationSchema: {
+        properties: { workspace: { type: 'string' } },
+        required: ['workspace'],
+        additionalProperties: false,
+      },
+    },
+    migrations: [],
+  },
+  register(reg) {
+    reg.onRequest('readConfig', 1, async (_payload, ctx) => ({ workspace: ctx.configuration.workspace ?? null }));
+  },
+};
+const marketplaceDependentPlugin: PluginModule = {
+  manifest: {
+    id: 'marketplace-dependent-test',
+    name: 'Marketplace Dependent Test',
+    version: '1.0.0',
+    dependencies: ['marketplace-test'],
+    data: { namespace: 'marketplace_dependent_test' },
+    publishes: [],
+    subscribes: [],
+    rpc: [],
+    entitlement: 'marketplace-dependent-test',
+    migrations: [],
+  },
+  register() {},
+};
 
 /* eslint-disable no-console */
 /**
@@ -65,6 +108,7 @@ async function main(): Promise<void> {
   const repo = app.get(ControlPlaneRepo);
   const provisioning = app.get(ProvisioningService);
   const runtime = app.get(PluginRuntime);
+  const bus = app.get(EventBus);
   const db = app.get(Database);
   const auth = app.get(AuthService);
 
@@ -73,6 +117,9 @@ async function main(): Promise<void> {
   if (!(await repo.getTenant('acme'))) await provisioning.provisionTenant('acme', 'Acme Institute');
   await repo.seedDefaultRoles('acme');
   for (const p of [students, coursesPlugin]) await runtime.register(p);
+  await runtime.register(marketplaceTestPlugin);
+  await runtime.register(marketplaceDependentPlugin);
+  runtime.validateRegistry();
   for (const p of [students, coursesPlugin]) {
     await repo.grantEntitlement('acme', p.manifest.entitlement);
     await runtime.enableForTenant('acme', p.manifest.id);
@@ -133,6 +180,86 @@ async function main(): Promise<void> {
   check('admin user created + assigned Admin role', !!founder && founder.tenant_id === NEW_CODE && founder.role === 'Admin');
   check('org timezone persisted', (await db.controlQuery<{ timezone: string }>(`SELECT timezone FROM tenants WHERE id=$1`, [NEW_CODE]))[0]?.timezone === 'America/New_York');
   check('user full name persisted', (await db.controlQuery<{ full_name: string }>(`SELECT full_name FROM users WHERE email=$1`, [NEW_EMAIL]))[0]?.full_name === 'Jane Founder');
+
+  banner('1a. Tenant plugin marketplace and isolation');
+  const marketplace = await send('GET', '/administration/marketplace', newToken);
+  const initialSubscription = await send('GET', '/subscription', newToken);
+  const teacherToken = jwt.sign(
+    { userId: founder?.id, email: NEW_EMAIL, tenantId: NEW_CODE, role: 'Teacher' },
+    secret,
+    { algorithm: 'HS256', expiresIn: 3600 },
+  );
+  const teacherMarketplace = await send('GET', '/administration/marketplace', teacherToken);
+  const teacherInstall = await send('POST', '/administration/marketplace/marketplace-test/install', teacherToken);
+  const newSchoolCourses = marketplace.body.plugins?.find((plugin: { id: string }) => plugin.id === 'courses');
+  const testPlugin = marketplace.body.plugins?.find((plugin: { id: string }) => plugin.id === 'marketplace-test');
+  check('Admin marketplace lists the actual registered plugins', marketplace.ok && marketplace.body.plugins?.some((plugin: { id: string }) => plugin.id === 'students'));
+  check('marketplace catalog and installation are restricted to tenant Admins',
+    teacherMarketplace.status === 403 && teacherInstall.status === 403);
+  check('new tenant starts with its baseline plugins enabled', newSchoolCourses?.installationStatus === 'enabled');
+  check('enabled plugin state is included in tenant subscription features',
+    initialSubscription.body.pluginFeatures?.includes('courses')
+    && initialSubscription.body.enabledPluginFeatures?.includes('courses')
+    && initialSubscription.body.enabledPlugins?.includes('courses'));
+  check('registered optional plugin is available but not automatically installed', testPlugin?.installationStatus === 'available');
+  const missingDependency = await send('POST', '/administration/marketplace/marketplace-dependent-test/install', newToken);
+  check('dependency validation rejects installation before its prerequisite', !missingDependency.ok);
+  const install = await send('POST', '/administration/marketplace/marketplace-test/install', newToken);
+  const activateTestPlugin = await send('POST', '/administration/marketplace/marketplace-test/activate', newToken);
+  const configure = await send('PUT', '/administration/marketplace/marketplace-test/configuration', newToken, { workspace: 'tenant-a' });
+  check('available plugin installs and activates for one tenant', install.ok && activateTestPlugin.ok);
+  check('manifest configuration schema is enforced and accepted', configure.ok);
+  const configRead = await bus.request({
+    targetPlugin: 'marketplace-test',
+    operation: 'readConfig',
+    version: 1,
+    tenantId: NEW_CODE,
+    source: 'e2e',
+    payload: {},
+  });
+  const configReadB = await bus.request({
+    targetPlugin: 'marketplace-test',
+    operation: 'readConfig',
+    version: 1,
+    tenantId: 'acme',
+    source: 'e2e',
+    payload: {},
+  });
+  check('plugin receives its own configuration and cannot dispatch for another tenant',
+    configRead.ok && configRead.payload?.workspace === 'tenant-a' && !configReadB.ok);
+  const tenantAView = await send('GET', '/administration/marketplace', newToken);
+  const tenantBView = await send('GET', '/administration/marketplace', acmeToken);
+  const tenantAPlugin = tenantAView.body.plugins?.find((plugin: { id: string }) => plugin.id === 'marketplace-test');
+  const tenantBPlugin = tenantBView.body.plugins?.find((plugin: { id: string }) => plugin.id === 'marketplace-test');
+  check('configuration state is tenant-specific and secret values are not returned',
+    tenantAPlugin?.hasConfiguration === true && !('configuration' in tenantAPlugin) && tenantBPlugin?.hasConfiguration === false && tenantBPlugin?.installationStatus === 'available');
+  const duplicateInstall = await send('POST', '/administration/marketplace/marketplace-test/install', newToken);
+  check('duplicate installation is rejected', !duplicateInstall.ok);
+  const installDependent = await send('POST', '/administration/marketplace/marketplace-dependent-test/install', newToken);
+  const activateDependent = await send('POST', '/administration/marketplace/marketplace-dependent-test/activate', newToken);
+  const unsafeParentDeactivation = await send('POST', '/administration/marketplace/marketplace-test/deactivate', newToken);
+  check('dependencies install in order and protect installed dependents',
+    installDependent.ok && activateDependent.ok && !unsafeParentDeactivation.ok);
+  const disabled = await send('POST', '/administration/marketplace/courses/deactivate', newToken);
+  const disabledList = await send('GET', '/administration/marketplace', newToken);
+  const disabledSubscription = await send('GET', '/subscription', newToken);
+  check('deactivation is tenant-scoped and persisted', disabled.ok && disabledList.body.plugins?.find((plugin: { id: string }) => plugin.id === 'courses')?.installationStatus === 'disabled');
+  check('disabled plugin is removed from effective frontend features',
+    !disabledSubscription.body.enabledPluginFeatures?.includes('courses')
+    && !disabledSubscription.body.enabledPlugins?.includes('courses'));
+  const activated = await send('POST', '/administration/marketplace/courses/activate', newToken);
+  check('an installed plugin can be reactivated', activated.ok);
+  const dependentDisabled = await send('POST', '/administration/marketplace/marketplace-dependent-test/deactivate', newToken);
+  const dependentUninstalled = await send('POST', '/administration/marketplace/marketplace-dependent-test/uninstall', newToken);
+  const testPluginDisabled = await send('POST', '/administration/marketplace/marketplace-test/deactivate', newToken);
+  const testPluginUninstalled = await send('POST', '/administration/marketplace/marketplace-test/uninstall', newToken);
+  const retainedConfiguration = (await db.controlQuery<{ status: string; configuration: string | null }>(
+    `SELECT status, configuration FROM plugin_installations WHERE tenant_id=$1 AND plugin_id=$2`,
+    [NEW_CODE, 'marketplace-test'],
+  ))[0];
+  check('uninstallation leaves its tenant configuration/data intact',
+    dependentDisabled.ok && dependentUninstalled.ok && testPluginDisabled.ok && testPluginUninstalled.ok
+    && retainedConfiguration?.status === 'uninstalled' && !!retainedConfiguration.configuration);
 
   // ==========================================================================
   banner('1b. Enhanced registration fields persisted (wizard payload)');

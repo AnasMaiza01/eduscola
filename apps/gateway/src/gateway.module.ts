@@ -94,6 +94,8 @@ import { ScopeService } from './scope/scope.service';
 import { ContextMiddleware } from './context/context.middleware';
 import { SubdomainTenantResolver } from './middleware/subdomain.tenant.resolver';
 import { TenancyModule } from './tenancy/tenancy.module';
+import { MarketplaceController } from './marketplace/marketplace.controller';
+import { HealthInternshipsController } from './health-internships/health-internships.controller';
 
 /**
  * The gateway service — the HTTP front door and NOTHING else. It holds no
@@ -169,6 +171,8 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ErrorsController,
     ImportController,
     AdministrationController,
+    MarketplaceController,
+    HealthInternshipsController,
     I18nController,
     AdminTenantsController,
     AdminUsersController,

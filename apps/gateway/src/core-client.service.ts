@@ -23,6 +23,7 @@ import {
   CmsMedia,
   SiteAnalyticsSummary,
   SubscriptionRequestResponse,
+  PluginMarketplacePlugin,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -250,6 +251,31 @@ export class CoreClient {
   /** Remove an account from a school. Refuses on the last one (see core). */
   async removeMembership(userId: string, tenantId: string): Promise<MembershipRecord[]> {
     return ((await this.call('removeMembership', { userId, tenantId })).memberships as MembershipRecord[]) ?? [];
+  }
+  async marketplacePlugins(tenantId: string): Promise<PluginMarketplacePlugin[]> {
+    return ((await this.callTenant('marketplaceList', tenantId, {})).plugins as PluginMarketplacePlugin[]) ?? [];
+  }
+  async marketplaceLifecycle(
+    tenantId: string,
+    operation: 'install' | 'activate' | 'deactivate' | 'configure' | 'update' | 'uninstall',
+    pluginId: string,
+    actor: AdminActor,
+    configuration?: Record<string, unknown>,
+  ): Promise<void> {
+    const operationNames = {
+      install: 'marketplaceInstall',
+      activate: 'marketplaceActivate',
+      deactivate: 'marketplaceDeactivate',
+      configure: 'marketplaceConfigure',
+      update: 'marketplaceUpdate',
+      uninstall: 'marketplaceUninstall',
+    } as const;
+    await this.callTenant( operationNames[operation], tenantId, {
+      pluginId,
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      ...(operation === 'configure' ? { configuration } : {}),
+    });
   }
   /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
   async sendMail(mail: {
@@ -794,6 +820,7 @@ export class CoreClient {
 export interface SubscriptionRecord {
   tier: string;
   features: string[];
+  enabledPlugins?: string[];
   limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
   expiresAt: string | null;
 }

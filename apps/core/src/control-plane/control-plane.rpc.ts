@@ -23,6 +23,7 @@ import {
 import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
+import { PluginRuntime } from '../plugins/plugin-runtime.service';
 
 /**
  * Today's date in the SERVER's local timezone, as YYYY-MM-DD.
@@ -264,6 +265,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly provisioning: ProvisioningService,
     private readonly cache: TenantCacheService,
     private readonly teams: TeamsProvisioningService,
+    private readonly plugins: PluginRuntime,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -306,6 +308,53 @@ export class ControlPlaneRpc implements OnModuleInit {
       this.handle(req, async (p) => ({
         updated: await this.repo.updateUserPassword(String(p.id), String(p.passwordHash)),
       })),
+    );
+
+    // --- tenant plugin marketplace -----------------------------------------
+    await this.bus.respond('core', 'marketplaceList', 1, (req) =>
+      this.handle(req, async () => ({ plugins: await this.plugins.marketplaceForTenant(req.tenantId) })),
+    );
+    const lifecycle = (
+      req: RequestEnvelope,
+      payload: Record<string, unknown>,
+      operation: 'install' | 'activate' | 'deactivate' | 'configure' | 'update' | 'uninstall',
+      action: (tenantId: string, pluginId: string) => Promise<void>,
+    ) => this.handle(req, async (p) => {
+      const tenantId = req.tenantId;
+      const pluginId = String(p.pluginId);
+      if (!(await this.repo.getPlugin(pluginId))) throw new Error(`Plugin "${pluginId}" is not available`);
+      try {
+        await action(tenantId, pluginId);
+      } catch (error) {
+        await this.repo.recordPluginLifecycleOperation({
+          tenantId, pluginId, operation, status: 'failed',
+          ...actorOf(payload), detail: (error as Error).message,
+        });
+        throw error;
+      }
+      await this.repo.recordPluginLifecycleOperation({
+        tenantId, pluginId, operation, status: 'succeeded', ...actorOf(payload),
+      });
+      return {};
+    });
+    await this.bus.respond('core', 'marketplaceInstall', 1, (req) =>
+      lifecycle(req, req.payload, 'install', (tenantId, pluginId) => this.plugins.installForTenant(tenantId, pluginId)),
+    );
+    await this.bus.respond('core', 'marketplaceActivate', 1, (req) =>
+      lifecycle(req, req.payload, 'activate', (tenantId, pluginId) => this.plugins.activateForTenant(tenantId, pluginId)),
+    );
+    await this.bus.respond('core', 'marketplaceDeactivate', 1, (req) =>
+      lifecycle(req, req.payload, 'deactivate', (tenantId, pluginId) => this.plugins.disableForTenant(tenantId, pluginId)),
+    );
+    await this.bus.respond('core', 'marketplaceConfigure', 1, (req) =>
+      lifecycle(req, req.payload, 'configure', (tenantId, pluginId) =>
+        this.plugins.configureForTenant(tenantId, pluginId, req.payload.configuration)),
+    );
+    await this.bus.respond('core', 'marketplaceUpdate', 1, (req) =>
+      lifecycle(req, req.payload, 'update', (tenantId, pluginId) => this.plugins.updateForTenant(tenantId, pluginId)),
+    );
+    await this.bus.respond('core', 'marketplaceUninstall', 1, (req) =>
+      lifecycle(req, req.payload, 'uninstall', (tenantId, pluginId) => this.plugins.uninstallForTenant(tenantId, pluginId)),
     );
 
     // --- school memberships (0036) ------------------------------------------
@@ -1238,7 +1287,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 80 });
+    this.log.info('control-plane RPC responders registered', { operations: 87 });
   }
 
   /**

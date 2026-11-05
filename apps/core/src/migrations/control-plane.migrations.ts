@@ -1197,4 +1197,44 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
         PRIMARY KEY (tenant_id, academic_year_id)
       );`,
   },
+  {
+    /**
+     * Tenant marketplace lifecycle metadata. Existing installations are preserved
+     * as installed at their current catalog version; deactivation never removes
+     * data or migration-ledger rows.
+     */
+    id: '0051_plugin_marketplace_lifecycle',
+    up: `
+      ALTER TABLE plugin_installations ADD COLUMN IF NOT EXISTS installed_version TEXT;
+      ALTER TABLE plugin_installations ADD COLUMN IF NOT EXISTS installed_at TIMESTAMPTZ;
+      ALTER TABLE plugin_installations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+      ALTER TABLE plugin_installations ADD COLUMN IF NOT EXISTS configuration TEXT;
+      ALTER TABLE plugin_installations ADD COLUMN IF NOT EXISTS last_error TEXT;
+      UPDATE plugin_installations i
+        SET installed_version = COALESCE(i.installed_version, p.version),
+            installed_at = COALESCE(i.installed_at, i.enabled_at, now()),
+            updated_at = COALESCE(i.updated_at, i.enabled_at, now())
+        FROM plugins p
+        WHERE p.id = i.plugin_id
+          AND (i.installed_version IS NULL OR i.installed_at IS NULL OR i.updated_at IS NULL);
+      CREATE INDEX IF NOT EXISTS plugin_installations_tenant_status_idx
+        ON plugin_installations (tenant_id, status);`,
+  },
+  {
+    id: '0052_plugin_lifecycle_audit',
+    up: `
+      CREATE TABLE IF NOT EXISTS plugin_lifecycle_operations (
+        id UUID PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+        operation TEXT NOT NULL,
+        status TEXT NOT NULL,
+        actor_user_id TEXT,
+        actor_email TEXT,
+        detail TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS plugin_lifecycle_operations_tenant_created_idx
+        ON plugin_lifecycle_operations (tenant_id, created_at DESC);`,
+  },
 ];

@@ -85,6 +85,8 @@ async function main(): Promise<void> {
   for (const table of ['grades__grade', 'exams__exam', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course', 'parents__parent', 'parents__parent_student']) {
     await db.tenantQuery(TENANT, `DELETE FROM ${table}`).catch(() => undefined);
   }
+  const OTHER_TENANT = 'navt2';
+  await provisioning.provisionTenant(OTHER_TENANT, 'Navigation Test Other School').catch(() => undefined);
 
   const mint = (email: string, role: string) =>
     jwt.sign({ userId: `u-${email}`, email, tenantId: TENANT, role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
@@ -163,7 +165,7 @@ async function main(): Promise<void> {
 
   // -- 4. Modules the matrix withholds ---------------------------------------
   banner('4. Roles are refused the modules they should not have');
-  check('Student GET /students → 403 (not in the Student role preset)', (await status('/students', student)) === 403);
+  check('Student GET /students → 200 (self-service access is in the Student role preset)', (await status('/students', student)) === 200);
   check('Parent  GET /teachers → 403 (staff directory)', (await status('/teachers', parent)) === 403);
   // ISO administration vs Competencies: the two used to share @Feature('iso').
   // A non-staff role must be refused ISO admin by the FEATURE gate — a 403,
@@ -183,7 +185,7 @@ async function main(): Promise<void> {
   check('GET /exams without a token → 401', (await status('/exams')) === 401);
   const forged = jwt.sign({ userId: 'x', email: 'x@navt.test', tenantId: TENANT, role: 'Admin' }, 'not-the-secret', { algorithm: 'HS256', expiresIn: 3600 });
   check('GET /classes with a forged token → 401', (await status('/classes', forged)) === 401);
-  const otherTenant = jwt.sign({ userId: 'o', email: 'admin@other.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const otherTenant = jwt.sign({ userId: 'o', email: 'admin@other.test', tenantId: OTHER_TENANT, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const leaked = (await send('GET', '/classes', otherTenant)).body.classes as any[] | undefined;
   check("another tenant's Admin never sees this tenant's classes",
     !leaked || !leaked.some((c) => String(c.id) === k1 || String(c.id) === k2));

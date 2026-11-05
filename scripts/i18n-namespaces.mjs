@@ -86,6 +86,7 @@ export const RULES = [
     'pages/(TeacherDetail|TeacherPortal|TeacherSessions)Page\\.tsx', 'components/(TeachersTab|TeacherCoursesView|TeacherStudentsView)\\.tsx'),
   ...r('academics',
     'pages/(Academics|Programs|ProgramDetail|Modules|ModuleDetail|Courses|CourseDetail|Pedagogiques|Competencies|Iso|Elearning)Page\\.tsx',
+    'pages/health/.*',
     'components/(ModuleModal|CourseModal|ProgramModal|CourseFilesTab|FileList|FileUploadModal)\\.tsx',
     'utils/(moduleRegime|studyYear|planMatch)\\.ts'),
   ...r('planning',

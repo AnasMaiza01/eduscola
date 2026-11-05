@@ -95,6 +95,7 @@ export interface ApplicantResponse {
   phone: string | null;
   programId: string;
   programName: string | null;
+  studentId: string | null;
   preferredStartDate: string | null;
   status: ApplicantStatus;
   documents: ApplicantDocument[];

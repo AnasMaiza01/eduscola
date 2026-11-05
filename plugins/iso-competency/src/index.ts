@@ -106,6 +106,12 @@ const isoCompetency: PluginModule = {
       { operation: 'assess', version: 1 }, { operation: 'getStudentCompetencies', version: 1 }, { operation: 'getCompetencyStudents', version: 1 },
     ],
     entitlement: 'iso-competency',
+    marketplace: {
+      displayName: 'ISO & Competencies',
+      description: 'Manage quality requirements, audits and student competencies.',
+      category: 'research',
+      subscriptionFeature: 'iso',
+    },
     migrations: [
       {
         id: '0001_iso_competency',
