@@ -22,6 +22,7 @@ import {
   HealthRegionalQuota,
 } from '../../api';
 import { ConfirmModal, modalHost } from '../../components/ui/Modal';
+import { Pager, usePaged } from '../../components/ui/Pager';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { translate } from '../../i18n/runtime';
 import { useAuth } from '../../auth';
@@ -40,6 +41,7 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const pagedHospitals = usePaged(hospitals, 10);
 
   async function reload() {
     setLoading(true);
@@ -98,9 +100,10 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
         </div>
       ) : (
         <div className="space-y-3">
-          {hospitals.map((hospital) => (
+          {pagedHospitals.rows.map((hospital) => (
             <HospitalAdminCard key={hospital.id} hospital={hospital} onChanged={reload} />
           ))}
+          <Pager paged={pagedHospitals} />
         </div>
       )}
       {showCreate && <CreateHospitalModal onClose={() => setShowCreate(false)} onCreated={async () => { setShowCreate(false); await reload(); }} />}
@@ -617,6 +620,7 @@ function HospitalsStudentView() {
   const [hospitals, setHospitals] = useState<HealthHospital[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pagedHospitals = usePaged(hospitals, 10);
 
   async function reload() {
     setLoading(true);
@@ -648,9 +652,10 @@ function HospitalsStudentView() {
         <div className="card py-12 text-center text-sm text-surface-500"><Hospital className="mx-auto mb-2" />{t('No hospitals are listed yet.')}</div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {hospitals.map((hospital) => <HospitalStudentCard key={hospital.id} hospital={hospital} />)}
+          {pagedHospitals.rows.map((hospital) => <HospitalStudentCard key={hospital.id} hospital={hospital} />)}
         </div>
       )}
+      {!loading && !error && <Pager paged={pagedHospitals} />}
     </section>
   );
 }

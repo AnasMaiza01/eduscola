@@ -16,7 +16,6 @@ export function HealthPluginLayout({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-brand-600">{t('Health internships')}</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{t('Health internships')}</h1>
       </header>
       <nav aria-label={t('Health internship modules')} className="flex flex-wrap gap-2 border-b border-surface-200 pb-3 dark:border-surface-800">
