@@ -38,7 +38,7 @@ const students = {
   'Assign selected': 'Affecter la sélection',
   'Assigned {n} student(s)': '{n} étudiant(s) affecté(s)',
   'Move status': 'Changer le statut',
-  'Start review': 'Commencer l’examen',
+  'Start review': 'Examiner la candidature',
   'Accept applicant': 'Accepter la candidature',
   'Reject applicant': 'Refuser la candidature',
   'Student record linked': 'Fiche étudiant liée',

@@ -1,6 +1,8 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { test, expect } from '../fixtures/auth';
 import { api, login } from '../utils/api';
-import { ADMIN_EMAIL, PASSWORD } from '../utils/env';
+import { ADMIN_EMAIL, PASSWORD, REPO_ROOT } from '../utils/env';
 
 /**
  * Documents administration (/dashboard/documents, Admin/Manager-managed
@@ -58,6 +60,43 @@ test.describe('documents', () => {
     await expect(adminPage.locator('tr', { hasText: seedData.documentType.name })).toContainText('delivered');
   });
 
+  test('requests are paginated and staff can open the student profile', async ({ adminPage, seedData }) => {
+    const { token } = await login(ADMIN_EMAIL, PASSWORD);
+    const name = `Pagination document type ${Date.now()}`;
+    const { type } = await api<{ type: { id: string } }>('/documents/types', {
+      method: 'POST',
+      token,
+      body: { name },
+    });
+
+    try {
+      for (let index = 0; index < 21; index++) {
+        await api('/documents/requests', {
+          method: 'POST',
+          token,
+          body: { studentId: seedData.students[0].id, typeId: type.id, notes: `${name} ${index}` },
+        });
+      }
+
+      await adminPage.goto('/dashboard/documents');
+      await adminPage.getByRole('tab', { name: 'Requests' }).click();
+      const requestRows = adminPage.locator('tbody tr');
+      await expect(requestRows).toHaveCount(20);
+      await expect(requestRows.first().getByRole('link')).toHaveAttribute(
+        'href',
+        `/dashboard/students/${seedData.students[0].id}`,
+      );
+
+      await adminPage.getByRole('button', { name: 'Next' }).click();
+      await expect(adminPage.getByText(/Page 2 of/)).toBeVisible();
+      const pageTwoCount = await requestRows.count();
+      expect(pageTwoCount).toBeGreaterThan(0);
+      expect(pageTwoCount).toBeLessThanOrEqual(20);
+    } finally {
+      await api(`/documents/types/${type.id}`, { method: 'DELETE', token });
+    }
+  });
+
   test('inactive types are hidden from the active catalogue unless requested', async ({ adminPage }) => {
     const { token } = await login(ADMIN_EMAIL, PASSWORD);
     const name = `Legacy document type ${Date.now()}`;
@@ -73,6 +112,44 @@ test.describe('documents', () => {
       await expect(adminPage.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
       await adminPage.getByRole('button', { name: /Show inactive types/ }).click();
       await expect(adminPage.getByRole('row', { name: new RegExp(name) })).toContainText('(inactive)');
+    } finally {
+      await api(`/documents/types/${type.id}`, { method: 'DELETE', token });
+    }
+  });
+
+  test('template placeholders open in a modal instead of stretching the table', async ({ adminPage }) => {
+    const { token } = await login(ADMIN_EMAIL, PASSWORD);
+    const name = `Placeholder list ${Date.now()}`;
+    const { type } = await api<{ type: { id: string } }>('/documents/types', {
+      method: 'POST',
+      token,
+      body: { name },
+    });
+
+    try {
+      await adminPage.goto('/dashboard/documents');
+      await adminPage.getByRole('tab', { name: 'Document types' }).click();
+      const row = adminPage.locator('tr', { hasText: name });
+      await row.locator('input[type="file"]').setInputFiles({
+        name: 'Document_Recu_Paiement.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        buffer: readFileSync(join(REPO_ROOT, 'templates', 'generated', 'Document_Recu_Paiement.docx')),
+      });
+
+      const placeholderCell = row.locator('td').nth(6);
+      await expect(placeholderCell.locator('button')).toBeVisible();
+      const { types } = await api<{ types: { id: string; placeholders: string[] }[] }>('/documents/types', { token });
+      const placeholders = types.find((entry) => entry.id === type.id)?.placeholders ?? [];
+      expect(placeholders.length).toBeGreaterThan(0);
+
+      await expect(placeholderCell).not.toContainText(placeholders[0]);
+      await placeholderCell.locator('button').click();
+
+      const dialog = adminPage.getByRole('dialog', { name });
+      await expect(dialog).toBeVisible();
+      for (const placeholder of placeholders) {
+        await expect(dialog.getByText(placeholder, { exact: true })).toBeVisible();
+      }
     } finally {
       await api(`/documents/types/${type.id}`, { method: 'DELETE', token });
     }

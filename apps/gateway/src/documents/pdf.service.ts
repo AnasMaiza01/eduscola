@@ -611,6 +611,7 @@ export class PdfService {
       const vertical = columns.map((c) => (c.vertical ? verticalLines(c.label) : null));
       const verticalHeight = Math.max(0, ...vertical.map((ls) => (ls === null ? 0 : Math.max(...ls.map((l) => doc.widthOfString(l))) + 10)));
       const height = Math.max(heightOf(columns.map((c) => (c.vertical ? '' : c.label))), verticalHeight);
+      doc.save().rect(left, y, total, height + 1).fill('#eaf0f6').restore();
       columns.forEach((c, i) => {
         const v = vertical[i];
         if (v !== null) {
@@ -626,26 +627,32 @@ export class PdfService {
         x += c.width * total;
       });
       const lineY = y + height - 2;
-      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(1).strokeColor('#333333').stroke();
+      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(1).strokeColor('#64748b').stroke();
       doc.y = lineY + 3;
       doc.font('Helvetica').fontSize(fontSize);
     };
 
     drawHeader();
-    for (const row of rows) {
+    for (const [rowIndex, row] of rows.entries()) {
       const height = heightOf(row);
       if (doc.y + height > bottom) {
         doc.addPage();
         drawHeader();
       }
       const y = doc.y;
+      if (rowIndex % 2 === 1) {
+        doc.save().rect(left, y, total, height + 1).fill('#f8fafc').restore();
+      }
       let x = left;
       columns.forEach((c, i) => {
         doc.text(row[i] ?? '', x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
+        if (i > 0) {
+          doc.moveTo(x, y).lineTo(x, y + height).lineWidth(0.25).strokeColor('#e2e8f0').stroke();
+        }
         x += c.width * total;
       });
       const lineY = y + height - 2;
-      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(0.4).strokeColor('#cccccc').stroke();
+      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(0.4).strokeColor('#cbd5e1').stroke();
       doc.y = lineY + 3;
     }
     doc.strokeColor('#000000');

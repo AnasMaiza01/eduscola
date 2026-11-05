@@ -88,7 +88,9 @@ const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceN
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
   'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage'],
+  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'totalCredits'],
   'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
+  'grade-report': [...IDENTITY_AUTO_TOKENS, 'semesterAverage', 'overallAverage', 'semester'],
   'payment-certificate': PAYMENT_AUTO_TOKENS,
   'payment-receipt': PAYMENT_AUTO_TOKENS,
   invoice: PAYMENT_AUTO_TOKENS,
@@ -360,6 +362,67 @@ export class DocumentsController {
       // which their own placeholder text calls Date_Impression.
       printDate: new Date().toISOString().slice(0, 10),
       schoolName: header.schoolName,
+    };
+  }
+
+  /**
+   * Template data must stay compatible with both flat placeholders and nested
+   * student access (`{{student.name}}`, `{{student.firstName}}`, …). The school
+   * template engine and the legacy built-in layout read different shapes, so we
+   * mirror the same identity values into both places instead of letting one side
+   * silently come out blank. This is the root cause behind the transcript/grade-report
+   * documents rendering empty even though the underlying record exists.
+   */
+  private mergeStudentTemplateIdentity<T extends Record<string, unknown>>(
+    data: T,
+    student: any,
+    identity: Record<string, string>,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const studentId = String(student?.id ?? identity.studentCode ?? data.studentId ?? data.student_id ?? '');
+    const name = data.studentName ?? student?.name ?? identity.studentName ?? '';
+    const firstName = data.firstName ?? student?.first_name ?? identity.firstName ?? '';
+    const lastName = data.lastName ?? student?.last_name ?? identity.lastName ?? '';
+    const email = data.email ?? student?.email ?? (typeof (data.student as any)?.email === 'string' ? (data.student as any).email : undefined) ?? '';
+    const studentRec = {
+      ...((typeof (data as any).student === 'object' && (data as any).student && !Array.isArray((data as any).student)) ? (data as any).student : {}),
+      id: studentId,
+      name,
+      email,
+      firstName,
+      first_name: firstName,
+      lastName,
+      last_name: lastName,
+      studentCode: data.studentCode ?? studentId,
+      dateOfBirth: data.dateOfBirth ?? student?.date_of_birth ?? identity.dateOfBirth ?? '',
+      placeOfBirth: data.placeOfBirth ?? student?.place_of_birth ?? identity.placeOfBirth ?? '',
+      nationality: data.nationality ?? student?.nationality ?? identity.nationality ?? '',
+      cin: data.cin ?? student?.cin ?? identity.cin ?? '',
+      passport: data.passport ?? student?.passport ?? '',
+      programLabel: data.programLabel ?? identity.programLabel ?? '',
+      academicYear: data.academicYear ?? identity.academicYear ?? '',
+    };
+    return {
+      ...data,
+      ...identity,
+      ...extra,
+      student: studentRec,
+      studentId,
+      studentCode: studentRec.studentCode,
+      studentName: name,
+      firstName,
+      first_name: firstName,
+      lastName,
+      last_name: lastName,
+      name,
+      email,
+      dateOfBirth: studentRec.dateOfBirth,
+      placeOfBirth: studentRec.placeOfBirth,
+      nationality: studentRec.nationality,
+      cin: studentRec.cin,
+      passport: studentRec.passport,
+      programLabel: studentRec.programLabel,
+      academicYear: studentRec.academicYear,
     };
   }
 
@@ -974,6 +1037,8 @@ export class DocumentsController {
     const findStudent = async (): Promise<{
       id: string;
       name: string;
+      first_name?: string | null;
+      last_name?: string | null;
       email?: string | null;
       programName?: string | null;
       program_id?: string | null;
@@ -1023,22 +1088,43 @@ export class DocumentsController {
       }
       case 'transcript': {
         let transcript: any;
+        let s: any;
         if (transcriptId) {
           transcript = (await this.call('transcripts', 'getById', { id: transcriptId })).transcript;
           if (!transcript) throw new NotFoundException('transcript not found');
           // Same gap as payment-receipt/invoice/teacher-payslip: keyed by
           // transcriptId, so the blanket studentId check above never ran.
           this.scope.assertStudent(pdfScope, transcript.studentId ?? transcript.student_id);
+          s = await this.fullStudent(String(transcript.studentId ?? transcript.student_id), async () => ({
+            id: String(transcript.studentId ?? transcript.student_id),
+            name: transcript.data?.student?.name ?? null,
+            first_name: transcript.data?.student?.firstName ?? null,
+            last_name: transcript.data?.student?.lastName ?? null,
+          }));
         } else {
-          const s = await findStudent();
+          s = await findStudent();
           const { transcripts } = await this.call('transcripts', 'list', { studentId: s.id });
           transcript = ((transcripts as any[]) ?? [])[0];
           if (!transcript) throw new NotFoundException('no transcript generated for this student yet');
+          s = await this.fullStudent(String(s.id), async () => ({
+            id: String(s.id),
+            name: s.name,
+            first_name: s.first_name ?? null,
+            last_name: s.last_name ?? null,
+          }));
         }
-        const transcriptData = { ...transcript.data, generatedAt: transcript.generatedAt };
+        const identity = await this.identityTokens(s, header);
+        const transcriptData = this.mergeStudentTemplateIdentity(
+          {
+            ...(transcript.data ?? {}),
+            generatedAt: transcript.generatedAt,
+          },
+          s,
+          identity,
+        );
         buffer =
-          (await this.tryTemplateOverride('transcript', transcriptData, header.logoDataUri, outcome)) ??
-          (await this.pdf.transcript(header, transcriptData));
+          (await this.tryTemplateOverride('transcript', transcriptData as Record<string, unknown>, header.logoDataUri, outcome)) ??
+          (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id}.pdf`;
         break;
       }
@@ -1216,20 +1302,32 @@ export class DocumentsController {
        */
       case 'grade-report': {
         const s = await findStudent();
+        const full = await this.fullStudent(String(s.id), async () => ({
+          id: String(s.id),
+          name: s.name,
+          first_name: s.first_name ?? null,
+          last_name: s.last_name ?? null,
+        }));
         const { averages } = await this.call('grades', 'calculateAverages', {
           studentId: s.id,
           ...(semester ? { semester } : {}),
         });
-        const report = {
-          student: { name: s.name, id: s.id },
-          perClass: averages?.perClass ?? [],
-          semesterAverage: averages?.semesterAverage ?? null,
-          overallAverage: averages?.overallAverage ?? null,
-          semester: semester ?? null,
-        };
+        const identity = await this.identityTokens(full, header);
+        const report = this.mergeStudentTemplateIdentity(
+          {
+            ...identity,
+            student: { name: s.name, id: s.id },
+            perClass: averages?.perClass ?? [],
+            semesterAverage: averages?.semesterAverage ?? null,
+            overallAverage: averages?.overallAverage ?? null,
+            semester: semester ?? null,
+          },
+          full,
+          identity,
+        );
         buffer =
-          (await this.tryTemplateOverride('grade-report', report, header.logoDataUri, outcome)) ??
-          (await this.pdf.gradeReport(header, report));
+          (await this.tryTemplateOverride('grade-report', report as Record<string, unknown>, header.logoDataUri, outcome)) ??
+          (await this.pdf.gradeReport(header, report as any));
         filename = `bulletin-notes-${s.id}.pdf`;
         break;
       }

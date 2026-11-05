@@ -618,7 +618,7 @@ export function AppShell() {
       : 'shrink-0 text-surface-400 transition-colors duration-150 group-hover/nav:text-surface-700 dark:text-surface-500 dark:group-hover/nav:text-surface-200';
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full overflow-hidden">
       {/* Mobile/tablet nav backdrop */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
@@ -934,7 +934,7 @@ export function AppShell() {
           lazy page chunks suspend just this main area, so the sidebar/header
           stay mounted instead of the whole window being replaced by the root
           fallback. */}
-      <main className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
+      <main className="min-h-0 flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new

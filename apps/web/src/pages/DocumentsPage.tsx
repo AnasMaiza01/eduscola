@@ -2,13 +2,14 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../auth';
-import { modalHost, ConfirmModal } from '../components/ui/Modal';
+import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
 import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { downloadCsv } from '../utils/exportCsv';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { Pager, usePaged } from '../components/ui/Pager';
 import {
   apiArchiveDocumentRequest,
   apiCreateDocumentType,
@@ -270,6 +271,11 @@ function GeneratedTemplatesTab() {
                 const entry = entryByKind.get(kind);
                 const template = entry?.template;
                 const legacyType = entry?.legacyType;
+                const placeholderText = template?.placeholders.length
+                  ? template.placeholders.join(', ')
+                  : legacyType?.placeholders.length
+                    ? legacyType.placeholders.join(', ')
+                    : '';
                 return (
                   <tr key={kind}>
                     <td className="px-4 py-3 font-medium">{t(GENERATED_KIND_LABEL[kind])}</td>
@@ -289,12 +295,8 @@ function GeneratedTemplatesTab() {
                         <span className="text-surface-400">{t('Built-in layout')}</span>
                       )}
                     </td>
-                    <td className="max-w-[18rem] px-4 py-3 text-xs text-surface-500">
-                      {template?.placeholders.length
-                        ? template.placeholders.join(', ')
-                        : legacyType?.placeholders.length
-                          ? legacyType.placeholders.join(', ')
-                          : '—'}
+                    <td className="max-w-[18rem] px-4 py-3 text-xs text-surface-500" title={placeholderText || undefined}>
+                      {placeholderText ? <span className="block max-w-[18rem] truncate">{placeholderText}</span> : '—'}
                     </td>
                     {mayManage && (
                       <td className="px-4 py-3">
@@ -348,6 +350,8 @@ function GeneratedTemplatesTab() {
 
 function RequestsTab() {
   const { t, formatDate } = useI18n();
+  const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const mayManage = useStaffWrite('documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
@@ -429,6 +433,10 @@ function RequestsTab() {
   }
 
   const rows = showArchived ? archived : requests;
+  const paged = usePaged(rows);
+  useEffect(() => {
+    paged.setPage(1);
+  }, [filter, showArchived, paged.setPage]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -467,9 +475,11 @@ function RequestsTab() {
           >
             <Download size={16} /> {t('Export')}
           </button>
-          <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-            <Plus size={16} /> {t('New request')}
-          </button>
+          {user?.role !== 'Admin' && (
+            <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+              <Plus size={16} /> {t('New request')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -495,9 +505,17 @@ function RequestsTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {rows.map((r) => (
+              {paged.rows.map((r) => (
                 <tr key={r.id} className={showArchived ? 'text-surface-400' : ''}>
-                  <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {isStaff ? (
+                      <Link to={`/dashboard/students/${r.studentId}`} className="text-brand-600 hover:underline dark:text-brand-400">
+                        {r.studentName ?? r.studentId}
+                      </Link>
+                    ) : (
+                      r.studentName ?? r.studentId
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <p>{documentTypeName(r.typeName)}</p>
                     {r.notes && <p className="text-xs text-surface-400">{r.notes}</p>}
@@ -581,6 +599,7 @@ function RequestsTab() {
             </tbody>
           </table>
         )}
+        <Pager paged={paged} />
       </div>
 
       {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
@@ -697,6 +716,7 @@ function TypesTab() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<DocumentType | null>(null);
   const [creating, setCreating] = useState(false);
+  const [viewingPlaceholders, setViewingPlaceholders] = useState<DocumentType | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   // Destructive actions wait for a themed confirmation (not window.confirm).
   const [pending, setPending] = useState<{ kind: 'delete' | 'template'; type: DocumentType } | null>(null);
@@ -865,7 +885,15 @@ function TypesTab() {
                   <td className="max-w-[12rem] px-4 py-3 text-xs text-surface-500">
                     {dt.templateFilename ? (
                       dt.placeholders.length ? (
-                        dt.placeholders.join(', ')
+                        <button
+                          type="button"
+                          onClick={() => setViewingPlaceholders(dt)}
+                          title={t('Placeholders')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 font-medium text-brand-600 hover:bg-surface-50 dark:border-surface-700 dark:text-brand-400 dark:hover:bg-surface-800"
+                        >
+                          <Eye size={13} />
+                          {t('Placeholders')} ({dt.placeholders.length})
+                        </button>
                       ) : (
                         <span className="text-amber-600 dark:text-amber-400" title={t('No {{ }} merge fields found in this file — the built-in layout is used for generation instead.')}>
                           {t('no fillable fields — built-in layout used')}
@@ -889,6 +917,22 @@ function TypesTab() {
           </table>
         )}
       </div>
+      {viewingPlaceholders && (
+        <Modal
+          onClose={() => setViewingPlaceholders(null)}
+          title={viewingPlaceholders.name}
+          description={t('Placeholders')}
+          size="lg"
+        >
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {viewingPlaceholders.placeholders.map((placeholder) => (
+              <li key={placeholder} className="min-w-0 rounded-lg bg-surface-50 px-3 py-2 dark:bg-surface-800">
+                <code className="break-all text-xs text-surface-700 dark:text-surface-200">{placeholder}</code>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
       {(creating || editing) && (
         <TypeModal type={editing} onClose={() => { setCreating(false); setEditing(null); }} onSaved={() => { setCreating(false); setEditing(null); reload(); }} />
       )}
