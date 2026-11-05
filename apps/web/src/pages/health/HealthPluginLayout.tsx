@@ -4,9 +4,9 @@ import { ClipboardList, Hospital, RotateCw, ShieldCheck } from 'lucide-react';
 import { msg, useI18n } from '../../i18n';
 
 const FUTURE_TABS = [
-  { label: msg('My rotations'), icon: RotateCw },
-  { label: msg('Evaluations'), icon: ClipboardList },
-  { label: msg('Shift rosters'), icon: ShieldCheck },
+  { label: msg('Dossier Sanitaire'), icon: ShieldCheck },
+  { label: msg("Carnet d'Évaluation"), icon: ClipboardList },
+  { label: msg('Suivi Pédagogique'), icon: RotateCw },
 ] as const;
 
 export function HealthPluginLayout({ children }: { children: ReactNode }) {
@@ -17,7 +17,7 @@ export function HealthPluginLayout({ children }: { children: ReactNode }) {
     <div className="mx-auto max-w-6xl space-y-6">
       <header>
         <p className="text-sm font-semibold uppercase tracking-wide text-brand-600">{t('Health internships')}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">{t('Hospitals')}</h1>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">{t('Health internships')}</h1>
       </header>
       <nav aria-label={t('Health internship modules')} className="flex flex-wrap gap-2 border-b border-surface-200 pb-3 dark:border-surface-800">
         <Link
@@ -25,7 +25,7 @@ export function HealthPluginLayout({ children }: { children: ReactNode }) {
           aria-current="page"
           className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white"
         >
-          <Hospital size={16} /> {t('Hospitals')}
+          <Hospital size={16} /> {t('Health internships')}
         </Link>
         {FUTURE_TABS.map(({ label, icon: Icon }) => (
           <span

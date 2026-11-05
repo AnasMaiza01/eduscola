@@ -42,9 +42,39 @@ for schema in "${schemas[@]}"; do
   if [[ "$needs_baseline" == "1" ]]; then
     echo "==> aligning ${schema} to the tenant template (no Prisma ledger found)"
     align_sql=$(mktemp)
+    alignment_schema="prisma/tenant/schema.prisma"
+    has_health_tables=$(psql "$DATABASE_URL" -Atc "
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = '${schema}'
+           AND table_name IN (
+             'health_internships__hospital',
+             'health_internships__hospital_department',
+             'health_internships__student_clearance',
+             'health_internships__drs_region_quotas'
+           )
+      )::int")
+    has_drs_quota_table=$(psql "$DATABASE_URL" -Atc "
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = '${schema}'
+           AND table_name = 'health_internships__drs_region_quotas'
+      )::int")
+    if [[ "$has_health_tables" == "1" ]]; then
+      alignment_schema=$(mktemp --suffix=.prisma)
+      plugin_models=$(mktemp)
+      awk -v include_drs="$has_drs_quota_table" '
+        /^generator client \{/ || /^datasource db \{/ { skip = 1 }
+        skip { if ($0 == "}") skip = 0; next }
+        /^model HealthInternshipsDrsRegionQuota \{/ && !include_drs { skip = 1; next }
+        { print }
+      ' plugins/health-internships/prisma/schema.prisma > "$plugin_models"
+      cat prisma/tenant/schema.prisma "$plugin_models" > "$alignment_schema"
+      rm -f "$plugin_models"
+    fi
     PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate diff \
       --config prisma/tenant/prisma.config.ts \
-      --from-config-datasource --to-schema prisma/tenant/schema.prisma \
+      --from-config-datasource --to-schema "$alignment_schema" \
       --script -o "$align_sql"
     if grep -qiE '^\s*(DROP|ALTER TABLE .* DROP)' "$align_sql"; then
       echo "!!  ${schema} has objects not in the template; refusing to auto-align." >&2
@@ -54,6 +84,9 @@ for schema in "${schemas[@]}"; do
     PRISMA_TENANT_SCHEMA="$schema" npx prisma db execute \
       --config prisma/tenant/prisma.config.ts --file "$align_sql"
     rm -f "$align_sql"
+    if [[ "$alignment_schema" != "prisma/tenant/schema.prisma" ]]; then
+      rm -f "$alignment_schema"
+    fi
     PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate resolve --applied 0_init \
       --config prisma/tenant/prisma.config.ts
   fi

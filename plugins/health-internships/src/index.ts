@@ -1,6 +1,5 @@
 import {
   CreateHealthHospitalSchema,
-  HealthApplicationEligibility,
   HealthApprovalDocumentSchema,
   HealthDepartment,
   HealthDepartmentInputSchema,
@@ -10,6 +9,7 @@ import {
   PluginExecutionContext,
   PluginModule,
   PluginRegistration,
+  PluginTransaction,
   StudentHealthClearance,
   UpdateHealthDepartmentSchema,
   UpdateHealthHospitalSchema,
@@ -17,7 +17,8 @@ import {
   decryptField,
   encryptField,
 } from '@eduscola/contracts';
-import { seedHospitals } from './seed-hospitals';
+import { checkDepartmentAvailability } from './stages-sante/availability';
+import { seedTunisianHospitals } from './seed-hospitals';
 
 interface HospitalRow {
   id: string;
@@ -43,26 +44,6 @@ interface DepartmentRow {
   current_enrolled: number;
   is_chef_approved: boolean;
   authorization_doc_filename: string | null;
-}
-
-interface EligibilityRow {
-  is_institutionally_approved: boolean;
-  has_convention_document: boolean;
-  convention_expires_at: string | null;
-  department_hospital_id: string;
-  is_chef_approved: boolean;
-  has_authorization_document: boolean;
-  current_enrolled: number;
-  max_quota: number;
-}
-
-interface ClearanceRow {
-  is_verified: boolean;
-  has_rc_insurance: boolean;
-  rc_doc_url: string | null;
-  rc_expires_at: string | null;
-  has_vaccination_clearance: boolean;
-  medical_fitness_doc_url: string | null;
 }
 
 function hospitalResponse(row: HospitalRow): HealthHospital {
@@ -96,77 +77,7 @@ function departmentResponse(row: DepartmentRow): HealthDepartment {
   };
 }
 
-function missingStudentClearances(clearance: ClearanceRow | undefined, now: Date): string[] {
-  if (!clearance) {
-    return ['Dossier sanitaire non vérifié', 'Assurance RC Stage non conforme', 'Carnet de vaccination / certificat médical manquant'];
-  }
-  const missing: string[] = [];
-  if (!clearance.is_verified) missing.push('Dossier sanitaire non vérifié');
-  if (
-    !clearance.has_rc_insurance ||
-    !clearance.rc_doc_url ||
-    !clearance.rc_expires_at ||
-    new Date(clearance.rc_expires_at).getTime() <= now.getTime()
-  ) {
-    missing.push('Assurance RC Stage non conforme');
-  }
-  if (!clearance.has_vaccination_clearance || !clearance.medical_fitness_doc_url) {
-    missing.push('Carnet de vaccination / certificat médical manquant');
-  }
-  return missing;
-}
-
-/**
- * Checks all three independent gates using tenant-scoped database reads.
- * The server clock is the only source used to decide whether a document is valid.
- */
-export async function checkApplicationEligibility(
-  ctx: PluginExecutionContext,
-  studentId: string,
-  hospitalId: string,
-  departmentId: string,
-  now: Date = new Date(),
-): Promise<HealthApplicationEligibility> {
-  const hospitals = await ctx.db.query<EligibilityRow>(
-    `SELECT h.is_institutionally_approved,
-            (h.convention_doc_data IS NOT NULL) AS has_convention_document, h.convention_expires_at,
-            d.hospital_id AS department_hospital_id, d.is_chef_approved,
-            (d.authorization_doc_data IS NOT NULL) AS has_authorization_document,
-            d.current_enrolled, d.max_quota
-       FROM health_internships__hospital h
-       JOIN health_internships__hospital_department d ON d.hospital_id = h.id
-      WHERE h.id = $1 AND d.id = $2`,
-    [hospitalId, departmentId],
-  );
-  const missing: string[] = [];
-  const row = hospitals[0];
-  if (
-    !row ||
-    row.department_hospital_id !== hospitalId ||
-    !row.is_institutionally_approved ||
-    !row.has_convention_document ||
-    !row.convention_expires_at ||
-    new Date(row.convention_expires_at).getTime() <= now.getTime()
-  ) {
-    missing.push('Convention Hospitalière manquante ou expirée');
-  }
-  if (!row || !row.is_chef_approved || !row.has_authorization_document) missing.push('Accord Chef de Service en attente');
-  if (!row || Number(row.current_enrolled) >= Number(row.max_quota)) missing.push('Quota du service atteint');
-
-  const clearances = studentId
-    ? await ctx.db.query<ClearanceRow>(
-        `SELECT is_verified, has_rc_insurance, rc_doc_url, rc_expires_at,
-                has_vaccination_clearance, medical_fitness_doc_url
-           FROM health_internships__student_clearance
-          WHERE student_id = $1`,
-        [studentId],
-      )
-    : [];
-  missing.push(...missingStudentClearances(clearances[0], now));
-  return { isEligible: missing.length === 0, missingClearances: missing };
-}
-
-const HealthInternshipsModule: PluginModule = {
+const HealthUniversityInternshipsModule: PluginModule = {
   manifest: {
     id: 'health-internships',
     name: 'Health University Internships',
@@ -182,6 +93,17 @@ const HealthInternshipsModule: PluginModule = {
       category: 'healthcare',
       icon: 'hospital',
       official: true,
+      migrationsOnActivationOnly: true,
+      configurationSchema: {
+        type: 'object',
+        properties: {
+          regionalQuotas: {
+            type: 'object',
+            additionalProperties: { type: 'integer', minimum: 0 },
+          },
+        },
+        additionalProperties: false,
+      },
       capabilities: ['hospitals.list', 'hospitals.manage', 'eligibility.check'],
       permissions: ['health-internships.view', 'health-internships.manage'],
     },
@@ -189,14 +111,18 @@ const HealthInternshipsModule: PluginModule = {
       { operation: 'listHospitals', version: 1 },
       { operation: 'createHospital', version: 1 },
       { operation: 'updateHospital', version: 1 },
+      { operation: 'deleteHospital', version: 1 },
       { operation: 'createDepartment', version: 1 },
       { operation: 'updateDepartment', version: 1 },
+      { operation: 'deleteDepartment', version: 1 },
       { operation: 'uploadHospitalConvention', version: 1 },
       { operation: 'getHospitalConventionDocument', version: 1 },
       { operation: 'uploadDepartmentAuthorization', version: 1 },
       { operation: 'getDepartmentAuthorizationDocument', version: 1 },
       { operation: 'updateStudentClearance', version: 1 },
       { operation: 'seedTunisiaPreset', version: 1 },
+      { operation: 'listRegionalQuotas', version: 1 },
+      { operation: 'setRegionalQuota', version: 1 },
     ],
     migrations: [
       {
@@ -246,6 +172,16 @@ const HealthInternshipsModule: PluginModule = {
         `,
       },
       {
+        id: '0004_drs_region_quotas',
+        up: `
+          CREATE TABLE IF NOT EXISTS health_internships__drs_region_quotas (
+            region TEXT PRIMARY KEY,
+            max_quota INTEGER NOT NULL CHECK (max_quota >= 0),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+        `,
+      },
+      {
         id: '0002_hospital_media_and_bilingual_departments',
         up: `
           ALTER TABLE health_internships__hospital
@@ -289,6 +225,62 @@ const HealthInternshipsModule: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    reg.onRequest('listRegionalQuotas', 1, async (_payload, ctx) => {
+      const legacyConfiguration = regionalQuotaConfiguration(ctx);
+      if (Object.keys(legacyConfiguration).length) {
+        await ctx.tx(async (tx) => {
+          for (const [region, maxQuota] of Object.entries(legacyConfiguration)) {
+            await tx.query(
+              `INSERT INTO health_internships__drs_region_quotas (region, max_quota)
+               VALUES ($1, $2) ON CONFLICT (region) DO NOTHING`,
+              [region, maxQuota],
+            );
+          }
+        });
+      }
+      const rows = await ctx.db.query<{ region: string; allocatedQuota: number; maxQuota: number | null }>(
+        `SELECT h.region,
+                COALESCE(SUM(d.max_quota), 0)::INTEGER AS "allocatedQuota",
+                q.max_quota AS "maxQuota"
+           FROM health_internships__hospital h
+           LEFT JOIN health_internships__hospital_department d ON d.hospital_id = h.id
+           LEFT JOIN health_internships__drs_region_quotas q ON q.region = h.region
+          GROUP BY h.region, q.max_quota`,
+      );
+      const quotas = new Map(rows.map((row) => [row.region, row]));
+      for (const [region, maxQuota] of Object.entries(legacyConfiguration)) {
+        if (!quotas.has(region)) {
+          quotas.set(region, { region, maxQuota, allocatedQuota: 0 });
+        }
+      }
+      return {
+        regionalQuotas: [...quotas.values()].sort((left, right) => left.region.localeCompare(right.region)),
+      };
+    });
+
+    reg.onRequest('setRegionalQuota', 1, async (payload, ctx) => {
+      const input = (payload ?? {}) as Record<string, unknown>;
+      const region = typeof input.region === 'string' ? input.region.trim() : '';
+      const maxQuota = input.maxQuota;
+      if (!region || !Number.isSafeInteger(maxQuota) || Number(maxQuota) < 0) {
+        throw new Error('valid region and non-negative integer regional quota are required');
+      }
+      await ctx.tx(async (tx) => {
+        await lockRegionalQuota(tx, ctx.tenantId, region);
+        const allocatedQuota = await regionalQuotaTotal(tx, region);
+        if (Number(maxQuota) < allocatedQuota) {
+          throw new Error(`DRS regional quota for ${region} cannot be lower than its ${allocatedQuota} assigned places`);
+        }
+        await tx.query(
+          `INSERT INTO health_internships__drs_region_quotas (region, max_quota, updated_at)
+           VALUES ($1, $2, now())
+           ON CONFLICT (region) DO UPDATE SET max_quota = EXCLUDED.max_quota, updated_at = now()`,
+          [region, maxQuota],
+        );
+      });
+      return { region, maxQuota };
+    });
+
     reg.onRequest('listHospitals', 1, async (payload, ctx) => {
         const request = (payload ?? {}) as { studentId?: unknown; isStudent?: unknown };
         const studentId = typeof request.studentId === 'string' ? request.studentId : '';
@@ -313,7 +305,7 @@ const HealthInternshipsModule: PluginModule = {
         const department = departmentResponse(row);
         const list = departmentsByHospital.get(department.hospitalId) ?? [];
         if (isStudent) {
-          const eligibility = await checkApplicationEligibility(ctx, studentId, department.hospitalId, department.id);
+          const eligibility = await checkDepartmentAvailability(ctx, studentId, department.hospitalId, department.id);
           department.isAvailableForApply = eligibility.isEligible;
           department.missingClearances = eligibility.missingClearances;
           department.authorizationDocFilename = null;
@@ -336,6 +328,11 @@ const HealthInternshipsModule: PluginModule = {
       if (!parsed.success) throw new Error('invalid hospital details');
       const input = parsed.data;
       const hospitalId = await ctx.tx(async (tx) => {
+        await lockRegionalQuota(tx, ctx.tenantId, input.region);
+        const total = await regionalQuotaTotal(tx, input.region);
+        const newQuota = input.departments.reduce((sum, department) => sum + department.maxQuota, 0);
+        const regionalCap = await regionalQuotaCap(ctx, tx, input.region);
+        assertRegionalQuotaAssignment(input.region, total, total + newQuota, 0, newQuota, regionalCap);
         const rows = await tx.query<{ id: string }>(
           `INSERT INTO health_internships__hospital
             (name_fr, name_ar, type, region, address, image_url, convention_doc_url, convention_expires_at)
@@ -397,12 +394,73 @@ const HealthInternshipsModule: PluginModule = {
         }
       }
       assignments.push('updated_at = now()');
-      const rows = await ctx.db.query<{ id: string }>(
-        `UPDATE health_internships__hospital SET ${assignments.join(', ')} WHERE id = $1 RETURNING id`,
-        params,
-      );
+      const targetRegion = parsed.data.region;
+      const update = (query: { query<T>(sql: string, params?: unknown[]): Promise<T[]> }) =>
+        query.query<{ id: string }>(
+          `UPDATE health_internships__hospital SET ${assignments.join(', ')} WHERE id = $1 RETURNING id`,
+          params,
+        );
+      const rows = targetRegion === undefined
+        ? await update(ctx.db)
+        : await ctx.tx(async (tx) => {
+            const currentRows = await tx.query<{ region: string; max_quota: number | null }>(
+              `SELECT h.region, d.max_quota
+                 FROM health_internships__hospital h
+                 LEFT JOIN health_internships__hospital_department d ON d.hospital_id = h.id
+                WHERE h.id = $1
+                FOR UPDATE OF h`,
+              [id],
+            );
+            const current = currentRows[0];
+            if (!current) throw new Error('hospital not found');
+            if (current.region !== targetRegion) {
+              const regions = [current.region, targetRegion].sort();
+              for (const region of regions) await lockRegionalQuota(tx, ctx.tenantId, region);
+              const destinationTotal = await regionalQuotaTotal(tx, targetRegion);
+              const regionalCap = await regionalQuotaCap(ctx, tx, targetRegion);
+              const movedQuota = currentRows.reduce((total, row) => total + Number(row.max_quota ?? 0), 0);
+              assertRegionalQuotaAssignment(
+                targetRegion,
+                destinationTotal,
+                destinationTotal + movedQuota,
+                0,
+                movedQuota,
+                regionalCap,
+              );
+            }
+            return update(tx);
+          });
       if (!rows.length) throw new Error('hospital not found');
       return { hospital: await readHospital(ctx, id) };
+    });
+
+    reg.onRequest('deleteHospital', 1, async (payload, ctx) => {
+      const input = (payload ?? {}) as Record<string, unknown>;
+      const hospitalId = String(input.id ?? '').trim();
+      if (!hospitalId) throw new Error('hospital id is required');
+
+      await ctx.tx(async (tx) => {
+        const hospitals = await tx.query<{ id: string }>(
+          'SELECT id FROM health_internships__hospital WHERE id = $1 FOR UPDATE',
+          [hospitalId],
+        );
+        if (!hospitals.length) throw new Error('hospital not found');
+        const departments = await tx.query<{ current_enrolled: number }>(
+          `SELECT current_enrolled
+             FROM health_internships__hospital_department
+            WHERE hospital_id = $1
+            FOR UPDATE`,
+          [hospitalId],
+        );
+        if (departments.some((department) => Number(department.current_enrolled) > 0)) {
+          throw new Error('hospital has active placements and cannot be deleted');
+        }
+        await tx.query(
+          'DELETE FROM health_internships__hospital WHERE id = $1',
+          [hospitalId],
+        );
+      });
+      return { deleted: true };
     });
 
     reg.onRequest('uploadHospitalConvention', 1, async (payload, ctx) => {
@@ -456,18 +514,26 @@ const HealthInternshipsModule: PluginModule = {
         maxQuota: input.maxQuota,
       });
       if (!hospitalId || !parsed.success) throw new Error('valid hospital id and department details are required');
-      const hospitals = await ctx.db.query<{ id: string }>(
-        'SELECT id FROM health_internships__hospital WHERE id = $1',
-        [hospitalId],
-      );
-      if (!hospitals.length) throw new Error('hospital not found');
       const department = parsed.data;
-      const rows = await ctx.db.query<{ id: string }>(
-        `INSERT INTO health_internships__hospital_department
-          (hospital_id, name, name_ar, chef_de_service_name, max_quota)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [hospitalId, department.name, department.nameAr ?? null, department.chefDeServiceName ?? null, department.maxQuota],
-      );
+      const rows = await ctx.tx(async (tx) => {
+        const hospitals = await tx.query<{ id: string; region: string }>(
+          'SELECT id, region FROM health_internships__hospital WHERE id = $1 FOR UPDATE',
+          [hospitalId],
+        );
+        if (!hospitals.length) throw new Error('hospital not found');
+        await lockRegionalQuota(tx, ctx.tenantId, hospitals[0].region);
+        const total = await regionalQuotaTotal(tx, hospitals[0].region);
+        const regionalCap = await regionalQuotaCap(ctx, tx, hospitals[0].region);
+        assertRegionalQuotaAssignment(
+          hospitals[0].region, total, total + department.maxQuota, 0, department.maxQuota, regionalCap,
+        );
+        return tx.query<{ id: string }>(
+          `INSERT INTO health_internships__hospital_department
+            (hospital_id, name, name_ar, chef_de_service_name, max_quota)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+          [hospitalId, department.name, department.nameAr ?? null, department.chefDeServiceName ?? null, department.maxQuota],
+        );
+      });
       return { department: await readDepartment(ctx, rows[0].id) };
     });
 
@@ -504,15 +570,72 @@ const HealthInternshipsModule: PluginModule = {
         assignments.push('is_chef_approved = FALSE');
       }
       assignments.push('updated_at = now()');
-      const rows = await ctx.db.query<{ id: string }>(
-        `UPDATE health_internships__hospital_department
-            SET ${assignments.join(', ')}
-          WHERE hospital_id = $1 AND id = $2
-          RETURNING id`,
-        params,
-      );
+      const update = (query: { query<T>(sql: string, params?: unknown[]): Promise<T[]> }) =>
+        query.query<{ id: string }>(
+          `UPDATE health_internships__hospital_department
+              SET ${assignments.join(', ')}
+            WHERE hospital_id = $1 AND id = $2
+            RETURNING id`,
+          params,
+        );
+      const rows = parsed.data.maxQuota === undefined
+        ? await update(ctx.db)
+        : await ctx.tx(async (tx) => {
+            const currentRows = await tx.query<{
+              region: string;
+              max_quota: number;
+            }>(
+              `SELECT h.region, d.max_quota
+                 FROM health_internships__hospital h
+                 JOIN health_internships__hospital_department d ON d.hospital_id = h.id
+                WHERE h.id = $1 AND d.id = $2
+                FOR UPDATE OF h, d`,
+              [hospitalId, departmentId],
+            );
+            const current = currentRows[0];
+            if (!current) throw new Error('department not found');
+            await lockRegionalQuota(tx, ctx.tenantId, current.region);
+            const total = await regionalQuotaTotal(tx, current.region);
+            const regionalCap = await regionalQuotaCap(ctx, tx, current.region);
+            assertRegionalQuotaAssignment(
+              current.region,
+              total,
+              total - Number(current.max_quota) + parsed.data.maxQuota!,
+              Number(current.max_quota),
+              parsed.data.maxQuota!,
+              regionalCap,
+            );
+            return update(tx);
+          });
       if (!rows.length) throw new Error('department not found');
       return { department: await readDepartment(ctx, departmentId) };
+    });
+
+    reg.onRequest('deleteDepartment', 1, async (payload, ctx) => {
+      const input = (payload ?? {}) as Record<string, unknown>;
+      const hospitalId = String(input.hospitalId ?? '').trim();
+      const departmentId = String(input.departmentId ?? '').trim();
+      if (!hospitalId || !departmentId) throw new Error('hospital and department ids are required');
+
+      await ctx.tx(async (tx) => {
+        const rows = await tx.query<{ current_enrolled: number }>(
+          `SELECT current_enrolled
+             FROM health_internships__hospital_department
+            WHERE hospital_id = $1 AND id = $2
+            FOR UPDATE`,
+          [hospitalId, departmentId],
+        );
+        if (!rows.length) throw new Error('department not found');
+        if (Number(rows[0].current_enrolled) > 0) {
+          throw new Error('department has active placements and cannot be deleted');
+        }
+        await tx.query(
+          `DELETE FROM health_internships__hospital_department
+            WHERE hospital_id = $1 AND id = $2`,
+          [hospitalId, departmentId],
+        );
+      });
+      return { deleted: true };
     });
 
     reg.onRequest('uploadDepartmentAuthorization', 1, async (payload, ctx) => {
@@ -620,7 +743,7 @@ const HealthInternshipsModule: PluginModule = {
     });
 
     reg.onRequest('seedTunisiaPreset', 1, async (_payload, ctx) => {
-      await seedHospitals(ctx);
+      await seedTunisianHospitals(ctx);
       return { hospitals: await readHospitals(ctx) };
     });
   },
@@ -696,7 +819,66 @@ async function readDepartment(ctx: PluginExecutionContext, id: string): Promise<
   return rows[0] ? departmentResponse(rows[0]) : null;
 }
 
-export default HealthInternshipsModule;
+export { checkDepartmentAvailability };
+export { checkApplicationEligibility } from './stages-sante/availability';
+export default HealthUniversityInternshipsModule;
+
+function regionalQuotaConfiguration(ctx: PluginExecutionContext): Record<string, number> {
+  const configured = ctx.configuration.regionalQuotas;
+  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) return {};
+  return Object.fromEntries(
+    Object.entries(configured).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isSafeInteger(entry[1]) && entry[1] >= 0,
+    ),
+  );
+}
+
+async function lockRegionalQuota(tx: PluginTransaction, tenantId: string, region: string): Promise<void> {
+  await tx.query(
+    'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+    [tenantId, `health-internships:regional-quota:${region}`],
+  );
+}
+
+async function regionalQuotaTotal(query: PluginTransaction, region: string): Promise<number> {
+  const rows = await query.query<{ total: number | string }>(
+    `SELECT COALESCE(SUM(d.max_quota), 0)::BIGINT AS total
+       FROM health_internships__hospital h
+       JOIN health_internships__hospital_department d ON d.hospital_id = h.id
+      WHERE h.region = $1`,
+    [region],
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
+async function regionalQuotaCap(
+  ctx: PluginExecutionContext,
+  tx: PluginTransaction,
+  region: string,
+): Promise<number | undefined> {
+  const rows = await tx.query<{ max_quota: number | null }>(
+    'SELECT max_quota FROM health_internships__drs_region_quotas WHERE region = $1',
+    [region],
+  );
+  return rows[0]?.max_quota ?? regionalQuotaConfiguration(ctx)[region];
+}
+
+function assertRegionalQuotaAssignment(
+  region: string,
+  currentTotal: number,
+  nextTotal: number,
+  currentDepartmentQuota: number,
+  nextDepartmentQuota: number,
+  regionalCap: number | undefined,
+): void {
+  if (regionalCap === undefined && nextDepartmentQuota > currentDepartmentQuota) {
+    throw new Error(`DRS regional quota for ${region} must be configured before assigning more places`);
+  }
+  if (regionalCap !== undefined && nextTotal > regionalCap && nextDepartmentQuota > currentDepartmentQuota) {
+    throw new Error(`department quotas exceed the DRS regional quota for ${region} (${currentTotal}/${regionalCap})`);
+  }
+}
 
 function approvalDocumentBuffer(dataBase64: string): Buffer {
   const buffer = Buffer.from(dataBase64, 'base64');

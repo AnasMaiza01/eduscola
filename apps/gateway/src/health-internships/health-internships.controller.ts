@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   InternalServerErrorException,
@@ -20,9 +21,10 @@ import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
+import { HealthPluginEnabledGuard } from './health-plugin-enabled.guard';
 
-@Controller('health-plugin')
-@UseGuards(AuthGuard, FeatureGuard)
+@Controller(['health-plugin', 'v1/health-university-internships/stages'])
+@UseGuards(AuthGuard, FeatureGuard, HealthPluginEnabledGuard)
 @Feature('internships')
 export class HealthInternshipsController {
   constructor(
@@ -46,7 +48,8 @@ export class HealthInternshipsController {
     const message = result.error?.message ?? `${operation} failed`;
     if (message.includes('not found')) throw new NotFoundException(message);
     if (message.includes('already exists') || message.includes('duplicate key')) throw new BadRequestException(message);
-    if (message.includes('required') || message.includes('invalid')) throw new BadRequestException(message);
+    if (message.includes('required') || message.includes('invalid') || message.includes('quota')) throw new BadRequestException(message);
+    if (message.includes('active placements')) throw new BadRequestException(message);
     if (message.includes('larger than')) throw new BadRequestException(message);
     throw new InternalServerErrorException(message);
   }
@@ -83,6 +86,23 @@ export class HealthInternshipsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
+  @Get('regional-quotas')
+  listRegionalQuotas(): Promise<Record<string, unknown>> {
+    return this.call('listRegionalQuotas');
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Put('regional-quotas/:region')
+  setRegionalQuota(
+    @Param('region') region: string,
+    @Body() body: { maxQuota?: unknown },
+  ): Promise<Record<string, unknown>> {
+    return this.call('setRegionalQuota', { region, maxQuota: body.maxQuota });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post('hospitals')
   createHospital(@Body() body: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.call('createHospital', body);
@@ -90,9 +110,23 @@ export class HealthInternshipsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
+  @Post('hospitals/seed-presets')
+  seedPresets(): Promise<Record<string, unknown>> {
+    return this.call('seedTunisiaPreset');
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch('hospitals/:id')
   updateHospital(@Param('id') id: string, @Body() body: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.call('updateHospital', { ...body, id });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('hospitals/:id')
+  deleteHospital(@Param('id') id: string): Promise<Record<string, unknown>> {
+    return this.call('deleteHospital', { id });
   }
 
   @UseGuards(RolesGuard)
@@ -128,6 +162,16 @@ export class HealthInternshipsController {
     @Body() body: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     return this.call('updateDepartment', { ...body, hospitalId, departmentId });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('hospitals/:id/departments/:deptId')
+  deleteDepartment(
+    @Param('id') hospitalId: string,
+    @Param('deptId') departmentId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.call('deleteDepartment', { hospitalId, departmentId });
   }
 
   @UseGuards(RolesGuard)

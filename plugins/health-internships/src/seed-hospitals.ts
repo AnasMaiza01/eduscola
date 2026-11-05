@@ -13,7 +13,7 @@ interface SeedHospital {
   type: HealthHospitalType;
   region: string;
   address: string;
-  imageUrl: string | null;
+  imageUrl: string;
   departments: readonly SeedDepartment[];
 }
 
@@ -25,7 +25,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Tunis',
     address: 'Boulevard du 9-Avril 1938, Bab Saadoun, Tunis',
-    imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/c/c1/H._Charles_Nicolle_-_Tunis.jpg',
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/H._Charles_Nicolle_-_Tunis.jpg/960px-H._Charles_Nicolle_-_Tunis.jpg',
     departments: [
       { nameFr: 'Service des Urgences et Réanimation', nameAr: 'قسم الاستعجالي والإنعاش', maxQuota: 8 },
       { nameFr: 'Service de Chirurgie Générale', nameAr: 'قسم الجراحة العامة', maxQuota: 6 },
@@ -40,7 +40,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Tunis',
     address: 'Jebel Lakhdar, Bab Saadoun, Tunis',
-    imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/7/7b/Hopital_La_Rabta_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D8%A7%D9%84%D8%B1%D8%A7%D8%A8%D8%B7%D8%A9.jpg',
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Hopital_La_Rabta_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D8%A7%D9%84%D8%B1%D8%A7%D8%A8%D8%B7%D8%A9.jpg/960px-Hopital_La_Rabta_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D8%A7%D9%84%D8%B1%D8%A7%D8%A8%D8%B7%D8%A9.jpg',
     departments: [
       { nameFr: 'Service de Cardiologie', nameAr: 'قسم أمراض القلب', maxQuota: 6 },
       { nameFr: 'Service des Urgences', nameAr: 'قسم الاستعجالي', maxQuota: 10 },
@@ -54,7 +54,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Tunis',
     address: 'Place de la Kasbah, Tunis',
-    imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/6/62/Aziza_Othmana_5_%D8%B9%D8%B2%D9%8A%D8%B2%D8%A9_%D8%B9%D8%AB%D9%85%D8%A7%D9%86%D8%A9.jpg',
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Hospital_Aziza_Othmana.jpg/960px-Hospital_Aziza_Othmana.jpg',
     departments: [
       { nameFr: "Service d'Hématologie", nameAr: 'قسم أمراض الدم', maxQuota: 4 },
       { nameFr: 'Service de Gynécologie-Obstétrique', nameAr: 'قسم أمراض النساء والتوليد', maxQuota: 6 },
@@ -68,7 +68,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Tunis',
     address: '8 Rue Allala El Fassi, Montfleury, Tunis',
-    imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/3/34/L%27h%C3%B4pital_Habib_Thameur_photo2_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D8%A7%D9%84%D8%AD%D8%A8%D9%8A%D8%A8_%D8%AB%D8%A7%D9%85%D8%B1.jpg',
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/03/H%C3%B4pital_Habib_Thameur.jpg/960px-H%C3%B4pital_Habib_Thameur.jpg',
     departments: [
       { nameFr: 'Service de Médecine Interne', nameAr: 'قسم الطب الباطني', maxQuota: 6 },
       { nameFr: 'Service de Néphrologie', nameAr: 'قسم أمراض الكلى', maxQuota: 4 },
@@ -81,7 +81,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Tunis',
     address: 'Sidi Daoud, La Marsa, Tunis',
-    imageUrl: null,
+    imageUrl: 'https://images.unsplash.com/photo-1512678080530-7760d81faba6?auto=format&fit=crop&w=1200&q=80',
     departments: [
       { nameFr: 'Service de Chirurgie Générale', nameAr: 'قسم الجراحة العامة', maxQuota: 5 },
       { nameFr: 'Service des Urgences', nameAr: 'قسم الاستعجالي', maxQuota: 8 },
@@ -94,10 +94,10 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Sousse',
     address: 'Route Ceinture Cité Sahloul, Sousse',
-    imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/3/3f/CHU_Sahloul%2C_Sousse_Tunisie_2013.JPG',
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/CHU_Sahloul%2C_Sousse_Tunisie_2013.JPG/960px-CHU_Sahloul%2C_Sousse_Tunisie_2013.JPG',
     departments: [
       { nameFr: 'Service des Urgences', nameAr: 'قسم الاستعجالي', maxQuota: 8 },
-      { nameFr: 'Service d’Orthopédie et Traumatologie', nameAr: 'قسم جراحة العظام والرضوض', maxQuota: 5 },
+      { nameFr: 'Service de Orthopédie et Traumatologie', nameAr: 'قسم جراحة العظام والشرايين', maxQuota: 5 },
       { nameFr: 'Service de Réanimation Médicale', nameAr: 'قسم الإنعاش الطبي', maxQuota: 4 },
     ],
   },
@@ -108,7 +108,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Monastir',
     address: 'Avenue Farhat Hached, Monastir',
-    imageUrl: null,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/H%C3%B4pital_Fattouma_Bourguiba_de_Monastir_photo_4_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D9%81%D8%B7%D9%88%D9%85%D8%A9_%D8%A8%D9%88%D8%B1%D9%82%D9%8A%D8%A8%D8%A9_%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B3%D8%AA%D9%8A%D8%B1.jpg/960px-H%C3%B4pital_Fattouma_Bourguiba_de_Monastir_photo_4_%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%89_%D9%81%D8%B7%D9%88%D9%85%D8%A9_%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B3%D8%AA%D9%8A%D8%B1.jpg',
     departments: [
       { nameFr: 'Service de Néonatologie et Pédiatrie', nameAr: 'قسم طب الولدان والأطفال', maxQuota: 6 },
       { nameFr: 'Service de Gynécologie-Obstétrique', nameAr: 'قسم أمراض النساء والتوليد', maxQuota: 6 },
@@ -122,7 +122,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
     type: 'CHU',
     region: 'Sfax',
     address: 'Route El Ain Km 0.5, Sfax',
-    imageUrl: null,
+    imageUrl: 'https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80',
     departments: [
       { nameFr: 'Service de Neurochirurgie', nameAr: 'قسم جراحة الأعصاب', maxQuota: 4 },
       { nameFr: 'Service des Urgences', nameAr: 'قسم الاستعجالي', maxQuota: 10 },
@@ -130,7 +130,7 @@ export const TUNISIAN_HOSPITALS: readonly SeedHospital[] = [
   },
 ];
 
-export async function seedHospitals(ctx: PluginExecutionContext): Promise<void> {
+export async function seedTunisianHospitals(ctx: PluginExecutionContext): Promise<void> {
   await ctx.tx(async (tx) => {
     await tx.query(
       'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',

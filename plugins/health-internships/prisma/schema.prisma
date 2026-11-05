@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../../../prisma/generated/health-internships"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model HealthInternshipsHospital {
+  id                          BigInt                                @id @default(autoincrement())
+  seed_key                    String?                               @unique(map: "health_internships__hospital_seed_key_key")
+  name_fr                     String                                @unique(map: "health_internships__hospital_name_fr_key")
+  name_ar                     String?
+  type                        String
+  region                      String
+  address                     String?
+  image_url                   String?
+  convention_doc_url          String?
+  convention_expires_at       DateTime?                             @db.Timestamptz(6)
+  is_institutionally_approved Boolean                               @default(false)
+  convention_doc_filename     String?
+  convention_doc_mime_type    String?
+  convention_doc_size_bytes   Int?
+  convention_doc_data         Bytes?
+  created_at                  DateTime                              @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                              @default(now()) @db.Timestamptz(6)
+  departments                 HealthInternshipsHospitalDepartment[]
+
+  @@map("health_internships__hospital")
+}
+
+model HealthInternshipsHospitalDepartment {
+  id                           BigInt                   @id @default(autoincrement())
+  hospital_id                  BigInt
+  name                         String
+  name_ar                      String?
+  chef_de_service_name         String?
+  max_quota                    Int                      @default(0)
+  current_enrolled             Int                      @default(0)
+  is_chef_approved             Boolean                  @default(false)
+  authorization_doc_filename   String?
+  authorization_doc_mime_type  String?
+  authorization_doc_size_bytes Int?
+  authorization_doc_data       Bytes?
+  created_at                   DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at                   DateTime                 @default(now()) @db.Timestamptz(6)
+  hospital                     HealthInternshipsHospital @relation(fields: [hospital_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([hospital_id, name], map: "health_internships__department_name_key")
+  @@index([hospital_id], map: "health_internships__department_hospital_idx")
+  @@map("health_internships__hospital_department")
+}
+
+model HealthInternshipsStudentClearance {
+  student_id                String   @id
+  has_rc_insurance          Boolean  @default(false)
+  rc_policy_number          String?
+  rc_doc_url                String?
+  rc_expires_at             DateTime? @db.Timestamptz(6)
+  has_vaccination_clearance Boolean  @default(false)
+  medical_fitness_doc_url   String?
+  is_verified               Boolean  @default(false)
+  updated_at                DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("health_internships__student_clearance")
+}
+
+model HealthInternshipsDrsRegionQuota {
+  region     String   @id
+  max_quota  Int
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("health_internships__drs_region_quotas")
+}

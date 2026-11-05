@@ -96,6 +96,7 @@ import { SubdomainTenantResolver } from './middleware/subdomain.tenant.resolver'
 import { TenancyModule } from './tenancy/tenancy.module';
 import { MarketplaceController } from './marketplace/marketplace.controller';
 import { HealthInternshipsController } from './health-internships/health-internships.controller';
+import { HealthPluginEnabledGuard } from './health-internships/health-plugin-enabled.guard';
 
 /**
  * The gateway service — the HTTP front door and NOTHING else. It holds no
@@ -191,6 +192,7 @@ import { HealthInternshipsController } from './health-internships/health-interns
     AuthService,
     AuthGuard,
     RolesGuard,
+    HealthPluginEnabledGuard,
     SuperAdminGuard,
     FeatureGuard,
     // Global: runs on EVERY route. Blocks members of soft-deleted/purged tenants

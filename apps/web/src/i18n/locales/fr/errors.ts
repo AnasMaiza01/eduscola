@@ -356,6 +356,8 @@ const errors = {
   'Failed to save the session': 'Échec de l\'enregistrement de la séance',
   'Failed to update the session': 'Échec de la mise à jour de la séance',
   'Failed to delete the session': 'Échec de la suppression de la séance',
+  'Failed to delete department': 'Impossible de supprimer le service',
+  'Failed to delete hospital': 'Impossible de supprimer l’hôpital',
   'Duplication failed': 'Échec de la duplication',
   'Failed to load the time slots': 'Échec du chargement des créneaux',
   'Failed to save the time slots': 'Échec de l\'enregistrement des créneaux',

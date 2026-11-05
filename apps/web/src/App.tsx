@@ -361,6 +361,8 @@ export default function App() {
 
             {/* Protected admin dashboard — everything under /dashboard/* */}
             <Route element={<ProtectedRoute />}>
+              <Route path="/admin/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
+              <Route path="/student/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />

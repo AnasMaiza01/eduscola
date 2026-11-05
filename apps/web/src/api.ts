@@ -6099,6 +6099,7 @@ export async function apiDeleteMessage(id: string): Promise<void> {
 }
 
 // --- Health internships: Hospitals -------------------------------------------
+const HEALTH_STAGES_API = `${BASE}/v1/health-university-internships/stages`;
 
 export type HealthHospitalType = 'CHU' | 'CHR' | 'Clinique';
 export interface HealthDepartment {
@@ -6127,6 +6128,11 @@ export interface HealthHospital {
   conventionExpiresAt: string | null;
   isInstitutionallyApproved: boolean;
   departments: HealthDepartment[];
+}
+export interface HealthRegionalQuota {
+  region: string;
+  maxQuota: number | null;
+  allocatedQuota: number;
 }
 export interface HealthHospitalInput {
   nameFr: string;
@@ -6170,13 +6176,13 @@ async function healthInternshipsError(res: Response, fallback: TranslationKey): 
 }
 
 export async function apiListHealthHospitals(): Promise<HealthHospital[]> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals`, { headers: authHeader() });
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals`, { headers: authHeader() });
   if (!res.ok) return healthInternshipsError(res, msg('Failed to load hospitals'));
   return (await res.json()).hospitals as HealthHospital[];
 }
 
 export async function apiCreateHealthHospital(input: HealthHospitalInput): Promise<HealthHospital> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals`, {
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
@@ -6186,7 +6192,7 @@ export async function apiCreateHealthHospital(input: HealthHospitalInput): Promi
 }
 
 export async function apiUpdateHealthHospital(id: string, patch: HealthHospitalPatch): Promise<HealthHospital> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}`, {
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
@@ -6195,8 +6201,16 @@ export async function apiUpdateHealthHospital(id: string, patch: HealthHospitalP
   return (await res.json()).hospital as HealthHospital;
 }
 
+export async function apiDeleteHealthHospital(id: string): Promise<void> {
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to delete hospital'));
+}
+
 export async function apiUploadHealthHospitalConvention(id: string, input: HealthApprovalDocumentInput): Promise<HealthHospital> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}/convention-document`, {
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(id)}/convention-document`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
@@ -6206,7 +6220,7 @@ export async function apiUploadHealthHospitalConvention(id: string, input: Healt
 }
 
 export async function apiDownloadHealthHospitalConvention(id: string, filename: string): Promise<void> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(id)}/convention-document`, { headers: authHeader() });
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(id)}/convention-document`, { headers: authHeader() });
   if (!res.ok) return healthInternshipsError(res, msg('Failed to download the file'));
   await downloadHealthApprovalDocument(res, filename);
 }
@@ -6215,7 +6229,7 @@ export async function apiCreateHealthDepartment(
   hospitalId: string,
   input: { name: string; nameAr?: string | null; chefDeServiceName?: string | null; maxQuota: number },
 ): Promise<HealthDepartment> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments`, {
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
@@ -6230,7 +6244,7 @@ export async function apiUpdateHealthDepartment(
   patch: HealthDepartmentPatch,
 ): Promise<HealthDepartment> {
   const res = await fetch(
-    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}`,
+    `${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -6241,13 +6255,21 @@ export async function apiUpdateHealthDepartment(
   return (await res.json()).department as HealthDepartment;
 }
 
+export async function apiDeleteHealthDepartment(hospitalId: string, departmentId: string): Promise<void> {
+  const res = await fetch(
+    `${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}`,
+    { method: 'DELETE', headers: authHeader() },
+  );
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to delete department'));
+}
+
 export async function apiUploadHealthDepartmentAuthorization(
   hospitalId: string,
   departmentId: string,
   input: HealthApprovalDocumentInput,
 ): Promise<HealthDepartment> {
   const res = await fetch(
-    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
+    `${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -6264,7 +6286,7 @@ export async function apiDownloadHealthDepartmentAuthorization(
   filename: string,
 ): Promise<void> {
   const res = await fetch(
-    `${BASE}/health-plugin/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
+    `${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/authorization-document`,
     { headers: authHeader() },
   );
   if (!res.ok) return healthInternshipsError(res, msg('Failed to download the file'));
@@ -6272,9 +6294,27 @@ export async function apiDownloadHealthDepartmentAuthorization(
 }
 
 export async function apiSeedTunisiaHealthHospitals(): Promise<HealthHospital[]> {
-  const res = await fetch(`${BASE}/health-plugin/hospitals/tunisia-preset`, { headers: authHeader() });
+  const res = await fetch(`${HEALTH_STAGES_API}/hospitals/seed-presets`, {
+    method: 'POST',
+    headers: authHeader(),
+  });
   if (!res.ok) return healthInternshipsError(res, msg('Failed to load hospital presets'));
   return (await res.json()).hospitals as HealthHospital[];
+}
+
+export async function apiGetHealthRegionalQuotas(): Promise<HealthRegionalQuota[]> {
+  const res = await fetch(`${HEALTH_STAGES_API}/regional-quotas`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to load regional quotas'));
+  return (await res.json()).regionalQuotas as HealthRegionalQuota[];
+}
+
+export async function apiSetHealthRegionalQuota(region: string, maxQuota: number): Promise<void> {
+  const res = await fetch(`${HEALTH_STAGES_API}/regional-quotas/${encodeURIComponent(region)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ maxQuota }),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save regional quota'));
 }
 
 export async function apiUpdateStudentHealthClearance(
@@ -6289,7 +6329,7 @@ export async function apiUpdateStudentHealthClearance(
     isVerified?: boolean;
   },
 ): Promise<void> {
-  const res = await fetch(`${BASE}/health-plugin/student-clearance/${encodeURIComponent(studentId)}`, {
+  const res = await fetch(`${HEALTH_STAGES_API}/student-clearance/${encodeURIComponent(studentId)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
