@@ -94,6 +94,7 @@ function DatabaseTab() {
   const [connected, setConnected] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pagedTables = usePaged(status?.tables ?? [], 20);
 
   async function reload() {
     setLoading(true);
@@ -156,7 +157,7 @@ function DatabaseTab() {
                 </tr>
               </thead>
               <tbody>
-                {status.tables.map((tb) => (
+                {pagedTables.rows.map((tb) => (
                   <tr key={tb.name} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3 font-mono text-xs" translate="no">{tb.name}</td>
                     <td className="px-4 py-3 text-right">{fmtNumber(tb.rowCount)}</td>
@@ -171,6 +172,7 @@ function DatabaseTab() {
             </table>
           </div>
         )}
+        {status && <Pager paged={pagedTables} />}
       </div>
     </div>
   );

@@ -304,6 +304,38 @@ async function main(): Promise<void> {
   check('unknown pdf kind → 400', badKind.status === 400);
   check('transcript pdf without transcript → 404', (await send('GET', `/documents/pdf/transcript?studentId=${ada.id}`, acme)).status === 404);
 
+  const transcriptGen = await send('POST', '/transcripts', acme, { studentId: ada.id });
+  check('transcript generation succeeds for a student with no grades', transcriptGen.ok && !!transcriptGen.body.transcript?.id);
+  const transcriptFormPdf = await PDFDocument.create();
+  const transcriptFormPage = transcriptFormPdf.addPage();
+  transcriptFormPdf.getForm().createTextField('fullName').addToPage(transcriptFormPage, { x: 44, y: 720, width: 220, height: 24 });
+  transcriptFormPdf.getForm().createTextField('studentName').addToPage(transcriptFormPage, { x: 44, y: 680, width: 220, height: 24 });
+  const transcriptTemplate = await send('POST', '/documents/generated-templates/transcript', acme, {
+    originalName: 'transcript-form.pdf',
+    mimeType: 'application/pdf',
+    dataBase64: Buffer.from(await transcriptFormPdf.save()).toString('base64'),
+  });
+  check('transcript template upload succeeds for a generated PDF form', transcriptTemplate.ok);
+  const transcriptPdfRes = await fetch(`${B}/documents/pdf/transcript?studentId=${ada.id}`, {
+    headers: { Authorization: 'Bearer ' + acme },
+  });
+  check('template-backed transcript pdf renders successfully', transcriptPdfRes.status === 200 && transcriptPdfRes.headers.get('x-document-source') === 'template');
+  const transcriptPdfBytes = Buffer.from(await transcriptPdfRes.arrayBuffer());
+  let transcriptText = '';
+  if (existsSync('/usr/bin/pdftotext')) {
+    const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-regression-${process.pid}.pdf`);
+    writeFileSync(pdfPath, transcriptPdfBytes);
+    try {
+      transcriptText = execFileSync('pdftotext', [pdfPath, '-'], { encoding: 'utf8' });
+    } finally {
+      rmSync(pdfPath, { force: true });
+    }
+  }
+  check(
+    'template-backed transcript fills the student name into the rendered PDF',
+    transcriptPdfBytes.subarray(0, 4).toString() === '%PDF' && (!existsSync('/usr/bin/pdftotext') || transcriptText.includes('Ada Lovelace')),
+  );
+
   // ==========================================================================
   banner('6. Student file uploads (BYTEA round-trip)');
   const bytes = 'eduscola-file-upload-probe';

@@ -160,6 +160,12 @@ function HealthHospitalsAccess({ children }: { children: ReactNode }) {
   return allowed ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
+function InternshipsPluginAccess({ children }: { children: ReactNode }) {
+  const { loading, isPluginEnabled } = useSubscription();
+  if (loading) return null;
+  return isPluginEnabled('internships') ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
 
 /**
  * A finance route that Finances absorbed.
@@ -512,7 +518,7 @@ export default function App() {
                     for staff, /dashboard/internships for everyone else) with
                     two sidebar entries for staff — now there's one URL, one
                     sidebar entry per audience (AppShell.tsx). */}
-                <Route path="internships" element={<FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate>} />
+                <Route path="internships" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
                 {/* /dashboard/stages existed briefly under the old two-route
                     split and may already be bookmarked/linked — redirect
                     rather than 404. */}

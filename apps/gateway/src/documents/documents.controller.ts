@@ -384,23 +384,41 @@ export class DocumentsController {
     const firstName = data.firstName ?? student?.first_name ?? identity.firstName ?? '';
     const lastName = data.lastName ?? student?.last_name ?? identity.lastName ?? '';
     const email = data.email ?? student?.email ?? (typeof (data.student as any)?.email === 'string' ? (data.student as any).email : undefined) ?? '';
+    const fullName = String(data.fullName ?? student?.fullName ?? (name || [firstName, lastName].filter(Boolean).join(' ').trim()) ?? '').trim();
+    const studentCode = String(data.studentCode ?? data.student_code ?? studentId ?? '');
+    const dateOfBirth = String(data.dateOfBirth ?? data.date_of_birth ?? student?.date_of_birth ?? identity.dateOfBirth ?? '').trim();
+    const placeOfBirth = String(data.placeOfBirth ?? data.place_of_birth ?? student?.place_of_birth ?? identity.placeOfBirth ?? '').trim();
+    const nationality = String(data.nationality ?? student?.nationality ?? identity.nationality ?? '').trim();
+    const cin = String(data.cin ?? student?.cin ?? identity.cin ?? '').trim();
+    const passport = String(data.passport ?? student?.passport ?? '').trim();
+    const programLabel = String(data.programLabel ?? data.program_label ?? identity.programLabel ?? '').trim();
+    const academicYear = String(data.academicYear ?? data.academic_year ?? identity.academicYear ?? '').trim();
     const studentRec = {
       ...((typeof (data as any).student === 'object' && (data as any).student && !Array.isArray((data as any).student)) ? (data as any).student : {}),
       id: studentId,
       name,
+      fullName,
+      full_name: fullName,
       email,
       firstName,
       first_name: firstName,
       lastName,
       last_name: lastName,
-      studentCode: data.studentCode ?? studentId,
-      dateOfBirth: data.dateOfBirth ?? student?.date_of_birth ?? identity.dateOfBirth ?? '',
-      placeOfBirth: data.placeOfBirth ?? student?.place_of_birth ?? identity.placeOfBirth ?? '',
-      nationality: data.nationality ?? student?.nationality ?? identity.nationality ?? '',
-      cin: data.cin ?? student?.cin ?? identity.cin ?? '',
-      passport: data.passport ?? student?.passport ?? '',
-      programLabel: data.programLabel ?? identity.programLabel ?? '',
-      academicYear: data.academicYear ?? identity.academicYear ?? '',
+      studentCode,
+      student_code: studentCode,
+      studentName: name,
+      student_name: name,
+      dateOfBirth,
+      date_of_birth: dateOfBirth,
+      placeOfBirth,
+      place_of_birth: placeOfBirth,
+      nationality,
+      cin,
+      passport,
+      programLabel,
+      program_label: programLabel,
+      academicYear,
+      academic_year: academicYear,
     };
     return {
       ...data,
@@ -408,8 +426,13 @@ export class DocumentsController {
       ...extra,
       student: studentRec,
       studentId,
+      student_id: studentId,
       studentCode: studentRec.studentCode,
+      student_code: studentRec.studentCode,
       studentName: name,
+      student_name: name,
+      fullName,
+      full_name: fullName,
       firstName,
       first_name: firstName,
       lastName,
@@ -417,12 +440,16 @@ export class DocumentsController {
       name,
       email,
       dateOfBirth: studentRec.dateOfBirth,
+      date_of_birth: studentRec.dateOfBirth,
       placeOfBirth: studentRec.placeOfBirth,
+      place_of_birth: studentRec.placeOfBirth,
       nationality: studentRec.nationality,
       cin: studentRec.cin,
       passport: studentRec.passport,
       programLabel: studentRec.programLabel,
+      program_label: studentRec.programLabel,
       academicYear: studentRec.academicYear,
+      academic_year: studentRec.academicYear,
     };
   }
 

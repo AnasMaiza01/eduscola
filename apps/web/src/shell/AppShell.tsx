@@ -277,7 +277,7 @@ export function AppShell() {
             to: '/dashboard/internships',
             icon: isStaffAdmin ? FolderKanban : Briefcase,
             label: msg('Internships'),
-            show: hasFeature('internships'),
+            show: hasFeature('internships') && isPluginEnabled('internships'),
           },
           { to: '/dashboard/health-plugin/hospitals', icon: Hospital, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects

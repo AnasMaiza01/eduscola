@@ -34,4 +34,24 @@ test.describe('internships', () => {
     // upgrade prompt.
     await expect(teacherPage.getByRole('heading', { name: 'access to Internships' })).toBeVisible();
   });
+
+  test('deactivating the internships plugin removes its navbar entry', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard/administration?tab=marketplace');
+    await adminPage.getByRole('tab', { name: /Installed plugins/ }).click();
+    await adminPage.getByPlaceholder('Search plugins').fill('internships');
+
+    const plugin = adminPage.locator('article').filter({
+      has: adminPage.getByRole('heading', { name: 'Internships', exact: true }),
+    });
+    await expect(plugin).toBeVisible();
+
+    adminPage.once('dialog', (dialog) => dialog.accept());
+    await plugin.getByRole('button', { name: 'Deactivate' }).click();
+    try {
+      await expect(adminPage.getByRole('link', { name: 'Internships', exact: true })).toHaveCount(0);
+    } finally {
+      await plugin.getByRole('button', { name: 'Activate' }).click();
+      await expect(adminPage.getByRole('link', { name: 'Internships', exact: true })).toBeVisible();
+    }
+  });
 });
