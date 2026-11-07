@@ -76,6 +76,9 @@ for schema in "${schemas[@]}"; do
       --config prisma/tenant/prisma.config.ts \
       --from-config-datasource --to-schema "$alignment_schema" \
       --script -o "$align_sql"
+    safe_align_sql=$(mktemp)
+    node scripts/prisma-align-preserve-drops.mjs < "$align_sql" > "$safe_align_sql"
+    mv "$safe_align_sql" "$align_sql"
     if grep -qiE '^\s*(DROP|ALTER TABLE .* DROP)' "$align_sql"; then
       echo "!!  ${schema} has objects not in the template; refusing to auto-align." >&2
       echo "!!  Review: ${align_sql}" >&2

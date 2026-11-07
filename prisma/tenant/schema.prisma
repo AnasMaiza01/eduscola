@@ -375,6 +375,10 @@ model DocumentsDocumentRequest {
   deleted_at         DateTime?             @db.Timestamptz(6)
   /// Archived requests are hidden from the queue but kept (documents 0005 at runtime).
   archived_at        DateTime?             @db.Timestamptz(6)
+  edited_document_filename   String?
+  edited_document_mime_type  String?
+  edited_document_size_bytes Int?
+  edited_document_data       Bytes?
 
   @@map("documents__document_request")
 }

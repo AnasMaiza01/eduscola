@@ -238,6 +238,36 @@ async function main(): Promise<void> {
     headers: { Authorization: `Bearer ${adaStudent}` },
   });
   check('student cannot download a request before it is ready', beforeReady.status === 400);
+  const editedPdf = await PDFDocument.create();
+  editedPdf.addPage().drawText('Manually corrected enrollment certificate');
+  const editedPdfBytes = Buffer.from(await editedPdf.save());
+  const uploadEditedPdf = await send('POST', `/documents/requests/${request.id}/edited-pdf`, manager, {
+    filename: 'corrected-enrollment.pdf',
+    dataBase64: editedPdfBytes.toString('base64'),
+  });
+  check(
+    'a Manager can upload a corrected PDF while the request is pending',
+    uploadEditedPdf.ok && uploadEditedPdf.body.request.editedDocumentFilename === 'corrected-enrollment.pdf',
+  );
+  const managerDownload = await fetch(`${B}/documents/requests/${request.id}/edited-pdf`, {
+    headers: { Authorization: `Bearer ${manager}` },
+  });
+  const managerPdfBytes = Buffer.from(await managerDownload.arrayBuffer());
+  check('a manager can download the uploaded edited PDF', managerDownload.status === 200 && managerPdfBytes.equals(editedPdfBytes));
+  check(
+    'non-PDF content is rejected as an edited document',
+    (await send('POST', `/documents/requests/${request.id}/edited-pdf`, manager, {
+      filename: 'not-a-pdf.pdf',
+      dataBase64: Buffer.from('not a PDF').toString('base64'),
+    })).status === 400,
+  );
+  check(
+    'a Student cannot replace the request document',
+    (await send('POST', `/documents/requests/${request.id}/edited-pdf`, adaStudent, {
+      filename: 'unauthorized.pdf',
+      dataBase64: editedPdfBytes.toString('base64'),
+    })).status === 403,
+  );
   const ready = await send('PATCH', `/documents/requests/${request.id}/status`, acme, { status: 'ready' });
   check('requested→ready OK', ready.ok && ready.body.request.status === 'ready');
   const requestPdf = await fetch(`${B}/documents/requests/${request.id}/download`, {
@@ -248,7 +278,8 @@ async function main(): Promise<void> {
     'the owning student can download the ready request PDF',
     requestPdf.status === 200 &&
       String(requestPdf.headers.get('content-type')).includes('application/pdf') &&
-      requestPdfBytes.subarray(0, 4).toString() === '%PDF',
+      requestPdfBytes.subarray(0, 5).toString() === '%PDF-' &&
+      requestPdfBytes.equals(editedPdfBytes),
   );
   const unrelatedStudent = token('acme', 'unrelated@acme.test', 'Student');
   const otherStudentDownload = await fetch(`${B}/documents/requests/${request.id}/download`, {

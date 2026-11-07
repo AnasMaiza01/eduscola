@@ -6125,7 +6125,9 @@ export interface HealthHospital {
   address: string | null;
   conventionDocUrl: string | null;
   conventionDocFilename: string | null;
-  conventionExpiresAt: string | null;
+  encadrantName: string | null;
+  encadrantEmail: string | null;
+  encadrantPhone: string | null;
   isInstitutionallyApproved: boolean;
   departments: HealthDepartment[];
 }
@@ -6142,7 +6144,9 @@ export interface HealthHospitalInput {
   address?: string | null;
   imageUrl?: string | null;
   conventionDocUrl?: string | null;
-  conventionExpiresAt?: string | null;
+  encadrantName?: string | null;
+  encadrantEmail?: string | null;
+  encadrantPhone?: string | null;
   departments?: Array<{ name: string; nameAr?: string | null; chefDeServiceName?: string | null; maxQuota: number }>;
 }
 export interface HealthHospitalPatch {
@@ -6153,8 +6157,9 @@ export interface HealthHospitalPatch {
   address?: string | null;
   imageUrl?: string | null;
   conventionDocUrl?: string | null;
-  conventionExpiresAt?: string | null;
-  isInstitutionallyApproved?: boolean;
+  encadrantName?: string | null;
+  encadrantEmail?: string | null;
+  encadrantPhone?: string | null;
 }
 export interface HealthDepartmentPatch {
   name?: string;
@@ -6827,6 +6832,7 @@ export interface DocumentRequest {
   requiresSignature: boolean;
   signedBy: string | null;
   signedAt: string | null;
+  editedDocumentFilename: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -6942,6 +6948,31 @@ export async function apiUpdateDocumentRequestStatus(id: string, status: Documen
   const res = await fetch(`${BASE}/documents/requests/${id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ status }) });
   if (!res.ok) return documentError(res, msg('Failed to update status'));
   return (await res.json()).request as DocumentRequest;
+}
+export async function apiUploadEditedDocumentRequestPdf(
+  id: string,
+  input: { filename: string; dataBase64: string },
+): Promise<DocumentRequest> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(id)}/edited-pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to upload the edited PDF'));
+  return (await res.json()).request as DocumentRequest;
+}
+export async function apiDownloadEditedDocumentRequestPdf(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(id)}/edited-pdf`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to download the edited PDF'));
+  const filename = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? `document-request-${id}.pdf`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 /** GET /documents/requests/archive — the delivered/rejected requests an Admin archived. */
 export async function apiListArchivedDocumentRequests(): Promise<DocumentRequest[]> {

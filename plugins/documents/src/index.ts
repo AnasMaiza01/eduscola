@@ -14,6 +14,7 @@ import {
   UpdateDocumentRequestStatusSchema,
   ArchiveDocumentRequestSchema,
   UploadStudentDocumentSchema,
+  UploadEditedDocumentRequestPdfSchema,
   UploadDocumentTypeTemplateSchema,
   UploadGeneratedDocumentTemplateSchema,
 } from '@eduscola/contracts';
@@ -64,12 +65,14 @@ interface RequestRow {
   signed_by: string | null;
   signed_at: string | null;
   archived_at: string | null;
+  edited_document_filename: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const REQUEST_COLUMNS = `r.id, r.student_id, r.type_id, t.name AS type_name, t.pdf_kind,
-  r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.archived_at, r.created_at, r.updated_at`;
+  r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.archived_at,
+  r.edited_document_filename, r.created_at, r.updated_at`;
 const REQUEST_FROM = `FROM documents__document_request r JOIN documents__document_type t ON t.id = r.type_id`;
 
 /** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
@@ -144,6 +147,8 @@ const documents: PluginModule = {
       { operation: 'request', version: 1 },
       { operation: 'listRequests', version: 1 },
       { operation: 'getRequestById', version: 1 },
+      { operation: 'uploadEditedRequestPdf', version: 1 },
+      { operation: 'getEditedRequestPdf', version: 1 },
       { operation: 'updateStatus', version: 1 },
       { operation: 'sign', version: 1 },
       { operation: 'getByStudent', version: 1 },
@@ -316,6 +321,16 @@ const documents: PluginModule = {
             ON documents__document_type (pdf_kind) WHERE is_default_for_finance = true;`,
         down: 'SELECT 1;',
       },
+      {
+        id: '0010_document_request_edited_pdf',
+        up: `
+          ALTER TABLE documents__document_request
+            ADD COLUMN IF NOT EXISTS edited_document_filename TEXT,
+            ADD COLUMN IF NOT EXISTS edited_document_mime_type TEXT,
+            ADD COLUMN IF NOT EXISTS edited_document_size_bytes INTEGER,
+            ADD COLUMN IF NOT EXISTS edited_document_data BYTEA;
+        `,
+      },
     ],
   },
 
@@ -344,6 +359,7 @@ const documents: PluginModule = {
         requiresSignature: r.requires_signature,
         signedBy: r.signed_by,
         signedAt: r.signed_at,
+        editedDocumentFilename: r.edited_document_filename,
         archivedAt: r.archived_at ?? null,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
@@ -771,6 +787,53 @@ const documents: PluginModule = {
       const row = await fetchRequest(ctx, id);
       if (!row) throw new Error('document request not found');
       return { request: await resolveOne(ctx, row) };
+    });
+
+    reg.onRequest('uploadEditedRequestPdf', 1, async (payload, ctx) => {
+      const parsed = UploadEditedDocumentRequestPdfSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('a valid PDF filename and document are required');
+      const buffer = Buffer.from(parsed.data.data, 'base64');
+      if (
+        !buffer.length ||
+        buffer.toString('base64') !== parsed.data.data ||
+        buffer.length > 3 * 1024 * 1024 ||
+        buffer.subarray(0, 5).toString('ascii') !== '%PDF-'
+      ) {
+        throw new Error('edited document must be a valid PDF no larger than 3MB');
+      }
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE documents__document_request
+            SET edited_document_filename = $2, edited_document_mime_type = 'application/pdf',
+                edited_document_size_bytes = $3, edited_document_data = $4, updated_at = now()
+          WHERE id = $1 AND status IN ('requested', 'ready') AND archived_at IS NULL
+          RETURNING id`,
+        [parsed.data.id, parsed.data.filename, buffer.length, buffer],
+      );
+      if (!rows[0]) throw new Error('document request not found or no longer editable');
+      const row = await fetchRequest(ctx, parsed.data.id);
+      if (!row) throw new Error('document request not found');
+      return { request: await resolveOne(ctx, row) };
+    });
+
+    reg.onRequest('getEditedRequestPdf', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{
+        edited_document_filename: string | null;
+        edited_document_data: Buffer | null;
+      }>(
+        `SELECT edited_document_filename, edited_document_data
+           FROM documents__document_request WHERE id = $1 AND archived_at IS NULL`,
+        [id],
+      );
+      const row = rows[0];
+      if (!row?.edited_document_filename || !row.edited_document_data) {
+        throw new Error('edited document not found');
+      }
+      return {
+        filename: row.edited_document_filename,
+        dataBase64: row.edited_document_data.toString('base64'),
+      };
     });
 
     reg.onRequest('updateStatus', 1, async (payload, ctx) => {

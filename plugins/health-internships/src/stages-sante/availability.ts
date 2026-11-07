@@ -2,9 +2,7 @@ import { HealthApplicationEligibility, PluginExecutionContext } from '@eduscola/
 
 interface DepartmentGateRow {
   region: string;
-  is_institutionally_approved: boolean;
   has_convention_document: boolean;
-  convention_expires_at: string | null;
   department_hospital_id: string;
   is_chef_approved: boolean;
   has_authorization_document: boolean;
@@ -47,18 +45,17 @@ function missingStudentClearances(clearance: StudentClearanceRow | undefined, no
   return missing;
 }
 
-/** Evaluates institutional, departmental, capacity, and student clearance gates. */
+/** Evaluates convention-document, departmental, capacity, and student clearance gates. */
 export async function checkDepartmentAvailability(
-  ctx: PluginExecutionContext,
+  ctx: Pick<PluginExecutionContext, 'db' | 'configuration'>,
   studentId: string,
   hospitalId: string,
   departmentId: string,
   now: Date = new Date(),
 ): Promise<HealthApplicationEligibility> {
   const rows = await ctx.db.query<DepartmentGateRow>(
-    `SELECT h.region, h.is_institutionally_approved,
-            (h.convention_doc_data IS NOT NULL) AS has_convention_document,
-            h.convention_expires_at, d.hospital_id AS department_hospital_id,
+    `SELECT h.region, (h.convention_doc_data IS NOT NULL) AS has_convention_document,
+            d.hospital_id AS department_hospital_id,
             d.is_chef_approved,
             (d.authorization_doc_data IS NOT NULL) AS has_authorization_document,
             d.current_enrolled, d.max_quota,
@@ -78,12 +75,9 @@ export async function checkDepartmentAvailability(
   if (
     !row ||
     row.department_hospital_id !== hospitalId ||
-    !row.is_institutionally_approved ||
-    !row.has_convention_document ||
-    !row.convention_expires_at ||
-    new Date(row.convention_expires_at).getTime() <= now.getTime()
+    !row.has_convention_document
   ) {
-    missing.push('Convention Hospitalière manquante ou expirée');
+    missing.push('Convention Hospitalière manquante');
   }
   if (!row || !row.is_chef_approved || !row.has_authorization_document) {
     missing.push('Accord Chef de Service en attente');

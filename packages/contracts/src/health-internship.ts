@@ -66,7 +66,9 @@ export const CreateHealthHospitalSchema = z.object({
   address: z.string().trim().max(500).nullable().optional(),
   imageUrl: HealthDocumentUrlSchema.nullable().optional(),
   conventionDocUrl: HealthDocumentUrlSchema.nullable().optional(),
-  conventionExpiresAt: HealthDateSchema.nullable().optional(),
+  encadrantName: z.string().trim().max(160).nullable().optional(),
+  encadrantEmail: z.string().trim().email().max(254).nullable().optional(),
+  encadrantPhone: z.string().trim().max(50).nullable().optional(),
   departments: z.array(HealthDepartmentInputSchema).max(100).default([]),
 });
 
@@ -78,8 +80,9 @@ export const UpdateHealthHospitalSchema = z.object({
   address: z.string().trim().max(500).nullable().optional(),
   imageUrl: HealthDocumentUrlSchema.nullable().optional(),
   conventionDocUrl: HealthDocumentUrlSchema.nullable().optional(),
-  conventionExpiresAt: HealthDateSchema.nullable().optional(),
-  isInstitutionallyApproved: z.boolean().optional(),
+  encadrantName: z.string().trim().max(160).nullable().optional(),
+  encadrantEmail: z.string().trim().email().max(254).nullable().optional(),
+  encadrantPhone: z.string().trim().max(50).nullable().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), {
   message: 'at least one field is required',
 });
@@ -130,7 +133,9 @@ export interface HealthHospital {
   address: string | null;
   conventionDocUrl: string | null;
   conventionDocFilename: string | null;
-  conventionExpiresAt: string | null;
+  encadrantName: string | null;
+  encadrantEmail: string | null;
+  encadrantPhone: string | null;
   isInstitutionallyApproved: boolean;
   departments: HealthDepartment[];
 }

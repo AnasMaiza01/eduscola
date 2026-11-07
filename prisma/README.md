@@ -106,9 +106,11 @@ migrations (`MigrationRunner`), and the e2e suites routinely drop + re-create
 the dev tenants (`t_acme`, `t_globex`) that way. Such schemas have tables but
 no `_prisma_migrations` ledger, so `scripts/prisma-migrate-tenants.sh`
 self-heals: any ledger-less **active** tenant schema is **additively aligned**
-to the template (`migrate diff` → `db execute`; it refuses if the diff would
-DROP anything) and then baselined with `migrate resolve --applied 0_init`
-before normal `migrate deploy` runs.
+to the template (`migrate diff` → `db execute`), then baselined with
+`migrate resolve --applied 0_init` before normal `migrate deploy` runs.
+Alignment defers known removals and nullability changes to their explicit
+migrations; any other `DROP` still stops the deploy. This preserves legacy
+tables/columns until the migration that owns their removal runs.
 
 Because of that alignment step, the template must describe exactly what the
 runtime migrations create, and every post-baseline Prisma migration must be

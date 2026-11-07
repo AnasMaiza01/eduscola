@@ -30,8 +30,10 @@ interface HospitalRow {
   address: string | null;
   convention_doc_url: string | null;
   convention_doc_filename: string | null;
-  convention_expires_at: string | null;
-  is_institutionally_approved: boolean;
+  has_convention_document: boolean;
+  encadrant_name: string | null;
+  encadrant_email: string | null;
+  encadrant_phone: string | null;
 }
 
 interface DepartmentRow {
@@ -57,8 +59,10 @@ function hospitalResponse(row: HospitalRow): HealthHospital {
     address: row.address,
     conventionDocUrl: decryptField(row.convention_doc_url) ?? null,
     conventionDocFilename: row.convention_doc_filename,
-    conventionExpiresAt: row.convention_expires_at,
-    isInstitutionallyApproved: row.is_institutionally_approved,
+    encadrantName: decryptField(row.encadrant_name) ?? null,
+    encadrantEmail: decryptField(row.encadrant_email) ?? null,
+    encadrantPhone: decryptField(row.encadrant_phone) ?? null,
+    isInstitutionallyApproved: row.has_convention_document,
     departments: [],
   };
 }
@@ -136,7 +140,6 @@ const HealthUniversityInternshipsModule: PluginModule = {
           region TEXT NOT NULL,
           address TEXT,
           convention_doc_url TEXT,
-          convention_expires_at TIMESTAMPTZ,
           is_institutionally_approved BOOLEAN NOT NULL DEFAULT FALSE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -221,6 +224,15 @@ const HealthUniversityInternshipsModule: PluginModule = {
             WHERE authorization_doc_data IS NULL;
         `,
       },
+      {
+        id: '0005_hospital_encadrant',
+        up: `
+          ALTER TABLE health_internships__hospital
+            ADD COLUMN IF NOT EXISTS encadrant_name TEXT,
+            ADD COLUMN IF NOT EXISTS encadrant_email TEXT,
+            ADD COLUMN IF NOT EXISTS encadrant_phone TEXT;
+        `,
+      },
     ],
   },
 
@@ -287,8 +299,8 @@ const HealthUniversityInternshipsModule: PluginModule = {
         const isStudent = request.isStudent === true;
       const hospitalRows = await ctx.db.query<HospitalRow>(
         `SELECT id, image_url, name_fr, name_ar, type, region, address, convention_doc_url,
-                convention_doc_filename,
-                convention_expires_at, is_institutionally_approved
+                convention_doc_filename, (convention_doc_data IS NOT NULL) AS has_convention_document,
+                encadrant_name, encadrant_email, encadrant_phone
            FROM health_internships__hospital
           ORDER BY region, name_fr`,
       );
@@ -318,6 +330,9 @@ const HealthUniversityInternshipsModule: PluginModule = {
         if (isStudent) {
           hospital.conventionDocUrl = null;
           hospital.conventionDocFilename = null;
+          hospital.encadrantName = null;
+          hospital.encadrantEmail = null;
+          hospital.encadrantPhone = null;
         }
       }
       return { hospitals };
@@ -335,12 +350,15 @@ const HealthUniversityInternshipsModule: PluginModule = {
         assertRegionalQuotaAssignment(input.region, total, total + newQuota, 0, newQuota, regionalCap);
         const rows = await tx.query<{ id: string }>(
           `INSERT INTO health_internships__hospital
-            (name_fr, name_ar, type, region, address, image_url, convention_doc_url, convention_expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (name_fr, name_ar, type, region, address, image_url, convention_doc_url,
+             encadrant_name, encadrant_email, encadrant_phone)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING id`,
           [
             input.nameFr, input.nameAr ?? null, input.type, input.region, input.address ?? null,
-            input.imageUrl ?? null, encryptField(input.conventionDocUrl) ?? null, input.conventionExpiresAt ?? null,
+            input.imageUrl ?? null, encryptField(input.conventionDocUrl) ?? null,
+            encryptField(input.encadrantName) ?? null, encryptField(input.encadrantEmail) ?? null,
+            encryptField(input.encadrantPhone) ?? null,
           ],
         );
         const id = rows[0].id;
@@ -365,32 +383,23 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const fields: Array<[keyof typeof parsed.data, string]> = [
         ['nameFr', 'name_fr'], ['nameAr', 'name_ar'], ['type', 'type'], ['region', 'region'],
         ['address', 'address'], ['imageUrl', 'image_url'], ['conventionDocUrl', 'convention_doc_url'],
-        ['conventionExpiresAt', 'convention_expires_at'], ['isInstitutionallyApproved', 'is_institutionally_approved'],
+        ['encadrantName', 'encadrant_name'], ['encadrantEmail', 'encadrant_email'],
+        ['encadrantPhone', 'encadrant_phone'],
       ];
       const assignments: string[] = [];
       const params: unknown[] = [id];
-      let conventionChanged = false;
       for (const [field, column] of fields) {
         if (parsed.data[field] !== undefined) {
-          if (field === 'conventionDocUrl' || field === 'conventionExpiresAt') conventionChanged = true;
-          params.push(field === 'conventionDocUrl' ? encryptField(parsed.data[field] as string | null | undefined) : parsed.data[field]);
+          let value: unknown;
+          switch (field) {
+            case 'conventionDocUrl': value = encryptField(parsed.data.conventionDocUrl); break;
+            case 'encadrantName': value = encryptField(parsed.data.encadrantName); break;
+            case 'encadrantEmail': value = encryptField(parsed.data.encadrantEmail); break;
+            case 'encadrantPhone': value = encryptField(parsed.data.encadrantPhone); break;
+            default: value = parsed.data[field];
+          }
+          params.push(value);
           assignments.push(`${column} = $${params.length}`);
-        }
-      }
-      if (conventionChanged && parsed.data.isInstitutionallyApproved === undefined) {
-        assignments.push('is_institutionally_approved = FALSE');
-      }
-      if (parsed.data.isInstitutionallyApproved === true) {
-        const current = await ctx.db.query<{ convention_doc_data: Buffer | null; convention_expires_at: string | null }>(
-          `SELECT convention_doc_data, convention_expires_at
-             FROM health_internships__hospital WHERE id = $1`,
-          [id],
-        );
-        const expiry = parsed.data.conventionExpiresAt !== undefined
-          ? parsed.data.conventionExpiresAt
-          : current[0]?.convention_expires_at;
-        if (!current[0]?.convention_doc_data || !expiry || new Date(expiry).getTime() <= Date.now()) {
-          throw new Error('hospital approval requires an uploaded convention document and a valid expiry date');
         }
       }
       assignments.push('updated_at = now()');
@@ -475,7 +484,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
         `UPDATE health_internships__hospital
             SET convention_doc_filename = $2, convention_doc_mime_type = $3,
                 convention_doc_size_bytes = $4, convention_doc_data = $5,
-                is_institutionally_approved = FALSE, updated_at = now()
+                is_institutionally_approved = TRUE, updated_at = now()
           WHERE id = $1 RETURNING id`,
         [hospitalId, parsed.data.filename, mimeType, buffer.length, buffer],
       );
@@ -774,8 +783,8 @@ function clearanceResponse(row: {
 async function readHospital(ctx: PluginExecutionContext, id: string): Promise<HealthHospital | null> {
   const hospitals = await ctx.db.query<HospitalRow>(
     `SELECT id, image_url, name_fr, name_ar, type, region, address, convention_doc_url,
-            convention_doc_filename,
-            convention_expires_at, is_institutionally_approved
+            convention_doc_filename, (convention_doc_data IS NOT NULL) AS has_convention_document,
+            encadrant_name, encadrant_email, encadrant_phone
        FROM health_internships__hospital
       WHERE id = $1`,
     [id],
@@ -798,8 +807,8 @@ async function readHospital(ctx: PluginExecutionContext, id: string): Promise<He
 async function readHospitals(ctx: PluginExecutionContext): Promise<HealthHospital[]> {
   const rows = await ctx.db.query<HospitalRow>(
     `SELECT id, image_url, name_fr, name_ar, type, region, address, convention_doc_url,
-            convention_doc_filename,
-            convention_expires_at, is_institutionally_approved
+            convention_doc_filename, (convention_doc_data IS NOT NULL) AS has_convention_document,
+            encadrant_name, encadrant_email, encadrant_phone
        FROM health_internships__hospital
       ORDER BY region, name_fr`,
   );

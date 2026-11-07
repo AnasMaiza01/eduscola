@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Hospital, Loader2, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, Hospital, Loader2, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
@@ -41,7 +41,47 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [seeding, setSeeding] = useState(false);
-  const pagedHospitals = usePaged(hospitals, 10);
+  const [search, setSearch] = useState('');
+  const [specialityFilter, setSpecialityFilter] = useState('all');
+
+  const specialities = useMemo(() => {
+    const set = new Set<string>();
+    for (const h of hospitals) {
+      for (const d of h.departments) {
+        const name = d.name.trim();
+        if (name) set.add(name);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [hospitals]);
+
+  const filteredHospitals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return hospitals.filter((h) => {
+      if (specialityFilter !== 'all') {
+        const hasSpec = h.departments.some(
+          (d) => d.name.trim().toLowerCase() === specialityFilter.toLowerCase(),
+        );
+        if (!hasSpec) return false;
+      }
+      if (!q) return true;
+      const matchesHospital =
+        h.nameFr.toLowerCase().includes(q) ||
+        (h.nameAr && h.nameAr.toLowerCase().includes(q)) ||
+        h.region.toLowerCase().includes(q) ||
+        (h.address && h.address.toLowerCase().includes(q)) ||
+        h.type.toLowerCase().includes(q);
+      const matchesSpeciality = h.departments.some(
+        (d) =>
+          d.name.toLowerCase().includes(q) ||
+          (d.nameAr && d.nameAr.toLowerCase().includes(q)) ||
+          (d.chefDeServiceName && d.chefDeServiceName.toLowerCase().includes(q)),
+      );
+      return matchesHospital || matchesSpeciality;
+    });
+  }, [hospitals, search, specialityFilter]);
+
+  const pagedHospitals = usePaged(filteredHospitals, 10);
 
   async function reload() {
     setLoading(true);
@@ -87,6 +127,63 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
           canConfigure={canConfigureDRS}
         />
       )}
+      {hospitals.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-64 flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('Search by hospital or speciality…')}
+              className="field pl-9"
+              aria-label={t('Search by hospital or speciality…')}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600 dark:hover:text-surface-200"
+                aria-label={t('Clear search')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {specialities.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="health-admin-speciality-filter" className="sr-only">
+                {t('Speciality')}
+              </label>
+              <select
+                id="health-admin-speciality-filter"
+                value={specialityFilter}
+                onChange={(e) => setSpecialityFilter(e.target.value)}
+                className="field max-w-xs"
+              >
+                <option value="all">{t('All specialities')}</option>
+                {specialities.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {(search || specialityFilter !== 'all') && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setSearch('');
+                setSpecialityFilter('all');
+              }}
+            >
+              <X size={14} /> {t('Clear filters')}
+            </button>
+          )}
+        </div>
+      )}
       {loading ? (
         <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : error ? null : hospitals.length === 0 ? (
@@ -98,10 +195,31 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
             {t('Load Tunisian university hospitals')}
           </button>
         </div>
+      ) : filteredHospitals.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center text-surface-500">
+          <Hospital size={24} />
+          <p className="text-sm font-medium">{t('No hospitals match your search.')}</p>
+          <button
+            type="button"
+            className="btn-secondary mt-2"
+            onClick={() => {
+              setSearch('');
+              setSpecialityFilter('all');
+            }}
+          >
+            {t('Clear filters')}
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
           {pagedHospitals.rows.map((hospital) => (
-            <HospitalAdminCard key={hospital.id} hospital={hospital} onChanged={reload} />
+            <HospitalAdminCard
+              key={hospital.id}
+              hospital={hospital}
+              activeSearch={search}
+              activeSpeciality={specialityFilter}
+              onChanged={reload}
+            />
           ))}
           <Pager paged={pagedHospitals} />
         </div>
@@ -214,7 +332,17 @@ function RegionalQuotaManager({ regions, canConfigure }: { regions: string[]; ca
   );
 }
 
-function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; onChanged: () => Promise<void> }) {
+function HospitalAdminCard({
+  hospital,
+  activeSearch,
+  activeSpeciality,
+  onChanged,
+}: {
+  hospital: HealthHospital;
+  activeSearch?: string;
+  activeSpeciality?: string;
+  onChanged: () => Promise<void>;
+}) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [departmentName, setDepartmentName] = useState('');
@@ -284,11 +412,17 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
     }
   }
 
-  async function toggleInstitutionalApproval(approved: boolean) {
+  async function saveEncadrant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setBusy(true);
     setError(null);
+    const data = new FormData(event.currentTarget);
     try {
-      await apiUpdateHealthHospital(hospital.id, { isInstitutionallyApproved: approved });
+      await apiUpdateHealthHospital(hospital.id, {
+        encadrantName: data.get('encadrantName')?.toString().trim() || null,
+        encadrantEmail: data.get('encadrantEmail')?.toString().trim() || null,
+        encadrantPhone: data.get('encadrantPhone')?.toString().trim() || null,
+      });
       await onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -296,6 +430,8 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
       setBusy(false);
     }
   }
+
+  const hasSupervisor = Boolean(hospital.encadrantName || hospital.encadrantEmail || hospital.encadrantPhone);
 
   async function uploadConvention(file: File | undefined) {
     if (!file) return;
@@ -337,14 +473,46 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
     }
   }
 
+  const allDepartmentsVerified = hospital.departments.length > 0 &&
+    hospital.departments.every((department) =>
+      department.isChefApproved && Boolean(department.authorizationDocFilename),
+    );
+  const hospitalCardTone = !hospital.isInstitutionallyApproved
+    ? ''
+    : allDepartmentsVerified
+      ? 'bg-emerald-50 dark:bg-emerald-500/5'
+      : 'bg-red-50 dark:bg-red-500/5';
+
   return (
-    <details className="card p-0">
+    <details className={`card p-0 ${hospitalCardTone}`}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-3">
           <HospitalImage imageUrl={hospital.imageUrl} name={hospital.nameFr} className="h-14 w-20 shrink-0 rounded-lg" />
           <div>
             <h3 className="font-semibold">{hospital.nameFr}</h3>
             <p className="text-sm text-surface-500">{hospital.region} · {hospital.type}</p>
+            {hospital.departments.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {hospital.departments.map((dept) => {
+                  const q = activeSearch?.trim().toLowerCase();
+                  const isMatch =
+                    (q && (dept.name.toLowerCase().includes(q) || (dept.nameAr && dept.nameAr.toLowerCase().includes(q)))) ||
+                    (activeSpeciality && activeSpeciality !== 'all' && dept.name.toLowerCase() === activeSpeciality.toLowerCase());
+                  return (
+                    <span
+                      key={dept.id}
+                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                        isMatch
+                          ? 'bg-brand-100 text-brand-800 ring-1 ring-brand-500 dark:bg-brand-500/20 dark:text-brand-300'
+                          : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400'
+                      }`}
+                    >
+                      {dept.name}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -367,7 +535,7 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
       </summary>
       <div className="space-y-4 border-t border-surface-200 p-4 dark:border-surface-800">
         {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        <div className="grid gap-3 text-sm sm:grid-cols-2">
+        <div className="grid gap-4 text-sm sm:grid-cols-2">
           <div>
             <p className="text-surface-500">{t('Convention Cadre')}</p>
             {hospital.conventionDocFilename ? (
@@ -392,30 +560,37 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
                 onChange={(event) => { void uploadConvention(event.target.files?.[0]); event.target.value = ''; }}
               />
             </label>
+            <p className="mt-2 text-xs text-surface-500">{t('The convention is automatically verified when a document is uploaded.')}</p>
           </div>
-          <div>
-            <p className="text-surface-500">{t('Convention expires')}</p>
-            <p className="font-medium">{hospital.conventionExpiresAt ? new Date(hospital.conventionExpiresAt).toLocaleDateString() : '—'}</p>
-          </div>
+          <SupervisorInfoCard
+            hospital={hospital}
+            hasSupervisor={hasSupervisor}
+            busy={busy}
+            onSubmit={saveEncadrant}
+          />
         </div>
-        <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={hospital.isInstitutionallyApproved} disabled={busy || !hospital.conventionDocFilename || !hospital.conventionExpiresAt || new Date(hospital.conventionExpiresAt) <= new Date()} onChange={(event) => void toggleInstitutionalApproval(event.target.checked)} />
-          {t('University has verified the active convention')}
-        </label>
 
         <div className="space-y-3">
           <h4 className="font-semibold">{t('Departments')}</h4>
-          {hospital.departments.map((department) => (
-            <DepartmentAdminRow
-              key={department.id}
-              department={department}
-              busy={busy}
-              onUpdate={(patch) => updateDepartment(department, patch)}
-              onUpload={(file) => uploadDepartmentAuthorization(department.id, file)}
-              onDownload={() => downloadDepartmentAuthorization(department)}
-              onDelete={() => deleteDepartment(department)}
-            />
-          ))}
+          {hospital.departments.map((department) => {
+            const q = activeSearch?.trim().toLowerCase();
+            const isMatch = Boolean(
+              (q && (department.name.toLowerCase().includes(q) || (department.nameAr && department.nameAr.toLowerCase().includes(q)))) ||
+              (activeSpeciality && activeSpeciality !== 'all' && department.name.toLowerCase() === activeSpeciality.toLowerCase()),
+            );
+            return (
+              <DepartmentAdminRow
+                key={department.id}
+                department={department}
+                highlight={isMatch}
+                busy={busy}
+                onUpdate={(patch) => updateDepartment(department, patch)}
+                onUpload={(file) => uploadDepartmentAuthorization(department.id, file)}
+                onDownload={() => downloadDepartmentAuthorization(department)}
+                onDelete={() => deleteDepartment(department)}
+              />
+            );
+          })}
           <form onSubmit={(event) => void addDepartment(event)} className="flex flex-wrap gap-2">
             <input className="field min-w-48 flex-1" value={departmentName} onChange={(event) => setDepartmentName(event.target.value)} placeholder={t('Department name')} />
             <input className="field w-28" type="number" min="0" value={departmentQuota} onChange={(event) => setDepartmentQuota(event.target.value)} aria-label={t('Max places')} />
@@ -441,6 +616,7 @@ function HospitalAdminCard({ hospital, onChanged }: { hospital: HealthHospital; 
 
 function DepartmentAdminRow({
   department,
+  highlight = false,
   busy,
   onUpdate,
   onUpload,
@@ -448,6 +624,7 @@ function DepartmentAdminRow({
   onDelete,
 }: {
   department: HealthDepartment;
+  highlight?: boolean;
   busy: boolean;
   onUpdate: (patch: { isChefApproved?: boolean; maxQuota?: number }) => Promise<void>;
   onUpload: (file: File) => Promise<void>;
@@ -477,7 +654,11 @@ function DepartmentAdminRow({
 
   return (
     <>
-    <div className="grid gap-3 rounded-lg border border-surface-200 p-3 sm:grid-cols-[1fr_auto_auto] sm:items-center dark:border-surface-800">
+    <div className={`grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_auto_auto] sm:items-center ${
+      highlight
+        ? 'border-brand-400 bg-brand-50/50 dark:border-brand-500 dark:bg-brand-500/10'
+        : 'border-surface-200 dark:border-surface-800'
+    }`}>
       <div>
         <p className="font-medium">{department.name}</p>
         <p className="text-xs text-surface-500">{department.chefDeServiceName ?? t('Head of department not set')}</p>
@@ -544,6 +725,107 @@ function DepartmentAdminRow({
   );
 }
 
+function SupervisorInfoCard({
+  hospital,
+  hasSupervisor,
+  busy,
+  onSubmit,
+}: {
+  hospital: HealthHospital;
+  hasSupervisor: boolean;
+  busy: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h4 className="font-semibold">{t('Supervisor information')}</h4>
+          <button type="button" className="btn-secondary" onClick={() => setOpen(true)}>
+            {hasSupervisor ? t('Replace supervisor') : t('Add supervisor')}
+          </button>
+        </div>
+        {hasSupervisor ? (
+          <dl className="space-y-1 text-sm">
+            {hospital.encadrantName && (
+              <div>
+                <dt className="text-surface-500">{t('Supervisor name')}</dt>
+                <dd className="font-medium">{hospital.encadrantName}</dd>
+              </div>
+            )}
+            {hospital.encadrantEmail && (
+              <div>
+                <dt className="text-surface-500">{t('Supervisor email')}</dt>
+                <dd className="font-medium">{hospital.encadrantEmail}</dd>
+              </div>
+            )}
+            {hospital.encadrantPhone && (
+              <div>
+                <dt className="text-surface-500">{t('Supervisor phone')}</dt>
+                <dd className="font-medium">{hospital.encadrantPhone}</dd>
+              </div>
+            )}
+          </dl>
+        ) : (
+          <p className="text-sm text-surface-500">{t('No supervisor assigned yet.')}</p>
+        )}
+      </div>
+      {open && (
+        <SupervisorEditorModal
+          hospital={hospital}
+          busy={busy}
+          onClose={() => setOpen(false)}
+          onSubmit={onSubmit}
+        />
+      )}
+    </>
+  );
+}
+
+function SupervisorEditorModal({
+  hospital,
+  busy,
+  onClose,
+  onSubmit,
+}: {
+  hospital: HealthHospital;
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  const { t } = useI18n();
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="supervisor-editor-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-surface-900">
+        <header className="mb-4 flex items-center justify-between">
+          <h2 id="supervisor-editor-title" className="text-lg font-bold">{t('Supervisor information')}</h2>
+          <button type="button" className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose} aria-label={t('Close')}><X size={18} /></button>
+        </header>
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            await onSubmit(event);
+            onClose();
+          }}
+        >
+          <label className="block text-sm font-medium">{t('Supervisor name')}<input className="field mt-1" name="encadrantName" defaultValue={hospital.encadrantName ?? ''} maxLength={160} /></label>
+          <label className="block text-sm font-medium">{t('Supervisor email')}<input className="field mt-1" name="encadrantEmail" type="email" defaultValue={hospital.encadrantEmail ?? ''} maxLength={254} /></label>
+          <label className="block text-sm font-medium">{t('Supervisor phone')}<input className="field mt-1" name="encadrantPhone" type="tel" defaultValue={hospital.encadrantPhone ?? ''} maxLength={50} /></label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy && <Loader2 size={15} className="animate-spin" />}{t('Save supervisor information')}</button>
+          </div>
+        </form>
+      </section>
+    </div>,
+    modalHost(),
+  );
+}
+
 function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => Promise<void> }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
@@ -552,7 +834,6 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const expiry = data.get('conventionExpiresAt')?.toString() ?? '';
     const input: HealthHospitalInput = {
       nameFr: data.get('nameFr')?.toString().trim() ?? '',
       nameAr: data.get('nameAr')?.toString().trim() || null,
@@ -561,7 +842,9 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
       address: data.get('address')?.toString().trim() || null,
       imageUrl: data.get('imageUrl')?.toString().trim() || null,
       conventionDocUrl: data.get('conventionDocUrl')?.toString().trim() || null,
-      conventionExpiresAt: expiry ? new Date(`${expiry}T23:59:59.999Z`).toISOString() : null,
+      encadrantName: data.get('encadrantName')?.toString().trim() || null,
+      encadrantEmail: data.get('encadrantEmail')?.toString().trim() || null,
+      encadrantPhone: data.get('encadrantPhone')?.toString().trim() || null,
     };
     setBusy(true);
     setError(null);
@@ -600,8 +883,13 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
           <fieldset className="space-y-3 rounded-xl border border-surface-200 p-3 dark:border-surface-700">
             <legend className="px-1 text-sm font-semibold">{t('Institutional clearance')}</legend>
             <label className="block text-sm font-medium">{t('Convention Cadre URL')}<input className="field mt-1" name="conventionDocUrl" type="url" /></label>
-            <label className="block text-sm font-medium">{t('Convention expires')}<input className="field mt-1" name="conventionExpiresAt" type="date" /></label>
-            <p className="text-xs text-surface-500">{t('The hospital remains locked until an Admin verifies the document and enables approval.')}</p>
+            <p className="text-xs text-surface-500">{t('The convention is automatically verified when a document is uploaded.')}</p>
+          </fieldset>
+          <fieldset className="space-y-3 rounded-xl border border-surface-200 p-3 dark:border-surface-700">
+            <legend className="px-1 text-sm font-semibold">{t('Supervisor information')}</legend>
+            <label className="block text-sm font-medium">{t('Supervisor name')}<input className="field mt-1" name="encadrantName" maxLength={160} /></label>
+            <label className="block text-sm font-medium">{t('Supervisor email')}<input className="field mt-1" name="encadrantEmail" type="email" maxLength={254} /></label>
+            <label className="block text-sm font-medium">{t('Supervisor phone')}<input className="field mt-1" name="encadrantPhone" type="tel" maxLength={50} /></label>
           </fieldset>
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
@@ -620,7 +908,46 @@ function HospitalsStudentView() {
   const [hospitals, setHospitals] = useState<HealthHospital[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const pagedHospitals = usePaged(hospitals, 10);
+  const [search, setSearch] = useState('');
+  const [specialityFilter, setSpecialityFilter] = useState('all');
+
+  const specialities = useMemo(() => {
+    const set = new Set<string>();
+    for (const h of hospitals) {
+      for (const d of h.departments) {
+        const name = d.name.trim();
+        if (name) set.add(name);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [hospitals]);
+
+  const filteredHospitals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return hospitals.filter((h) => {
+      if (specialityFilter !== 'all') {
+        const hasSpec = h.departments.some(
+          (d) => d.name.trim().toLowerCase() === specialityFilter.toLowerCase(),
+        );
+        if (!hasSpec) return false;
+      }
+      if (!q) return true;
+      const matchesHospital =
+        h.nameFr.toLowerCase().includes(q) ||
+        (h.nameAr && h.nameAr.toLowerCase().includes(q)) ||
+        h.region.toLowerCase().includes(q) ||
+        (h.address && h.address.toLowerCase().includes(q)) ||
+        h.type.toLowerCase().includes(q);
+      const matchesSpeciality = h.departments.some(
+        (d) =>
+          d.name.toLowerCase().includes(q) ||
+          (d.nameAr && d.nameAr.toLowerCase().includes(q)),
+      );
+      return matchesHospital || matchesSpeciality;
+    });
+  }, [hospitals, search, specialityFilter]);
+
+  const pagedHospitals = usePaged(filteredHospitals, 10);
 
   async function reload() {
     setLoading(true);
@@ -646,25 +973,110 @@ function HospitalsStudentView() {
         <button type="button" className="btn-secondary" onClick={() => void reload()} disabled={loading}><RefreshCw size={15} /> {t('Refresh availability')}</button>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {hospitals.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-64 flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('Search by hospital or speciality…')}
+              className="field pl-9"
+              aria-label={t('Search by hospital or speciality…')}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600 dark:hover:text-surface-200"
+                aria-label={t('Clear search')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {specialities.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="health-student-speciality-filter" className="sr-only">
+                {t('Speciality')}
+              </label>
+              <select
+                id="health-student-speciality-filter"
+                value={specialityFilter}
+                onChange={(e) => setSpecialityFilter(e.target.value)}
+                className="field max-w-xs"
+              >
+                <option value="all">{t('All specialities')}</option>
+                {specialities.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {(search || specialityFilter !== 'all') && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setSearch('');
+                setSpecialityFilter('all');
+              }}
+            >
+              <X size={14} /> {t('Clear filters')}
+            </button>
+          )}
+        </div>
+      )}
       {loading ? (
         <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : hospitals.length === 0 ? (
         <div className="card py-12 text-center text-sm text-surface-500"><Hospital className="mx-auto mb-2" />{t('No hospitals are listed yet.')}</div>
+      ) : filteredHospitals.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center text-surface-500">
+          <Hospital size={24} />
+          <p className="text-sm font-medium">{t('No hospitals match your search.')}</p>
+          <button
+            type="button"
+            className="btn-secondary mt-2"
+            onClick={() => {
+              setSearch('');
+              setSpecialityFilter('all');
+            }}
+          >
+            {t('Clear filters')}
+          </button>
+        </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {pagedHospitals.rows.map((hospital) => <HospitalStudentCard key={hospital.id} hospital={hospital} />)}
+          {pagedHospitals.rows.map((hospital) => (
+            <HospitalStudentCard
+              key={hospital.id}
+              hospital={hospital}
+              activeSearch={search}
+              activeSpeciality={specialityFilter}
+            />
+          ))}
         </div>
       )}
-      {!loading && !error && <Pager paged={pagedHospitals} />}
+      {!loading && !error && filteredHospitals.length > 0 && <Pager paged={pagedHospitals} />}
     </section>
   );
 }
 
-function HospitalStudentCard({ hospital }: { hospital: HealthHospital }) {
+function HospitalStudentCard({
+  hospital,
+  activeSearch,
+  activeSpeciality,
+}: {
+  hospital: HealthHospital;
+  activeSearch?: string;
+  activeSpeciality?: string;
+}) {
   const { t } = useI18n();
   const conventionMissing = !hospital.isInstitutionallyApproved ||
-    !hospital.conventionExpiresAt ||
-    new Date(hospital.conventionExpiresAt).getTime() <= Date.now() ||
     hospital.departments.some((department) =>
       department.missingClearances?.some((item) => item.includes('Convention Hospitalière')),
     );
@@ -686,9 +1098,20 @@ function HospitalStudentCard({ hospital }: { hospital: HealthHospital }) {
         <p className="text-sm text-surface-500">{t('No departments listed.')}</p>
       ) : (
         <div className="space-y-2">
-          {hospital.departments.map((department) => (
-            <DepartmentStudentRow key={department.id} department={department} />
-          ))}
+          {hospital.departments.map((department) => {
+            const q = activeSearch?.trim().toLowerCase();
+            const isMatch = Boolean(
+              (q && (department.name.toLowerCase().includes(q) || (department.nameAr && department.nameAr.toLowerCase().includes(q)))) ||
+              (activeSpeciality && activeSpeciality !== 'all' && department.name.toLowerCase() === activeSpeciality.toLowerCase()),
+            );
+            return (
+              <DepartmentStudentRow
+                key={department.id}
+                department={department}
+                highlight={isMatch}
+              />
+            );
+          })}
         </div>
       )}
     </article>
@@ -707,7 +1130,13 @@ function HospitalImage({ imageUrl, name, className }: { imageUrl: string | null;
   );
 }
 
-function DepartmentStudentRow({ department }: { department: HealthDepartment }) {
+function DepartmentStudentRow({
+  department,
+  highlight = false,
+}: {
+  department: HealthDepartment;
+  highlight?: boolean;
+}) {
   const { t } = useI18n();
   const missing = department.missingClearances ?? [];
   const available = department.isAvailableForApply === true;
@@ -726,7 +1155,11 @@ function DepartmentStudentRow({ department }: { department: HealthDepartment }) 
   ].join('\n');
   const availablePlaces = Math.max(0, department.maxQuota - department.currentEnrolled);
   return (
-    <details className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+    <details className={`rounded-lg border p-3 ${
+      highlight
+        ? 'border-brand-400 bg-brand-50/50 dark:border-brand-500 dark:bg-brand-500/10'
+        : 'border-surface-200 dark:border-surface-800'
+    }`}>
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{department.name}</span>
         <StatusPill good={available} tone={available ? 'good' : missing.some((item) => item.includes('Convention')) ? 'hospital' : missing.some((item) => item.includes('Chef') || item.includes('Quota')) ? 'department' : 'health'} label={status} />
@@ -755,7 +1188,7 @@ function DepartmentStudentRow({ department }: { department: HealthDepartment }) 
 }
 
 function clearanceLabel(item: string): TranslationKey {
-  if (item.includes('Convention Hospitalière')) return msg('Hospital framework convention missing or expired');
+  if (item.includes('Convention Hospitalière')) return msg('Hospital framework convention missing');
   if (item.includes('Accord Chef de Service')) return msg('Head of department approval pending');
   if (item.includes('Quota DRS')) return msg('DRS regional quota missing or exceeded');
   if (item.includes('Quota')) return msg('Department quota reached');

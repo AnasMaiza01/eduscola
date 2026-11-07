@@ -17,8 +17,10 @@ model HealthInternshipsHospital {
   address                     String?
   image_url                   String?
   convention_doc_url          String?
-  convention_expires_at       DateTime?                             @db.Timestamptz(6)
   is_institutionally_approved Boolean                               @default(false)
+  encadrant_name              String?
+  encadrant_email             String?
+  encadrant_phone             String?
   convention_doc_filename     String?
   convention_doc_mime_type    String?
   convention_doc_size_bytes   Int?

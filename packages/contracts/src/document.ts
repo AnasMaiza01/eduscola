@@ -119,6 +119,16 @@ export type UpdateDocumentRequestStatusDto = z.infer<typeof UpdateDocumentReques
 export const ArchiveDocumentRequestSchema = z.object({ id: z.string().min(1) });
 export type ArchiveDocumentRequestDto = z.infer<typeof ArchiveDocumentRequestSchema>;
 
+/** An edited final PDF attached to an individual document request. */
+export const UploadEditedDocumentRequestPdfSchema = z.object({
+  id: z.string().min(1),
+  filename: z.string().trim().min(1).max(255)
+    .refine((value) => !/[\\/\u0000-\u001f]/.test(value), 'filename is invalid')
+    .refine((value) => value.toLowerCase().endsWith('.pdf'), 'document must be a PDF'),
+  data: z.string().min(1).max(4_194_304).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'document data must be base64'),
+});
+export type UploadEditedDocumentRequestPdfDto = z.infer<typeof UploadEditedDocumentRequestPdfSchema>;
+
 /** Per-student file uploads stored by the documents plugin (photo, CIN/passport, BAC, ...). */
 export const STUDENT_DOCUMENT_CATEGORIES = ['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'] as const;
 export type StudentDocumentCategory = (typeof STUDENT_DOCUMENT_CATEGORIES)[number];
@@ -219,6 +229,7 @@ export interface DocumentRequestResponse {
   requiresSignature: boolean;
   signedBy: string | null;
   signedAt: string | null;
+  editedDocumentFilename: string | null;
   /** Set when an Admin archived the request — archived rows are hidden from active lists. */
   archivedAt: string | null;
   createdAt: string;

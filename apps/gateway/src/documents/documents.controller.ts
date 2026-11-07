@@ -118,6 +118,7 @@ const STUDENT_REQUEST_PDF_KINDS = new Set([
   'attendance-report',
   'student-card',
 ]);
+const MAX_EDITED_REQUEST_PDF_BYTES = 3 * 1024 * 1024;
 
 /** Sanitised copy of a charge's stored custom-token values (defensive: the column is free JSON). */
 function customTokens(raw: unknown): Record<string, string> {
@@ -830,6 +831,13 @@ export class DocumentsController {
     this.scope.assertStudent(await this.scope.resolve(), request.studentId);
     if (request.archivedAt) throw new NotFoundException('document request not found');
     if (request.status !== 'ready') throw new BadRequestException('document request is not ready');
+    if (request.editedDocumentFilename) {
+      const edited = await this.call('documents', 'getEditedRequestPdf', { id });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="document-request-${id}.pdf"`);
+      res.end(Buffer.from(edited.dataBase64, 'base64'));
+      return;
+    }
     if (!request.pdfKind || !STUDENT_REQUEST_PDF_KINDS.has(request.pdfKind)) {
       throw new BadRequestException('document type has no student-generatable PDF');
     }
@@ -851,6 +859,46 @@ export class DocumentsController {
     );
   }
 
+  /** Staff can attach a corrected PDF before sending the request to the student. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Feature('documents')
+  @Post('requests/:id/edited-pdf')
+  async uploadEditedRequestPdf(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const filename = typeof body?.filename === 'string' ? body.filename.trim() : '';
+    const data = typeof body?.dataBase64 === 'string' ? body.dataBase64.replace(/\s+/g, '') : '';
+    if (!filename || !data) throw new BadRequestException('filename and dataBase64 are required');
+    const buffer = Buffer.from(data, 'base64');
+    if (!buffer.length || buffer.toString('base64') !== data || buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      throw new BadRequestException('a valid PDF file is required');
+    }
+    if (buffer.length > MAX_EDITED_REQUEST_PDF_BYTES) {
+      throw new BadRequestException('the edited PDF must be no larger than 3MB');
+    }
+    return this.call('documents', 'uploadEditedRequestPdf', {
+      id,
+      filename,
+      data: buffer.toString('base64'),
+    });
+  }
+
+  /** Download the current staff-edited version so it can be revised again. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Feature('documents')
+  @Get('requests/:id/edited-pdf')
+  async downloadEditedRequestPdf(@Param('id') id: string, @Res() res: any) {
+    const { request } = await this.call('documents', 'getRequestById', { id });
+    if (!request || request.archivedAt) throw new NotFoundException('document request not found');
+    const edited = await this.call('documents', 'getEditedRequestPdf', { id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${String(edited.filename).replace(/[^\w.\- ]/g, '')}"`,
+    );
+    res.end(Buffer.from(edited.dataBase64, 'base64'));
+  }
+
   /** The archive — delivered/rejected requests an Admin moved out of the active ledger. */
   @UseGuards(RolesGuard)
   @Roles('Admin')
@@ -869,7 +917,7 @@ export class DocumentsController {
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @Roles('Admin', 'Manager')
   @Feature('documents')
   @Patch('requests/:id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {

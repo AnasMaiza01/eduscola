@@ -14,6 +14,7 @@ import {
   apiArchiveDocumentRequest,
   apiCreateDocumentType,
   apiDownloadDocumentRequestPdf,
+  apiDownloadEditedDocumentRequestPdf,
   apiDeleteDocumentType,
   apiDeleteDocumentTypeTemplate,
   apiDeleteGeneratedDocumentTemplate,
@@ -29,6 +30,7 @@ import {
   apiRequestDocument,
   apiRestoreDocumentRequest,
   apiUpdateDocumentRequestStatus,
+  apiUploadEditedDocumentRequestPdf,
   apiUpdateDocumentType,
   apiUploadDocumentTypeTemplate,
   apiUploadGeneratedDocumentTemplate,
@@ -362,6 +364,7 @@ function RequestsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [uploadingRequestId, setUploadingRequestId] = useState<string | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -404,6 +407,23 @@ function RequestsTab() {
       reload();
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function uploadEditedPdf(request: DocumentRequest, file: File | undefined) {
+    if (!file) return;
+    setUploadingRequestId(request.id);
+    setError(null);
+    try {
+      await apiUploadEditedDocumentRequestPdf(request.id, {
+        filename: file.name,
+        dataBase64: await readAsBase64(file),
+      });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploadingRequestId(null);
     }
   }
 
@@ -535,7 +555,7 @@ function RequestsTab() {
                   <td className="px-4 py-3 text-xs text-surface-400">{formatDate(r.createdAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1.5">
-                      {mayManage && r.pdfKind && (
+                      {mayManage && !showArchived && r.pdfKind && (
                         <button
                           onClick={() => apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId }).catch((e) => setError((e as Error).message))}
                           title={t('Generate PDF')}
@@ -544,7 +564,39 @@ function RequestsTab() {
                           <FileDown size={13} /> {t('PDF')}
                         </button>
                       )}
-                      {!mayManage && r.status === 'ready' && r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind) && (
+                      {mayManage && !showArchived && r.editedDocumentFilename && (
+                        <button
+                          onClick={() => apiDownloadEditedDocumentRequestPdf(r.id).catch((e) => setError((e as Error).message))}
+                          title={t('Download edited PDF')}
+                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                        >
+                          <FileDown size={13} /> {t('Edited PDF')}
+                        </button>
+                      )}
+                      {mayManage && !showArchived && !['delivered', 'rejected'].includes(r.status) && (
+                        <label
+                          title={t('Generate or download the PDF, edit it in your document editor, then upload the corrected PDF before marking ready.')}
+                          className="flex cursor-pointer items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                        >
+                          {uploadingRequestId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                          {uploadingRequestId === r.id
+                            ? t('Uploading…')
+                            : r.editedDocumentFilename
+                              ? t('Replace edited PDF')
+                              : t('Upload edited PDF')}
+                          <input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            className="hidden"
+                            disabled={uploadingRequestId !== null}
+                            onChange={(event) => {
+                              void uploadEditedPdf(r, event.target.files?.[0]);
+                              event.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                      {!mayManage && r.status === 'ready' && (r.editedDocumentFilename || (r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind))) && (
                         <button
                           onClick={() => apiDownloadDocumentRequestPdf(r.id).catch((e) => setError((e as Error).message))}
                           title={t('Download PDF')}
