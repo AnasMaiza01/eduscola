@@ -84,7 +84,7 @@ async function main(): Promise<void> {
       'payments__scholarship',
       'students__student',
     ]) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 

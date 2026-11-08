@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   for (const t of ['acme', 'globex']) {
     await repo.grantEntitlement(t, 'teachers');
     await runtime.enableForTenant(t, 'teachers');
-    await db.tenantQuery(t, 'DELETE FROM teachers__teacher'); // clean slate, keeps tenants + admin intact
+    await db.tenantQueryForTenant(t, 'DELETE FROM teachers__teacher'); // clean slate, keeps tenants + admin intact
   }
 
   // Capture teacher events off the backbone (proves emission).
@@ -145,8 +145,8 @@ async function main(): Promise<void> {
       globexNames.includes('Globex Only') &&
       !globexNames.includes('Acme Only'),
   );
-  const acmeCount = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM teachers__teacher'))[0]?.c);
-  const globexCount = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM teachers__teacher'))[0]?.c);
+  const acmeCount = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM teachers__teacher'))[0]?.c);
+  const globexCount = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM teachers__teacher'))[0]?.c);
   check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeCount === 1 && globexCount === 1);
 
   // ==========================================================================

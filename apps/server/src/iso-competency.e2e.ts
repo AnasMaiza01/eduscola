@@ -40,7 +40,7 @@ async function main(): Promise<void> {
     for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
     await repo.updateSubscription(t, 'enterprise'); // ISO is @Feature('iso')
     for (const tbl of ['iso_competency__student_competency', 'iso_competency__course_competency', 'iso_competency__competency', 'iso_competency__audit', 'iso_competency__iso_requirement', 'courses__course', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 

@@ -78,7 +78,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['documents__generated_template', 'internships__internship', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
   // Portal self-views are enterprise features — already unlocked by the tier upgrade above.
@@ -183,8 +183,8 @@ async function main(): Promise<void> {
   check('each tenant sees only its own internships', globexAll.length === 1 && !acmeAll.some((i) => i.company === 'GlobexCo'));
   // NB: BIGSERIAL restarts per schema, so globex's student can share acme's student id —
   // assert schema-level row counts instead of cross-tenant id lookups.
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM internships__internship'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM internships__internship'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM internships__internship'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM internships__internship'))[0]?.c);
   check('row counts isolated per schema (t_globex=1)', globexDb === 1 && acmeDb >= 1);
 
   // ==========================================================================

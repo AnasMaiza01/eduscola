@@ -76,7 +76,7 @@ async function main(): Promise<void> {
     for (const table of ['grades__grade', 'attendance__record', 'attendance__session', 'payments__payment', 'parents__student_parent', 'parents__parent', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course']) {
       // A silent catch here once hid a typo'd table name for several runs, so
       // surface anything that is NOT "table does not exist" (plugin not enabled).
-      await db.tenantQuery(tenant, `DELETE FROM ${table}`).catch((e: Error) => {
+      await db.tenantQueryForTenant(tenant, `DELETE FROM ${table}`).catch((e: Error) => {
         if (!/does not exist/i.test(e.message)) throw e;
       });
     }

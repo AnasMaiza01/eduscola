@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
     await repo.updateSubscription(t, 'enterprise'); // AI is @Feature('ai')
     for (const tbl of ['classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 

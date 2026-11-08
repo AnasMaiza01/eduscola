@@ -83,7 +83,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['materials__material', 'classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -189,8 +189,8 @@ async function main(): Promise<void> {
   const gUp = await send('POST', '/materials', globexAdmin, { courseId: gCourse.id, title: 'Globex doc', originalName: 'g.pdf', data: bytes(64) });
   check('globex upload works in its own tenant', gUp.ok);
   check('acme list never sees the globex row', ((await send('GET', `/materials?courseId=${course.id}`, acmeAdmin)).body.materials as any[]).every((m) => m.id !== gUp.body.material.id));
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM materials__material'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM materials__material'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM materials__material'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM materials__material'))[0]?.c);
   check('row counts are schema-isolated', acmeDb === 1 && globexDb === 1);
 
   // ==========================================================================

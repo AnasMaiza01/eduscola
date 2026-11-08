@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['messages__message', 'classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
   check('recipient deletes their copy → 2xx', del.ok);
   check('deleted message gone from bob (getById 404)', (await send('GET', `/messages/${m1.id}`, bob)).status === 404);
   check('sender still sees their copy', (await send('GET', `/messages/${m1.id}`, alice)).status === 200);
-  const rowStillThere = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM messages__message WHERE id = $1', [m1.id]))[0]?.c);
+  const rowStillThere = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM messages__message WHERE id = $1', [m1.id]))[0]?.c);
   check('row survives in the DB (soft delete)', rowStillThere === 1);
 
   // ==========================================================================
@@ -186,7 +186,7 @@ async function main(): Promise<void> {
   await send('POST', '/messages', eve, { recipientEmail: 'bob@acme.test', subject: 'cross?', body: 'globex mail' });
   const bobInboxFinal = (await send('GET', '/messages/inbox', bob)).body.messages as any[];
   check("globex mail to the same email never lands in acme's schema", !bobInboxFinal.some((m) => m.subject === 'cross?'));
-  const globexCount = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM messages__message'))[0]?.c);
+  const globexCount = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM messages__message'))[0]?.c);
   check('globex row lives in t_globex', globexCount === 1);
 
   // ==========================================================================

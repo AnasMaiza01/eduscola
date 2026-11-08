@@ -112,7 +112,7 @@ async function main(): Promise<void> {
       'teacher_payments__rate',
       'teacher_payments__payment',
     ]) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -284,9 +284,9 @@ async function main(): Promise<void> {
   // The fallback only kicks in when classes__class is COMPLETELY empty; the
   // year filter then applies to classes__cohort (whose academic_year_id IS a
   // scheduling year id). Real classes are date-scoped and have no year column.
-  await db.tenantQuery('acme', 'DELETE FROM classes__class');
-  await db.tenantQuery('acme', 'DELETE FROM classes__class_student');
-  await db.tenantQuery(
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__class');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__class_student');
+  await db.tenantQueryForTenant(
     'acme',
     `INSERT INTO classes__cohort (id, name, program_id, level, year, capacity, academic_year_id) VALUES
       (9001, 'S1 2025', $1, 'L1', '2025', 30, $2),

@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     await repo.grantEntitlement(t, schedulingPlugin.manifest.entitlement);
     await runtime.enableForTenant(t, schedulingPlugin.manifest.id);
     for (const tbl of ['scheduling__room', 'scheduling__calendar_event']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 

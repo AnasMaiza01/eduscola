@@ -452,17 +452,10 @@ export class PluginRuntime {
       async tx<T>(fn: (t: PluginTransaction) => Promise<T>, opts?: { allYears?: boolean }): Promise<T> {
         const staged: { subject: string; envelope: EventEnvelope }[] = [];
         const txYear = opts?.allYears ? ALL_YEARS : academicYearId;
-        const result = await database.withTenantTx(tenantId, async (client) => {
+        const result = await database.withTenantTxFromContext(async (tenantTx) => {
           const t: PluginTransaction = {
-            query: (sql, params = []) => client.query(sql, params).then((r) => r.rows),
-            inYear: async (yearId, inner) => {
-              await client.query(`SET LOCAL search_path TO ${await database.txSearchPath(tenantId, yearId)}`);
-              try {
-                return await inner();
-              } finally {
-                await client.query(`SET LOCAL search_path TO ${await database.txSearchPath(tenantId, txYear)}`);
-              }
-            },
+            query: (sql, params = []) => tenantTx.query(sql, params),
+            inYear: (yearId, inner) => tenantTx.inYear(yearId, inner),
             emit: (type, version, payload) => {
               staged.push(
                 bus.buildEnvelope({ type, version, tenantId, source: pluginId, correlationId, causationId, academicYearId, payload }),
@@ -470,7 +463,7 @@ export class PluginRuntime {
             },
           };
           const out = await fn(t);
-          for (const s of staged) await outbox.enqueue(client, s.subject, s.envelope);
+          for (const s of staged) await outbox.enqueue(tenantTx, s.subject, s.envelope);
           return out;
         }, txYear);
         // Best-effort immediate relay; the boot + interval relay is the crash backstop.
@@ -513,7 +506,6 @@ export class PluginRuntime {
     const subject = eventSubscriptionSubject(type, version);
     await this.bus.subscribe(subject, async (env) => {
       if (!(await this.repo.isEnabled(env.tenantId, pluginId))) return; // per-tenant guard
-      const ctx = await this.buildContext(pluginId, env.tenantId, env.correlationId, env.id, env.academicYearId);
       await this.context.run(
         {
           tenantId: env.tenantId,
@@ -521,7 +513,10 @@ export class PluginRuntime {
           causationId: env.id,
           academicYearId: env.academicYearId,
         },
-        () => handler(env.payload, ctx),
+        async () => {
+          const ctx = await this.buildContext(pluginId, env.tenantId, env.correlationId, env.id, env.academicYearId);
+          await handler(env.payload, ctx);
+        },
       );
     });
   }
@@ -541,7 +536,6 @@ export class PluginRuntime {
           error: { code: 'PLUGIN_DISABLED', message: `${pluginId} not enabled for ${req.tenantId}` },
         };
       }
-      const ctx = await this.buildContext(pluginId, req.tenantId, req.correlationId, req.id, req.academicYearId);
       try {
         const payload = await this.context.run(
           {
@@ -550,7 +544,10 @@ export class PluginRuntime {
             causationId: req.id,
             academicYearId: req.academicYearId,
           },
-          () => handler(req.payload, ctx),
+          async () => {
+            const ctx = await this.buildContext(pluginId, req.tenantId, req.correlationId, req.id, req.academicYearId);
+            return handler(req.payload, ctx);
+          },
         );
         return { id: uuid(), correlationId: req.correlationId, ok: true, payload };
       } catch (err) {

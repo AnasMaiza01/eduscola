@@ -179,7 +179,7 @@ async function main(): Promise<void> {
     check('reading the base table spans every year again (nothing lost)', union.student === before.student && union.payment === before.payment && union.exam === before.exam);
     const ids = (await sql<{ id: string }>(`SELECT id::text FROM "${BASE}".students__student`)).map((r) => r.id);
     check('ids were kept (Ali, Sara and the re-enrolled Ali are still the same rows)', [ali, sara, ali2].every((i) => ids.includes(i)));
-    const viaApp = (await db.tenantQuery<{ name: string }>(T, 'SELECT name FROM students__student ORDER BY id', [], '1')).map((r) => r.name).join();
+    const viaApp = (await db.tenantQueryForTenant<{ name: string }>(T, 'SELECT name FROM students__student ORDER BY id', [], '1')).map((r) => r.name).join();
     check('the app routes a year-1 read to the year-1 schema', viaApp === 'Ali Ben');
 
     banner('Second split is refused');

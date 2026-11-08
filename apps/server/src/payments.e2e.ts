@@ -93,7 +93,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['payments__payment', 'payments__scholarship', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -234,8 +234,8 @@ async function main(): Promise<void> {
   const acmeAll = (await send('GET', '/payments', acme)).body.payments as any[];
   const globexAll = (await send('GET', '/payments', globex)).body.payments as any[];
   check('each tenant sees only its own payments', globexAll.length === 1 && !acmeAll.some((p) => p.amount === 999));
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
   check('row counts isolated per schema (t_globex=1)', globexDb === 1 && acmeDb >= 4);
 
   // ==========================================================================
@@ -272,7 +272,7 @@ async function main(): Promise<void> {
   const listAfterDel = (await send('GET', '/payments', acme)).body.payments as any[];
   check('deleted payment is hidden from list', !listAfterDel.some((p) => p.id === customInv.id));
   check('getById on a deleted payment → 404', (await send('GET', `/payments/${customInv.id}`, acme)).status === 404);
-  const deletedRow = (await db.tenantQuery<{ deleted_at: string | null }>('acme', `SELECT deleted_at FROM payments__payment WHERE id = ${customInv.id}`))[0];
+  const deletedRow = (await db.tenantQueryForTenant<{ deleted_at: string | null }>('acme', `SELECT deleted_at FROM payments__payment WHERE id = ${customInv.id}`))[0];
   check('delete is a soft delete (deleted_at set, row retained)', !!deletedRow?.deleted_at);
 
   // ==========================================================================
@@ -316,7 +316,7 @@ async function main(): Promise<void> {
   await send('PUT', '/payments/scholarship', acme, { studentId: katherine.id, amount: 300 });
   const gSch = (await send('GET', `/payments/scholarship/${gStudent.id}`, globex)).body.scholarship;
   check('scholarships are tenant-isolated (globex sees none)', gSch === null);
-  const acmeSchRows = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM payments__scholarship'))[0]?.c);
+  const acmeSchRows = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM payments__scholarship'))[0]?.c);
   check('acme holds exactly its own scholarship rows', acmeSchRows === 1);
 
   // ==========================================================================

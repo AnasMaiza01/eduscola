@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   await db.controlQuery(`DELETE FROM roles WHERE tenant_id = $1`, [TENANT]).catch(() => undefined);
   await repo.seedDefaultRoles(TENANT);
   for (const table of ['grades__grade', 'exams__exam', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course', 'parents__parent', 'parents__parent_student']) {
-    await db.tenantQuery(TENANT, `DELETE FROM ${table}`).catch(() => undefined);
+    await db.tenantQueryForTenant(TENANT, `DELETE FROM ${table}`).catch(() => undefined);
   }
   const OTHER_TENANT = 'navt2';
   await provisioning.provisionTenant(OTHER_TENANT, 'Navigation Test Other School').catch(() => undefined);

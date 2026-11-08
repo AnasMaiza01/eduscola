@@ -78,7 +78,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['attendance__record', 'attendance__session', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -151,7 +151,7 @@ async function main(): Promise<void> {
   check('the same séance twice on one day → 409', (await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: farDay, seanceId: 'e2e-seance-A' })).status === 409);
   const bySeance = (await send('GET', `/attendance/sessions?classId=${klass.id}&seanceId=e2e-seance-B&from=${farDay}&to=${farDay}`, acme)).body.sessions as any[];
   check('GET /attendance/sessions?seanceId= returns exactly that séance\'s session', bySeance.length === 1 && bySeance[0].seanceId === 'e2e-seance-B');
-  await db.tenantQuery('acme', `DELETE FROM attendance__session WHERE date = '2099-01-05'`); // keep the later counts intact
+  await db.tenantQueryForTenant('acme', `DELETE FROM attendance__session WHERE date = '2099-01-05'`); // keep the later counts intact
 
   // ==========================================================================
   banner('2. markAttendance (present list → others absent) + resolution');
@@ -246,8 +246,8 @@ async function main(): Promise<void> {
   const globexSessions = (await send('GET', '/attendance/sessions', globex)).body.sessions as any[];
   // acme now has 3 sessions (today's + sections 5b/5c's extra ones).
   check('each tenant sees only its own sessions', acmeSessions.length === 3 && globexSessions.length === 1 && !acmeSessions.some((s) => s.className === 'GX Class'));
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
   check('row counts isolated per schema (t_acme=3, t_globex=1)', acmeDb === 3 && globexDb === 1);
 
   // ==========================================================================

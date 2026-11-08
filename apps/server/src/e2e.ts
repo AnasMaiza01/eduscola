@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     payload: { message: 'should be ignored' },
   });
   const consumed = await waitFor(async () => {
-    const r = await db.tenantQuery('acme', `SELECT 1 FROM test_ping__ping_log WHERE message='hello acme'`);
+    const r = await db.tenantQueryForTenant('acme', `SELECT 1 FROM test_ping__ping_log WHERE message='hello acme'`);
     return r.length > 0;
   });
   check('Events can be published and consumed', consumed);
@@ -154,22 +154,22 @@ async function main(): Promise<void> {
     source: 'e2e-outbox',
     payload: { message: 'via outbox' },
   });
-  await db.withTenantTx('acme', async (client) => {
-    await outbox.enqueue(client, subject, envelope);
+  await db.withTenantTxForTenant('acme', async (tx) => {
+    await outbox.enqueue(tx, subject, envelope);
   });
   const relayed = await outbox.relayPending();
   const outboxConsumed = await waitFor(async () => {
-    const r = await db.tenantQuery('acme', `SELECT 1 FROM test_ping__ping_log WHERE message='via outbox'`);
+    const r = await db.tenantQueryForTenant('acme', `SELECT 1 FROM test_ping__ping_log WHERE message='via outbox'`);
     return r.length > 0;
   });
   check('Outbox pattern foundation works (enqueue + relay)', relayed >= 1 && outboxConsumed);
 
   banner('9. Tenant-routed data + isolation proof');
   await waitFor(async () => {
-    const c = await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM test_ping__ping_log');
+    const c = await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM test_ping__ping_log');
     return Number(c[0]?.c) === 2;
   });
-  const rows = await db.tenantQuery<{ message: string }>(
+  const rows = await db.tenantQueryForTenant<{ message: string }>(
     'acme',
     'SELECT message FROM test_ping__ping_log ORDER BY id',
   );
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
 
   let globexIsolated = false;
   try {
-    await db.tenantQuery('globex', 'SELECT 1 FROM test_ping__ping_log LIMIT 1');
+    await db.tenantQueryForTenant('globex', 'SELECT 1 FROM test_ping__ping_log LIMIT 1');
   } catch (err) {
     globexIsolated = /does not exist/.test((err as Error).message);
   }

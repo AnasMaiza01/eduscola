@@ -152,8 +152,9 @@ async function main(): Promise<void> {
   }
 
   const config = new ConfigService();
-  const db = new Database(config);
-  const ys = new YearSchemaService(db, new LoggerService(config, new RequestContextService()));
+  const context = new RequestContextService();
+  const db = new Database(config, context);
+  const ys = new YearSchemaService(db, new LoggerService(config, context));
   const base = db.schemaFor(tenant);
   const mode = rollback ? 'ROLLBACK (merge back)' : 'SPLIT';
   console.log(`\n${mode} - tenant "${tenant}" - ${apply ? 'APPLY (will commit)' : 'DRY RUN (will roll back)'}\n`);

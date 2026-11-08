@@ -65,7 +65,7 @@ async function main(): Promise<void> {
   await repo.updateSubscription('acme', 'enterprise');
   await repo.grantEntitlement('acme', messagesPlugin.manifest.entitlement);
   await runtime.enableForTenant('acme', 'messages');
-  await db.tenantQuery('acme', 'DELETE FROM messages__message');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM messages__message');
 
   const token = (email: string) =>
     jwt.sign({ userId: `e2e-${email}`, email, tenantId: 'acme' }, secret, { algorithm: 'HS256', expiresIn: 3600 });

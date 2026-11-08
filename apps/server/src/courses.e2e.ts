@@ -83,7 +83,7 @@ async function main(): Promise<void> {
     // join rows behind lets a previous run's teachers reappear on a new course
     // that happens to reuse the id.
     for (const tbl of ['courses__course_teacher', 'modules__module', 'programs__program', 'courses__course', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -240,10 +240,10 @@ async function main(): Promise<void> {
     acmeCodes.includes('A1') && !acmeCodes.includes('G1') && globexCodes.includes('G1') && !globexCodes.includes('A1'),
   );
   const acmeCount = Number(
-    (await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
+    (await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
   );
   const globexCount = Number(
-    (await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
+    (await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
   );
   check('row counts isolated per schema (t_acme=1, t_globex=1, tombstones excluded)', acmeCount === 1 && globexCount === 1);
 
@@ -291,7 +291,7 @@ async function main(): Promise<void> {
   check('getById after soft delete → 404', (await req('GET', `/courses/${softCourse.id}`, acme)).status === 404);
   const allCodes = ((await json(await req('GET', '/courses', acme))).courses as Array<{ code: string }>).map((c) => c.code);
   check('list excludes soft-deleted course', !allCodes.includes('SOFTC'));
-  const softRow = await db.tenantQuery<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM courses__course WHERE code = $1', ['SOFTC']);
+  const softRow = await db.tenantQueryForTenant<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM courses__course WHERE code = $1', ['SOFTC']);
   check('DB row kept with deleted_at set (soft, not hard)', softRow[0]?.d != null);
 
   // ==========================================================================

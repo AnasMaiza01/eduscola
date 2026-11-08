@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   // Clean any leftovers from a prior run.
   for (const code of [NEW_CODE, ROLLBACK_CODE, MINIMAL_CODE]) await provisioning.deprovisionTenant(code).catch(() => undefined);
   await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL, MINIMAL_EMAIL]]);
-  await db.tenantQuery('acme', 'DELETE FROM students__student').catch(() => undefined);
+  await db.tenantQueryForTenant('acme', 'DELETE FROM students__student').catch(() => undefined);
 
   const PORT = Number(process.env.E2E_REGISTRATION_PORT ?? 4086);
   await app.listen(PORT);
@@ -429,7 +429,7 @@ async function main(): Promise<void> {
   // Clean up so the suite is fully re-runnable.
   for (const code of [NEW_CODE, ROLLBACK_CODE, MINIMAL_CODE, 'enhco']) await provisioning.deprovisionTenant(code).catch(() => undefined);
   await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL, MINIMAL_EMAIL, 'x@enh.test']]);
-  await db.tenantQuery('acme', 'DELETE FROM students__student').catch(() => undefined);
+  await db.tenantQueryForTenant('acme', 'DELETE FROM students__student').catch(() => undefined);
   await app.close();
   process.exit(allPass ? 0 : 1);
 }

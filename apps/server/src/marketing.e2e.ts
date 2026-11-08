@@ -70,9 +70,9 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    await db.tenantQuery(t, `DELETE FROM blog__post`);
-    await db.tenantQuery(t, `DELETE FROM contact__inquiry`);
-    await db.tenantQuery(t, `DELETE FROM programs__program`);
+    await db.tenantQueryForTenant(t, `DELETE FROM blog__post`);
+    await db.tenantQueryForTenant(t, `DELETE FROM contact__inquiry`);
+    await db.tenantQueryForTenant(t, `DELETE FROM programs__program`);
     await repo.updateSubscription(t, 'starter');
   }
 

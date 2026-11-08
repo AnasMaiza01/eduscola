@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['audit__error_log', 'audit__log', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -166,7 +166,7 @@ async function main(): Promise<void> {
   const defaultLogs = defaultList.logs as any[];
   check('default list hides i18n/translate rows', !defaultLogs.some((l: any) => l.entityType === 'i18n'));
   check('default list still shows user actions (students create)', defaultLogs.some((l: any) => l.entityType === 'students' && l.action === 'create'));
-  const rawRows = await db.tenantQuery<{ n: number }>('acme', `SELECT count(*)::int AS n FROM audit__log WHERE entity_type = 'i18n'`);
+  const rawRows = await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM audit__log WHERE entity_type = 'i18n'`);
   check('technical rows remain stored in the DB', rawRows[0]?.n === 1);
   const allList = (await send('GET', '/audit?excludeTechnical=false', admin)).body;
   check('excludeTechnical=false reveals the translation row', (allList.logs as any[]).some((l: any) => l.entityType === 'i18n' && l.entityId === 'translate'));

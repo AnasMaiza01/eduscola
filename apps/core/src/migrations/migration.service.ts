@@ -11,7 +11,7 @@ const CORE_PLUGIN = '__core__';
 
 /** The context umzug hands every migration function: a live pg client. */
 interface MigrationContext {
-  client: PoolClient;
+  client: { query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
 }
 
 /**
@@ -44,12 +44,12 @@ class LedgerStorage implements UmzugStorage<MigrationContext> {
   }
 
   async executed({ context }: { context?: MigrationContext }): Promise<string[]> {
-    const res = await context!.client.query(
+    const res = await context!.client.query<{ migration_id: string }>(
       `SELECT migration_id FROM migration_ledger
         WHERE scope=$1 AND plugin_id=$2 ORDER BY applied_at, migration_id`,
       [this.scope, this.pluginId],
     );
-    return res.rows.map((r: { migration_id: string }) => r.migration_id);
+    return res.rows.map((r) => r.migration_id);
   }
 }
 
@@ -84,7 +84,7 @@ export class MigrationService {
     defs: PluginMigration[],
     scope: string,
     pluginId: string,
-    client: PoolClient,
+    query: <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>,
   ): Umzug<MigrationContext> {
     return new Umzug<MigrationContext>({
       migrations: defs.map((m) => ({
@@ -99,7 +99,13 @@ export class MigrationService {
           await context.client.query(m.down);
         },
       })),
-      context: { client },
+      context: {
+        client: {
+          query: async <T = Record<string, unknown>>(sql: string, params?: unknown[]) => ({
+            rows: await query<T>(sql, params),
+          }),
+        },
+      },
       storage: new LedgerStorage(scope, pluginId),
       logger: undefined, // we log ourselves, through the platform logger
     });
@@ -109,9 +115,9 @@ export class MigrationService {
   private withControlClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     return this.db.withClient(async (client) => {
       await client.query(`CREATE SCHEMA IF NOT EXISTS "${this.db.controlSchema}"`);
-      await client.query(`SET search_path TO "${this.db.controlSchema}"`);
+      await this.db.setControlSearchPath(client);
       // The ledger must exist before umzug can consult it (bootstrap chicken-and-egg).
-      await client.query(`CREATE TABLE IF NOT EXISTS migration_ledger (
+      await this.db.queryControlClient(client, `CREATE TABLE IF NOT EXISTS migration_ledger (
         scope TEXT NOT NULL, plugin_id TEXT NOT NULL, migration_id TEXT NOT NULL,
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (scope, plugin_id, migration_id));`);
@@ -124,7 +130,12 @@ export class MigrationService {
   /** Bring the control-plane schema up to date. Safe to run repeatedly. */
   async upControlPlane(): Promise<number> {
     return this.withControlClient(async (client) => {
-      const umzug = this.buildUmzug(CONTROL_PLANE_MIGRATIONS, CONTROL_SCOPE, CORE_PLUGIN, client);
+      const umzug = this.buildUmzug(
+        CONTROL_PLANE_MIGRATIONS,
+        CONTROL_SCOPE,
+        CORE_PLUGIN,
+        (sql, params = []) => this.db.queryControlClient(client, sql, params),
+      );
       const applied = await umzug.up();
       for (const m of applied) this.log.info('control-plane migration applied', { migration: m.name });
       return applied.length;
@@ -135,8 +146,11 @@ export class MigrationService {
 
   /** Apply a plugin's pending migrations to ONE tenant schema (transactional). */
   async up(tenantId: string, manifest: PluginManifest): Promise<number> {
-    return this.db.withTenantTx(tenantId, async (client) => {
-      const umzug = this.buildUmzug(manifest.migrations, tenantId, manifest.id, client);
+    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+      const umzug = this.buildUmzug(
+        manifest.migrations, tenantId, manifest.id,
+        (sql, params = []) => tx.query(sql, params),
+      );
       const applied = await umzug.up();
       for (const m of applied) {
         this.log.info('plugin migration applied', { tenantId, plugin: manifest.id, migration: m.name });
@@ -147,8 +161,11 @@ export class MigrationService {
 
   /** EMERGENCY rollback of the most recent applied migration (requires down SQL). */
   async down(tenantId: string, manifest: PluginManifest): Promise<string[]> {
-    return this.db.withTenantTx(tenantId, async (client) => {
-      const umzug = this.buildUmzug(manifest.migrations, tenantId, manifest.id, client);
+    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+      const umzug = this.buildUmzug(
+        manifest.migrations, tenantId, manifest.id,
+        (sql, params = []) => tx.query(sql, params),
+      );
       const reverted = await umzug.down();
       for (const m of reverted) {
         this.log.warn('plugin migration ROLLED BACK', { tenantId, plugin: manifest.id, migration: m.name });
@@ -159,16 +176,22 @@ export class MigrationService {
 
   /** Migration ids of `manifest` not yet applied to this tenant. */
   async pending(tenantId: string, manifest: PluginManifest): Promise<string[]> {
-    return this.db.withTenantTx(tenantId, async (client) => {
-      const umzug = this.buildUmzug(manifest.migrations, tenantId, manifest.id, client);
+    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+      const umzug = this.buildUmzug(
+        manifest.migrations, tenantId, manifest.id,
+        (sql, params = []) => tx.query(sql, params),
+      );
       return (await umzug.pending()).map((m) => m.name);
     });
   }
 
   /** Migration ids of `manifest` already applied to this tenant. */
   async executed(tenantId: string, manifest: PluginManifest): Promise<string[]> {
-    return this.db.withTenantTx(tenantId, async (client) => {
-      const umzug = this.buildUmzug(manifest.migrations, tenantId, manifest.id, client);
+    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+      const umzug = this.buildUmzug(
+        manifest.migrations, tenantId, manifest.id,
+        (sql, params = []) => tx.query(sql, params),
+      );
       return (await umzug.executed()).map((m) => m.name);
     });
   }

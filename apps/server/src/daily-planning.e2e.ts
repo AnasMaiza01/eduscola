@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     'teachers__teacher',
     'students__student',
   ]) {
-    await db.tenantQuery('acme', `DELETE FROM ${tbl}`);
+    await db.tenantQueryForTenant('acme', `DELETE FROM ${tbl}`);
   }
 
   // role: creating slots requires Admin/Manager (@Roles on the timetable write

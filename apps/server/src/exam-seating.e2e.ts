@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       'students__student',
       'teachers__teacher',
     ]) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -168,7 +168,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('4. Seating cascades with the exam');
   await send('DELETE', `/exams/${exam.id}`, acme);
-  const orphans = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM exams__seating WHERE exam_id = $1', [exam.id]))[0]?.c);
+  const orphans = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM exams__seating WHERE exam_id = $1', [exam.id]))[0]?.c);
   check('deleting the exam removes its seating rows', orphans === 0);
 
   // ==========================================================================

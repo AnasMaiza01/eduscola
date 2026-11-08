@@ -75,12 +75,12 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    await db.tenantQuery(t, 'DELETE FROM classes__class_student');
-    await db.tenantQuery(t, 'DELETE FROM classes__class_course_teacher');
-    await db.tenantQuery(t, 'DELETE FROM classes__class');
-    await db.tenantQuery(t, 'DELETE FROM courses__course');
-    await db.tenantQuery(t, 'DELETE FROM teachers__teacher');
-    await db.tenantQuery(t, 'DELETE FROM students__student');
+    await db.tenantQueryForTenant(t, 'DELETE FROM classes__class_student');
+    await db.tenantQueryForTenant(t, 'DELETE FROM classes__class_course_teacher');
+    await db.tenantQueryForTenant(t, 'DELETE FROM classes__class');
+    await db.tenantQueryForTenant(t, 'DELETE FROM courses__course');
+    await db.tenantQueryForTenant(t, 'DELETE FROM teachers__teacher');
+    await db.tenantQueryForTenant(t, 'DELETE FROM students__student');
   }
 
   const events: EventEnvelope[] = [];
@@ -262,8 +262,8 @@ async function main(): Promise<void> {
       globexClassNames.includes('Globex Class') &&
       !globexClassNames.includes('CS101 Fall (updated)'),
   );
-  const acmeCount = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM classes__class'))[0]?.c);
-  const globexCount = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM classes__class'))[0]?.c);
+  const acmeCount = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM classes__class'))[0]?.c);
+  const globexCount = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM classes__class'))[0]?.c);
   check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeCount === 1 && globexCount === 1);
 
   // ==========================================================================
@@ -296,8 +296,8 @@ async function main(): Promise<void> {
   // Section 5 just deleted the only class, so acme now has an EMPTY
   // classes__class — exactly the shape of the imported iTeam tenant, and the
   // only shape in which the fallback is allowed to engage.
-  await db.tenantQuery('acme', 'DELETE FROM classes__class');
-  await db.tenantQuery(
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__class');
+  await db.tenantQueryForTenant(
     'acme',
     `INSERT INTO classes__cohort (id, name, capacity, deleted_at) VALUES
        (900001, 'Cohort Alpha', 30, NULL),
@@ -307,8 +307,8 @@ async function main(): Promise<void> {
   // Two students in the live cohort — enrollment for a cohort is the student's
   // own class_id, NOT classes__class_student, so this also proves the roster
   // count is coming over the bus from the students plugin.
-  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s1.id]);
-  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s2.id]);
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s1.id]);
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s2.id]);
 
   const cohortList = await send('GET', '/classes', acme);
   const cohortRows = (cohortList.body.classes ?? []) as Array<{ id: string; name: string; student_count: number }>;
@@ -343,8 +343,8 @@ async function main(): Promise<void> {
 
   // Leave the schema as we found it — this tenant is shared with other suites.
   await send('DELETE', `/classes/${realClass.body?.class?.id}`, acme);
-  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900001']);
-  await db.tenantQuery('acme', 'DELETE FROM classes__cohort WHERE id IN (900001, 900002)');
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900001']);
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__cohort WHERE id IN (900001, 900002)');
 
   // ==========================================================================
   banner('9. ONE membership store — the two doors agree by construction');
@@ -423,7 +423,7 @@ async function main(): Promise<void> {
   check('leaving a class does not clear the filière', (await send('DELETE', `/classes/${moveId}/students/${s1.id}`, acme)).ok && (await recordProgram(s1.id)) === 'prog-e2e-488');
 
   // g) the invariant itself, asserted against the DB rather than the API.
-  const divergence = await db.tenantQuery<{ n: string }>(
+  const divergence = await db.tenantQueryForTenant<{ n: string }>(
     'acme',
     `SELECT count(*)::text AS n FROM classes__class_student cs
        JOIN students__student s ON s.id::text = cs.student_id
@@ -433,7 +433,7 @@ async function main(): Promise<void> {
 
   await send('DELETE', `/classes/${uniId}`, acme);
   await send('DELETE', `/classes/${moveId}`, acme);
-  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE id = ANY($1::bigint[])', [[s1.id, s2.id, s3.id]]);
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET class_id = NULL WHERE id = ANY($1::bigint[])', [[s1.id, s2.id, s3.id]]);
 
   // ==========================================================================
   banner('10. Cohort mode — the roster door works without a classes__class row');
@@ -445,9 +445,9 @@ async function main(): Promise<void> {
    * class_id, and the join table cannot hold a cohort id at all: its FK targets
    * classes__class.
    */
-  await db.tenantQuery('acme', 'DELETE FROM classes__class_student');
-  await db.tenantQuery('acme', 'DELETE FROM classes__class');
-  await db.tenantQuery(
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__class_student');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__class');
+  await db.tenantQueryForTenant(
     'acme',
     `INSERT INTO classes__cohort (id, name, capacity, deleted_at) VALUES (900003, 'Cohort Enrol', 2, NULL)
      ON CONFLICT (id) DO NOTHING`,
@@ -456,7 +456,7 @@ async function main(): Promise<void> {
   check('cohort mode: roster enrol → 2xx (was "class not found")', cohortEnroll.ok);
   check('cohort mode: the student record carries the cohort', (await recordClass(s1.id)) === '900003');
   check('cohort mode: the roster lists them (resolved over the bus)', (await rosterIds('900003')).includes(String(s1.id)));
-  const joinRows = await db.tenantQuery<{ n: string }>('acme', 'SELECT count(*)::text AS n FROM classes__class_student');
+  const joinRows = await db.tenantQueryForTenant<{ n: string }>('acme', 'SELECT count(*)::text AS n FROM classes__class_student');
   check('cohort mode: nothing was written to the join table', Number(joinRows[0]?.n ?? -1) === 0);
 
   check('cohort mode: enrolling the same student again → 409', (await send('POST', '/classes/900003/students', acme, { studentId: s1.id })).status === 409);
@@ -466,8 +466,8 @@ async function main(): Promise<void> {
   check('cohort mode: unenrol clears the record', (await send('DELETE', `/classes/900003/students/${s1.id}`, acme)).ok && (await recordClass(s1.id)) === '');
   check('cohort mode: unenrolling a non-member → 404', (await send('DELETE', `/classes/900003/students/${s3.id}`, acme)).status === 404);
 
-  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900003']);
-  await db.tenantQuery('acme', 'DELETE FROM classes__cohort WHERE id = 900003');
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900003']);
+  await db.tenantQueryForTenant('acme', 'DELETE FROM classes__cohort WHERE id = 900003');
 
   // ==========================================================================
   banner('Classes plugin — Phase 4 E2E');

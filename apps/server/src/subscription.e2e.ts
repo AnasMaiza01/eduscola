@@ -65,7 +65,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    await db.tenantQuery(t, `DELETE FROM students__student`);
+    await db.tenantQueryForTenant(t, `DELETE FROM students__student`);
     // Reset both tenants to the default starter tier for a clean run.
     await repo.updateSubscription(t, 'starter');
   }
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('3. Usage limits (starter max students = 200)');
   // Seed 200 students directly, then the 201st create must be blocked.
-  await db.tenantQuery('acme', `INSERT INTO students__student (name, email) SELECT 'S'||g, 'e'||g||'@acme.test' FROM generate_series(1,200) g`);
+  await db.tenantQueryForTenant('acme', `INSERT INTO students__student (name, email) SELECT 'S'||g, 'e'||g||'@acme.test' FROM generate_series(1,200) g`);
   const lim = await send('GET', '/subscription/limits', acme);
   check('checkLimits reports studentCount=200, not withinLimits headroom', lim.body.studentCount === 200 && lim.body.maxStudents === 200);
   check('creating the 201st student → 409 (upgrade)', (await send('POST', '/students', acme, { name: 'Over', email: 'over@acme.test' })).status === 409);

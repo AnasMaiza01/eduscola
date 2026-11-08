@@ -38,6 +38,15 @@ module.exports = {
       to: { path: '^apps/core/' },
     },
     {
+      name: 'no-plugin-direct-database-drivers',
+      comment: 'Plugins access tenant data only through the injected PluginExecutionContext database contract.',
+      severity: 'error',
+      from: { path: '^plugins/' },
+      to: {
+        path: '^(pg|pg-pool|postgres|@prisma/client|@prisma/adapter-pg|typeorm|sequelize|knex|drizzle-orm|mysql2|better-sqlite3|sqlite3)(/|$)',
+      },
+    },
+    {
       name: 'contracts-are-leaf',
       comment: 'The contracts package is the shared leaf. It must not depend on core or plugins.',
       severity: 'error',

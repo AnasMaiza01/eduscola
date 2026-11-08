@@ -48,8 +48,7 @@ export class TenantConnectionFactory {
     const { context, db, tenantDb } = this;
     return {
       query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
-        const { tenantId, academicYearId } = context.get();
-        return db.tenantQuery<T>(tenantId, sql, params, academicYearId);
+        return db.tenantQueryFromContext<T>(sql, params);
       },
       forYear: (yearId: string) => tenantDb.forTenant(context.get().tenantId, yearId),
       allYears: () => tenantDb.forTenant(context.get().tenantId, ALL_YEARS),

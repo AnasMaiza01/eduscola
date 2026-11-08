@@ -87,7 +87,7 @@ async function main(): Promise<void> {
   await runtime.register(feedbackPlugin);
   for (const t of ['acme', 'globex']) {
     await runtime.enableForTenant(t, feedbackPlugin.manifest.id);
-    await db.tenantQuery(t, `DELETE FROM feedback__feedback`);
+    await db.tenantQueryForTenant(t, `DELETE FROM feedback__feedback`);
     await repo.updateSubscription(t, 'starter');
   }
 

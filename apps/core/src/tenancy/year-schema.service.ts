@@ -155,7 +155,7 @@ export class YearSchemaService implements OnModuleInit {
     // Every name below is fully qualified; with an empty path pg_get_expr / pg_get_constraintdef
     // also print referenced sequences and tables schema-qualified instead of relative to the pool's
     // leftover search_path.
-    await client.query(`SET LOCAL search_path TO pg_catalog`);
+    await this.db.setCatalogSearchPath(client, true);
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${quote(year)}`);
 
     const present: string[] = [];

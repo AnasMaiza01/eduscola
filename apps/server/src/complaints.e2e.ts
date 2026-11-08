@@ -81,7 +81,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['complaints__complaint', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -221,8 +221,8 @@ async function main(): Promise<void> {
   const list1 = (await send('GET', '/complaints', admin)).body.complaints as any[];
   const list2 = (await send('GET', '/complaints', admin2)).body.complaints as any[];
   check('each tenant sees only its own complaints', list1.length === 4 && list2.length === 1);
-  const db1 = Number((await db.tenantQuery<{ c: string }>(TENANT, 'SELECT count(*)::int AS c FROM complaints__complaint'))[0]?.c);
-  const db2 = Number((await db.tenantQuery<{ c: string }>(TENANT2, 'SELECT count(*)::int AS c FROM complaints__complaint'))[0]?.c);
+  const db1 = Number((await db.tenantQueryForTenant<{ c: string }>(TENANT, 'SELECT count(*)::int AS c FROM complaints__complaint'))[0]?.c);
+  const db2 = Number((await db.tenantQueryForTenant<{ c: string }>(TENANT2, 'SELECT count(*)::int AS c FROM complaints__complaint'))[0]?.c);
   check(`row counts isolated per schema (t_${TENANT}=4, t_${TENANT2}=1)`, db1 === 4 && db2 === 1);
 
   // ==========================================================================

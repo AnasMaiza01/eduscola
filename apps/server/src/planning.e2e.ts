@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   // are never truncated — this suite adds its own, prefixed, and removes them.
   const wipePlanning = async () => {
     for (const tbl of ['planning__seance_exception', 'planning__seance', 'planning__slot']) {
-      await db.tenantQuery(TENANT, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(TENANT, `DELETE FROM ${tbl}`);
     }
   };
   await wipePlanning();
@@ -527,13 +527,13 @@ async function main(): Promise<void> {
     // Always run, pass or fail: acme is the shared demo tenant and must never be
     // left carrying this suite's fixtures or an escalated tier. Everything is
     // deleted by PREDICATE, not by id, so a run that died mid-way still cleans up.
-    await db.tenantQuery(TENANT, 'DELETE FROM planning__seance_exception');
-    await db.tenantQuery(TENANT, 'DELETE FROM planning__seance');
-    await db.tenantQuery(TENANT, 'DELETE FROM planning__slot');
-    await db.tenantQuery(TENANT, "DELETE FROM scheduling__calendar_event WHERE title = 'Fête nationale'");
-    await db.tenantQuery(TENANT, "DELETE FROM scheduling__academic_year WHERE name LIKE 'E2E Planning %'");
-    await db.tenantQuery(TENANT, "DELETE FROM scheduling__room WHERE code LIKE 'E2E-PLAN-%'");
-    await db.tenantQuery(TENANT, "DELETE FROM teachers__teacher WHERE email LIKE '%@planning-e2e.test'");
+    await db.tenantQueryForTenant(TENANT, 'DELETE FROM planning__seance_exception');
+    await db.tenantQueryForTenant(TENANT, 'DELETE FROM planning__seance');
+    await db.tenantQueryForTenant(TENANT, 'DELETE FROM planning__slot');
+    await db.tenantQueryForTenant(TENANT, "DELETE FROM scheduling__calendar_event WHERE title = 'Fête nationale'");
+    await db.tenantQueryForTenant(TENANT, "DELETE FROM scheduling__academic_year WHERE name LIKE 'E2E Planning %'");
+    await db.tenantQueryForTenant(TENANT, "DELETE FROM scheduling__room WHERE code LIKE 'E2E-PLAN-%'");
+    await db.tenantQueryForTenant(TENANT, "DELETE FROM teachers__teacher WHERE email LIKE '%@planning-e2e.test'");
     await repo.updateSubscription(TENANT, originalTier);
   }
 

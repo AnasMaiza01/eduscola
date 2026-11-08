@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   await repo.updateSubscription(TENANT, 'enterprise'); // unlock grades/exams/etc.
   // Clean for a re-runnable suite.
   for (const table of ['grades__grade', 'classes__class_course_teacher', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course']) {
-    await db.tenantQuery(TENANT, `DELETE FROM ${table}`);
+    await db.tenantQueryForTenant(TENANT, `DELETE FROM ${table}`);
   }
 
   const mint = (email: string, role: string) =>

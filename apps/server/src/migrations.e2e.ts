@@ -88,7 +88,7 @@ async function main(): Promise<void> {
 
   const columnsOfThing = async () =>
     (
-      await db.tenantQuery<{ column_name: string }>(
+      await db.tenantQueryForTenant<{ column_name: string }>(
         TENANT,
         `SELECT column_name FROM information_schema.columns
           WHERE table_schema = current_schema() AND table_name = 'mig_lab__thing' ORDER BY ordinal_position`,

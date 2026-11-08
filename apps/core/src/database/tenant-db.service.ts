@@ -16,8 +16,7 @@ export class TenantDbService implements TenantQuery {
   ) {}
 
   async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-    const { tenantId, academicYearId } = this.context.get(); // throws if unscoped
-    return this.db.tenantQuery<T>(tenantId, sql, params, academicYearId);
+    return this.db.tenantQueryFromContext<T>(sql, params);
   }
 
   forYear(yearId: string): TenantQuery {
@@ -33,11 +32,20 @@ export class TenantDbService implements TenantQuery {
    * and optionally to one academic year (undefined = the tenant's active year).
    */
   forTenant(tenantId: string, yearId?: string): TenantQuery {
+    this.assertContextTenant(tenantId);
     return {
-      query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
-        this.db.tenantQuery<T>(tenantId, sql, params, yearId),
+      query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
+        this.assertContextTenant(tenantId);
+        return this.db.tenantQueryFromContext<T>(sql, params, yearId);
+      },
       forYear: (y: string) => this.forTenant(tenantId, y),
       allYears: () => this.forTenant(tenantId, ALL_YEARS),
     };
+  }
+
+  private assertContextTenant(tenantId: string): void {
+    if (this.db.schemaFor(this.context.get().tenantId) !== this.db.schemaFor(tenantId)) {
+      throw new Error('Tenant database handle does not match the authenticated tenant context');
+    }
   }
 }

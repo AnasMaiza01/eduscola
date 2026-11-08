@@ -130,10 +130,10 @@ async function main(): Promise<void> {
   const acmeNames = ((await list('acme')).payload?.students as Array<{ name: string }>).map((s) => s.name);
   const globexNames = ((await list('globex')).payload?.students as Array<{ name: string }>).map((s) => s.name);
   const acmeCount = Number(
-    (await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c,
+    (await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c,
   );
   const globexCount = Number(
-    (await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c,
+    (await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c,
   );
   check(
     'Each tenant sees only its own students',
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
     'Deleted student no longer appears in list',
     !((afterDelete.payload?.students as Array<{ id: string }>) ?? []).some((s) => s.id === doomedId),
   );
-  const rowGone = await db.tenantQuery<{ c: string }>(
+  const rowGone = await db.tenantQueryForTenant<{ c: string }>(
     'acme',
     'SELECT count(*)::int AS c FROM students__student WHERE id = $1',
     [doomedId],
@@ -287,7 +287,7 @@ async function main(): Promise<void> {
     'getEnrollments returns the whole chain (original + copy)',
     chain.ok === true && enrollments.length === 2 && enrollments.some((e) => e.id === String(intlStudent?.id)),
   );
-  const rowsCopy = await db.tenantQuery<{ c: string }>(
+  const rowsCopy = await db.tenantQueryForTenant<{ c: string }>(
     'acme',
     'SELECT count(*)::int AS c FROM students__student WHERE previous_student_id = $1',
     [String(intlStudent?.id)],
@@ -297,7 +297,7 @@ async function main(): Promise<void> {
   // A carried-forward row has its own identity and enrolment, and stays editable (a school edits each
   // year's record on its own — e.g. the program). It used to be inserted with no person_id, and the
   // next edit then collided with its enrolment row (students__enrollment_student_year_active_key).
-  const personOf = async (studentId: string | undefined) => (await db.tenantQuery<{ sp: string | null; ep: string | null }>(
+  const personOf = async (studentId: string | undefined) => (await db.tenantQueryForTenant<{ sp: string | null; ep: string | null }>(
     'acme',
     `SELECT s.person_id::text AS sp, (SELECT e.person_id::text FROM students__enrollment e WHERE e.student_id = s.id AND e.deleted_at IS NULL) AS ep
        FROM students__student s WHERE s.id = $1`,
@@ -309,8 +309,8 @@ async function main(): Promise<void> {
   check('a carried-forward row can be edited', editCarried.ok === true);
 
   // A row carried forward BEFORE the fix: no identity on the student nor on its enrolment. Its next edit heals both.
-  await db.tenantQuery('acme', 'UPDATE students__enrollment SET person_id = NULL WHERE student_id = $1', [String(newRow?.id)]);
-  await db.tenantQuery('acme', 'UPDATE students__student SET person_id = NULL WHERE id = $1', [String(newRow?.id)]);
+  await db.tenantQueryForTenant('acme', 'UPDATE students__enrollment SET person_id = NULL WHERE student_id = $1', [String(newRow?.id)]);
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET person_id = NULL WHERE id = $1', [String(newRow?.id)]);
   const healed = await call('update', { id: newRow?.id, specialization: 'Réseaux' });
   const afterHeal = await personOf(newRow?.id);
   check('editing an identity-less carried-forward row works and gives it its identity back', healed.ok === true && !!afterHeal?.sp && afterHeal?.sp === afterHeal?.ep);
@@ -375,7 +375,7 @@ async function main(): Promise<void> {
    * the behaviour asserted here.
    */
   await call('delete', { id: encStudent?.id });
-  const orphans = await db.tenantQuery<{ c: string }>(
+  const orphans = await db.tenantQueryForTenant<{ c: string }>(
     'acme',
     'SELECT count(*)::int AS c FROM students__enrollment WHERE student_id::text = $1',
     [String(encStudent?.id)],
@@ -437,7 +437,7 @@ async function main(): Promise<void> {
 
   // The dual-write and the 0011 backfill share one projection, so a row written
   // either way is identical — this asserts they cannot drift apart.
-  const drift = await db.tenantQuery<{ c: string }>(
+  const drift = await db.tenantQueryForTenant<{ c: string }>(
     'acme',
     `SELECT count(*)::int AS c
        FROM students__student s
@@ -469,12 +469,12 @@ async function main(): Promise<void> {
   check('the same CIN in a later year reuses the SAME person', !!y2?.person_id && y2?.person_id === y1?.person_id);
   check('…while remaining two distinct student rows', y1?.id !== y2?.id);
 
-  const personRows = await db.tenantQuery<{ c: string }>(
+  const personRows = await db.tenantQueryForTenant<{ c: string }>(
     'acme', 'SELECT count(*)::int AS c FROM students__person WHERE cin = $1 AND deleted_at IS NULL', [cin]);
   check('one person row, not two', Number(personRows[0]?.c) === 1);
 
   // The point of the whole exercise: a per-person, multi-year history.
-  const history = await db.tenantQuery<{ years: string; rows_: string }>(
+  const history = await db.tenantQueryForTenant<{ years: string; rows_: string }>(
     'acme',
     `SELECT count(*)::int AS rows_, string_agg(DISTINCT academic_year_id, ',' ORDER BY academic_year_id) AS years
        FROM students__enrollment WHERE person_id = $1 AND deleted_at IS NULL`,
@@ -521,7 +521,7 @@ async function main(): Promise<void> {
   check('changing a student email onto a taken one fails with a readable message (no index name)', clashUpdate.ok === false && readable(clashUpdate.error?.message));
 
   const oneEnc = ((await call('listEnrollments', { studentId: recB?.id })).payload?.enrollments ?? []) as Array<{ id: string; program_id: string }>;
-  const personEnc = await db.tenantQuery<{ c: string }>(
+  const personEnc = await db.tenantQueryForTenant<{ c: string }>(
     'acme',
     'SELECT count(*)::int AS c FROM students__enrollment WHERE person_id = $1 AND academic_year_id = $2 AND deleted_at IS NULL',
     [String(recA?.person_id), '2026-2027'],
@@ -533,7 +533,7 @@ async function main(): Promise<void> {
   const editA = await call('update', { id: recA?.id, programId: 'p-a2' });
   const editB = await call('update', { id: recB?.id, programId: 'p-b2' });
   check('BOTH duplicate student rows remain updatable (no unique violation)', editA.ok === true && editB.ok === true);
-  const stillOne = await db.tenantQuery<{ c: string; prog: string }>(
+  const stillOne = await db.tenantQueryForTenant<{ c: string; prog: string }>(
     'acme',
     'SELECT count(*)::int AS c, max(program_id) AS prog FROM students__enrollment WHERE person_id = $1 AND academic_year_id = $2 AND deleted_at IS NULL',
     [String(recA?.person_id), '2026-2027'],
@@ -658,7 +658,7 @@ async function main(): Promise<void> {
 
   // A legacy /uploads path is a path, not an image: it must read as absent.
   const legacy = (await call('create', { name: 'Photo Legacy', email: `pl-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
-  await db.tenantQuery('acme', `UPDATE students__student SET photo = '/uploads/photos/student_1_2.jpg' WHERE id = $1`, [legacy?.id]);
+  await db.tenantQueryForTenant('acme', `UPDATE students__student SET photo = '/uploads/photos/student_1_2.jpg' WHERE id = $1`, [legacy?.id]);
   const legacyRead = await call('getPhoto', { id: String(legacy?.id) });
   check('a legacy /uploads path reads as "no photo"', (legacyRead.payload as any)?.photo?.photo === null);
   const legacyList = ((await call('list', { search: 'Photo Legacy' })).payload?.students ?? []) as Array<Record<string, unknown>>;

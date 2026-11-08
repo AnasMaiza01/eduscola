@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['admissions__applicant', 'students__student', 'programs__program']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -184,8 +184,8 @@ async function main(): Promise<void> {
   const acmeAll = (await send('GET', '/applicants', acme)).body.applicants as any[];
   const globexAll = (await send('GET', '/applicants', globex)).body.applicants as any[];
   check('each tenant sees only its own applicants', globexAll.length === 1 && !acmeAll.some((a) => a.email === 'gina@apply.test'));
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM admissions__applicant'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM admissions__applicant'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM admissions__applicant'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM admissions__applicant'))[0]?.c);
   check('row counts isolated per schema (t_globex=1, t_acme>=2)', globexDb === 1 && acmeDb >= 2);
 
   // ==========================================================================

@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       'grades__grade', 'classes__class_student', 'classes__class', 'courses__course',
       'students__student', 'teachers__teacher', 'parents__student_parent', 'parents__parent',
     ]) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
   const gd = await send('GET', '/portal/student/dashboard', ginaToken);
   check('globex student dashboard is isolated', gd.ok && gd.body.student?.email === 'gina@globex.test' && gd.body.pendingPaymentsCount === 1 && gd.body.balance === 999);
   check('acme dashboard never carries globex amounts', sd.body.balance === 250);
-  const gRows = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
+  const gRows = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM payments__payment'))[0]?.c);
   check('globex schema holds its own payment rows', gRows === 1);
 
   // ==========================================================================

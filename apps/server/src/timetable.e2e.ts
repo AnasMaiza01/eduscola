@@ -80,7 +80,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['documents__generated_template', 'scheduling__timetable_slot', 'scheduling__room', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   const acmeSlots = (await send('GET', '/timetable', acme)).body.slots as any[];
   const globexSlots = (await send('GET', '/timetable', globex)).body.slots as any[];
   check('each tenant sees only its own slots', globexSlots.length === 1 && !acmeSlots.some((s) => s.className === 'GX Class'));
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM scheduling__timetable_slot'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM scheduling__timetable_slot'))[0]?.c);
   check('row counts isolated per schema (t_globex=1)', globexDb === 1);
 
   // ==========================================================================

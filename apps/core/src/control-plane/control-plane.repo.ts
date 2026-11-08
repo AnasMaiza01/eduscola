@@ -524,7 +524,7 @@ export class ControlPlaneRepo {
   /** Count rows in one of the tenant's schema tables (0 if the table is absent). */
   private async countTenant(tenantId: string, table: string): Promise<number> {
     try {
-      const rows = await this.db.tenantQuery<{ c: number }>(tenantId, `SELECT count(*)::int AS c FROM ${table}`);
+      const rows = await this.db.tenantQueryForTenant<{ c: number }>(tenantId, `SELECT count(*)::int AS c FROM ${table}`);
       return rows[0]?.c ?? 0;
     } catch {
       return 0; // table not present (plugin not enabled in this tenant) → no usage
@@ -1130,7 +1130,7 @@ export class ControlPlaneRepo {
   /**
    * Read-only database status for the CALLING tenant's own schema only.
    * Every predicate below is `= current_schema()`/`= current_schema()`'s oid —
-   * tenantQuery() already SET search_path to that one schema before this runs,
+   * tenantQueryForTenant() already pins search_path to that one schema before this runs,
    * so there is no client-suppliable value anywhere in the query text and no
    * way to see another tenant's tables. No new plugin/entitlement needed —
    * same "read-only usage count" exception as getTenantUsageData() above.
@@ -1149,7 +1149,7 @@ export class ControlPlaneRepo {
       idxScans: number;
     }[];
   }> {
-    const rows = await this.db.tenantQuery<{
+    const rows = await this.db.tenantQueryForTenant<{
       table_name: string;
       row_count: number;
       total_size_bytes: number;

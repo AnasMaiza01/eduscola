@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['modules__module', 'courses__course', 'programs__program']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -275,7 +275,7 @@ async function main(): Promise<void> {
   check('getById after soft delete → 404', (await send('GET', `/modules/${sdMod.id}`, acme)).status === 404);
   const modCodes = ((await send('GET', '/modules', acme)).body.modules as any[]).map((m) => m.code);
   check('list excludes soft-deleted module', !modCodes.includes('UE-SOFT'));
-  const sdRow = await db.tenantQuery<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM modules__module WHERE code = $1', ['UE-SOFT']);
+  const sdRow = await db.tenantQueryForTenant<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM modules__module WHERE code = $1', ['UE-SOFT']);
   check('DB row kept with deleted_at set (soft, not hard)', sdRow[0]?.d != null);
 
   // ==========================================================================

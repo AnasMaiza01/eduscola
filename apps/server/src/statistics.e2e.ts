@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   for (const t of [A, B]) {
     for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
     await repo.updateSubscription(t, 'enterprise');
-    for (const tbl of WIPE) await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+    for (const tbl of WIPE) await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
   }
   // Default roles back to the contract presets, so a previous failed run's edits cannot leak in.
   for (const t of [A, B]) {
@@ -127,7 +127,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const q = <T = Record<string, unknown>>(t: string, sql: string, params: unknown[] = []) => db.tenantQuery<T>(t, sql, params);
+  const q = <T = Record<string, unknown>>(t: string, sql: string, params: unknown[] = []) => db.tenantQueryForTenant<T>(t, sql, params);
   const one = async (t: string, sql: string, params: unknown[] = []) => String((await q<{ id: string }>(t, sql, params))[0].id);
 
   /* ------------------------------------------------------------ seed stat_a */

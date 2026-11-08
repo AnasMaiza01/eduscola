@@ -102,7 +102,7 @@ async function main(): Promise<void> {
       }
     });
     const names = async (year?: string) =>
-      (await db.tenantQuery<{ name: string }>(TENANT, 'SELECT name FROM students__student ORDER BY name', [], year)).map((r) => r.name);
+      (await db.tenantQueryForTenant<{ name: string }>(TENANT, 'SELECT name FROM students__student ORDER BY name', [], year)).map((r) => r.name);
 
     banner('Tenant NOT split: the year is ignored');
     check('no tenant_year_schemas rows -> base schema, any year', (await names('1')).join() === 'legacy-base-row' && (await names()).join() === 'legacy-base-row');
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
     check('legacy base copy is shadowed, never read, once split', !(await names('1')).includes('legacy-base-row'));
     check('no year = the active year (2)', (await names()).join() === 'sara-2025');
     const shared = async (y: string) =>
-      (await db.tenantQuery<{ name: string }>(TENANT, 'SELECT name FROM programs__program', [], y)).map((r) => r.name).join();
+      (await db.tenantQueryForTenant<{ name: string }>(TENANT, 'SELECT name FROM programs__program', [], y)).map((r) => r.name).join();
     check('shared tables resolve from the base schema in every year', (await shared('1')) === 'shared-programme' && (await shared('2')) === 'shared-programme');
     const unknown = await rejects(names('9'));
     check('year "*" reads the base schema alone', (await names('*')).join() === 'legacy-base-row');
@@ -135,14 +135,41 @@ async function main(): Promise<void> {
       (await tenantDb.forYear('1').query<{ name: string }>('SELECT name FROM students__student')).map((r) => r.name).join(),
     );
     check('forYear() reads another year explicitly', crossYear === 'ali-2024');
-    const bound = tenantDb.forTenant(TENANT, '1');
-    check('forTenant(tenant, year) is bound to that year', ((await bound.query<{ name: string }>('SELECT name FROM students__student'))[0]?.name) === 'ali-2024');
+    const bound = await ctx.run({ tenantId: TENANT, correlationId: uuid() }, () => tenantDb.forTenant(TENANT, '1'));
+    const boundName = await ctx.run({ tenantId: TENANT, correlationId: uuid() }, async () =>
+      (await bound.query<{ name: string }>('SELECT name FROM students__student'))[0]?.name,
+    );
+    check('forTenant(tenant, year) is bound to that year', boundName === 'ali-2024');
+    const rebound = await rejects(ctx.run({ tenantId: 'other_tenant', correlationId: uuid() }, () =>
+      Promise.resolve().then(() => bound.query('SELECT 1')),
+    ));
+    check('a tenant handle cannot be reused under another context', !!rebound && /does not match the authenticated tenant context/.test(rebound));
+    const wrongTenant = await rejects(ctx.run({ tenantId: TENANT, correlationId: uuid() }, () =>
+      Promise.resolve().then(() => tenantDb.forTenant('other_tenant', '1')),
+    ));
+    check('forTenant rejects an ID outside authenticated context', !!wrongTenant && /authenticated tenant context/.test(wrongTenant));
+    const invalidTenant = await rejects(ctx.run({ tenantId: 'bad-tenant', correlationId: uuid() }, () =>
+      db.tenantQueryFromContext('SELECT 1'),
+    ));
+    check('invalid tenant IDs are rejected before database access', !!invalidTenant && /Invalid tenantId/.test(invalidTenant));
+    const invalidSql = await rejects(ctx.run({ tenantId: TENANT, correlationId: uuid() }, () =>
+      tenantDb.query('SET search_path TO t_other_tenant'),
+    ));
+    check('tenant SQL cannot override the centrally routed search_path', !!invalidSql && /may not reference or alter search_path/.test(invalidSql));
+    const qualifiedSql = await rejects(ctx.run({ tenantId: TENANT, correlationId: uuid() }, () =>
+      tenantDb.query('SELECT * FROM t_other_tenant.students__student'),
+    ));
+    check('tenant SQL cannot bypass routing with a qualified schema', !!qualifiedSql && /may not qualify tables/.test(qualifiedSql));
+    const crossTenantPath = await rejects(ctx.run({ tenantId: TENANT, correlationId: uuid() }, () =>
+      db.withClient((client) => db.setTenantSearchPathForTenant(client, 'other_tenant', '1')),
+    ));
+    check('search_path setter refuses a cross-tenant schema', !!crossTenantPath && /authenticated tenant context/.test(crossTenantPath));
 
     banner('Transactions');
-    await db.withTenantTx(TENANT, (client) => client.query(`INSERT INTO students__student (name) VALUES ('tx-year1')`), '1');
+    await db.withTenantTxForTenant(TENANT, (tx) => tx.query(`INSERT INTO students__student (name) VALUES ('tx-year1')`), '1');
     check('withTenantTx(year 1) writes into year 1 only', (await names('1')).includes('tx-year1') && !(await names('2')).includes('tx-year1'));
-    const ctrl = await db.withTenantTx(TENANT, (client) => client.query(`SELECT count(*)::int AS n FROM tenants WHERE id = $1`, [TENANT]), '1');
-    check('control_plane is still reachable inside a year transaction (outbox)', ctrl.rows[0].n === 1);
+    const ctrl = await db.withTenantTxForTenant(TENANT, (tx) => tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM tenants WHERE id = $1`, [TENANT]), '1');
+    check('control_plane is still reachable inside a year transaction (outbox)', ctrl[0].n === 1);
 
     banner('Bus carries the year');
     await bus.respond('yrlab-echo', 'echo', 1, async (req) => ({

@@ -90,7 +90,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['documents__generated_template', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 

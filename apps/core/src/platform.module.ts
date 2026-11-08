@@ -9,7 +9,6 @@ import { EmailVerificationRpc } from './mail/email-verification.rpc';
 import { PasswordResetRpc } from './mail/password-reset.rpc';
 import { Database } from './database/database.service';
 import { TenantDbService } from './database/tenant-db.service';
-import { TenantConnectionPoolService } from './database/tenant-connection-pool.service';
 import { ControlPlaneRepo } from './control-plane/control-plane.repo';
 import { ControlPlaneRpc } from './control-plane/control-plane.rpc';
 import { MigrationRunner } from './migrations/migration-runner.service';
@@ -44,7 +43,6 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     ConfigModule.load(join(process.cwd(), 'config', '**/!(*.d).{ts,js}')),
   ],
   providers: [
-    TenantConnectionPoolService,
     Database,
     TenantDbService,
     ControlPlaneRepo,
@@ -68,7 +66,6 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
   exports: [
     Database,
     TenantDbService,
-    TenantConnectionPoolService,
     ControlPlaneRepo,
     MigrationRunner,
     MigrationService,

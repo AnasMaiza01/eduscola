@@ -152,7 +152,7 @@ async function main(): Promise<void> {
       'teachers__teacher',
       'programs__program',
     ]) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
 
   // A PV saved before the name parts existed (feedback #575) is read back WITH them, so the page can order
   // it by the school's name order — and its frozen figures stay exactly as saved.
-  await db.tenantQuery(
+  await db.tenantQueryForTenant(
     'acme',
     `UPDATE deliberation__deliberation
         SET data = jsonb_set(data, '{results}', (SELECT jsonb_agg(r - 'firstName' - 'lastName') FROM jsonb_array_elements(data->'results') r))

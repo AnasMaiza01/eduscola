@@ -171,15 +171,15 @@ async function main(): Promise<void> {
     const c = await ins(Y1, '1');
     check('two year schemas draw ids from one sequence', new Set([a[0].id, b[0].id, c[0].id]).size === 3 && Number(b[0].id) === Number(a[0].id) + 1 && Number(c[0].id) === Number(b[0].id) + 1);
     check('year 2 does not see year 1 rows', (await q(`SELECT 1 FROM "${Y2}".exams__exam WHERE id = $1`, [a[0].id])).length === 0);
-    check('the routed query stays inside its year', (await db.tenantQuery(TENANT, 'SELECT id FROM exams__exam', [], '2')).length === 1);
+    check('the routed query stays inside its year', (await db.tenantQueryForTenant(TENANT, 'SELECT id FROM exams__exam', [], '2')).length === 1);
 
     banner('Reading across years (table inheritance)');
     await db.withClient((c) => c.query(`INSERT INTO "${Y1}".exams__exam (class_id, name, date, start_time, end_time, academic_year_id) VALUES ('c','y1b','2025-01-01','09:00','10:00','1')`));
-    const total = await db.tenantQuery<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '*');
+    const total = await db.tenantQueryForTenant<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '*');
     check('year "*" (base schema) reads every year at once: 4 exams = 3 + 1', total[0].n === 4);
     const only = await q<{ n: number }>(`SELECT count(*)::int AS n FROM ONLY "${BASE}".exams__exam`);
     check('the base table itself holds no rows - all data sits in the year children', only[0].n === 0);
-    const y1only = await db.tenantQuery<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '1');
+    const y1only = await db.tenantQueryForTenant<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '1');
     check('a year-scoped read still sees only its own year', y1only[0].n === 3);
     const hasParent = await q(`SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = 'exams__exam'`, [Y1]);
     check('the year table is a child of the base table', hasParent.length === 1);
@@ -197,9 +197,9 @@ async function main(): Promise<void> {
 
     banner('New years');
     await q(`INSERT INTO "${BASE}".scheduling__academic_year (id, name, start_date, end_date, is_active) VALUES (3,'2026/27','2026-09-01','2027-06-30',false)`);
-    check('a year that exists but has no schema gets one on first use', (await db.tenantQuery(TENANT, 'SELECT id FROM exams__exam', [], '3')).length === 0 && (await tablesIn(Y3)).length === expectedYear.length);
+    check('a year that exists but has no schema gets one on first use', (await db.tenantQueryForTenant(TENANT, 'SELECT id FROM exams__exam', [], '3')).length === 0 && (await tablesIn(Y3)).length === expectedYear.length);
     let msg = '';
-    try { await db.tenantQuery(TENANT, 'SELECT 1', [], '99'); } catch (e) { msg = (e as Error).message; }
+    try { await db.tenantQueryForTenant(TENANT, 'SELECT 1', [], '99'); } catch (e) { msg = (e as Error).message; }
     check('a year that does not exist is refused (no schema is conjured)', /does not exist/.test(msg) && (await tablesIn('t_yslab_y99')).length === 0);
 
     banner('Erasure');

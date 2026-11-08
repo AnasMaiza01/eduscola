@@ -193,7 +193,7 @@ async function main(): Promise<void> {
     const r = await send('PUT', '/subscription', admin, { tier });
     if (!r.ok) throw new Error(`could not set tier ${tier}: ${r.status}`);
   };
-  const truncate = async (table: string) => db.tenantQuery(TENANT, `DELETE FROM ${table}`);
+  const truncate = async (table: string) => db.tenantQueryForTenant(TENANT, `DELETE FROM ${table}`);
 
   try {
     // ========================================================================
@@ -257,7 +257,7 @@ async function main(): Promise<void> {
     banner('5. Resource limits — exact boundaries on every tier');
     const seed = async (table: string, n: number, sql: string) => {
       await truncate(table);
-      if (n > 0) await db.tenantQuery(TENANT, sql.replace('$N', String(n)));
+      if (n > 0) await db.tenantQueryForTenant(TENANT, sql.replace('$N', String(n)));
     };
     const seedStudents = (n: number) => seed('students__student', n,
       `INSERT INTO students__student (name, email) SELECT 'S'||g, 's'||g||'@ent.test' FROM generate_series(1,$N) g`);
@@ -318,7 +318,7 @@ async function main(): Promise<void> {
     await setTier('starter');
     await seedStudents(10);
     const before = await send('GET', '/subscription/limits', admin);
-    await db.tenantQuery(TENANT, `INSERT INTO students__student (name, email) VALUES ('Live', 'live@ent.test')`);
+    await db.tenantQueryForTenant(TENANT, `INSERT INTO students__student (name, email) VALUES ('Live', 'live@ent.test')`);
     const after = await send('GET', '/subscription/limits', admin);
     check('a row inserted between two reads is visible immediately',
       before.body.studentCount === 10 && after.body.studentCount === 11);

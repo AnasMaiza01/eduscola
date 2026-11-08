@@ -78,7 +78,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['exams__exam', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -179,10 +179,10 @@ async function main(): Promise<void> {
   const acmeExams = (await send('GET', '/exams', acme)).body.exams as any[];
   const globexExams = (await send('GET', '/exams', globex)).body.exams as any[];
   check('each tenant sees only its own exams', acmeExams.length === 3 && globexExams.length === 1 && !acmeExams.some((e) => e.name === 'GX Exam'));
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
   check('row counts isolated per schema (t_acme=4 incl. soft-deleted, t_globex=1)', acmeDb === 4 && globexDb === 1);
-  const softDeletedRows = Number((await db.tenantQuery<{ c: string }>('acme', "SELECT count(*)::int AS c FROM exams__exam WHERE deleted_at IS NOT NULL"))[0]?.c);
+  const softDeletedRows = Number((await db.tenantQueryForTenant<{ c: string }>('acme', "SELECT count(*)::int AS c FROM exams__exam WHERE deleted_at IS NOT NULL"))[0]?.c);
   check('soft-deleted exam row retained in the DB (deleted_at set)', softDeletedRows === 1);
 
   // ==========================================================================

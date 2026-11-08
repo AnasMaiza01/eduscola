@@ -73,7 +73,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['notifications__notification', 'parents__student_parent', 'parents__parent', 'classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -141,7 +141,7 @@ async function main(): Promise<void> {
   const gCreate = await rpc('notifications', 'create', { userEmail: 'g@globex.test', kind: 'announcement', title: 'Globex only' }, 'globex');
   check('globex create succeeds in its own schema', (gCreate as any).ok);
   check('acme list sees no globex rows', ((await rpc('notifications', 'list', { userEmail: 'g@globex.test' }, 'acme')) as any).payload?.notifications?.length === 0);
-  const acmeRows = Number((await db.tenantQuery<{ c: string }>('acme', "SELECT count(*)::int AS c FROM notifications__notification WHERE user_email='sam@acme.test'"))[0]?.c);
+  const acmeRows = Number((await db.tenantQueryForTenant<{ c: string }>('acme', "SELECT count(*)::int AS c FROM notifications__notification WHERE user_email='sam@acme.test'"))[0]?.c);
   check('acme schema holds exactly its own rows', acmeRows === 2);
 
   // ==========================================================================
@@ -150,17 +150,17 @@ async function main(): Promise<void> {
   check('broadcast by a Student → 403', (await send('POST', '/notifications/broadcast', samToken, { title: 'x' })).status === 403);
   const bc = await send('POST', '/notifications/broadcast', acmeAdmin, { title: 'Welcome to Acme', message: 'Spring term starts soon.', link: '/dashboard' });
   check('broadcast → 2xx with a count of recipients', bc.ok && bc.body.count >= 1);
-  const samRows = Number((await db.tenantQuery<{ c: string }>('acme', "SELECT count(*)::int AS c FROM notifications__notification WHERE user_email='announce@acme.test' AND kind='announcement' AND title='Welcome to Acme'"))[0]?.c);
+  const samRows = Number((await db.tenantQueryForTenant<{ c: string }>('acme', "SELECT count(*)::int AS c FROM notifications__notification WHERE user_email='announce@acme.test' AND kind='announcement' AND title='Welcome to Acme'"))[0]?.c);
   check('broadcast landed a row for the tenant user', samRows === 1);
   const bcGlobex = await send('POST', '/notifications/broadcast', globexAdmin, { title: 'Globex hello' });
   check('broadcast is per-tenant (globex gets its own recipients)', bcGlobex.ok);
-  const acmeTitles = (await db.tenantQuery<{ title: string }>('acme', "SELECT title FROM notifications__notification WHERE title='Globex hello'"))[0];
+  const acmeTitles = (await db.tenantQueryForTenant<{ title: string }>('acme', "SELECT title FROM notifications__notification WHERE title='Globex hello'"))[0];
   check('a globex broadcast never leaks into acme', acmeTitles === undefined);
 
   // ==========================================================================
   banner('4. Event hooks (consumed off the bus)');
   const count = (email: string, kind: string) =>
-    db.tenantQuery<{ c: string }>('acme', `SELECT count(*)::int AS c FROM notifications__notification WHERE user_email=$1 AND kind=$2`, [email, kind])
+    db.tenantQueryForTenant<{ c: string }>('acme', `SELECT count(*)::int AS c FROM notifications__notification WHERE user_email=$1 AND kind=$2`, [email, kind])
       .then((r) => Number(r[0]?.c ?? 0));
 
   await bus.publish({ type: 'exams.exam.created', version: 1, tenantId: 'acme', source: 'notifications-e2e', payload: { id: 'x1', classId: cls.id, name: 'Midterm' } });

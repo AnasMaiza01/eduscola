@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { PoolClient } from 'pg';
 import { EventEnvelope } from '@eduscola/contracts';
-import { Database } from '../database/database.service';
+import { Database, TenantTransaction } from '../database/database.service';
 import { EventBus, LoggerService } from '@eduscola/bus';
 
 /**
@@ -25,8 +24,8 @@ export class OutboxService {
   }
 
   /** Enqueue within an existing tenant transaction (outbox resolves to control schema). */
-  async enqueue(client: PoolClient, subject: string, envelope: EventEnvelope): Promise<void> {
-    await client.query(
+  async enqueue(tx: TenantTransaction, subject: string, envelope: EventEnvelope): Promise<void> {
+    await tx.query(
       `INSERT INTO outbox (id, subject, envelope, status) VALUES ($1,$2,$3,'pending')`,
       [envelope.id, subject, JSON.stringify(envelope)],
     );

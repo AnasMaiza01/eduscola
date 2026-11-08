@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['teacher_payments__payment', 'teacher_payments__rate', 'teacher_payments__fee_configuration', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
   const listAfterDel = (await send('GET', '/teacher-payments', acme)).body.payments as any[];
   check('soft-deleted payslip is hidden from list', !listAfterDel.some((p) => p.id === unpaid2.id));
   check('getById on a soft-deleted payslip → 404', (await send('GET', `/teacher-payments/${unpaid2.id}`, acme)).status === 404);
-  const deletedRow = (await db.tenantQuery<{ deleted_at: string | null }>('acme', `SELECT deleted_at FROM teacher_payments__payment WHERE id = ${unpaid2.id}`))[0];
+  const deletedRow = (await db.tenantQueryForTenant<{ deleted_at: string | null }>('acme', `SELECT deleted_at FROM teacher_payments__payment WHERE id = ${unpaid2.id}`))[0];
   check('delete is a soft delete (deleted_at set, row retained)', !!deletedRow?.deleted_at);
 
   // ==========================================================================
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   const acmeAll = (await send('GET', '/teacher-payments', acme)).body.payments as any[];
   const globexAll = (await send('GET', '/teacher-payments', globex)).body.payments as any[];
   check('each tenant sees only its own payments', globexAll.length === 1 && !acmeAll.some((p) => p.amount === 999));
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM teacher_payments__payment'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM teacher_payments__payment'))[0]?.c);
   check('row counts isolated per schema (t_globex=1)', globexDb === 1);
   // BIGSERIAL restarts per schema, so acme's Ada and globex's teacher share id "1":
   // querying the same id in each tenant returns THAT tenant's own rate — proving

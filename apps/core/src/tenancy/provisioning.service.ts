@@ -3,7 +3,6 @@ import { Database } from '../database/database.service';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
 import { TenantCacheService } from '../cache/cache.service';
-import { TenantConnectionPoolService } from '../database/tenant-connection-pool.service';
 import { TenantSettingsService } from '../config/tenant-settings.service';
 import { YearSchemaService } from './year-schema.service';
 import { LoggerService } from '@eduscola/bus';
@@ -23,7 +22,6 @@ export class ProvisioningService {
     private readonly repo: ControlPlaneRepo,
     private readonly runtime: PluginRuntime,
     private readonly cache: TenantCacheService,
-    private readonly pools: TenantConnectionPoolService,
     private readonly settings: TenantSettingsService,
     private readonly yearSchemas: YearSchemaService,
     logger: LoggerService,
@@ -246,7 +244,7 @@ export class ProvisioningService {
     // Stale metadata (subscription/config) must not outlive the tenant, and a
     // deleted tenant's dedicated pool (if pooling is on) must be drained.
     this.cache.invalidateAll(id);
-    await this.pools.close(id);
+    await this.db.closeTenantPool(id);
     this.log.warn('tenant deprovisioned (schema dropped)', { tenantId: id, schema });
   }
 

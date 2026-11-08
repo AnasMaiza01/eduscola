@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of ['transcripts__transcript', 'grades__grade', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher', 'students__student']) {
-      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+      await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
 
@@ -166,8 +166,8 @@ async function main(): Promise<void> {
     'each tenant sees only its own transcripts',
     !acmeAll.some((t) => t.studentName === 'Globex Stu') && globexAll.length === 1 && globexAll[0].studentName === 'Globex Stu',
   );
-  const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
-  const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
+  const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
+  const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
   check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeDb === 1 && globexDb === 1);
 
   // ==========================================================================

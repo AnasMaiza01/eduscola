@@ -1,10 +1,18 @@
-import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { ConfigService, recordDbQuery } from '@eduscola/bus';
-import { TenantConnectionPoolService } from './tenant-connection-pool.service';
+import PgPool from 'pg-pool';
+import { ConfigService, recordDbQuery, RequestContextService } from '@eduscola/bus';
+import { ALL_YEARS, isYearId } from '@eduscola/contracts';
+import { Client } from 'pg';
 import { YearSchemaRegistry } from './year-schema.registry';
 
-const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
+const TENANT_ID_RE = /^[a-z][a-z0-9_]{0,40}$/;
+const SCHEMA_NAME_RE = /^[a-z][a-z0-9_]{0,62}$/;
+
+export interface TenantTransaction {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  inYear<T>(yearId: string, fn: () => Promise<T>): Promise<T>;
+}
 
 /**
  * Low-level Postgres access for the platform. Owns the single pool and encodes
@@ -15,16 +23,24 @@ const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
 @Injectable()
 export class Database implements OnModuleDestroy {
   private readonly pool: Pool;
+  private readonly tenantPools = new Map<string, PgPool<Client>>();
+  private readonly tenantPoolingEnabled: boolean;
+  private readonly tenantPoolMax: number;
+  private readonly connectionString: string;
   readonly controlSchema: string;
   /** Which schema holds a split tenant's per-year tables (null = tenant not split). */
   readonly yearSchemas: YearSchemaRegistry;
 
   constructor(
     config: ConfigService,
-    @Optional() private readonly tenantPools?: TenantConnectionPoolService,
+    private readonly context: RequestContextService,
   ) {
-    this.pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
+    this.connectionString = config.databaseUrl;
+    this.pool = new Pool({ connectionString: this.connectionString, max: 10 });
+    this.tenantPoolingEnabled = (process.env.TENANT_POOLING ?? '').toLowerCase() === 'true';
+    this.tenantPoolMax = Math.max(1, Number(process.env.TENANT_POOL_MAX ?? 5) || 5);
     this.controlSchema = config.controlPlaneSchema;
+    this.validateSchemaName(this.controlSchema);
     this.yearSchemas = new YearSchemaRegistry(
       config.yearSchemas,
       (sql, params) => this.controlQuery(sql, params),
@@ -38,16 +54,103 @@ export class Database implements OnModuleDestroy {
    * otherwise. Same client contract either way — callers can't tell.
    */
   private connectFor(tenantId: string): Promise<PoolClient> {
-    if (this.tenantPools?.enabled) return this.tenantPools.connect(tenantId);
+    this.schemaFor(tenantId);
+    if (this.tenantPoolingEnabled) return this.tenantPoolFor(tenantId).connect() as unknown as Promise<PoolClient>;
     return this.pool.connect();
   }
 
+  private tenantPoolFor(tenantId: string): PgPool<Client> {
+    let pool = this.tenantPools.get(tenantId);
+    if (!pool) {
+      pool = new PgPool<Client>({ connectionString: this.connectionString, max: this.tenantPoolMax } as never, Client);
+      this.tenantPools.set(tenantId, pool);
+    }
+    return pool;
+  }
+
+  /** Drain this tenant's dedicated pool after its schema is removed. */
+  async closeTenantPool(tenantId: string): Promise<void> {
+    this.schemaFor(tenantId);
+    const pool = this.tenantPools.get(tenantId);
+    if (!pool) return;
+    this.tenantPools.delete(tenantId);
+    await pool.end();
+  }
+
+  tenantPoolStats(): { tenants: number; maxPerTenant: number; enabled: boolean } {
+    return { tenants: this.tenantPools.size, maxPerTenant: this.tenantPoolMax, enabled: this.tenantPoolingEnabled };
+  }
+
   /** Deterministic schema name for a tenant. tenantId doubles as the slug. */
-  schemaFor(tenantId: string): string {
-    if (!TENANT_ID_RE.test(tenantId)) {
-      throw new Error(`Invalid tenantId "${tenantId}" — must match ${TENANT_ID_RE}`);
+  schemaFor(tenantId: unknown): string {
+    if (typeof tenantId !== 'string' || !TENANT_ID_RE.test(tenantId)) {
+      throw new Error(`Invalid tenantId — expected 1-41 lowercase letters, digits or underscores, starting with a letter`);
     }
     return `t_${tenantId}`;
+  }
+
+  private validateSchemaName(schema: string): void {
+    if (!SCHEMA_NAME_RE.test(schema)) throw new Error(`Invalid PostgreSQL schema name "${schema}"`);
+  }
+
+  private assertTenantContext(tenantId: string): void {
+    this.schemaFor(tenantId);
+    const activeContext = this.context.getOrNull();
+    if (activeContext && this.schemaFor(activeContext.tenantId) !== this.schemaFor(tenantId)) {
+      throw new Error('Tenant database access does not match the authenticated tenant context');
+    }
+  }
+
+  private async applySearchPath(client: PoolClient, schemas: string[], local = false): Promise<void> {
+    if (schemas.length === 0) throw new Error('Refusing to set an empty search_path');
+    for (const schema of schemas) this.validateSchemaName(schema);
+    const quotedPath = schemas.map((schema) => `"${schema}"`).join(', ');
+    await client.query(`SELECT set_config('search_path', $1, $2)`, [quotedPath, local]);
+    await this.assertSearchPath(client, schemas);
+  }
+
+  private async assertSearchPath(client: PoolClient, schemas: string[]): Promise<void> {
+    const result = await client.query<{ schemas: string[] }>('SELECT array_to_json(current_schemas(false)) AS schemas');
+    const actualPath = result.rows[0]?.schemas;
+    if (!actualPath || actualPath.join(',') !== schemas.join(',')) {
+      throw new Error(`Unexpected PostgreSQL search_path: expected "${schemas.join(',')}", got "${actualPath?.join(',') ?? ''}"`);
+    }
+  }
+
+  /** Central control-plane path setter for core-owned migration/maintenance clients. */
+  async setControlSearchPath(client: PoolClient, local = false): Promise<void> {
+    await this.applySearchPath(client, [this.controlSchema], local);
+  }
+
+  async queryControlClient<T = Record<string, unknown>>(
+    client: PoolClient,
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
+    if (/\bsearch_path\b/i.test(sql)) throw new Error('SQL may not override the centrally routed search_path');
+    await this.assertSearchPath(client, [this.controlSchema]);
+    return (await client.query(sql, params)).rows as T[];
+  }
+
+  /** Central tenant path setter for trusted explicit-tenant maintenance paths. */
+  async setTenantSearchPathForTenant(
+    client: PoolClient,
+    tenantId: string,
+    yearId?: string,
+    options: { includeControl?: boolean; local?: boolean } = {},
+  ): Promise<void> {
+    this.assertTenantContext(tenantId);
+    if (yearId !== undefined && yearId !== ALL_YEARS && !isYearId(yearId)) {
+      throw new Error(`Invalid academic year id "${yearId}"`);
+    }
+    const path = await this.tenantPath(tenantId, yearId);
+    if (options.includeControl) path.push(this.controlSchema);
+    await this.applySearchPath(client, path, options.local);
+  }
+
+  /** Isolate schema-introspection DDL from every application schema. */
+  async setCatalogSearchPath(client: PoolClient, local = false): Promise<void> {
+    await this.applySearchPath(client, ['pg_catalog'], local);
   }
 
   /** Run against the control-plane schema (tenants, plugins, ledger, outbox…). */
@@ -55,7 +158,7 @@ export class Database implements OnModuleDestroy {
     const client = await this.pool.connect();
     const start = Date.now();
     try {
-      await client.query(`SET search_path TO "${this.controlSchema}"`);
+      await this.setControlSearchPath(client);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
@@ -75,38 +178,31 @@ export class Database implements OnModuleDestroy {
     return year ? [year, base] : [base];
   }
 
-  /** The `search_path` value (quoted, control schema last) a transaction uses for one academic year. */
-  async txSearchPath(tenantId: string, yearId?: string): Promise<string> {
-    return `${Database.quotePath(await this.tenantPath(tenantId, yearId))}, "${this.controlSchema}"`;
-  }
-
-  private static quotePath(schemas: string[]): string {
-    return schemas.map((s) => `"${s}"`).join(', ');
-  }
-
   /** Read the tenant's BASE schema only - used to resolve the year, so it must never recurse into year routing. */
   private async baseQuery(tenantId: string, sql: string): Promise<Record<string, unknown>[]> {
+    this.assertTenantContext(tenantId);
     const client = await this.connectFor(tenantId);
     try {
-      await client.query(`SET search_path TO "${this.schemaFor(tenantId)}"`);
+      await this.applySearchPath(client, [this.schemaFor(tenantId)]);
       return (await client.query(sql)).rows;
     } finally {
       client.release();
     }
   }
 
-  /** Run against a specific tenant's schema (and, when the tenant is split, one academic year's). */
-  async tenantQuery<T = Record<string, unknown>>(
+  /** Trusted explicit-tenant path for core maintenance and test fixtures. Application queries use tenantQueryFromContext. */
+  async tenantQueryForTenant<T = Record<string, unknown>>(
     tenantId: string,
     sql: string,
     params: unknown[] = [],
     yearId?: string,
   ): Promise<T[]> {
-    const path = Database.quotePath(await this.tenantPath(tenantId, yearId));
+    this.assertTenantSql(sql);
+    this.assertTenantContext(tenantId);
     const client = await this.connectFor(tenantId);
     const start = Date.now();
     try {
-      await client.query(`SET search_path TO ${path}`);
+      await this.setTenantSearchPathForTenant(client, tenantId, yearId);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
@@ -115,18 +211,72 @@ export class Database implements OnModuleDestroy {
     }
   }
 
-  /** Transactional unit of work inside a tenant schema (for outbox + writes). */
-  async withTenantTx<T>(
+  /** Run tenant SQL using only the authenticated ambient tenant/year context. */
+  async tenantQueryFromContext<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+    yearId?: string,
+  ): Promise<T[]> {
+    const context = this.context.get();
+    return this.tenantQueryForTenant<T>(context.tenantId, sql, params, yearId ?? context.academicYearId);
+  }
+
+  /** Reject SQL that tries to bypass the centrally enforced schema routing. */
+  assertTenantSql(sql: string): void {
+    if (/\bsearch_path\b/i.test(sql)) {
+      throw new Error('Tenant SQL may not reference or alter search_path');
+    }
+    if (/(?:^|[^\w])"?t_[a-z][a-z0-9_]*"?\s*\./i.test(sql)) {
+      throw new Error('Tenant SQL may not qualify tables with a tenant schema; use the routed search_path');
+    }
+  }
+
+  private async queryTenantTransactionForTenant<T = Record<string, unknown>>(
+    client: PoolClient,
     tenantId: string,
-    fn: (client: PoolClient) => Promise<T>,
+    sql: string,
+    params: unknown[] = [],
+    yearId?: string,
+    includeControl = true,
+  ): Promise<T[]> {
+    this.assertTenantSql(sql);
+    this.assertTenantContext(tenantId);
+    const path = await this.tenantPath(tenantId, yearId);
+    if (includeControl) path.push(this.controlSchema);
+    await this.assertSearchPath(client, path);
+    return (await client.query(sql, params)).rows as T[];
+  }
+
+  private createTenantTransaction(client: PoolClient, tenantId: string, initialYear?: string): TenantTransaction {
+    let currentYear = initialYear;
+    return {
+      query: (sql, params = []) => this.queryTenantTransactionForTenant(client, tenantId, sql, params, currentYear),
+      inYear: async <T>(yearId: string, fn: () => Promise<T>): Promise<T> => {
+        const previousYear = currentYear;
+        await this.setTenantSearchPathForTenant(client, tenantId, yearId, { includeControl: true, local: true });
+        currentYear = yearId;
+        try {
+          return await fn();
+        } finally {
+          currentYear = previousYear;
+          await this.setTenantSearchPathForTenant(client, tenantId, previousYear, { includeControl: true, local: true });
+        }
+      },
+    };
+  }
+
+  /** Trusted explicit-tenant transaction for migrations and maintenance. */
+  async withTenantTxForTenant<T>(
+    tenantId: string,
+    fn: (tx: TenantTransaction) => Promise<T>,
     yearId?: string,
   ): Promise<T> {
-    const path = Database.quotePath(await this.tenantPath(tenantId, yearId));
+    this.assertTenantContext(tenantId);
     const client = await this.connectFor(tenantId);
     try {
-      await client.query(`SET search_path TO ${path}, "${this.controlSchema}"`);
       await client.query('BEGIN');
-      const result = await fn(client);
+      await this.setTenantSearchPathForTenant(client, tenantId, yearId, { includeControl: true, local: true });
+      const result = await fn(this.createTenantTransaction(client, tenantId, yearId));
       await client.query('COMMIT');
       return result;
     } catch (err) {
@@ -137,10 +287,20 @@ export class Database implements OnModuleDestroy {
     }
   }
 
+  /** Run a tenant transaction using only the authenticated ambient tenant/year context. */
+  async withTenantTxFromContext<T>(
+    fn: (tx: TenantTransaction) => Promise<T>,
+    yearId?: string,
+  ): Promise<T> {
+    const context = this.context.get();
+    return this.withTenantTxForTenant(context.tenantId, fn, yearId ?? context.academicYearId);
+  }
+
   /** Raw client for DDL (schema create/drop, migrations). */
   async withClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
+      await client.query('RESET search_path');
       return await fn(client);
     } finally {
       client.release();
@@ -148,6 +308,8 @@ export class Database implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.pool.end();
+    const tenantPools = [...this.tenantPools.values()];
+    this.tenantPools.clear();
+    await Promise.all([this.pool.end(), ...tenantPools.map((pool) => pool.end())]);
   }
 }

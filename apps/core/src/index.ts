@@ -12,7 +12,6 @@ export * from './platform.module';
 export * from './app.module';
 export * from './database/database.service';
 export * from './database/tenant-db.service';
-export * from './database/tenant-connection-pool.service';
 export * from './control-plane/control-plane.repo';
 export * from './control-plane/control-plane.rpc';
 export * from './migrations/migration-runner.service';

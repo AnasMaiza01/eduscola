@@ -60,7 +60,7 @@ async function main(): Promise<void> {
     await runtime.enableForTenant('acme', p.manifest.id);
   }
   for (const tbl of ['students__student', 'teachers__teacher']) {
-    await db.tenantQuery('acme', `DELETE FROM ${tbl}`);
+    await db.tenantQueryForTenant('acme', `DELETE FROM ${tbl}`);
   }
 
   const token = (role?: string) =>
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   check('execute → 2 created, 2 failed (duplicate + missing email)', executed.ok && executed.body.created === 2 && executed.body.failed.length === 2);
   check('failures carry row numbers + reasons', (executed.body.failed as any[]).every((f) => f.row > 0 && typeof f.error === 'string'));
   check('duplicate-email failure is a friendly message, not a raw constraint name', (executed.body.failed as any[]).some((f) => f.row === 3 && /already exists/.test(f.error)));
-  const inDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c);
+  const inDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c);
   check('rows actually landed in the students table', inDb === 2);
   check('missing required mapping → 400', (await send('POST', '/import/execute', admin, { contentBase64: csvB64, entityType: 'students', mapping: { name: 'Nom' } })).status === 400);
   check('unknown entity → 400', (await send('POST', '/import/execute', admin, { contentBase64: csvB64, entityType: 'spaceships', mapping: {} })).status === 400);

@@ -106,10 +106,10 @@ async function main(): Promise<void> {
     await repo.grantEntitlement('acme', p.manifest.entitlement);
     await runtime.enableForTenant('acme', p.manifest.id);
   }
-  await db.tenantQuery('acme', 'DELETE FROM blog__post');
-  await db.tenantQuery('acme', 'DELETE FROM contact__inquiry');
-  await db.tenantQuery('acme', 'DELETE FROM programs__program');
-  await db.tenantQuery('acme', 'DELETE FROM admissions__applicant');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM blog__post');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM contact__inquiry');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM programs__program');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM admissions__applicant');
   await repo.updateSubscription('acme', 'enterprise');
 
   const admin = jwt.sign({ userId: 'admin-acme', email: 'admin@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
