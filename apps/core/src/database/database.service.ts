@@ -5,6 +5,7 @@ import { ConfigService, recordDbQuery, RequestContextService } from '@eduscola/b
 import { ALL_YEARS, isYearId } from '@eduscola/contracts';
 import { Client } from 'pg';
 import { YearSchemaRegistry } from './year-schema.registry';
+import { quoteSqlIdentifier } from './sql-identifiers';
 
 const TENANT_ID_RE = /^[a-z][a-z0-9_]{0,40}$/;
 const SCHEMA_NAME_RE = /^[a-z][a-z0-9_]{0,62}$/;
@@ -104,7 +105,7 @@ export class Database implements OnModuleDestroy {
   private async applySearchPath(client: PoolClient, schemas: string[], local = false): Promise<void> {
     if (schemas.length === 0) throw new Error('Refusing to set an empty search_path');
     for (const schema of schemas) this.validateSchemaName(schema);
-    const quotedPath = schemas.map((schema) => `"${schema}"`).join(', ');
+    const quotedPath = schemas.map(quoteSqlIdentifier).join(', ');
     await client.query(`SELECT set_config('search_path', $1, $2)`, [quotedPath, local]);
     await this.assertSearchPath(client, schemas);
   }

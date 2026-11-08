@@ -44,6 +44,7 @@
  * tenant-db-report.mjs — no credential is read, passed or logged.
  */
 import { execFileSync } from 'node:child_process';
+import { assertTenantSchema, quoteIdentifier, tenantSchemaFor } from './lib/sql-safety.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -52,7 +53,7 @@ const flag = (name, fallback) => {
 };
 const DB = flag('db', 'eduscola2_prod');
 const APPLY = args.includes('--apply');
-const ONLY_TENANT = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
+const ONLY_TENANT = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
 
 /** psql field separator: a control byte no name or id can contain. */
 const SEP = '\x1f';
@@ -72,10 +73,10 @@ function tenantSchemas() {
         ON s.table_schema = c.table_schema AND s.table_name = 'students__student'
      WHERE c.table_name = 'classes__class_student' AND c.table_schema LIKE 't\\_%'
      GROUP BY c.table_schema ORDER BY 1`);
-  return rows.map((r) => r[0]);
+  return rows.map((r) => assertTenantSchema(r[0]));
 }
 
-const schemas = ONLY_TENANT ? [`t_${ONLY_TENANT.replace(/^t_/, '')}`] : tenantSchemas();
+const schemas = ONLY_TENANT ? [tenantSchemaFor(ONLY_TENANT)] : tenantSchemas();
 
 console.log(`\n  Class-membership backfill — database ${DB}`);
 console.log(`  mode: ${APPLY ? 'APPLY (writing)' : 'DRY RUN (no writes)'}\n`);
@@ -83,7 +84,7 @@ console.log(`  mode: ${APPLY ? 'APPLY (writing)' : 'DRY RUN (no writes)'}\n`);
 let totals = { rosterToRecord: 0, recordToRoster: 0, conflicts: 0, multi: 0, skipped: 0 };
 
 for (const schema of schemas) {
-  const S = `"${schema}"`;
+  const S = quoteIdentifier(assertTenantSchema(schema));
   const tenant = schema.replace(/^t_/, '');
   const realClasses = Number(q(`SELECT count(*) FROM ${S}.classes__class`)[0]?.[0] ?? 0);
   if (realClasses === 0) {
@@ -104,17 +105,26 @@ for (const schema of schemas) {
   const multi = q(`
     SELECT student_id, count(*)::text, string_agg(class_id::text, ',' ORDER BY class_id)
       FROM ${S}.classes__class_student GROUP BY student_id HAVING count(*) > 1 ORDER BY 1`);
-  const excluded = new Set([...conflicts.map((r) => r[0]), ...multi.map((r) => r[0])]);
-  const notExcluded = excluded.size
-    ? `AND cs.student_id NOT IN (${[...excluded].map((id) => `'${id.replace(/'/g, "''")}'`).join(',')})`
-    : '';
+  const notExcluded = (studentId) => `
+       AND NOT EXISTS (
+         SELECT 1
+           FROM ${S}.classes__class_student conflict_cs
+           JOIN ${S}.students__student conflict_s ON conflict_s.id::text = conflict_cs.student_id
+          WHERE conflict_cs.student_id = ${studentId}
+            AND conflict_s.deleted_at IS NULL
+            AND conflict_s.class_id IS NOT NULL AND conflict_s.class_id <> ''
+            AND conflict_s.class_id <> conflict_cs.class_id::text)
+       AND NOT EXISTS (
+         SELECT 1 FROM ${S}.classes__class_student multi_cs
+          WHERE multi_cs.student_id = ${studentId}
+          GROUP BY multi_cs.student_id HAVING count(*) > 1)`;
 
   // ---- 1. roster → record ---------------------------------------------------
   const rosterToRecord = q(`
     SELECT cs.student_id, s.name, cs.class_id::text
       FROM ${S}.classes__class_student cs
       JOIN ${S}.students__student s ON s.id::text = cs.student_id
-     WHERE s.deleted_at IS NULL AND COALESCE(s.class_id, '') = '' ${notExcluded}
+      WHERE s.deleted_at IS NULL AND COALESCE(s.class_id, '') = '' ${notExcluded('cs.student_id')}
      ORDER BY cs.student_id`);
 
   // ---- 2. record → roster ---------------------------------------------------
@@ -125,7 +135,7 @@ for (const schema of schemas) {
      WHERE s.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM ${S}.classes__class_student cs
                         WHERE cs.class_id = c.id AND cs.student_id = s.id::text)
-       ${excluded.size ? `AND s.id::text NOT IN (${[...excluded].map((id) => `'${id.replace(/'/g, "''")}'`).join(',')})` : ''}
+       ${notExcluded('s.id::text')}
      ORDER BY s.id`);
 
   console.log(`─ ${tenant}: ${rosterToRecord.length} roster→record, ${recordToRoster.length} record→roster, ` +
@@ -151,14 +161,13 @@ for (const schema of schemas) {
         FROM ${S}.classes__class_student cs
        WHERE cs.student_id = s.id::text
          AND s.deleted_at IS NULL AND COALESCE(s.class_id, '') = ''
-         ${notExcluded};
+         ${notExcluded('cs.student_id')};
 
       INSERT INTO ${S}.classes__class_student (class_id, student_id)
       SELECT c.id, s.id::text
         FROM ${S}.students__student s
         JOIN ${S}.classes__class c ON c.id::text = s.class_id
-       WHERE s.deleted_at IS NULL
-         ${excluded.size ? `AND s.id::text NOT IN (${[...excluded].map((id) => `'${id.replace(/'/g, "''")}'`).join(',')})` : ''}
+        WHERE s.deleted_at IS NULL ${notExcluded('s.id::text')}
       ON CONFLICT (class_id, student_id) DO NOTHING;
       COMMIT;`);
     console.log(`    ✓ applied`);

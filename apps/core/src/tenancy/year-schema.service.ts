@@ -3,6 +3,7 @@ import { PoolClient } from 'pg';
 import { LoggerService } from '@eduscola/bus';
 import { YEAR_TABLES, tablePlacement, yearSchemaName, isYearId } from '@eduscola/contracts';
 import { Database } from '../database/database.service';
+import { quoteSqlIdentifier as quote } from '../database/sql-identifiers';
 
 interface ColumnRow { name: string; type: string; notnull: boolean; dflt: string | null }
 interface ConstraintRow { name: string; contype: string; def: string; reftable: string | null }
@@ -287,9 +288,6 @@ export class YearSchemaService implements OnModuleInit {
   }
 }
 
-function quote(ident: string): string {
-  return `"${ident.replace(/"/g, '""')}"`;
-}
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

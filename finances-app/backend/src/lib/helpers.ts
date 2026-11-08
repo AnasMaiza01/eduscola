@@ -1,5 +1,6 @@
 ﻿import type { Request, Response, NextFunction } from 'express';
 import { db } from '../db/database.js';
+import { quoteSqlIdentifier, quoteSqlOrder, quoteSqlPath } from './sql-identifiers.js';
 
 export const uid = () => crypto.randomUUID();
 export const nowIso = () => new Date().toISOString();
@@ -15,7 +16,7 @@ export function fmtMoney(n: number): string {
 
 export function nextNumber(prefix: string, table: string, column: string): string {
   const year = new Date().getFullYear();
-  const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number };
+  const row = db.prepare(`SELECT COUNT(*) AS c FROM ${quoteSqlIdentifier(table)}`).get() as { c: number };
   return `${prefix}-${year}-${String(row.c + 1).padStart(4, '0')}`;
 }
 
@@ -54,20 +55,20 @@ export function listQuery(
   for (const col of filterCols) {
     const v = req.query[col];
     if (v !== undefined && v !== '') {
-      where.push(`${col} = ?`);
+      where.push(`${quoteSqlPath(col)} = ?`);
       args.push(v);
     }
   }
   if (dateCol) {
     if (req.query.from) {
-      where.push(`substr(${dateCol},1,10) >= ?`);
+      where.push(`substr(${quoteSqlPath(dateCol)},1,10) >= ?`);
       args.push(req.query.from);
     }
     if (req.query.to) {
-      where.push(`substr(${dateCol},1,10) <= ?`);
+      where.push(`substr(${quoteSqlPath(dateCol)},1,10) <= ?`);
       args.push(req.query.to);
     }
   }
-  const sql = `SELECT * FROM ${table}${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY ${order}`;
+  const sql = `SELECT * FROM ${quoteSqlIdentifier(table)}${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY ${quoteSqlOrder(order)}`;
   return db.prepare(sql).all(...(args as never[])) as Record<string, unknown>[];
 }

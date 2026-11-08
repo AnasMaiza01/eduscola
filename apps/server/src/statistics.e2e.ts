@@ -15,6 +15,7 @@ import {
   StatisticsGradesSchema,
   StatisticsOverviewSchema,
   StatisticsTeachersSchema,
+  STATISTICS_STATEMENT_TIMEOUT,
   withStatsTimeout,
   PluginExecutionContext,
 } from '@eduscola/contracts';
@@ -292,11 +293,15 @@ async function main(): Promise<void> {
     const webReasons = [...mirrored.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
     check('SPA StatisticsMetricReason mirrors the contract exactly', JSON.stringify(webReasons) === JSON.stringify([...METRIC_REASONS].sort()));
 
-    // withStatsTimeout: SET LOCAL first, inside the plugin's transaction, then the queries.
-    const seen: string[] = [];
-    const fakeCtx = { tx: async (fn: (t: { query: (sql: string) => Promise<unknown[]> }) => Promise<unknown>) => fn({ query: async (sql: string) => { seen.push(sql); return []; } }) } as unknown as PluginExecutionContext;
+    // withStatsTimeout: transaction-local set_config first, then the plugin queries.
+    const seen: Array<{ sql: string; params?: unknown[] }> = [];
+    const fakeCtx = { tx: async (fn: (t: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> }) => Promise<unknown>) => fn({ query: async (sql: string, params?: unknown[]) => { seen.push({ sql, params }); return []; } }) } as unknown as PluginExecutionContext;
     await withStatsTimeout(fakeCtx, async (q) => { await q.query('SELECT 1'); });
-    check('statistics queries run after a transaction-local statement_timeout', seen.length === 2 && /^SET LOCAL statement_timeout = '\d+s'$/.test(seen[0]) && seen[1] === 'SELECT 1');
+    check('statistics queries run after a transaction-local statement_timeout',
+      seen.length === 2
+      && seen[0].sql === `SELECT set_config('statement_timeout', $1, true)`
+      && seen[0].params?.[0] === STATISTICS_STATEMENT_TIMEOUT
+      && seen[1].sql === 'SELECT 1');
 
     banner('1. Contracts: tier, catalogue, Manager default');
     check('statistics is in professional + enterprise, not starter',

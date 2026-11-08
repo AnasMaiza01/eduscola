@@ -42,14 +42,17 @@
  * few, recent, and heavily weighted to "present" (~92%); the rollback deletes
  * the records and their sessions outright, leaving no trace on any student.
  */
-import { execSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import jwt from 'jsonwebtoken';
+import { psqlVariableArgs, quoteIdentifier, tenantSchemaFor } from './lib/sql-safety.mjs';
 
 const APPLY = process.argv.includes('--apply');
 const ROLLBACK = process.argv.includes('--rollback');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4020';
 const TENANT = (process.env.TENANT || 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
+const SCHEMA = tenantSchemaFor(TENANT);
+const SCHEMA_SQL = quoteIdentifier(SCHEMA);
 const STATE_DIR = '.ai-fixer';
 const STATE_FILE = `${STATE_DIR}/seed-pedagogique-${TENANT}.json`;
 const MARK = '[DEMO]';
@@ -71,10 +74,10 @@ function authSecret() {
   const name = port === '4020' ? 'eduscola2-prod' : port === '4010' ? 'eduscola2-backend' : null;
   if (name) {
     try {
-      const list = JSON.parse(execSync('pm2 jlist', { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+      const list = JSON.parse(execFileSync('pm2', ['jlist'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
       const proc = list.find((p) => p.name === name);
       if (proc) {
-        const out = execSync(`pm2 env ${proc.pm_id}`, { stdio: ['ignore', 'pipe', 'ignore'] })
+        const out = execFileSync('pm2', ['env', String(proc.pm_id)], { stdio: ['ignore', 'pipe', 'ignore'] })
           .toString().replace(/\x1b\[[0-9;]*m/g, '');
         const m = out.match(/^AUTH_SECRET:\s*(.+)$/m);
         if (m) return m[1].trim();
@@ -266,37 +269,51 @@ async function seed() {
  * a cascade.
  */
 function rollbackSql(sessionIds, slotIds) {
-  const q = (arr) => (arr.length ? arr.map((n) => `'${String(n).replace(/'/g, '')}'`).join(',') : "NULL");
-  const S = `t_${TENANT}`;
-  return `BEGIN;
-DELETE FROM ${S}.attendance__record WHERE session_id IN (SELECT id FROM ${S}.attendance__session WHERE id::text IN (${q(sessionIds)}));
-DELETE FROM ${S}.attendance__session       WHERE id::text IN (${q(sessionIds)});
+  const variables = { marker: MARK };
+  const parameterList = (name, values) => (values.length
+    ? values.map((value, i) => {
+      const variable = `${name}_${i}`;
+      variables[variable] = String(value);
+      return `:'${variable}'`;
+    }).join(',')
+    : 'NULL');
+  const sessions = parameterList('session_id', sessionIds);
+  const slots = parameterList('slot_id', slotIds);
+  return {
+    sql: `BEGIN;
+DELETE FROM ${SCHEMA_SQL}.attendance__record WHERE session_id IN (SELECT id FROM ${SCHEMA_SQL}.attendance__session WHERE id::text IN (${sessions}));
+DELETE FROM ${SCHEMA_SQL}.attendance__session       WHERE id::text IN (${sessions});
 -- Slots are removed BY ID, not by marker: TimetableSlotInput has no
 -- description field so the gateway drops it, leaving a seeded slot
 -- indistinguishable from a real one by content alone.
-DELETE FROM ${S}.scheduling__timetable_slot WHERE id::text IN (${q(slotIds)});
-DELETE FROM ${S}.exams__exam               WHERE name    LIKE '%${MARK}%';
-DELETE FROM ${S}.complaints__complaint     WHERE subject LIKE '%${MARK}%';
-COMMIT;`;
+DELETE FROM ${SCHEMA_SQL}.scheduling__timetable_slot WHERE id::text IN (${slots});
+DELETE FROM ${SCHEMA_SQL}.exams__exam               WHERE name LIKE '%' || :'marker' || '%';
+DELETE FROM ${SCHEMA_SQL}.complaints__complaint     WHERE subject LIKE '%' || :'marker' || '%';
+COMMIT;`,
+    variables,
+  };
 }
 
 function dbUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
   const port = (GATEWAY_URL.match(/:(\d+)/) || [])[1];
   const name = port === '4020' ? 'eduscola2-prod' : 'eduscola2-backend';
-  const list = JSON.parse(execSync('pm2 jlist', { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+  const list = JSON.parse(execFileSync('pm2', ['jlist'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
   const proc = list.find((p) => p.name === name);
-  const out = execSync(`pm2 env ${proc.pm_id}`, { stdio: ['ignore', 'pipe', 'ignore'] })
+  const out = execFileSync('pm2', ['env', String(proc.pm_id)], { stdio: ['ignore', 'pipe', 'ignore'] })
     .toString().replace(/\x1b\[[0-9;]*m/g, '');
   return (out.match(/^DATABASE_URL:\s*(.+)$/m) || [])[1].trim();
 }
 
 async function rollback() {
   const state = readState();
-  const sql = rollbackSql(state.attendanceSessions ?? [], state.slots ?? []);
+  const { sql, variables } = rollbackSql(state.attendanceSessions ?? [], state.slots ?? []);
   console.log(sql);
   if (!APPLY) return { note: 'dry run — SQL above not executed' };
-  execSync(`psql "${dbUrl()}" -v ON_ERROR_STOP=1`, { input: sql, stdio: ['pipe', 'inherit', 'inherit'] });
+  execFileSync('psql', [dbUrl(), ...psqlVariableArgs(variables), '-v', 'ON_ERROR_STOP=1'], {
+    input: sql,
+    stdio: ['pipe', 'inherit', 'inherit'],
+  });
   saveState({ attendanceSessions: [], slots: [] });
   return { note: 'rolled back' };
 }

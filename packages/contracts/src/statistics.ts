@@ -295,7 +295,7 @@ export function withStatsTimeout<T>(
   opts?: { allYears?: boolean },
 ): Promise<T> {
   return ctx.tx(async (t) => {
-    await t.query(`SET LOCAL statement_timeout = '${STATISTICS_STATEMENT_TIMEOUT}'`);
+    await t.query(`SELECT set_config('statement_timeout', $1, true)`, [STATISTICS_STATEMENT_TIMEOUT]);
     return fn({ query: <R,>(sql: string, params?: unknown[]) => t.query<R>(sql, params) as Promise<R[]> });
   }, opts);
 }

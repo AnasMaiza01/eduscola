@@ -138,6 +138,8 @@
     "boundaries": "depcruise --config .dependency-cruiser.cjs packages apps plugins",
     "db-boundaries": "node scripts/check-plugin-db-boundary.mjs",
     "test:db-boundaries": "node --test scripts/check-plugin-db-boundary.test.mjs",
+    "test:sql-safety": "node --test scripts/sql-safety.test.mjs",
+    "test:tenant-schema": "node --test scripts/tenant-schema.test.mjs",
     "migrate": "ts-node -r tsconfig-paths/register apps/server/src/migrate-control.ts",
     "start:core": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/server/src/main.ts",
     "start:gateway": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/gateway/src/main.ts"

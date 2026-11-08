@@ -7,6 +7,7 @@ import { TenantSettingsService } from '../config/tenant-settings.service';
 import { YearSchemaService } from './year-schema.service';
 import { LoggerService } from '@eduscola/bus';
 import { encryptField } from '@eduscola/contracts';
+import { quoteSqlIdentifier } from '../database/sql-identifiers';
 
 /**
  * Tenant provisioning — the birth of an isolated tenant. Creating a tenant
@@ -32,7 +33,7 @@ export class ProvisioningService {
   async provisionTenant(id: string, name: string): Promise<{ id: string; schema: string }> {
     const schema = this.db.schemaFor(id); // validates the id shape
     await this.db.withClient(async (client) => {
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+      await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSqlIdentifier(schema)}`);
     });
     await this.repo.insertTenant(id, name, schema);
     // Seed the four default RBAC roles (Admin/Manager/Teacher/Student) for the
@@ -235,7 +236,7 @@ export class ProvisioningService {
     // A split tenant also owns one schema per academic year.
     await this.yearSchemas.dropAll(id);
     await this.db.withClient(async (client) => {
-      await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await client.query(`DROP SCHEMA IF EXISTS ${quoteSqlIdentifier(schema)} CASCADE`);
     });
     // Dropping the schema must also clear that tenant's migration ledger, so a
     // future re-provision re-applies migrations against the fresh schema.

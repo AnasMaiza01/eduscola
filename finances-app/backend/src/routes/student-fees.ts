@@ -1,6 +1,6 @@
 ﻿import { Router } from 'express';
 import { db } from '../db/database.js';
-import { HttpError, nowIso, requireFields, stripKeys, uid, wrap } from '../lib/helpers.js';
+import { HttpError, nowIso, requireFields, uid, wrap } from '../lib/helpers.js';
 import { syncFeeStatus, getStudent } from '../lib/finance.js';
 
 export const studentFeesRouter = Router();
@@ -70,15 +70,20 @@ studentFeesRouter.put(
       | Record<string, unknown>
       | undefined;
     if (!existing) throw new HttpError(404, 'affectation introuvable');
+    const merged = { ...existing, ...(req.body as Record<string, unknown>) };
     const row = {
-      ...stripKeys({ ...existing, ...(req.body as Record<string, unknown>) }, ['id']),
+      studentId: String(merged.studentId ?? ''),
+      feeTemplateId: String(merged.feeTemplateId ?? ''),
+      academicYearId: String(merged.academicYearId ?? ''),
+      amount: Number(merged.amount),
+      dueDate: String(merged.dueDate ?? ''),
+      status: String(merged.status ?? 'pending'),
       updatedAt: nowIso(),
     };
-    const keys = Object.keys(row);
-    db.prepare(`UPDATE student_fees SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({
-      ...row,
-      id: req.params.id,
-    });
+    db.prepare(
+      `UPDATE student_fees SET studentId=@studentId,feeTemplateId=@feeTemplateId,academicYearId=@academicYearId,
+       amount=@amount,dueDate=@dueDate,status=@status,updatedAt=@updatedAt WHERE id=@id`,
+    ).run({ ...row, id: req.params.id });
     if (req.body.status === undefined) syncFeeStatus(String(req.params.id));
     res.json(db.prepare(`${SELECT} WHERE sf.id=?`).get(req.params.id));
   }),

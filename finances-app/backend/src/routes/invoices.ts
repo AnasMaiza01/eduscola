@@ -1,6 +1,6 @@
 ﻿import { Router } from 'express';
 import { db } from '../db/database.js';
-import { HttpError, nowIso, requireFields, round3, stripKeys, todayIso, uid, wrap } from '../lib/helpers.js';
+import { HttpError, nowIso, requireFields, round3, todayIso, uid, wrap } from '../lib/helpers.js';
 import { getStudent } from '../lib/finance.js';
 import { renderInvoice } from '../documents.js';
 
@@ -80,12 +80,19 @@ invoicesRouter.put(
       merged.items = JSON.stringify(items);
       merged.total = round3(items.reduce((s, i) => s + i.amount, 0));
     }
-    const row = { ...stripKeys(merged, ['id']), updatedAt: nowIso() };
-    const keys = Object.keys(row);
-    db.prepare(`UPDATE invoices SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({
-      ...row,
-      id: req.params.id,
-    });
+    const row = {
+      studentId: String(merged.studentId ?? ''),
+      items: String(merged.items),
+      total: Number(merged.total),
+      issuedDate: String(merged.issuedDate ?? ''),
+      dueDate: String(merged.dueDate ?? ''),
+      status: String(merged.status ?? 'draft'),
+      updatedAt: nowIso(),
+    };
+    db.prepare(
+      `UPDATE invoices SET studentId=@studentId,items=@items,total=@total,issuedDate=@issuedDate,
+       dueDate=@dueDate,status=@status,updatedAt=@updatedAt WHERE id=@id`,
+    ).run({ ...row, id: req.params.id });
     res.json(db.prepare(`${SELECT} WHERE i.id=?`).get(req.params.id));
   }),
 );

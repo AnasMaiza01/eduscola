@@ -1,4 +1,5 @@
 import { db } from './database.js';
+import { quoteSqlIdentifier } from '../lib/sql-identifiers.js';
 
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
@@ -6,7 +7,7 @@ const uid = () => crypto.randomUUID();
 function insert(table: string, row: Record<string, unknown>) {
   const keys = Object.keys(row);
   db.prepare(
-    `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`,
+    `INSERT INTO ${quoteSqlIdentifier(table)} (${keys.map(quoteSqlIdentifier).join(',')}) VALUES (${keys.map(() => '?').join(',')})`,
   ).run(...(keys.map((k) => row[k]) as never[]));
 }
 

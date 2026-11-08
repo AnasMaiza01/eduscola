@@ -10,19 +10,31 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/lib/tenant-schema.sh
 
 if [[ -z "${DATABASE_URL:-}" && -f .env ]]; then
   DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)"
 fi
 : "${DATABASE_URL:?DATABASE_URL not set (env or .env)}"
 
+query_tenant() {
+  local schema="$1"
+  psql "$DATABASE_URL" -v tenant_schema="$schema" -At -f -
+}
+
 if [[ $# -gt 0 ]]; then
   schemas=()
-  for t in "$@"; do schemas+=("t_${t}"); done
+  for t in "$@"; do
+    schema="t_${t}"
+    validate_tenant_schema "$schema"
+    schemas+=("$schema")
+  done
 else
   mapfile -t schemas < <(psql "$DATABASE_URL" -Atc \
     "SELECT schema_name FROM control_plane.tenants WHERE status = 'active' ORDER BY id")
 fi
+
+for schema in "${schemas[@]}"; do validate_tenant_schema "$schema"; done
 
 if [[ ${#schemas[@]} -eq 0 ]]; then
   echo "No tenant schemas to migrate."
@@ -34,32 +46,38 @@ for schema in "${schemas[@]}"; do
   # runtime plugin-manifest path have some/all tables but no _prisma_migrations
   # ledger. Align them to the template additively, then record the baseline —
   # a bare `migrate deploy` would fail trying to re-create existing tables.
-  needs_baseline=$(psql "$DATABASE_URL" -Atc "
+  needs_baseline=$(query_tenant "$schema" <<'SQL'
     SELECT (EXISTS (SELECT 1 FROM information_schema.tables
-                    WHERE table_schema = '${schema}' AND table_name <> '_prisma_migrations')
+                    WHERE table_schema = :'tenant_schema' AND table_name <> '_prisma_migrations')
        AND NOT EXISTS (SELECT 1 FROM information_schema.tables
-                    WHERE table_schema = '${schema}' AND table_name = '_prisma_migrations'))::int")
+                    WHERE table_schema = :'tenant_schema' AND table_name = '_prisma_migrations'))::int
+SQL
+)
   if [[ "$needs_baseline" == "1" ]]; then
     echo "==> aligning ${schema} to the tenant template (no Prisma ledger found)"
     align_sql=$(mktemp)
     alignment_schema="prisma/tenant/schema.prisma"
-    has_health_tables=$(psql "$DATABASE_URL" -Atc "
+    has_health_tables=$(query_tenant "$schema" <<'SQL'
       SELECT EXISTS (
         SELECT 1 FROM information_schema.tables
-         WHERE table_schema = '${schema}'
+         WHERE table_schema = :'tenant_schema'
            AND table_name IN (
              'health_internships__hospital',
              'health_internships__hospital_department',
              'health_internships__student_clearance',
              'health_internships__drs_region_quotas'
            )
-      )::int")
-    has_drs_quota_table=$(psql "$DATABASE_URL" -Atc "
+      )::int
+SQL
+)
+    has_drs_quota_table=$(query_tenant "$schema" <<'SQL'
       SELECT EXISTS (
         SELECT 1 FROM information_schema.tables
-         WHERE table_schema = '${schema}'
+         WHERE table_schema = :'tenant_schema'
            AND table_name = 'health_internships__drs_region_quotas'
-      )::int")
+      )::int
+SQL
+)
     if [[ "$has_health_tables" == "1" ]]; then
       alignment_schema=$(mktemp --suffix=.prisma)
       plugin_models=$(mktemp)

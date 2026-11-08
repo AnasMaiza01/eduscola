@@ -21,23 +21,26 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { psqlVariableArgs, quoteIdentifier, tenantSchemaFor } from './lib/sql-safety.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-const TENANT = (args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1]?.startsWith('--') !== true) || 'iteam_university').replace(/-/g, '_'); // hyphen form accepted
+const positional = args.filter((a, i) => !a.startsWith('--') && !['--db', '--out'].includes(args[i - 1]));
+const TENANT = (positional[0] || 'iteam_university').replace(/-/g, '_'); // hyphen form accepted
 const DB = flag('db', 'eduscola2_prod');
 const OUT_DIR = flag('out', path.resolve('test-output'));
-const SCHEMA = `t_${TENANT}`;
+const SCHEMA = tenantSchemaFor(TENANT);
+const SCHEMA_SQL = quoteIdentifier(SCHEMA);
 
 /** Run SQL as the postgres OS role and return rows split on a unit separator. */
-function q(sql) {
+function q(sql, variables = {}) {
   const out = execFileSync(
     'sudo',
-    ['-u', 'postgres', 'psql', '-d', DB, '-tAF', '', '-c', sql],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    ['-u', 'postgres', 'psql', '-d', DB, '-tAF', '', ...psqlVariableArgs(variables), '-v', 'ON_ERROR_STOP=1', '-f', '-'],
+    { input: sql, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   return out.split('\n').filter(Boolean).map((l) => l.split(''));
 }
@@ -54,40 +57,41 @@ const tenantMeta = q(`
   SELECT id, name, schema_name, status, subscription_tier,
          COALESCE(max_students::text,'unlimited'), COALESCE(max_teachers::text,'unlimited'),
          COALESCE(max_classes::text,'unlimited'), created_at::date, timezone
-  FROM control_plane.tenants WHERE id = '${TENANT}'`)[0] ?? [];
+  FROM control_plane.tenants WHERE id = :'tenant_id'`, { tenant_id: TENANT })[0] ?? [];
 
 const tables = q(`
   SELECT table_name FROM information_schema.tables
-  WHERE table_schema = '${SCHEMA}' AND table_type='BASE TABLE' ORDER BY table_name`).map((r) => r[0]);
+  WHERE table_schema = :'tenant_schema' AND table_type='BASE TABLE' ORDER BY table_name`,
+{ tenant_schema: SCHEMA }).map((r) => r[0]);
 
 const columns = q(`
   SELECT table_name, ordinal_position, column_name, data_type,
          COALESCE(character_maximum_length::text,''), is_nullable,
          COALESCE(column_default,'')
-  FROM information_schema.columns WHERE table_schema='${SCHEMA}'
-  ORDER BY table_name, ordinal_position`);
+  FROM information_schema.columns WHERE table_schema = :'tenant_schema'
+  ORDER BY table_name, ordinal_position`, { tenant_schema: SCHEMA });
 
 const indexes = q(`
   SELECT tablename, indexname, indexdef FROM pg_indexes
-  WHERE schemaname='${SCHEMA}' ORDER BY tablename, indexname`);
+  WHERE schemaname = :'tenant_schema' ORDER BY tablename, indexname`, { tenant_schema: SCHEMA });
 
 const constraints = q(`
   SELECT r.relname, c.conname, c.contype, pg_get_constraintdef(c.oid)
   FROM pg_constraint c
   JOIN pg_class r ON r.oid=c.conrelid
   JOIN pg_namespace n ON n.oid=r.relnamespace
-  WHERE n.nspname='${SCHEMA}' AND c.contype IN ('f','u','p')
-  ORDER BY r.relname, c.contype DESC, c.conname`);
+  WHERE n.nspname = :'tenant_schema' AND c.contype IN ('f','u','p')
+  ORDER BY r.relname, c.contype DESC, c.conname`, { tenant_schema: SCHEMA });
 
-// Exact row counts + total size, one round trip.
-const counts = Object.fromEntries(
-  q(tables.map((t) => `SELECT '${t}' t, count(*) n FROM ${SCHEMA}."${t}"`).join(' UNION ALL '))
-    .map((r) => [r[0], Number(r[1])]),
-);
+// Exact row counts; table names are catalog data and are identifier-quoted.
+const counts = Object.fromEntries(tables.map((t) => [
+  t,
+  Number(q(`SELECT count(*) FROM ${SCHEMA_SQL}.${quoteIdentifier(t)}`)[0]?.[0] ?? 0),
+]));
 const sizes = Object.fromEntries(
   q(`SELECT relname, pg_size_pretty(pg_total_relation_size(c.oid))
      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='${SCHEMA}' AND c.relkind='r'`).map((r) => [r[0], r[1]]),
+     WHERE n.nspname = :'tenant_schema' AND c.relkind='r'`, { tenant_schema: SCHEMA }).map((r) => [r[0], r[1]]),
 );
 
 // How many rows actually carry each column — the "is this field used?" answer.
@@ -95,8 +99,8 @@ const populated = {};
 for (const t of tables) {
   if (!counts[t]) continue; // empty table: nothing to measure
   const cols = columns.filter((c) => c[0] === t).map((c) => c[2]);
-  const sel = cols.map((c) => `count("${c}")`).join(', ');
-  const row = q(`SELECT ${sel} FROM ${SCHEMA}."${t}"`)[0] ?? [];
+  const sel = cols.map((c) => `count(${quoteIdentifier(c)})`).join(', ');
+  const row = q(`SELECT ${sel} FROM ${SCHEMA_SQL}.${quoteIdentifier(t)}`)[0] ?? [];
   populated[t] = Object.fromEntries(cols.map((c, i) => [c, Number(row[i] ?? 0)]));
 }
 

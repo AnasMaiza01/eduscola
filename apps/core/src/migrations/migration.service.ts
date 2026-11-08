@@ -4,6 +4,7 @@ import { Umzug, UmzugStorage } from 'umzug';
 import { PluginManifest, PluginMigration } from '@eduscola/contracts';
 import { LoggerService } from '@eduscola/bus';
 import { Database } from '../database/database.service';
+import { quoteSqlIdentifier } from '../database/sql-identifiers';
 import { CONTROL_PLANE_MIGRATIONS } from './control-plane.migrations';
 
 const CONTROL_SCOPE = '__control__';
@@ -114,7 +115,7 @@ export class MigrationService {
   /** Run fn with a client whose search_path is pinned to the control schema. */
   private withControlClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     return this.db.withClient(async (client) => {
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "${this.db.controlSchema}"`);
+      await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSqlIdentifier(this.db.controlSchema)}`);
       await this.db.setControlSearchPath(client);
       // The ledger must exist before umzug can consult it (bootstrap chicken-and-egg).
       await this.db.queryControlClient(client, `CREATE TABLE IF NOT EXISTS migration_ledger (

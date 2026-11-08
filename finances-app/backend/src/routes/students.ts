@@ -1,6 +1,6 @@
 ﻿import { Router } from 'express';
 import { db } from '../db/database.js';
-import { HttpError, listQuery, nowIso, requireFields, stripKeys, uid, wrap } from '../lib/helpers.js';
+import { HttpError, listQuery, nowIso, requireFields, uid, wrap } from '../lib/helpers.js';
 import { getStudent, studentBalance, studentFullName, type StudentRow } from '../lib/finance.js';
 
 export const studentsRouter = Router();
@@ -60,15 +60,15 @@ studentsRouter.post(
 studentsRouter.put(
   '/:id',
   wrap((req, res) => {
-    const existing = db.prepare('SELECT * FROM students WHERE id=?').get(req.params.id);
+    const existing = db.prepare('SELECT * FROM students WHERE id=?').get(req.params.id) as
+      | Record<string, unknown>
+      | undefined;
     if (!existing) throw new HttpError(404, 'étudiant introuvable');
-    const merged = stripKeys(
-      { ...(existing as Record<string, unknown>), ...(req.body as Record<string, unknown>) },
-      ['id'],
-    );
-    const row = { ...merged, updatedAt: nowIso() };
-    const keys = Object.keys(row);
-    db.prepare(`UPDATE students SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...row, id: req.params.id });
+    const row = { ...readBody({ ...existing, ...(req.body as Record<string, unknown>) }), updatedAt: nowIso() };
+    db.prepare(
+      `UPDATE students SET firstName=@firstName,lastName=@lastName,email=@email,programId=@programId,
+       classId=@classId,academicYearId=@academicYearId,status=@status,updatedAt=@updatedAt WHERE id=@id`,
+    ).run({ ...row, id: req.params.id });
     res.json(db.prepare('SELECT * FROM students WHERE id=?').get(req.params.id));
   }),
 );

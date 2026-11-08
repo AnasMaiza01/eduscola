@@ -31,6 +31,7 @@
  * tenant-db-report.mjs — no credential is read, passed or logged.
  */
 import { execFileSync } from 'node:child_process';
+import { assertTenantSchema, psqlVariableArgs, quoteIdentifier, tenantSchemaFor } from './lib/sql-safety.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -39,13 +40,15 @@ const flag = (name, fallback) => {
 };
 const DB = flag('db', 'eduscola2_prod');
 const JSON_OUT = args.includes('--json');
-const ONLY_TENANT = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
+const ONLY_TENANT = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
+const ONLY_SCHEMA = ONLY_TENANT ? tenantSchemaFor(ONLY_TENANT) : null;
 
 /** psql field separator: a control byte no name or id can contain. */
 const SEP = '\x1f';
 
-function q(sql) {
-  const out = execFileSync('sudo', ['-u', 'postgres', 'psql', '-d', DB, '-tAF', SEP, '-c', sql], {
+function q(sql, variables = {}) {
+  const out = execFileSync('sudo', ['-u', 'postgres', 'psql', '-d', DB, '-tAF', SEP, ...psqlVariableArgs(variables), '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+    input: sql,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -61,7 +64,7 @@ function tenantSchemas() {
         ON s.table_schema = c.table_schema AND s.table_name = 'students__student'
      WHERE c.table_name = 'classes__class_student' AND c.table_schema LIKE 't\\_%'
      GROUP BY c.table_schema ORDER BY 1`);
-  return rows.map((r) => r[0]);
+  return rows.map((r) => assertTenantSchema(r[0]));
 }
 
 /**
@@ -70,7 +73,7 @@ function tenantSchemas() {
  * tenant's rows.
  */
 function auditTenant(schema) {
-  const S = `"${schema}"`;
+  const S = `${quoteIdentifier(assertTenantSchema(schema))}`;
   const one = (sql) => Number(q(sql)[0]?.[0] ?? 0);
 
   const realClasses = one(`SELECT count(*) FROM ${S}.classes__class`);
@@ -113,7 +116,7 @@ function auditTenant(schema) {
 
   // E) class_id points at neither a real class nor a cohort → dangling reference.
   const hasCohortTable = q(`SELECT 1 FROM information_schema.tables
-     WHERE table_schema = '${schema}' AND table_name = 'classes__cohort'`).length > 0;
+     WHERE table_schema = :'tenant_schema' AND table_name = 'classes__cohort'`, { tenant_schema: schema }).length > 0;
   const dangling = q(`
     SELECT s.id::text, s.name, s.class_id
       FROM ${S}.students__student s
@@ -144,7 +147,7 @@ function auditTenant(schema) {
   };
 }
 
-const schemas = ONLY_TENANT ? [`t_${ONLY_TENANT.replace(/^t_/, '')}`] : tenantSchemas();
+const schemas = ONLY_SCHEMA ? [ONLY_SCHEMA] : tenantSchemas();
 const results = schemas.map(auditTenant);
 
 if (JSON_OUT) {

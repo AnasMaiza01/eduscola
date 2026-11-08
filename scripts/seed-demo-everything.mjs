@@ -60,9 +60,10 @@
  *  - more than 2 absences per student: the 3rd triggers a parent alert e-mail;
  *  - document e-signature: "document signed" notifies by e-mail.
  */
-import { execSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'fs';
 import jwt from 'jsonwebtoken';
+import { psqlVariableArgs, quoteIdentifier, tenantSchemaFor } from './lib/sql-safety.mjs';
 
 const argv = process.argv.slice(2);
 const APPLY = argv.includes('--apply');
@@ -75,6 +76,8 @@ const ONLY = (() => {
 
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4020';
 const TENANT = (process.env.TENANT || 'iteam_university').replace(/-/g, '_'); // people type the hyphen form (iteam-university)
+const SCHEMA = tenantSchemaFor(TENANT);
+const SCHEMA_SQL = quoteIdentifier(SCHEMA);
 const WRITE_DELAY_MS = Number(process.env.SEED_WRITE_DELAY_MS || 650);
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || '';
 
@@ -90,10 +93,10 @@ function pm2Env(key) {
   const name = port === '4020' ? 'eduscola2-prod' : port === '4010' ? 'eduscola2-backend' : null;
   if (!name) return null;
   try {
-    const list = JSON.parse(execSync('pm2 jlist', { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    const list = JSON.parse(execFileSync('pm2', ['jlist'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
     const proc = list.find((p) => p.name === name);
     if (!proc) return null;
-    const out = execSync(`pm2 env ${proc.pm_id}`, { stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execFileSync('pm2', ['env', String(proc.pm_id)], { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString().replace(/\x1b\[[0-9;]*m/g, '');
     const m = out.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'));
     return m ? m[1].trim() : null;
@@ -140,12 +143,22 @@ async function call(method, path, body) {
   throw new Error(`${method} ${path} -> still rate limited after retries`);
 }
 
-function psql(sql, { quiet = false } = {}) {
-  return execSync(`psql "${required('DATABASE_URL')}" -At -F'|' -v ON_ERROR_STOP=1`, {
+function psql(sql, { quiet = false, variables = {} } = {}) {
+  return execFileSync('psql', [
+    required('DATABASE_URL'),
+    ...psqlVariableArgs({
+      tenant_schema: SCHEMA,
+      tenant_id: TENANT,
+      domain: DOMAIN,
+      code: CODE,
+      mark: MARK,
+      ...variables,
+    }),
+    '-At', '-F|', '-v', 'ON_ERROR_STOP=1',
+  ], {
     input: sql, stdio: ['pipe', 'pipe', quiet ? 'ignore' : 'inherit'],
   }).toString().trim();
 }
-const SCHEMA = `t_${TENANT}`;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -287,17 +300,21 @@ async function stepWorld() {
   }
 
   // The class. See THE COHORT TRAP in the header: look, never assume.
-  const classMode = psql(`SELECT EXISTS(SELECT 1 FROM ${SCHEMA}.classes__class)`, { quiet: true }) === 't';
+  const classMode = psql(`SELECT EXISTS(SELECT 1 FROM ${SCHEMA_SQL}.classes__class)`, { quiet: true }) === 't';
   if (classMode) {
     const k = await call('POST', '/classes', {
       name: COHORT_NAME, room: world.rooms[0]?.name ?? 'Salle démo', capacity: 30, programId: world.programId, level: '1ère année', ...yr(),
     });
     world.classId = String(k.class.id);
   } else {
-    const yearName = world.yearId ? psql(`SELECT name FROM ${SCHEMA}.scheduling__academic_year WHERE id::text='${world.yearId}'`, { quiet: true }) : '';
-    world.classId = psql(`INSERT INTO ${SCHEMA}.classes__cohort (id, name, program_id, level, year, capacity, academic_year_id)
-      SELECT COALESCE(MAX(id),0)+1, '${COHORT_NAME.replace(/'/g, "''")}', '${world.programId}', '1A', '${yearName.replace(/'/g, "''")}', 30, ${world.yearId ? `'${world.yearId}'` : 'NULL'}
-      FROM ${SCHEMA}.classes__cohort RETURNING id`, { quiet: true }).split('\n')[0];
+    world.classId = psql(`INSERT INTO ${SCHEMA_SQL}.classes__cohort (id, name, program_id, level, year, capacity, academic_year_id)
+      SELECT COALESCE(MAX(id),0)+1, :'cohort_name', :'program_id', '1A',
+             COALESCE((SELECT name FROM ${SCHEMA_SQL}.scheduling__academic_year WHERE id::text = NULLIF(:'year_id', '')), ''),
+             30, NULLIF(:'year_id', '')
+      FROM ${SCHEMA_SQL}.classes__cohort RETURNING id`, {
+      quiet: true,
+      variables: { cohort_name: COHORT_NAME, program_id: world.programId, year_id: world.yearId ?? '' },
+    }).split('\n')[0];
   }
   bump('class');
 
@@ -705,15 +722,15 @@ async function seed() {
 /* --------------------------------------------------------------- rollback */
 
 function rollbackSql() {
-  const S = SCHEMA;
-  const have = new Set(psql(`SELECT table_name FROM information_schema.tables WHERE table_schema='${S}'`, { quiet: true }).split('\n'));
-  const DS = `(SELECT id::text FROM ${S}.students__student WHERE email LIKE '%@${DOMAIN}')`;
-  const DT = `(SELECT id::text FROM ${S}.teachers__teacher WHERE email LIKE '%@${DOMAIN}')`;
-  const DK = `(SELECT id::text FROM ${S}.courses__course WHERE code LIKE '${CODE}%')`;
-  const DM = `(SELECT id::text FROM ${S}.modules__module WHERE code LIKE '${CODE}%')`;
-  const DP = `(SELECT id::text FROM ${S}.programs__program WHERE code = '${CODE}PROG')`;
-  const DC = `(SELECT id::text FROM ${S}.classes__cohort WHERE name LIKE '${MARK}%' UNION SELECT id::text FROM ${S}.classes__class WHERE name LIKE '${MARK}%')`;
-  const M = `'${MARK}%'`;
+  const S = quoteIdentifier(SCHEMA);
+  const have = new Set(psql(`SELECT table_name FROM information_schema.tables WHERE table_schema = :'tenant_schema'`, { quiet: true }).split('\n'));
+  const DEMO_EMAIL = `email LIKE '%@' || :'domain'`;
+  const DS = `(SELECT id::text FROM ${S}.students__student WHERE ${DEMO_EMAIL})`;
+  const DT = `(SELECT id::text FROM ${S}.teachers__teacher WHERE ${DEMO_EMAIL})`;
+  const DK = `(SELECT id::text FROM ${S}.courses__course WHERE code LIKE :'code' || '%')`;
+  const DM = `(SELECT id::text FROM ${S}.modules__module WHERE code LIKE :'code' || '%')`;
+  const DC = `(SELECT id::text FROM ${S}.classes__cohort WHERE name LIKE :'mark' || '%' UNION SELECT id::text FROM ${S}.classes__class WHERE name LIKE :'mark' || '%')`;
+  const M = `:'mark' || '%'`;
   // [table, predicate] — children before parents.
   const plan = [
     ['exams__seating', `exam_id::text IN (SELECT id::text FROM ${S}.exams__exam WHERE class_id::text IN ${DC})`],
@@ -744,8 +761,8 @@ function rollbackSql() {
     ['internships__offer', `company_id::text IN (SELECT id::text FROM ${S}.internships__company WHERE name LIKE ${M})`],
     ['internships__company', `name LIKE ${M}`],
     ['iso_competency__student_competency', `student_id::text IN ${DS}`],
-    ['iso_competency__course_competency', `competency_id::text IN (SELECT id::text FROM ${S}.iso_competency__competency WHERE code LIKE '${CODE}%')`],
-    ['iso_competency__competency', `code LIKE '${CODE}%'`],
+    ['iso_competency__course_competency', `competency_id::text IN (SELECT id::text FROM ${S}.iso_competency__competency WHERE code LIKE :'code' || '%')`],
+    ['iso_competency__competency', `code LIKE :'code' || '%'`],
     ['iso_competency__audit', `title LIKE ${M}`],
     ['iso_competency__iso_requirement', `title LIKE ${M}`],
     ['materials__material', `course_id::text IN ${DK}`],
@@ -753,37 +770,37 @@ function rollbackSql() {
     ['documents__student_document', `student_id::text IN ${DS}`],
     ['students__student_request', `student_id::text IN ${DS}`],
     ['complaints__complaint', `student_id::text IN ${DS}`],
-    ['admissions__applicant', `email LIKE '%@${DOMAIN}'`],
+    ['admissions__applicant', DEMO_EMAIL],
     ['blog__post', `title LIKE ${M}`],
-    ['contact__inquiry', `email LIKE '%@${DOMAIN}'`],
+    ['contact__inquiry', DEMO_EMAIL],
     ['planning__seance_exception', `seance_id::text IN (SELECT id::text FROM ${S}.planning__seance WHERE classe_id::text IN ${DC})`],
     ['planning__seance', `classe_id::text IN ${DC}`],
     ['scheduling__timetable_slot', `class_id::text IN ${DC}`],
     ['classes__class_course_teacher', `class_id::text IN ${DC}`],
     ['classes__class_student', `class_id::text IN ${DC} OR student_id::text IN ${DS}`],
     ['parents__student_parent', `student_id::text IN ${DS}`],
-    ['parents__parent', `email LIKE '%@${DOMAIN}'`],
+    ['parents__parent', DEMO_EMAIL],
     ['students__enrollment', `student_id::text IN ${DS}`],
   ].filter(([t]) => have.has(t));
 
   const lines = ['BEGIN;'];
   // Persons are shared across a student's yearly rows, so one is removed only
   // when NO non-demo student points at it. Captured before the students go.
-  if (have.has('students__person')) lines.push(`CREATE TEMP TABLE _demo_person ON COMMIT DROP AS SELECT DISTINCT person_id FROM ${S}.students__student WHERE email LIKE '%@${DOMAIN}' AND person_id IS NOT NULL;`);
-  for (const [t, where] of plan) lines.push(`DELETE FROM ${S}.${t} WHERE ${where};`);
-  lines.push(`DELETE FROM ${S}.students__student WHERE email LIKE '%@${DOMAIN}';`);
+  if (have.has('students__person')) lines.push(`CREATE TEMP TABLE _demo_person ON COMMIT DROP AS SELECT DISTINCT person_id FROM ${S}.students__student WHERE ${DEMO_EMAIL} AND person_id IS NOT NULL;`);
+  for (const [t, where] of plan) lines.push(`DELETE FROM ${S}.${quoteIdentifier(t)} WHERE ${where};`);
+  lines.push(`DELETE FROM ${S}.students__student WHERE ${DEMO_EMAIL};`);
   if (have.has('students__person')) lines.push(`DELETE FROM ${S}.students__person p USING _demo_person d WHERE p.id = d.person_id AND NOT EXISTS (SELECT 1 FROM ${S}.students__student s WHERE s.person_id = p.id);`);
   if (have.has('courses__course_teacher')) lines.push(`DELETE FROM ${S}.courses__course_teacher WHERE course_id::text IN ${DK} OR teacher_id::text IN ${DT};`);
   if (have.has('courses__module_course')) lines.push(`DELETE FROM ${S}.courses__module_course WHERE course_id::text IN ${DK} OR module_id::text IN ${DM};`);
   lines.push(
-    `DELETE FROM ${S}.teachers__teacher WHERE email LIKE '%@${DOMAIN}';`,
+    `DELETE FROM ${S}.teachers__teacher WHERE ${DEMO_EMAIL};`,
     `DELETE FROM ${S}.classes__cohort WHERE name LIKE ${M};`,
     `DELETE FROM ${S}.classes__class WHERE name LIKE ${M};`,
-    `DELETE FROM ${S}.courses__course WHERE code LIKE '${CODE}%';`,
-    `DELETE FROM ${S}.modules__module WHERE code LIKE '${CODE}%';`,
-    `DELETE FROM ${S}.programs__program WHERE code = '${CODE}PROG';`,
+    `DELETE FROM ${S}.courses__course WHERE code LIKE :'code' || '%';`,
+    `DELETE FROM ${S}.modules__module WHERE code LIKE :'code' || '%';`,
+    `DELETE FROM ${S}.programs__program WHERE code = :'code' || 'PROG';`,
     // Demo logins. user_tenants cascades from users.
-    `DELETE FROM control_plane.users WHERE email LIKE '%@${DOMAIN}' AND tenant_id = '${TENANT}';`,
+    `DELETE FROM control_plane.users WHERE ${DEMO_EMAIL} AND tenant_id = :'tenant_id';`,
     'COMMIT;',
   );
   return lines.join('\n');
@@ -791,7 +808,7 @@ function rollbackSql() {
 
 async function rollback() {
   const sql = rollbackSql();
-  if (!APPLY) { console.log(sql + '\n\nDry run — SQL above NOT executed. Re-run with --rollback --apply.'); return; }
+  if (!APPLY) { console.log(sql + '\n\nDry run — SQL above uses the script\'s safely supplied psql variables and was NOT executed. Re-run with --rollback --apply.'); return; }
   console.log(psql(sql));
   console.log('Rolled back. Every row keyed on the [DEMO] markers is gone; no real record was touched.');
 }

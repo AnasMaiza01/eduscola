@@ -1,6 +1,6 @@
 ﻿import { Router } from 'express';
 import { db } from '../db/database.js';
-import { HttpError, nextNumber, nowIso, requireFields, stripKeys, todayIso, uid, wrap } from '../lib/helpers.js';
+import { HttpError, nextNumber, nowIso, requireFields, todayIso, uid, wrap } from '../lib/helpers.js';
 import { getStudent, syncFeeStatus } from '../lib/finance.js';
 import { renderReceipt } from '../documents.js';
 
@@ -90,16 +90,24 @@ paymentsRouter.put(
       | Record<string, unknown>
       | undefined;
     if (!existing) throw new HttpError(404, 'paiement introuvable');
+    const merged = { ...existing, ...(req.body as Record<string, unknown>) };
     const row = {
-      ...stripKeys({ ...existing, ...(req.body as Record<string, unknown>) }, ['id']),
+      studentId: String(merged.studentId ?? ''),
+      studentFeeId: merged.studentFeeId == null ? null : String(merged.studentFeeId),
+      amount: Number(merged.amount),
+      method: validateMethod(merged.method),
+      reference: String(merged.reference ?? ''),
+      date: String(merged.date ?? ''),
+      status: String(merged.status ?? 'completed'),
+      receiptNumber: String(merged.receiptNumber ?? ''),
+      createdAt: String(merged.createdAt ?? ''),
       updatedAt: nowIso(),
-    } as Record<string, unknown>;
-    row.method = validateMethod(row.method);
-    const keys = Object.keys(row);
-    db.prepare(`UPDATE payments SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({
-      ...row,
-      id: req.params.id,
-    });
+    };
+    db.prepare(
+      `UPDATE payments SET studentId=@studentId,studentFeeId=@studentFeeId,amount=@amount,method=@method,
+       reference=@reference,date=@date,status=@status,receiptNumber=@receiptNumber,createdAt=@createdAt,
+       updatedAt=@updatedAt WHERE id=@id`,
+    ).run({ ...row, id: req.params.id });
     for (const feeId of [existing.studentFeeId, row.studentFeeId]) {
       if (feeId) syncFeeStatus(String(feeId));
     }

@@ -2,6 +2,7 @@
 import { db } from '../db/database.js';
 import { HttpError, nowIso, requireFields, round3, todayIso, uid, wrap } from '../lib/helpers.js';
 import { renderPayslip } from '../documents.js';
+import { quoteSqlIdentifier } from '../lib/sql-identifiers.js';
 
 export const payrollRouter = Router();
 
@@ -94,7 +95,7 @@ payrollRouter.put(
     if (!existing) throw new HttpError(404, 'enseignant introuvable');
     const row = { ...(existing as Record<string, unknown>), ...teacherBody({ ...(existing as Record<string, unknown>), ...(req.body as Record<string, unknown>) }), updatedAt: nowIso() };
     const keys = Object.keys(row);
-    db.prepare(`UPDATE teachers SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...row, id: req.params.id });
+    db.prepare(`UPDATE teachers SET ${keys.map((k) => `${quoteSqlIdentifier(k)}=@${k}`).join(',')} WHERE id=@id`).run({ ...row, id: req.params.id });
     res.json(db.prepare('SELECT * FROM teachers WHERE id=?').get(req.params.id));
   }),
 );
@@ -115,7 +116,7 @@ payrollRouter.post(
     const row = { id: uid(), ...data, createdAt: nowIso(), updatedAt: nowIso() };
     const keys = Object.keys(row);
     db.prepare(
-      `INSERT INTO teacher_payrolls (${keys.join(',')}) VALUES (${keys.map((k) => `@${k}`).join(',')})`,
+      `INSERT INTO teacher_payrolls (${keys.map(quoteSqlIdentifier).join(',')}) VALUES (${keys.map((k) => `@${k}`).join(',')})`,
     ).run(row);
     res.status(201).json(db.prepare(`${TEACHER_SELECT} WHERE tp.id=?`).get(row.id));
   }),
@@ -131,7 +132,7 @@ payrollRouter.put(
     const data = compute(req.body as Record<string, unknown>, existing);
     const row = { ...data, updatedAt: nowIso() };
     const keys = Object.keys(row);
-    db.prepare(`UPDATE teacher_payrolls SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({
+    db.prepare(`UPDATE teacher_payrolls SET ${keys.map((k) => `${quoteSqlIdentifier(k)}=@${k}`).join(',')} WHERE id=@id`).run({
       ...row,
       id: req.params.id,
     });
