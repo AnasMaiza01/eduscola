@@ -4,9 +4,6 @@ import { NestFactory } from '@nestjs/core';
 import {
   PlatformModule,
   loadDotenv,
-  MigrationRunner,
-  ProvisioningService,
-  YearSchemaService,
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
@@ -122,27 +119,11 @@ async function bootstrap(): Promise<void> {
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 
-  // Platform bootstrap (same steps the core service does on boot).
-  await app.get(MigrationRunner).runControlPlane();
+  // Schemas and tenant plugins are migrated explicitly before startup.
   const repo = app.get(ControlPlaneRepo);
-  if (!(await repo.getTenant('acme'))) {
-    await app.get(ProvisioningService).provisionTenant('acme', 'Acme Institute');
-  }
   const runtime = app.get(PluginRuntime);
   for (const plugin of LOADED_PLUGINS) await runtime.register(plugin);
   runtime.validateRegistry();
-  for (const tenant of await repo.listTenants()) {
-    // Ensure the four default RBAC roles exist (idempotent) — existing tenants
-    // predate the roles migration, so provisionTenant alone wouldn't seed them.
-    await repo.seedDefaultRoles(tenant.id);
-    if ((await repo.listPluginInstallations(tenant.id)).length === 0) {
-      await runtime.provisionDefaultPluginsForTenant(tenant.id);
-    }
-    await runtime.migrateEnabledForTenant(tenant.id);
-    // A tenant split into per-year schemas: bring each year up to the freshly migrated base
-    // (no-op for a tenant without any).
-    await app.get(YearSchemaService).syncAll(tenant.id);
-  }
 
   /**
    * Seed the demo admin (admin/admin) and give it the Admin role. Password
@@ -156,7 +137,10 @@ async function bootstrap(): Promise<void> {
    * DEV_ADMIN_PASSWORD; there is deliberately NO way to re-enable the literal
    * default under NODE_ENV=production.
    */
-  if (process.env.NODE_ENV === 'production') {
+  const demoTenant = await repo.getTenant('acme');
+  if (!demoTenant) {
+    console.warn('[dev.ts] demo tenant "acme" is absent; run the explicit provisioning command to create it.');
+  } else if (process.env.NODE_ENV === 'production') {
     console.warn('[dev.ts] NODE_ENV=production — demo admin seed skipped (no default credentials).');
   } else {
     if (!(await repo.getUserByEmail('admin'))) {
@@ -170,12 +154,6 @@ async function bootstrap(): Promise<void> {
   const outbox = app.get(OutboxService);
   await outbox.relayPending();
   setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
-
-  // Tenant soft-delete (0035): purge on boot + every 24h (idempotent no-op
-  // when nothing is past its 15-day undo window).
-  const provisioning = app.get(ProvisioningService);
-  await provisioning.purgeExpiredTenants().catch(() => undefined);
-  setInterval(() => void provisioning.purgeExpiredTenants().catch(() => undefined), 24 * 60 * 60 * 1000);
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
   await app.listen(port, process.env.GATEWAY_HOST ?? "127.0.0.1");
