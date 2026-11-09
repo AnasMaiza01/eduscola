@@ -181,6 +181,10 @@ async function main(): Promise<void> {
     (await send('POST', '/planning/seances', { ...base, classeId: CLASSE_B, startTime: '11:00', endTime: '10:00' })).status === 400,
   );
   check(
+    'midnight 00:00 as endTime is valid (21:00 to 00:00) → 201',
+    (await send('POST', '/planning/seances', { ...base, classeId: CLASSE_B, salleId: room2Id, startTime: '21:00', endTime: '00:00' })).status === 201,
+  );
+  check(
     'dayOfWeek out of 1..7 → 400',
     (await send('POST', '/planning/seances', { ...base, classeId: CLASSE_B, dayOfWeek: 8 })).status === 400,
   );

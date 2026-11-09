@@ -180,15 +180,25 @@ export function SeanceFormModal({
     () => (classeId ? (affectations ?? []).filter((a) => String(a.classId) === String(classeId)) : []),
     [affectations, classeId],
   );
-  /** The class has affectations → subject list is those only, teacher is derived. */
+  /** The class has affectations → subject list is those only, teacher is pre-filled (but editable for substitutes). */
   const guided = classAffectations.length > 0;
   const assigned = useMemo(
     () => classAffectations.find((a) => String(a.courseId) === String(matiereId)) ?? null,
     [classAffectations, matiereId],
   );
-  // The teacher follows the (classe, matière) affectation.
+  // Track the last affectation teacher we auto-filled so we can re-fill when
+  // the subject changes but DON'T overwrite a deliberate substitute choice.
+  const lastAutoFilledTeacher = useRef<string | null>(null);
+  // Auto-fill the teacher from the affectation when the subject changes.
+  // Only fills when the current teacher is still the one we last auto-filled
+  // (or empty), so a manual override is never silently reverted.
   useEffect(() => {
-    if (guided && assigned) setProfesseurId(String(assigned.teacherId));
+    if (!guided || !assigned) return;
+    const autoId = String(assigned.teacherId);
+    if (!professeurId || professeurId === lastAutoFilledTeacher.current) {
+      setProfesseurId(autoId);
+      lastAutoFilledTeacher.current = autoId;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guided, assigned]);
   // Changing class drops a subject that is not one of the new class's.
@@ -211,7 +221,6 @@ export function SeanceFormModal({
     }
     return courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }));
   }, [courses, classAffectations, guided]);
-  const teacherName = assigned?.teacherName ?? teachers.find((x) => String(x.id) === String(professeurId))?.name ?? null;
   const teacherOptions = useMemo(
     () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.subject ?? x.email ?? null })),
     [teachers],
@@ -230,7 +239,10 @@ export function SeanceFormModal({
 
   const effFrom = once ? onceDate : validFrom;
   const effTo = once ? onceDate : validTo;
-  const timesValid = startTime < endTime;
+  // "00:00" as end time means midnight = end of day; treat it as "24:00" for
+  // the ordering check so that late-night sessions like 21:00–00:00 are valid.
+  const normalEndTime = endTime === '00:00' ? '24:00' : endTime;
+  const timesValid = !!(startTime && endTime) && normalEndTime > startTime;
   const complete = !!(matiereId && professeurId && classeId && academicYearId && timesValid);
 
   // Live preview. Debounced because every keystroke on a time input would
@@ -340,20 +352,52 @@ export function SeanceFormModal({
       title={editing ? t('Edit session') : t('New session')}
       description={t('A session repeats every week throughout the academic year.')}
       footer={
-        <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
-            {t('Cancel')}
-          </button>
-          {refused ? (
-            <button type="button" className="btn-danger" onClick={() => void save(true)} disabled={saving}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('Save anyway')}
+        <div className="flex w-full items-center justify-between gap-3">
+          <div className="text-left text-xs font-medium text-amber-700 dark:text-amber-400">
+            {!complete && (
+              <span>
+                {[
+                  !classeId && t('Class required'),
+                  !matiereId && t('Course required'),
+                  !professeurId && t('Teacher required'),
+                  !timesValid && t('The end time must come after the start time.'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
+              {t('Cancel')}
             </button>
-          ) : (
-            <button type="submit" className="btn-primary" disabled={saving || !complete}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {editing ? t('Update') : t('Save')}
-            </button>
-          )}
-        </>
+            {refused ? (
+              <button type="button" className="btn-danger" onClick={() => void save(true)} disabled={saving}>
+                {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('Save anyway')}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={saving || !complete}
+                title={
+                  !complete
+                    ? [
+                        !classeId && t('Class required'),
+                        !matiereId && t('Course required'),
+                        !professeurId && t('Teacher required'),
+                        !timesValid && t('The end time must come after the start time.'),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : undefined
+                }
+              >
+                {saving ? <Loader2 size={16} className="animate-spin" /> : null} {editing ? t('Update') : t('Save')}
+              </button>
+            )}
+          </div>
+        </div>
       }
     >
       <div className="space-y-4">
@@ -371,17 +415,24 @@ export function SeanceFormModal({
             placeholder={classeId ? t('Search for a subject…') : t('Choose the class first')}
             emptyText={t('No subjects')}
           />
-          {guided || !classeId ? (
+          {!classeId ? (
             <div>
               <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</span>
               <div className="field flex min-h-[2.625rem] items-center bg-surface-50 text-surface-700 dark:bg-surface-800/60 dark:text-surface-200">
-                {teacherName ?? <span className="text-surface-400">{classeId ? t('Choose the subject') : '—'}</span>}
+                <span className="text-surface-400">—</span>
               </div>
-              {assigned && <p className="mt-1 text-xs text-surface-500">{t('Teacher assigned to this subject for this class.')}</p>}
             </div>
           ) : (
             <div>
+              {/* Teacher is editable even when affectations exist so an admin can assign
+                  a substitute without having to first change the permanent affectation. */}
               <EntityPicker label={t('Teacher')} options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder={t('Search teachers…')} emptyText={t('No teachers')} />
+              {assigned && professeurId === String(assigned.teacherId) && (
+                <p className="mt-1 text-xs text-surface-500">{t('Teacher assigned to this subject for this class.')}</p>
+              )}
+              {assigned && professeurId && professeurId !== String(assigned.teacherId) && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{t('Substitute — differs from the class assignment.')}</p>
+              )}
             </div>
           )}
           <EntityPicker label={t('Room (optional)')} options={roomOptions} value={salleId} onChange={setSalleId} placeholder={t('Search for a room… or “Online”')} emptyText={t('No rooms')} />
@@ -442,15 +493,20 @@ export function SeanceFormModal({
           </label>
         </div>
         {slotKey === 'custom' ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('time::Start')}</span>
-              <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-            </label>
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</span>
-              <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
-            </label>
+          <div className="space-y-1.5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('time::Start')}</span>
+                <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</span>
+                <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+              </label>
+            </div>
+            <p className="text-xs text-surface-500">
+              {t('24-hour format (e.g. 08:00 to 18:00 or 00:00 for midnight).')}
+            </p>
           </div>
         ) : (
           <p className="-mt-2 text-sm text-surface-500">

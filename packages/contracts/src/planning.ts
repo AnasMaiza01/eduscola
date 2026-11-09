@@ -38,6 +38,17 @@ export type SeanceConflictKind = (typeof SEANCE_CONFLICT_KINDS)[number];
 const timeString = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'heure attendue au format HH:MM');
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date attendue au format YYYY-MM-DD');
 
+/**
+ * Compare two HH:MM time strings for ordering, treating "00:00" as midnight =
+ * end of day (i.e. "24:00") when used as an end time.  This lets a
+ * health-school late session like 21:00–00:00 pass validation while still
+ * rejecting the nonsensical case where start equals end.
+ */
+function timeOrderOk(start: string, end: string): boolean {
+  const normalEnd = end === '00:00' ? '24:00' : end;
+  return normalEnd > start;
+}
+
 // ------------------------------------------------------------------ create ---
 
 export const CreateSeanceSchema = blankToUndefined(
@@ -70,7 +81,7 @@ export const CreateSeanceSchema = blankToUndefined(
        */
       force: z.boolean().optional(),
     })
-    .refine((v) => v.startTime < v.endTime, { message: "l'heure de fin doit suivre l'heure de début", path: ['endTime'] })
+    .refine((v) => timeOrderOk(v.startTime, v.endTime), { message: "l'heure de fin doit suivre l'heure de début", path: ['endTime'] })
     .refine((v) => !v.validFrom || !v.validTo || v.validFrom <= v.validTo, {
       message: 'la date de fin doit suivre la date de début',
       path: ['validTo'],
@@ -100,7 +111,7 @@ export const UpdateSeanceSchema = z
   .refine((v) => Object.keys(v).some((k) => k !== 'force' && v[k as keyof typeof v] !== undefined), {
     message: 'au moins un champ est requis',
   })
-  .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {
+  .refine((v) => v.startTime === undefined || v.endTime === undefined || timeOrderOk(v.startTime, v.endTime), {
     message: "l'heure de fin doit suivre l'heure de début",
     path: ['endTime'],
   });

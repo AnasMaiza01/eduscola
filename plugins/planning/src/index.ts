@@ -72,7 +72,14 @@ interface SeanceRow {
  * TIME renders as 'HH:MM' and DATE as 'YYYY-MM-DD' so the whole module compares
  * them as plain strings — lexicographic order matches chronological order for
  * both formats, which is what makes the overlap test below a simple `<`.
+ *
+ * Exception: "00:00" as an END time means midnight = end of day.  Treat it as
+ * "24:00" for ordering so that a late session like 21:00–00:00 is valid.
  */
+function timeOrderOk(start: string, end: string): boolean {
+  const normalEnd = end === '00:00' ? '24:00' : end;
+  return normalEnd > start;
+}
 const SEANCE_COLUMNS = `id, matiere_id, professeur_id, classe_id,
   academic_year_id, salle_id, is_online,
   day_of_week,
@@ -243,8 +250,8 @@ async function findConflicts(ctx: PluginExecutionContext, args: ConflictArgs): P
               WHERE deleted_at IS NULL
                 AND academic_year_id = $1
                 AND day_of_week = $2
-                AND start_time < $4::time
-                AND end_time > $3::time`;
+                AND (start_time - time '00:00') < (CASE WHEN $4::text = '00:00' THEN interval '24 hours' ELSE $4::time - time '00:00' END)
+                AND (CASE WHEN end_time = '00:00'::time THEN interval '24 hours' ELSE end_time - time '00:00' END) > ($3::time - time '00:00')`;
   if (args.excludeSeanceId) {
     params.push(args.excludeSeanceId);
     sql += ` AND id <> $${params.length}`;
@@ -529,7 +536,7 @@ const planning: PluginModule = {
         validFrom: p.validFrom === undefined ? current.valid_from : p.validFrom,
         validTo: p.validTo === undefined ? current.valid_to : p.validTo,
       };
-      if (next.startTime >= next.endTime) throw new Error("l'heure de fin doit suivre l'heure de début");
+      if (!timeOrderOk(next.startTime, next.endTime)) throw new Error("l'heure de fin doit suivre l'heure de début");
 
       if (p.professeurId) await assertExists(ctx, 'teachers', 'getById', 'teacher', p.professeurId, 'Professeur');
       if (p.matiereId) await assertExists(ctx, 'courses', 'getById', 'course', p.matiereId, 'Matière');
@@ -604,7 +611,7 @@ const planning: PluginModule = {
       const startTime = d.startTime ?? src.start_time;
       const endTime = d.endTime ?? src.end_time;
       const weekParity = d.weekParity ?? src.week_parity;
-      if (startTime >= endTime) throw new Error("l'heure de fin doit suivre l'heure de début");
+      if (!timeOrderOk(startTime, endTime)) throw new Error("l'heure de fin doit suivre l'heure de début");
 
       const conflicts = await conflictsFor(ctx, {
         academicYearId: src.academic_year_id,
@@ -660,7 +667,7 @@ const planning: PluginModule = {
       const parsed = CheckSeanceConflictsSchema.safeParse(payload);
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'vérification invalide');
       const c = parsed.data;
-      if (c.startTime >= c.endTime) throw new Error("l'heure de fin doit suivre l'heure de début");
+      if (!timeOrderOk(c.startTime, c.endTime)) throw new Error("l'heure de fin doit suivre l'heure de début");
       const conflicts = await conflictsFor(ctx, {
         academicYearId: c.academicYearId,
         professeurId: c.professeurId ?? null,
