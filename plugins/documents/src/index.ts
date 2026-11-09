@@ -6,6 +6,7 @@ import {
   DocumentRequestResponse,
   DocumentRequestStatus,
   DocumentPdfKind,
+  DocumentTemplateContent,
   DOCUMENT_TEMPLATE_KINDS,
   FINANCE_TEMPLATE_KINDS,
   CreateDocumentTypeSchema,
@@ -51,6 +52,7 @@ interface TypeRow {
   template_mime_type: string | null;
   template_size_bytes: number;
   template_uploaded_at: string | null;
+  editor_template: DocumentTemplateContent | null;
   is_default_for_finance: boolean;
 }
 interface RequestRow {
@@ -78,7 +80,7 @@ const REQUEST_FROM = `FROM documents__document_request r JOIN documents__documen
 /** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
  *  bytes are only fetched by the dedicated getTypeTemplateFile operation. */
 const TYPE_COLUMNS = `id, name, description, requires_signature, pdf_kind, category, is_active, placeholders, created_at,
-  template, template_mime_type, template_size_bytes, template_uploaded_at, is_default_for_finance`;
+  template, template_mime_type, template_size_bytes, template_uploaded_at, editor_template, is_default_for_finance`;
 
 /** '.docx'/'.pdf' → 'docx'/'pdf'; null when there's no filename (no file attached) or an unrecognised extension. */
 function fileTypeOf(filename: string | null): 'docx' | 'pdf' | null {
@@ -99,10 +101,21 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
   templateMimeType: r.template_mime_type,
   templateSizeBytes: r.template_size_bytes ?? 0,
   templateUploadedAt: r.template_uploaded_at,
-  placeholders: r.placeholders ?? [],
+  placeholders: r.editor_template ? editorTemplatePlaceholders(r.editor_template) : r.placeholders ?? [],
   fileType: fileTypeOf(r.template),
+  editorTemplate: r.editor_template,
   isDefaultForFinance: r.is_default_for_finance,
 });
+
+function editorTemplatePlaceholders(template: DocumentTemplateContent): string[] {
+  const tokens = new Set<string>();
+  for (const block of template.blocks) {
+    for (const match of block.text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g)) {
+      tokens.add(match[1]);
+    }
+  }
+  return [...tokens];
+}
 
 /** Allowed lifecycle transitions (same status is a no-op and allowed). */
 const TRANSITIONS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
@@ -331,6 +344,13 @@ const documents: PluginModule = {
             ADD COLUMN IF NOT EXISTS edited_document_data BYTEA;
         `,
       },
+      {
+        id: '0011_document_type_editor_template',
+        up: `
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS editor_template JSONB;
+        `,
+      },
     ],
   },
 
@@ -383,9 +403,17 @@ const documents: PluginModule = {
         const dup = await t.query('SELECT 1 FROM documents__document_type WHERE name = $1', [p.name.trim()]);
         if (dup.length) throw new Error('a document type with that name already exists');
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO documents__document_type (name, description, requires_signature, pdf_kind, category, is_active)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [p.name.trim(), p.description?.trim() ?? null, p.requiresSignature, p.pdfKind ?? null, p.category ?? null, p.isActive ?? true],
+          `INSERT INTO documents__document_type (name, description, requires_signature, pdf_kind, category, is_active, editor_template)
+           VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id`,
+          [
+            p.name.trim(),
+            p.description?.trim() ?? null,
+            p.requiresSignature,
+            p.pdfKind ?? null,
+            p.category ?? null,
+            p.isActive ?? true,
+            p.editorTemplate ? JSON.stringify(p.editorTemplate) : null,
+          ],
         );
         t.emit('documents.type.created', 1, { id: rows[0].id, name: p.name });
         return rows[0].id;
@@ -418,13 +446,15 @@ const documents: PluginModule = {
                   requires_signature = COALESCE($5, requires_signature),
                   pdf_kind = CASE WHEN $6::boolean THEN $7 ELSE pdf_kind END,
                   category = CASE WHEN $8::boolean THEN $9 ELSE category END,
-                  is_active = COALESCE($10, is_active)
+                  is_active = COALESCE($10, is_active),
+                  editor_template = CASE WHEN $11::boolean THEN $12::jsonb ELSE editor_template END
             WHERE id = $1
           RETURNING id`,
           [
             id, p.name?.trim() ?? null, p.description !== undefined, p.description?.trim() ?? null,
             p.requiresSignature ?? null, p.pdfKind !== undefined, p.pdfKind ?? null,
             p.category !== undefined, p.category ?? null, p.isActive ?? null,
+            p.editorTemplate !== undefined, p.editorTemplate ? JSON.stringify(p.editorTemplate) : null,
           ],
         );
         if (!rows[0]) throw new Error('document type not found');
@@ -471,7 +501,8 @@ const documents: PluginModule = {
         const rows = await t.query<{ id: string }>(
           `UPDATE documents__document_type
               SET template = $2, template_mime_type = $3, template_size_bytes = $4,
-                  template_data = $5, template_uploaded_at = now(), placeholders = $6::jsonb
+                  template_data = $5, template_uploaded_at = now(), placeholders = $6::jsonb,
+                  editor_template = NULL
             WHERE id = $1
           RETURNING id`,
           [id, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, buf, JSON.stringify(placeholders)],
@@ -620,8 +651,11 @@ const documents: PluginModule = {
       // renderer unless someone deliberately selected it.
       const rows = await ctx.db.query<TypeRow & { template_data: Buffer | null }>(
         `SELECT ${TYPE_COLUMNS}, template_data FROM documents__document_type
-          WHERE pdf_kind = $1 AND is_active = true AND template_data IS NOT NULL
-                AND (is_default_for_finance = true OR jsonb_array_length(placeholders) > 0)
+          WHERE pdf_kind = $1 AND is_active = true
+                AND (editor_template IS NOT NULL OR (
+                  template_data IS NOT NULL AND
+                  (is_default_for_finance = true OR jsonb_array_length(placeholders) > 0)
+                ))
           ORDER BY is_default_for_finance DESC, id LIMIT 1`,
         [pdfKind],
       );
@@ -630,7 +664,7 @@ const documents: PluginModule = {
       return {
         type: {
           ...toType(row),
-          templateDataBase64: row.template_data!.toString('base64'),
+          ...(row.template_data ? { templateDataBase64: row.template_data.toString('base64') } : {}),
         },
       };
     });
@@ -648,8 +682,14 @@ const documents: PluginModule = {
       if (!id) throw new Error('id is required');
       const value = Boolean((payload as { value?: unknown }).value);
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ pdf_kind: string | null; is_active: boolean; template_data: Buffer | null; placeholders: string[] }>(
-          'SELECT pdf_kind, is_active, template_data, placeholders FROM documents__document_type WHERE id = $1',
+        const rows = await t.query<{
+          pdf_kind: string | null;
+          is_active: boolean;
+          template_data: Buffer | null;
+          editor_template: DocumentTemplateContent | null;
+          placeholders: string[];
+        }>(
+          'SELECT pdf_kind, is_active, template_data, editor_template, placeholders FROM documents__document_type WHERE id = $1',
           [id],
         );
         const row = rows[0];
@@ -658,8 +698,8 @@ const documents: PluginModule = {
           if (!row.pdf_kind || !(FINANCE_TEMPLATE_KINDS as readonly string[]).includes(row.pdf_kind)) {
             throw new Error('this document type is not linked to a finance document kind');
           }
-          if (!row.is_active || !row.template_data || !(row.placeholders ?? []).length) {
-            throw new Error('this document type has no usable template file — upload one with fillable placeholders first');
+          if (!row.is_active || (!row.editor_template && (!row.template_data || !(row.placeholders ?? []).length))) {
+            throw new Error('this document type has no usable editor or file template');
           }
           await t.query('UPDATE documents__document_type SET is_default_for_finance = false WHERE pdf_kind = $1 AND id <> $2', [
             row.pdf_kind,

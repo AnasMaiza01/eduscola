@@ -81,6 +81,26 @@ export type FinanceTemplateKind = (typeof FINANCE_TEMPLATE_KINDS)[number];
 export const DOCUMENT_TEMPLATE_CATEGORIES = ['payment', 'certificate', 'internship', 'attendance', 'enrollment'] as const;
 export type DocumentTemplateCategory = (typeof DOCUMENT_TEMPLATE_CATEGORIES)[number];
 
+export const DOCUMENT_TEMPLATE_BLOCK_TYPES = ['paragraph', 'heading', 'bullet'] as const;
+const DocumentTemplateBlockSchema = z.object({
+  type: z.enum(DOCUMENT_TEMPLATE_BLOCK_TYPES),
+  text: z.string().max(8000),
+}).strict();
+export const DocumentTemplateContentSchema = z.object({
+  version: z.literal(1),
+  blocks: z.array(DocumentTemplateBlockSchema).min(1).max(100),
+}).strict().superRefine((content, context) => {
+  const totalLength = content.blocks.reduce((total, block) => total + block.text.length, 0);
+  if (totalLength > 50_000) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'document template content is too large' });
+  }
+  if (!content.blocks.some((block) => block.text.trim())) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'document template content cannot be empty' });
+  }
+});
+export type DocumentTemplateBlockType = (typeof DOCUMENT_TEMPLATE_BLOCK_TYPES)[number];
+export type DocumentTemplateContent = z.infer<typeof DocumentTemplateContentSchema>;
+
 export const CreateDocumentTypeSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -88,6 +108,7 @@ export const CreateDocumentTypeSchema = z.object({
   pdfKind: z.enum(DOCUMENT_PDF_KINDS).optional(),
   category: z.enum(DOCUMENT_TEMPLATE_CATEGORIES).optional(),
   isActive: z.boolean().optional(),
+  editorTemplate: DocumentTemplateContentSchema.nullable().optional(),
 });
 export type CreateDocumentTypeDto = z.infer<typeof CreateDocumentTypeSchema>;
 
@@ -99,6 +120,7 @@ export const UpdateDocumentTypeSchema = z
     pdfKind: z.enum(DOCUMENT_PDF_KINDS).nullable().optional(),
     category: z.enum(DOCUMENT_TEMPLATE_CATEGORIES).nullable().optional(),
     isActive: z.boolean().optional(),
+    editorTemplate: DocumentTemplateContentSchema.nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
 export type UpdateDocumentTypeDto = z.infer<typeof UpdateDocumentTypeSchema>;
@@ -213,6 +235,8 @@ export interface DocumentTypeResponse {
   placeholders: string[];
   /** Derived from `templateFilename`'s extension; null when no file is attached. */
   fileType: 'docx' | 'pdf' | null;
+  /** Structured, in-app authored PDF content; text is stored separately from uploaded file templates. */
+  editorTemplate: DocumentTemplateContent | null;
   /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
   isDefaultForFinance: boolean;
 }

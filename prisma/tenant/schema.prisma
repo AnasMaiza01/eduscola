@@ -336,6 +336,8 @@ model DocumentsDocumentType {
   // Finance template picker (0007_document_type_finance_default): which type
   // wins when several share a pdf_kind, at most one per kind (partial unique index).
   is_default_for_finance Boolean                    @default(false)
+  // Structured content authored in the in-app PDF editor (0011_document_type_editor_template).
+  editor_template        Json?                      @db.JsonB
 
   @@map("documents__document_type")
 }

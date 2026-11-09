@@ -128,6 +128,7 @@ const common = {
   'Failed to load programs': 'Impossible de charger les filières',
   'Failed to load posts': 'Impossible de charger les articles',
   'Failed to load marketplace plugins': 'Impossible de charger les extensions de la marketplace',
+  'Failed to load document placeholders': 'Impossible de charger les champs du document',
   'Failed to update plugin installation': 'Impossible de modifier l’installation de l’extension',
   'Program not found': 'Programme introuvable',
   'Post not found': 'Article introuvable',

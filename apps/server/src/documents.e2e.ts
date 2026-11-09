@@ -21,7 +21,7 @@ import paymentsPlugin from '@eduscola/plugin-payments';
 import * as jwt from 'jsonwebtoken';
 import PizZip from 'pizzip';
 import { PDFDocument } from 'pdf-lib';
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { GatewayModule } from '../../gateway/src/gateway.module';
@@ -117,6 +117,8 @@ async function main(): Promise<void> {
     });
     return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
   };
+  const rpc = (operation: string, tenantId: string, payload: Record<string, unknown>) =>
+    bus.request({ targetPlugin: 'documents', operation, version: 1, tenantId, source: 'documents-e2e', payload });
 
   const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
 
@@ -201,6 +203,73 @@ async function main(): Promise<void> {
   });
   const certType = typeRes.body.type;
   check('createType → 2xx with pdfKind', typeRes.ok && certType?.pdfKind === 'enrollment-certificate');
+  const editorTypeRes = await send('POST', '/documents/types', acme, {
+    name: 'Éditeur de certificat',
+    pdfKind: 'enrollment-certificate',
+    editorTemplate: {
+      version: 1,
+      blocks: [
+        { type: 'heading', text: 'Certificate for {{studentName}}' },
+        { type: 'paragraph', text: 'School: {{schoolName}}' },
+      ],
+    },
+  });
+  const editorType = editorTypeRes.body.type;
+  check(
+    'document type accepts and lists validated editor content and its placeholders',
+    editorTypeRes.ok && editorType?.editorTemplate?.blocks?.length === 2 && editorType.placeholders.includes('studentName'),
+  );
+  const editorTypeLookup = await rpc('getTypeByPdfKind', 'acme', { pdfKind: 'enrollment-certificate' });
+  check(
+    'PDF template lookup returns the editor-authored template',
+    editorTypeLookup.ok && (editorTypeLookup.payload as any).type?.editorTemplate?.blocks?.length === 2,
+  );
+  const updatedEditorType = await send('PATCH', `/documents/types/${editorType.id}`, acme, {
+    editorTemplate: {
+      version: 1,
+      blocks: [
+        { type: 'heading', text: 'Certificate for {{studentName}}' },
+        { type: 'paragraph', text: 'School: {{schoolName}} Revised' },
+      ],
+    },
+  });
+  check(
+    'editing the document content persists its revised blocks',
+    updatedEditorType.ok && updatedEditorType.body.type.editorTemplate.blocks[1].text.endsWith('Revised'),
+  );
+  const editorPlaceholderMenu = await send('GET', '/documents/editor-placeholders/enrollment-certificate', acme);
+  check(
+    'editor placeholder menu lists the supported student token',
+    editorPlaceholderMenu.ok && editorPlaceholderMenu.body.placeholders.includes('{{studentName}}'),
+  );
+  const invalidEditorType = await send('POST', '/documents/types', acme, {
+    name: 'Invalid editor template',
+    pdfKind: 'enrollment-certificate',
+    editorTemplate: { version: 1, blocks: [{ type: 'script', text: 'not supported' }] },
+  });
+  check('invalid editor block types are rejected', invalidEditorType.status === 400);
+  const editorPdfRes = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, {
+    headers: { Authorization: `Bearer ${acme}` },
+  });
+  const editorPdfBytes = Buffer.from(await editorPdfRes.arrayBuffer());
+  let editorPdfText = '';
+  if (existsSync('/usr/bin/pdftotext')) {
+    const editorPdfPath = join(process.cwd(), '.tmp-doc-render', `e2e-editor-${process.pid}.pdf`);
+    mkdirSync(join(process.cwd(), '.tmp-doc-render'), { recursive: true });
+    try {
+      writeFileSync(editorPdfPath, editorPdfBytes);
+      editorPdfText = execFileSync('pdftotext', [editorPdfPath, '-'], { encoding: 'utf8' });
+    } finally {
+      rmSync(editorPdfPath, { force: true });
+    }
+  }
+  const editorPdfOk =
+    editorPdfRes.ok &&
+    editorPdfBytes.subarray(0, 5).toString() === '%PDF-' &&
+    editorPdfRes.headers.get('x-document-source') === 'template' &&
+    (!existsSync('/usr/bin/pdftotext') || editorPdfText.includes('Ada Lovelace'));
+  check('editor template renders a PDF and fills supported placeholders', editorPdfOk);
+  await send('DELETE', `/documents/types/${editorType.id}`, acme);
   // `invoice` is the single-charge FACTURE — the leftmost action on a payments
   // row, and for a long time the only payment kind MISSING from this enum, so a
   // school could not link a template to it and always got the built-in layout
@@ -440,8 +509,6 @@ async function main(): Promise<void> {
   // Direct RPC (bypasses the gateway's docx/pdf parsing — garbage bytes are
   // fine here since these checks target the SELECTION logic, i.e. which type
   // getTypeByPdfKind returns, not the render pipeline itself).
-  const rpc = (operation: string, tenantId: string, payload: Record<string, unknown>) =>
-    bus.request({ targetPlugin: 'documents', operation, version: 1, tenantId, source: 'documents-e2e', payload });
   const fakeTemplate = { originalName: 'modele.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: Buffer.from('fake').toString('base64'), placeholders: ['studentName'] };
 
   const typeA = (await send('POST', '/documents/types', acme, { name: 'Facture A', pdfKind: 'invoice' })).body.type;

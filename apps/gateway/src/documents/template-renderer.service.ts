@@ -9,6 +9,8 @@ import * as mammoth from 'mammoth';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { PDFDocument, PDFName, PDFDict, PDFStream } from 'pdf-lib';
+import PDFKitDocument from 'pdfkit';
+import type { DocumentTemplateContent } from '@eduscola/contracts';
 
 /**
  * LibreOffice (`soffice`) candidates, best first — the faithful DOCX→PDF
@@ -203,6 +205,48 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
       // not an error; the type is still stored and downloadable as-is.
       return [];
     }
+  }
+
+  renderEditorTemplate(
+    template: DocumentTemplateContent,
+    data: Record<string, unknown>,
+    logoDataUri?: string | null,
+  ): Promise<Buffer> {
+    const doc = new PDFKitDocument({ size: 'A4', margin: 56 });
+    const chunks: Buffer[] = [];
+    return new Promise<Buffer>((resolve, reject) => {
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.once('error', reject);
+      doc.once('end', () => resolve(Buffer.concat(chunks)));
+      try {
+        const logo = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i.exec(logoDataUri ?? '');
+        if (logo) {
+          try {
+            doc.image(Buffer.from(logo[1], 'base64'), doc.page.margins.left, doc.page.margins.top, { fit: [72, 48] });
+            doc.y = doc.page.margins.top + 52;
+          } catch (error) {
+            this.logger.warn(`editor template logo could not be embedded: ${(error as Error).message}`);
+          }
+        }
+        for (const block of template.blocks) {
+          const text = block.text.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_match, token: string) => {
+            const value = data[token];
+            return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+          });
+          if (block.type === 'heading') {
+            doc.font('Helvetica-Bold').fontSize(16).text(text, { paragraphGap: 8 });
+          } else if (block.type === 'bullet') {
+            doc.font('Helvetica').fontSize(11).text(`- ${text}`, { indent: 12, paragraphGap: 6 });
+          } else {
+            doc.font('Helvetica').fontSize(11).text(text, { paragraphGap: 6 });
+          }
+        }
+        doc.end();
+      } catch (error) {
+        doc.end();
+        reject(error);
+      }
+    });
   }
 
   async renderDocxTemplate(buf: Buffer, data: Record<string, unknown>, logoDataUri?: string | null): Promise<Buffer> {

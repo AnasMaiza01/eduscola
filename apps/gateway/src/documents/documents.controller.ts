@@ -18,6 +18,7 @@ import {
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import {
   compareStudentNames,
+  DOCUMENT_PDF_KINDS,
   DOCUMENT_TEMPLATE_KINDS,
   DocumentTemplateKind,
   EnrolledStudent,
@@ -95,6 +96,7 @@ const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'payment-receipt': PAYMENT_AUTO_TOKENS,
   invoice: PAYMENT_AUTO_TOKENS,
   'teacher-payslip': ['teacherName', 'invoiceNumber', 'periodStart', 'periodEnd', 'totalHours', 'ratePerHour', 'grossAmount', 'deductions', 'netAmount', 'paymentMethod', 'status', 'description'],
+  'student-card': ['name', 'id', 'programName', 'className', 'cin', 'dateOfBirth', 'email'],
 };
 /** Tokens that come from a standard input of the charge form, by pdf kind. */
 const PAYMENT_INPUT_TOKENS: Record<string, string> = {
@@ -288,7 +290,7 @@ export class DocumentsController {
       this.logger.warn(`template lookup failed for pdf kind "${pdfKind}": ${(err as Error).message}`);
       return null;
     }
-    if (!type || !type.fileType) return null;
+    if (!type || (!type.fileType && !type.editorTemplate)) return null;
 
     const unmapped = ((type.placeholders ?? []) as string[]).filter((p) => !templateTokenExists(data, p));
     if (unmapped.length) {
@@ -298,23 +300,23 @@ export class DocumentsController {
       );
     }
     try {
-      const buf = Buffer.from(type.templateDataBase64, 'base64');
-      const rendered =
-        type.fileType === 'docx'
-          ? await this.renderer.renderDocxTemplate(buf, data, logoDataUri)
-          : await this.renderer.renderPdfFormTemplate(buf, data, logoDataUri);
+      const rendered = type.editorTemplate
+        ? await this.renderer.renderEditorTemplate(type.editorTemplate, data, logoDataUri)
+        : type.fileType === 'docx'
+          ? await this.renderer.renderDocxTemplate(Buffer.from(type.templateDataBase64, 'base64'), data, logoDataUri)
+          : await this.renderer.renderPdfFormTemplate(Buffer.from(type.templateDataBase64, 'base64'), data, logoDataUri);
       if (outcome) outcome.source = 'template';
       return rendered;
     } catch (err) {
       this.logger.warn(
-        `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") failed to render: ${(err as Error).message}`,
+        `template "${type.templateFilename ?? type.name}" (type ${type.id}, kind "${pdfKind}") failed to render: ${(err as Error).message}`,
       );
       // NO silent fallback (feedback #408): the admin attached this template, so
       // handing out the generic built-in layout instead would misrepresent an
       // official document. Fail loudly with an actionable message.
       throw new BadRequestException(
         `Le modèle sélectionné (« ${type.templateFilename ?? type.name ?? `type ${type.id}`} ») n'a pas pu être généré : ` +
-          `${(err as Error).message}. Vérifiez que le fichier est valide et contient des espaces réservés {{token}}, ` +
+          `${(err as Error).message}. Vérifiez que le modèle est valide et que ses espaces réservés {{token}} existent pour ce document, ` +
           `ou retirez le modèle de ce type de document pour revenir à la mise en page intégrée.`,
       );
     }
@@ -586,6 +588,20 @@ export class DocumentsController {
     return { template: { id: String(type.id), name: type.name, filename: type.templateFilename ?? null }, fields };
   }
 
+  @Feature('documents')
+  @Get('editor-placeholders/:kind')
+  editorPlaceholders(@Param('kind') kind: string) {
+    if (!(DOCUMENT_PDF_KINDS as readonly string[]).includes(kind)) {
+      throw new BadRequestException('unsupported document PDF kind');
+    }
+    const tokens = new Set([
+      ...(kind === 'student-card' ? [] : COMMON_AUTO_TOKENS),
+      ...(KIND_AUTO_TOKENS[kind] ?? []),
+      ...Object.keys(KIND_INPUT_TOKENS[kind] ?? {}),
+    ]);
+    return { placeholders: [...tokens].map((token) => `{{${token}}}`) };
+  }
+
   // ------------------------------------------------------------ types ------
   @Feature('documents')
   @Get('types')
@@ -604,7 +620,9 @@ export class DocumentsController {
     ]);
     const templatesByKind = new Map((stored ?? []).map((template: any) => [template.kind, template]));
     const legacyTypes = (types ?? []).filter((type: any) =>
-      type.pdfKind && type.isActive && type.fileType && (type.placeholders?.length || type.isDefaultForFinance),
+      type.pdfKind &&
+      type.isActive &&
+      (type.editorTemplate || (type.fileType && (type.placeholders?.length || type.isDefaultForFinance))),
     );
     return {
       templates: DOCUMENT_TEMPLATE_KINDS.map((kind) => ({

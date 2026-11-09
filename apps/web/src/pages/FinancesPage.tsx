@@ -1265,7 +1265,7 @@ function FinanceTemplateSettings({ canEdit }: { canEdit: boolean }) {
     .map((kind) => ({
       kind,
       label: FINANCE_KIND_LABEL[kind] ? t(FINANCE_KIND_LABEL[kind]) : kind,
-      options: types.filter((t) => t.pdfKind === kind && t.isActive && t.fileType),
+      options: types.filter((t) => t.pdfKind === kind && t.isActive && (t.fileType || t.editorTemplate)),
     }))
     .filter((k) => k.options.length > 0);
   if (byKind.length === 0 && !canGenerate) return null;

@@ -6787,6 +6787,15 @@ export const FINANCE_TEMPLATE_KINDS: DocumentPdfKind[] = ['payment-receipt', 'pa
 export type DeliberationPdfKind = 'deliberation-pv' | 'deliberation-emargement' | 'deliberation-laureat' | 'deliberation-rattrapage';
 export const DOCUMENT_TEMPLATE_CATEGORIES = ['payment', 'certificate', 'internship', 'attendance', 'enrollment'] as const;
 export type DocumentTemplateCategory = (typeof DOCUMENT_TEMPLATE_CATEGORIES)[number];
+export type DocumentTemplateBlockType = 'paragraph' | 'heading' | 'bullet';
+export interface DocumentTemplateBlock {
+  type: DocumentTemplateBlockType;
+  text: string;
+}
+export interface DocumentTemplateContent {
+  version: 1;
+  blocks: DocumentTemplateBlock[];
+}
 export interface DocumentType {
   id: string;
   name: string;
@@ -6803,6 +6812,7 @@ export interface DocumentType {
   /** `{{token}}` names (docx) or AcroForm field names (pdf) found at upload time — empty when the file has neither. */
   placeholders: string[];
   fileType: 'docx' | 'pdf' | null;
+  editorTemplate: DocumentTemplateContent | null;
   /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
   isDefaultForFinance: boolean;
 }
@@ -6850,12 +6860,17 @@ export async function apiListDocumentTypes(): Promise<DocumentType[]> {
   if (!res.ok) return documentError(res, msg('Failed to load document types'));
   return (await res.json()).types as DocumentType[];
 }
-export async function apiCreateDocumentType(input: { name: string; description?: string; requiresSignature?: boolean; pdfKind?: DocumentPdfKind; category?: DocumentTemplateCategory; isActive?: boolean }): Promise<DocumentType> {
+export async function apiGetDocumentEditorPlaceholders(kind: DocumentPdfKind): Promise<string[]> {
+  const res = await fetch(`${BASE}/documents/editor-placeholders/${encodeURIComponent(kind)}`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to load document placeholders'));
+  return (await res.json()).placeholders as string[];
+}
+export async function apiCreateDocumentType(input: { name: string; description?: string; requiresSignature?: boolean; pdfKind?: DocumentPdfKind; category?: DocumentTemplateCategory; isActive?: boolean; editorTemplate?: DocumentTemplateContent | null }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return documentError(res, msg('Failed to create document type'));
   return (await res.json()).type as DocumentType;
 }
-export async function apiUpdateDocumentType(id: string, patch: { name?: string; description?: string | null; requiresSignature?: boolean; pdfKind?: DocumentPdfKind | null; category?: DocumentTemplateCategory | null; isActive?: boolean }): Promise<DocumentType> {
+export async function apiUpdateDocumentType(id: string, patch: { name?: string; description?: string | null; requiresSignature?: boolean; pdfKind?: DocumentPdfKind | null; category?: DocumentTemplateCategory | null; isActive?: boolean; editorTemplate?: DocumentTemplateContent | null }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
   if (!res.ok) return documentError(res, msg('Failed to update document type'));
   return (await res.json()).type as DocumentType;

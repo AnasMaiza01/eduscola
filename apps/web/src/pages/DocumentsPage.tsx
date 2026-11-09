@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../auth';
@@ -20,6 +20,7 @@ import {
   apiDeleteGeneratedDocumentTemplate,
   apiDownloadDocumentTypeTemplate,
   apiDownloadGeneratedDocumentTemplate,
+  apiGetDocumentEditorPlaceholders,
   apiListArchivedDocumentRequests,
   apiListDocumentRequests,
   apiListDocumentTypes,
@@ -40,6 +41,8 @@ import {
   DocumentRequest,
   DocumentRequestStatus,
   DocumentTemplateCategory,
+  DocumentTemplateBlockType,
+  DocumentTemplateContent,
   DocumentType,
   GeneratedDocumentTemplateCatalogEntry,
   GeneratedDocumentTemplateKind,
@@ -920,22 +923,25 @@ function TypesTab() {
                           </button>
                         )}
                       </div>
-                    ) : mayManage ? (
-                      <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
-                        {uploadingId === dt.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {t('Upload')}
-                        <input
-                          type="file"
-                          className="hidden"
-                          disabled={uploadingId === dt.id}
-                          onChange={(e) => { onUploadTemplate(dt, e.target.files?.[0]); e.target.value = ''; }}
-                        />
-                      </label>
                     ) : (
-                      <span className="text-xs text-surface-400">—</span>
+                      <div className="flex items-center gap-2">
+                        {dt.editorTemplate && <span className="text-xs text-surface-500">{t('In-app editor')}</span>}
+                        {mayManage ? (
+                          <label title={dt.editorTemplate ? t('Uploading a file replaces the in-app editor template.') : undefined} className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
+                            {uploadingId === dt.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {t('Upload')}
+                            <input
+                              type="file"
+                              className="hidden"
+                              disabled={uploadingId === dt.id}
+                              onChange={(e) => { onUploadTemplate(dt, e.target.files?.[0]); e.target.value = ''; }}
+                            />
+                          </label>
+                        ) : !dt.editorTemplate && <span className="text-xs text-surface-400">—</span>}
+                      </div>
                     )}
                   </td>
                   <td className="max-w-[12rem] px-4 py-3 text-xs text-surface-500">
-                    {dt.templateFilename ? (
+                    {dt.templateFilename || dt.editorTemplate ? (
                       dt.placeholders.length ? (
                         <button
                           type="button"
@@ -947,9 +953,11 @@ function TypesTab() {
                           {t('Placeholders')} ({dt.placeholders.length})
                         </button>
                       ) : (
-                        <span className="text-amber-600 dark:text-amber-400" title={t('No {{ }} merge fields found in this file — the built-in layout is used for generation instead.')}>
-                          {t('no fillable fields — built-in layout used')}
-                        </span>
+                        dt.editorTemplate ? <span>{t('No placeholders in this editor template.')}</span> : (
+                          <span className="text-amber-600 dark:text-amber-400" title={t('No {{ }} merge fields found in this file — the built-in layout is used for generation instead.')}>
+                            {t('no fillable fields — built-in layout used')}
+                          </span>
+                        )
                       )
                     ) : (
                       '—'
@@ -1012,18 +1020,83 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const [pdfKind, setPdfKind] = useState<DocumentPdfKind | ''>(type?.pdfKind ?? '');
   const [category, setCategory] = useState<DocumentTemplateCategory | ''>(type?.category ?? '');
   const [isActive, setIsActive] = useState(type?.isActive ?? true);
+  const [editorTemplate, setEditorTemplate] = useState<DocumentTemplateContent>(
+    type?.editorTemplate ?? { version: 1, blocks: [{ type: 'paragraph', text: '' }] },
+  );
+  const [activeBlockIndex, setActiveBlockIndex] = useState(0);
+  const [placeholderOptions, setPlaceholderOptions] = useState<string[]>([]);
+  const [selectedPlaceholder, setSelectedPlaceholder] = useState('');
+  const editorRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pdfKind) {
+      setPlaceholderOptions([]);
+      return;
+    }
+    let active = true;
+    apiGetDocumentEditorPlaceholders(pdfKind)
+      .then((placeholders) => { if (active) setPlaceholderOptions(placeholders); })
+      .catch((err) => { if (active) setError((err as Error).message); });
+    return () => { active = false; };
+  }, [pdfKind]);
+
+  function updateBlock(index: number, patch: { type?: DocumentTemplateBlockType; text?: string }) {
+    setEditorTemplate((current) => ({
+      ...current,
+      blocks: current.blocks.map((block, i) => i === index ? { ...block, ...patch } : block),
+    }));
+  }
+
+  function addBlock(blockType: DocumentTemplateBlockType) {
+    const index = editorTemplate.blocks.length;
+    setEditorTemplate((current) => ({ ...current, blocks: [...current.blocks, { type: blockType, text: '' }] }));
+    setActiveBlockIndex(index);
+  }
+
+  function insertPlaceholder() {
+    const block = editorTemplate.blocks[activeBlockIndex];
+    if (!block || !selectedPlaceholder) return;
+    const textarea = editorRefs.current[activeBlockIndex];
+    const start = textarea?.selectionStart ?? block.text.length;
+    const end = textarea?.selectionEnd ?? start;
+    const nextText = `${block.text.slice(0, start)}${selectedPlaceholder}${block.text.slice(end)}`;
+    updateBlock(activeBlockIndex, { text: nextText });
+    setSelectedPlaceholder('');
+    window.requestAnimationFrame(() => {
+      const current = editorRefs.current[activeBlockIndex];
+      current?.focus();
+      current?.setSelectionRange(start + selectedPlaceholder.length, start + selectedPlaceholder.length);
+    });
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
+      const savedEditorTemplate = editorTemplate.blocks.some((block) => block.text.trim()) ? editorTemplate : null;
       if (type) {
-        await apiUpdateDocumentType(type.id, { name, description: description || null, requiresSignature, pdfKind: pdfKind || null, category: category || null, isActive });
+        await apiUpdateDocumentType(type.id, {
+          name,
+          description: description || null,
+          requiresSignature,
+          pdfKind: pdfKind || null,
+          category: category || null,
+          isActive,
+          editorTemplate: savedEditorTemplate,
+        });
       } else {
-        await apiCreateDocumentType({ name, description: description || undefined, requiresSignature, pdfKind: pdfKind || undefined, category: category || undefined, isActive });
+        await apiCreateDocumentType({
+          name,
+          description: description || undefined,
+          requiresSignature,
+          pdfKind: pdfKind || undefined,
+          category: category || undefined,
+          isActive,
+          editorTemplate: savedEditorTemplate ?? undefined,
+        });
       }
       onSaved();
     } catch (err) {
@@ -1035,7 +1108,8 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{type ? t('Edit document type') : t('New document type')}</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
@@ -1059,6 +1133,75 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
             {PDF_KINDS.map((k) => <option key={k} value={k}>{t(PDF_KIND_LABEL[k])}</option>)}
           </select>
         </label>
+        {pdfKind && (!type || !type.templateFilename || type.editorTemplate) && (
+          <section className="rounded-lg border border-surface-200 p-4 dark:border-surface-700">
+            <h3 className="text-sm font-semibold">{t('Document editor')}</h3>
+            <p className="mt-1 text-xs text-surface-500">{t('Build a PDF template with headings, paragraphs and bullet points. Placeholders are filled when the PDF is generated.')}</p>
+            <div className="mt-3 flex flex-col gap-2">
+              {editorTemplate.blocks.map((block, index) => (
+                <div key={index} className="rounded-lg bg-surface-50 p-3 dark:bg-surface-800">
+                  <div className="mb-2 flex items-center gap-2">
+                    <select
+                      aria-label={t('Editor block type')}
+                      value={block.type}
+                      onChange={(event) => updateBlock(index, { type: event.target.value as DocumentTemplateBlockType })}
+                      className="rounded-md border border-surface-200 bg-white px-2 py-1 text-xs dark:border-surface-700 dark:bg-surface-900"
+                    >
+                      <option value="paragraph">{t('Paragraph')}</option>
+                      <option value="heading">{t('Heading')}</option>
+                      <option value="bullet">{t('Bullet')}</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={editorTemplate.blocks.length <= 1}
+                      onClick={() => {
+                        setEditorTemplate((current) => ({
+                          ...current,
+                          blocks: current.blocks.filter((_, i) => i !== index),
+                        }));
+                        setActiveBlockIndex((current) => Math.min(current, editorTemplate.blocks.length - 2));
+                      }}
+                      className="ms-auto text-xs text-red-600 disabled:opacity-40"
+                    >
+                      {t('Remove block')}
+                    </button>
+                  </div>
+                  <textarea
+                    ref={(element) => { editorRefs.current[index] = element; }}
+                    value={block.text}
+                    onFocus={() => setActiveBlockIndex(index)}
+                    onChange={(event) => updateBlock(index, { text: event.target.value })}
+                    rows={block.type === 'heading' ? 2 : 4}
+                    maxLength={8000}
+                    placeholder={t('Write document text. Use the menu below to insert fields.')}
+                    className="w-full resize-y rounded-md border border-surface-200 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => addBlock('paragraph')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add paragraph')}</button>
+              <button type="button" onClick={() => addBlock('heading')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add heading')}</button>
+              <button type="button" onClick={() => addBlock('bullet')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add bullet')}</button>
+            </div>
+            <div className="mt-4 border-t border-surface-200 pt-3 dark:border-surface-700">
+              <label className="text-xs font-medium">
+                {t('Insert placeholder')}
+                <span className="mt-1 flex gap-2">
+                  <select value={selectedPlaceholder} onChange={(event) => setSelectedPlaceholder(event.target.value)} className="min-w-0 flex-1 rounded-md border border-surface-200 bg-white px-2 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
+                    <option value="">{t('Choose a placeholder')}</option>
+                    {placeholderOptions.map((placeholder) => <option key={placeholder} value={placeholder}>{placeholder}</option>)}
+                  </select>
+                  <button type="button" disabled={!selectedPlaceholder} onClick={insertPlaceholder} className="rounded-md bg-brand-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{t('Insert')}</button>
+                </span>
+              </label>
+              <p className="mt-1 text-xs text-surface-500">{t('Select a text block, then insert a placeholder.')}</p>
+            </div>
+          </section>
+        )}
+        {pdfKind && type && type.templateFilename && !type.editorTemplate && (
+          <p className="text-xs text-surface-500">{t('Remove the uploaded template before switching to the in-app editor.')}</p>
+        )}
         <label className="text-sm font-medium">
           {t('Category')} <span className="font-normal text-surface-400">{t('(for organizing the catalogue only)')}</span>
           <select value={category} onChange={(e) => setCategory(e.target.value as DocumentTemplateCategory | '')} className={input}>
@@ -1068,7 +1211,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
         </label>
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded" />
-          {t('Active')} <span className="font-normal text-surface-400">{t('(uncheck to stop this template’s file from overriding the generated PDF, without deleting it)')}</span>
+          {t('Active')} <span className="font-normal text-surface-400">{t('(uncheck to stop this template from overriding the generated PDF, without deleting it)')}</span>
         </label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
@@ -1076,6 +1219,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
           <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
             {saving && <Loader2 size={14} className="animate-spin" />} {t('Save')}
           </button>
+        </div>
         </div>
       </form>
     </div>,
