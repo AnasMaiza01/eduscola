@@ -305,6 +305,10 @@ function YearsTab() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ year: AcademicYear | null } | null>(null);
   const [deleting, setDeleting] = useState<AcademicYear | null>(null);
+  const knownYears = useMemo(
+    () => Array.from(new Map([...years, ...contextYears].map((y) => [y.id, y])).values()),
+    [years, contextYears],
+  );
 
   async function reload() {
     setLoading(true);
@@ -400,7 +404,7 @@ function YearsTab() {
           </div>
         )}
       </div>
-      {editing && <YearModal year={editing.year} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reloadAll(); }} />}
+      {editing && <YearModal year={editing.year} years={knownYears} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reloadAll(); }} />}
       {deleting && (
         <Overlay onClose={() => setDeleting(null)}>
           <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
@@ -417,8 +421,20 @@ function YearsTab() {
   );
 }
 
-function YearModal({ year, onClose, onSaved }: { year: AcademicYear | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+function academicYearNameOptions(years: AcademicYear[], editingYear: AcademicYear | null): string[] {
+  const existingNames = new Set(years.filter((y) => y.id !== editingYear?.id).map((y) => y.name));
+  const options: string[] = [];
+  for (let startYear = new Date().getFullYear(); options.length < 10; startYear++) {
+    const name = `${startYear}-${startYear + 1}`;
+    if (!existingNames.has(name)) options.push(name);
+  }
+  if (editingYear && !options.includes(editingYear.name)) options.unshift(editingYear.name);
+  return options;
+}
+
+function YearModal({ year, years, onClose, onSaved }: { year: AcademicYear | null; years: AcademicYear[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n();
+  const yearNames = academicYearNameOptions(years, year);
   const [form, setForm] = useState<AcademicYearInput>({
     name: year?.name ?? '',
     startDate: year?.startDate ?? '',
@@ -455,8 +471,11 @@ function YearModal({ year, onClose, onSaved }: { year: AcademicYear | null; onCl
         </div>
         <div className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
-            <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('e.g. {example}', { example: '2026–2027' })} required />
+            <label htmlFor="academic-year-name" className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
+            <select id="academic-year-name" className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required>
+              <option value="" disabled>{t('Select academic year…')}</option>
+              {yearNames.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>

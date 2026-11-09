@@ -20,6 +20,18 @@ test.describe('calendar', () => {
     await expect(adminPage.getByRole('button', { name: 'Add Year' })).toBeVisible();
   });
 
+  test('academic year name is selected from available year options', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard/planning');
+    await adminPage.getByRole('tab', { name: 'Calendar', exact: true }).click();
+    await adminPage.getByRole('tab', { name: 'Academic Years' }).click();
+    await adminPage.getByRole('button', { name: 'Add Year' }).click();
+
+    const yearName = adminPage.getByLabel('Name');
+    await expect(yearName).toHaveRole('combobox');
+    const options = await yearName.locator('option').allTextContents();
+    expect(options.filter((name) => /^\d{4}-\d{4}$/.test(name.trim()))).toHaveLength(10);
+  });
+
   test('a Student cannot reach the Calendar tab', async ({ studentPage }) => {
     await studentPage.goto('/dashboard/calendar');
     // Redirects to /dashboard/planning, then StaffOnly bounces to the

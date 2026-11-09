@@ -235,6 +235,7 @@ const planning = {
   'The start date must be before the end date.': 'La date de début doit précéder la date de fin.',
   'Edit academic year': 'Modifier l’année universitaire',
   'Add academic year': 'Ajouter une année universitaire',
+  'Select academic year…': 'Sélectionner une année universitaire…',
   'e.g. {example}': 'ex. {example}',
   'Set as the active year (deactivates the others)': 'Définir comme année active (désactive les autres)',
   // Daily planning / roll call
