@@ -359,8 +359,14 @@ function YearsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <button className="btn-primary" onClick={() => setEditing({ year: null })}><Plus size={16} className="mr-1.5" /> {t('Add year')}</button>
+      <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-4 dark:border-brand-500/30 dark:bg-brand-500/5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-surface-800 dark:text-surface-100">{t('Academic year settings')}</p>
+            <p className="text-sm text-surface-600 dark:text-surface-300">{t('Choose the active academic year used across planning, exams and events. Only one year can be active at a time.')}</p>
+          </div>
+          <button className="btn-primary" onClick={() => setEditing({ year: null })}><Plus size={16} className="mr-1.5" /> {t('Add year')}</button>
+        </div>
       </div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <div className="card p-0 overflow-hidden">

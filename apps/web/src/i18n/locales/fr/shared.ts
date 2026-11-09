@@ -276,6 +276,8 @@ const shared = {
   'Odd weeks': 'Semaines impaires',
   'Credits': 'Crédits',
   'Academic years': 'Années universitaires',
+  'Academic year settings': 'Paramètres des années universitaires',
+  'Choose the active academic year used across planning, exams and events. Only one year can be active at a time.': 'Choisissez l’année universitaire active utilisée pour la planification, les examens et les événements. Une seule année peut être active à la fois.',
   '(comma-separated)': '(séparés par des virgules)',
   'Total hours': 'Volume horaire total',
   'Files': 'Fichiers',

@@ -313,11 +313,15 @@ export function formatDate(value: Date | string | number | null | undefined, opt
   if (value === null || value === undefined || value === '') return '';
   const d = toDate(value);
   if (!d) return '';
-  return formatter('d', lang, opts, () => new Intl.DateTimeFormat(intlLocaleOf(lang), opts)).format(d);
+  const options: Intl.DateTimeFormatOptions = {
+    ...opts,
+    ...(Object.prototype.hasOwnProperty.call(opts, 'timeStyle') || Object.prototype.hasOwnProperty.call(opts, 'hour') || Object.prototype.hasOwnProperty.call(opts, 'minute') ? { hour12: false } : {}),
+  };
+  return formatter('d', lang, options, () => new Intl.DateTimeFormat(intlLocaleOf(lang), options)).format(d);
 }
 
 export function formatDateTime(value: Date | string | number | null | undefined, lang: Lang = current): string {
-  return formatDate(value, { dateStyle: 'medium', timeStyle: 'short' }, lang);
+  return formatDate(value, { dateStyle: 'medium', timeStyle: 'short', hour12: false }, lang);
 }
 
 export function formatNumber(value: number | null | undefined, opts: Intl.NumberFormatOptions = {}, lang: Lang = current): string {
