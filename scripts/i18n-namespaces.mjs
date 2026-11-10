@@ -91,7 +91,7 @@ export const RULES = [
     'utils/(moduleRegime|studyYear|planMatch)\\.ts'),
   ...r('planning',
     'pages/(Classes|ClassDetail|ClassCourse|Timetable|Planning|Calendar|Attendance|RollCall|Exams|Rooms|DailyPlanning)Page\\.tsx',
-    'pages/planning/.*', 'components/WeekPicker\\.tsx', 'hooks/(useSeanceSlots|useClassNames|useClassSubjects)\\.ts', 'utils/printExamCalendar\\.ts'),
+    'pages/planning/.*', 'components/(WeekPicker|TimeField)\\.tsx', 'hooks/(useSeanceSlots|useClassNames|useClassSubjects)\\.ts', 'utils/printExamCalendar\\.ts'),
   ...r('grades',
     'pages/(Grades|Evaluations|Deliberation|Transcripts)Page\\.tsx', 'components/(StudentMarksTable|ClassAverages|GroupAssignments)\\.tsx',
     'utils/gradeFormula\\.ts'),

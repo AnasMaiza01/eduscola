@@ -18,6 +18,7 @@ import {
 } from '../../api';
 import { Modal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
+import { TimeField } from '../../components/TimeField';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
 import { useAuth } from '../../auth';
@@ -493,14 +494,14 @@ export function SeanceFormModal({
         {slotKey === 'custom' ? (
           <div className="space-y-1.5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block">
+              <div className="block">
                 <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('time::Start')}</span>
-                <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-              </label>
-              <label className="block">
+                <TimeField value={startTime} onChange={setStartTime} required ariaLabel={t('time::Start')} />
+              </div>
+              <div className="block">
                 <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</span>
-                <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
-              </label>
+                <TimeField value={endTime} onChange={setEndTime} required ariaLabel={t('End')} />
+              </div>
             </div>
             <p className="text-xs text-surface-500">
               {t('24-hour format (e.g. 08:00 to 18:00 or 00:00 for midnight).')}

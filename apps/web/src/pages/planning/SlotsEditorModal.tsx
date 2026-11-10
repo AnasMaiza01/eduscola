@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { apiSetSeanceSlots, SeanceSlot } from '../../api';
 import { Modal } from '../../components/ui/Modal';
+import { TimeField } from '../../components/TimeField';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { useToast } from '../../toast';
 
@@ -75,10 +76,10 @@ export function SlotsEditorModal({ slots, onClose, onSaved }: { slots: SeanceSlo
             <h3 className="text-sm font-semibold">{t(g.title)}</h3>
             {rows.map((r, i) =>
               r.dayGroup !== g.key ? null : (
-                <div key={i} className="grid grid-cols-[1fr_7rem_7rem_auto] items-center gap-2">
+                <div key={i} className="grid grid-cols-[1fr_9rem_9rem_auto] items-center gap-2">
                   <input className="field" value={r.label} onChange={(e) => patch(i, { label: e.target.value })} aria-label={t('Slot name')} maxLength={60} />
-                  <input type="time" className="field" value={r.startTime} onChange={(e) => patch(i, { startTime: e.target.value })} aria-label={t('time::Start')} />
-                  <input type="time" className="field" value={r.endTime} onChange={(e) => patch(i, { endTime: e.target.value })} aria-label={t('End')} />
+                  <TimeField value={r.startTime} onChange={(v) => patch(i, { startTime: v })} ariaLabel={t('time::Start')} />
+                  <TimeField value={r.endTime} onChange={(v) => patch(i, { endTime: v })} ariaLabel={t('End')} />
                   <button type="button" className="btn-icon text-red-600" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={t('Delete this slot')} title={t('Delete this slot')}>
                     <Trash2 size={15} />
                   </button>
