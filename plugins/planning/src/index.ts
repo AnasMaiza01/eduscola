@@ -52,7 +52,7 @@ import {
 interface SeanceRow {
   id: string;
   matiere_id: string;
-  professeur_id: string;
+  professeur_id: string | null;
   classe_id: string;
   academic_year_id: string;
   salle_id: string | null;
@@ -125,8 +125,8 @@ async function toSeances(ctx: PluginExecutionContext, rows: SeanceRow[]): Promis
     id: String(r.id),
     matiereId: r.matiere_id,
     matiereName: matieres.get(r.matiere_id) ?? null,
-    professeurId: r.professeur_id,
-    professeurName: profs.get(r.professeur_id) ?? null,
+    professeurId: r.professeur_id ?? null,
+    professeurName: r.professeur_id ? profs.get(r.professeur_id) ?? null : null,
     classeId: r.classe_id,
     classeName: classes.get(r.classe_id) ?? null,
     academicYearId: r.academic_year_id,
@@ -265,7 +265,7 @@ async function findConflicts(ctx: PluginExecutionContext, args: ConflictArgs): P
     // A person cannot be in two rooms; a class cannot sit two lessons; a room
     // cannot hold two groups. Reported in that order — the professeur is the
     // constraint a scheduler most often has to work around.
-    if (args.professeurId && c.professeur_id === args.professeurId) out.push({ kind: 'professeur', row: c });
+    if (args.professeurId && c.professeur_id && c.professeur_id === args.professeurId) out.push({ kind: 'professeur', row: c });
     else if (args.classeId && c.classe_id === args.classeId) out.push({ kind: 'classe', row: c });
     else if (args.salleId && c.salle_id && c.salle_id === args.salleId) out.push({ kind: 'salle', row: c });
   }
@@ -340,7 +340,7 @@ const planning: PluginModule = {
           CREATE TABLE IF NOT EXISTS planning__seance (
             id               BIGSERIAL PRIMARY KEY,
             matiere_id       TEXT NOT NULL,
-            professeur_id    TEXT NOT NULL,
+            professeur_id    TEXT,
             classe_id        TEXT NOT NULL,
             academic_year_id TEXT NOT NULL,
             salle_id         TEXT,
@@ -399,6 +399,12 @@ const planning: PluginModule = {
         up: `ALTER TABLE planning__seance ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;`,
         down: `ALTER TABLE planning__seance DROP COLUMN IF EXISTS is_online;`,
       },
+      {
+        // Feedback #27: allow séances without a teacher assigned yet.
+        id: '0004_seance_teacher_optional',
+        up: `ALTER TABLE planning__seance ALTER COLUMN professeur_id DROP NOT NULL;`,
+        down: `ALTER TABLE planning__seance ALTER COLUMN professeur_id SET NOT NULL;`,
+      },
     ],
   },
 
@@ -415,12 +421,12 @@ const planning: PluginModule = {
       const salleId = online ? null : s.salleId ?? null;
 
       await assertExists(ctx, 'courses', 'getById', 'course', s.matiereId, 'Matière');
-      await assertExists(ctx, 'teachers', 'getById', 'teacher', s.professeurId, 'Professeur');
+      if (s.professeurId) await assertExists(ctx, 'teachers', 'getById', 'teacher', s.professeurId, 'Professeur');
       await assertExists(ctx, 'classes', 'getById', 'class', s.classeId, 'Classe');
 
       const conflicts = await conflictsFor(ctx, {
         academicYearId: s.academicYearId,
-        professeurId: s.professeurId,
+        professeurId: s.professeurId ?? null,
         classeId: s.classeId,
         salleId,
         dayOfWeek: s.dayOfWeek,
@@ -443,7 +449,7 @@ const planning: PluginModule = {
            RETURNING id`,
           [
             s.matiereId,
-            s.professeurId,
+            s.professeurId ?? null,
             s.classeId,
             s.academicYearId,
             salleId,
@@ -458,7 +464,7 @@ const planning: PluginModule = {
           ],
         );
         const newId = String(rows[0].id);
-        t.emit('planning.seance.created', 1, { id: newId, classeId: s.classeId, professeurId: s.professeurId });
+        t.emit('planning.seance.created', 1, { id: newId, classeId: s.classeId, professeurId: s.professeurId ?? null });
         return newId;
       });
 
@@ -526,7 +532,7 @@ const planning: PluginModule = {
       const nextSalle = online === true ? null : p.salleId === undefined ? current.salle_id : p.salleId;
       const next = {
         academicYearId: p.academicYearId ?? current.academic_year_id,
-        professeurId: p.professeurId ?? current.professeur_id,
+        professeurId: p.professeurId === undefined ? current.professeur_id : p.professeurId,
         classeId: p.classeId ?? current.classe_id,
         salleId: nextSalle,
         dayOfWeek: p.dayOfWeek ?? current.day_of_week,
@@ -615,7 +621,7 @@ const planning: PluginModule = {
 
       const conflicts = await conflictsFor(ctx, {
         academicYearId: src.academic_year_id,
-        professeurId: src.professeur_id,
+        professeurId: src.professeur_id ?? null,
         classeId: src.classe_id,
         salleId: src.is_online ? null : src.salle_id,
         dayOfWeek,

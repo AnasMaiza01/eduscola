@@ -7691,7 +7691,7 @@ export interface Seance {
   id: string;
   matiereId: string;
   matiereName: string | null;
-  professeurId: string;
+  professeurId: string | null;
   professeurName: string | null;
   classeId: string;
   classeName: string | null;
@@ -7714,7 +7714,7 @@ export interface Seance {
 
 export interface SeanceInput {
   matiereId: string;
-  professeurId: string;
+  professeurId?: string | null;
   classeId: string;
   academicYearId: string;
   salleId?: string | null;

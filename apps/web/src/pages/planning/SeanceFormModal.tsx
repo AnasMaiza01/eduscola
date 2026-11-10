@@ -243,7 +243,7 @@ export function SeanceFormModal({
   // the ordering check so that late-night sessions like 21:00–00:00 are valid.
   const normalEndTime = endTime === '00:00' ? '24:00' : endTime;
   const timesValid = !!(startTime && endTime) && normalEndTime > startTime;
-  const complete = !!(matiereId && professeurId && classeId && academicYearId && timesValid);
+  const complete = !!(matiereId && classeId && academicYearId && timesValid);
 
   // Live preview. Debounced because every keystroke on a time input would
   // otherwise be a round-trip, and re-run whenever anything it depends on moves.
@@ -257,7 +257,7 @@ export function SeanceFormModal({
     const timer = setTimeout(() => {
       apiCheckSeanceConflicts({
         academicYearId,
-        professeurId,
+        ...(professeurId ? { professeurId } : {}),
         classeId,
         ...(realSalleId ? { salleId: realSalleId } : {}),
         dayOfWeek,
@@ -297,7 +297,7 @@ export function SeanceFormModal({
     setError(null);
     const input: SeanceInput = {
       matiereId,
-      professeurId,
+      professeurId: professeurId || null,
       classeId,
       academicYearId,
       salleId: realSalleId || null,
@@ -359,7 +359,6 @@ export function SeanceFormModal({
                 {[
                   !classeId && t('Class required'),
                   !matiereId && t('Course required'),
-                  !professeurId && t('Teacher required'),
                   !timesValid && t('The end time must come after the start time.'),
                 ]
                   .filter(Boolean)
@@ -385,7 +384,6 @@ export function SeanceFormModal({
                     ? [
                         !classeId && t('Class required'),
                         !matiereId && t('Course required'),
-                        !professeurId && t('Teacher required'),
                         !timesValid && t('The end time must come after the start time.'),
                       ]
                         .filter(Boolean)
@@ -417,7 +415,7 @@ export function SeanceFormModal({
           />
           {!classeId ? (
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</span>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher (optional)')}</span>
               <div className="field flex min-h-[2.625rem] items-center bg-surface-50 text-surface-700 dark:bg-surface-800/60 dark:text-surface-200">
                 <span className="text-surface-400">—</span>
               </div>
@@ -426,7 +424,7 @@ export function SeanceFormModal({
             <div>
               {/* Teacher is editable even when affectations exist so an admin can assign
                   a substitute without having to first change the permanent affectation. */}
-              <EntityPicker label={t('Teacher')} options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder={t('Search teachers…')} emptyText={t('No teachers')} />
+              <EntityPicker label={t('Teacher (optional)')} options={teacherOptions} value={professeurId} onChange={setProfesseurId} placeholder={t('Search teachers…')} emptyText={t('No teachers')} />
               {assigned && professeurId === String(assigned.teacherId) && (
                 <p className="mt-1 text-xs text-surface-500">{t('Teacher assigned to this subject for this class.')}</p>
               )}

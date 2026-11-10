@@ -1815,7 +1815,7 @@ model ImportStagedFileImport {
 model PlanningSeance {
   id               BigInt    @id @default(autoincrement())
   matiere_id       String
-  professeur_id    String
+  professeur_id    String?
   classe_id        String
   academic_year_id String
   salle_id         String?

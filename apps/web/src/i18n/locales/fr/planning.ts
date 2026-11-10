@@ -190,6 +190,7 @@ const planning = {
   'Teacher required': 'Enseignant requis',
   '24-hour format (e.g. 08:00 to 18:00 or 00:00 for midnight).': 'Format 24h (ex. de 08:00 à 18:00, ou 00:00 pour minuit).',
   'No teachers': 'Aucun enseignant',
+  'Teacher (optional)': 'Enseignant (optionnel)',
   'Room (optional)': 'Salle (optionnel)',
   'Search for a room… or “Online”': 'Rechercher une salle… ou « En ligne »',
   'No rooms': 'Aucune salle',

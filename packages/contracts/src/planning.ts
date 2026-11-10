@@ -55,7 +55,7 @@ export const CreateSeanceSchema = blankToUndefined(
   z
     .object({
       matiereId: z.string().min(1), // courses__course
-      professeurId: z.string().min(1), // teachers__teacher
+      professeurId: z.string().min(1).optional(), // teachers__teacher (optional, feedback #27)
       classeId: z.string().min(1), // classes__class (or cohort)
       academicYearId: z.string().min(1), // scheduling__academic_year
       salleId: z.string().min(1).optional(), // scheduling__room
@@ -94,7 +94,7 @@ export type CreateSeanceDto = z.infer<typeof CreateSeanceSchema>;
 export const UpdateSeanceSchema = z
   .object({
     matiereId: z.string().min(1).optional(),
-    professeurId: z.string().min(1).optional(),
+    professeurId: z.string().min(1).nullable().optional(),
     classeId: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(),
     salleId: z.string().min(1).nullable().optional(),
@@ -242,7 +242,7 @@ export interface SeanceResponse {
   id: string;
   matiereId: string;
   matiereName: string | null;
-  professeurId: string;
+  professeurId: string | null;
   professeurName: string | null;
   classeId: string;
   classeName: string | null;

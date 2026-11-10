@@ -176,6 +176,12 @@ async function main(): Promise<void> {
   check('unregistered plugin → name null, write still allowed', seance?.matiereName === null && seance?.matiereId === MATH);
   check('weekParity defaults to "all"', seance?.weekParity === 'all');
 
+  const noTeacher = await send('POST', '/planning/seances', { ...base, professeurId: undefined, dayOfWeek: 3 });
+  check(
+    'create without a professeur → 2xx, teacher null (feedback #27)',
+    noTeacher.ok && noTeacher.body?.seance?.professeurId === null && noTeacher.body?.seance?.professeurName === null,
+  );
+
   check(
     'endTime before startTime → 400',
     (await send('POST', '/planning/seances', { ...base, classeId: CLASSE_B, startTime: '11:00', endTime: '10:00' })).status === 400,
@@ -404,6 +410,13 @@ async function main(): Promise<void> {
   const moved = await send('PATCH', `/planning/seances/${seanceId}`, { startTime: '14:00', endTime: '15:30' });
   check('update moves the séance', moved.ok && moved.body?.seance?.startTime === '14:00');
   check('update does not clash with ITSELF', (moved.body?.conflicts?.length ?? 0) === 0);
+
+  const cleared = await send('PATCH', `/planning/seances/${seanceId}`, { professeurId: null });
+  check(
+    'update can clear the professeur (feedback #27)',
+    cleared.ok && cleared.body?.seance?.professeurId === null && cleared.body?.seance?.professeurName === null,
+  );
+  await send('PATCH', `/planning/seances/${seanceId}`, { professeurId: profId });
 
   // Move `adjacent` onto the moved séance's room AND time — it keeps its own
   // classe and professeur, so `salle` is the only thing that can clash.

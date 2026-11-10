@@ -172,7 +172,7 @@ function TakeRollCall() {
           classId: selected.seance.classeId,
           date,
           time: selected.seance.startTime.slice(0, 5),
-          teacherId: selected.seance.professeurId,
+          teacherId: selected.seance.professeurId ?? undefined,
           academicYearId: selected.seance.academicYearId,
           seanceId: selected.seance.id,
         }));
