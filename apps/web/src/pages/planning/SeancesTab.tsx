@@ -298,6 +298,7 @@ export function SeancesTab() {
                               seance: null,
                               defaults: {
                                 matiereId: x.matiereId,
+                                matiereLabel: x.matiereLabel,
                                 professeurId: x.professeurId,
                                 classeId: x.classeId,
                                 salleId: x.salleId,
@@ -373,6 +374,7 @@ export function SeancesTab() {
                             // so the user must choose where it goes.
                             defaults: {
                               matiereId: occ.seance.matiereId,
+                              matiereLabel: occ.seance.matiereLabel,
                               professeurId: occ.seance.professeurId,
                               classeId: occ.seance.classeId,
                               salleId: occ.seance.salleId,

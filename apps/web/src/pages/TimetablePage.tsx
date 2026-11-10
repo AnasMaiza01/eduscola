@@ -312,7 +312,7 @@ export function TimetablePage() {
           online: s.online,
           klass: s.classeName,
           cancelled: occ.cancelled,
-          colorKey: s.matiereId,
+          colorKey: s.matiereId ?? s.matiereLabel ?? 'custom',
           note: multiWeek ? periodNote(s, periodStart, periodEnd) : null,
           typical: multiWeek,
           occurrence: occ,

@@ -82,6 +82,11 @@ export function SeanceFormModal({
 
   const init = seance ?? defaults ?? {};
   const [matiereId, setMatiereId] = useState(init.matiereId ?? '');
+  // A PERSONALISED subject: a free-text name for a teaching that has no course
+  // record in Pédagogiques (and therefore no affectation). Mutually exclusive
+  // with matiereId — exactly one of the two is submitted.
+  const [customSubject, setCustomSubject] = useState(!init.matiereId && !!init.matiereLabel);
+  const [matiereLabel, setMatiereLabel] = useState(init.matiereLabel ?? '');
   const [professeurId, setProfesseurId] = useState(init.professeurId ?? '');
   const [classeId, setClasseId] = useState(init.classeId ?? '');
   // The salle choice: a room id, ONLINE_CHOICE (the séance runs on Teams, in no room), or ''.
@@ -204,9 +209,9 @@ export function SeanceFormModal({
   }, [guided, assigned]);
   // Changing class drops a subject that is not one of the new class's.
   useEffect(() => {
-    if (guided && matiereId && !classAffectations.some((a) => String(a.courseId) === String(matiereId))) setMatiereId('');
+    if (!customSubject && guided && matiereId && !classAffectations.some((a) => String(a.courseId) === String(matiereId))) setMatiereId('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classeId, guided]);
+  }, [classeId, guided, customSubject]);
 
   const courseOptions = useMemo(() => {
     if (guided) {
@@ -244,7 +249,8 @@ export function SeanceFormModal({
   // the ordering check so that late-night sessions like 21:00–00:00 are valid.
   const normalEndTime = endTime === '00:00' ? '24:00' : endTime;
   const timesValid = !!(startTime && endTime) && normalEndTime > startTime;
-  const complete = !!(matiereId && classeId && academicYearId && timesValid);
+  const subjectReady = customSubject ? !!matiereLabel.trim() : !!matiereId;
+  const complete = !!(subjectReady && classeId && academicYearId && timesValid);
 
   // Live preview. Debounced because every keystroke on a time input would
   // otherwise be a round-trip, and re-run whenever anything it depends on moves.
@@ -297,7 +303,8 @@ export function SeanceFormModal({
     setSaving(true);
     setError(null);
     const input: SeanceInput = {
-      matiereId,
+      matiereId: customSubject ? null : matiereId || null,
+      matiereLabel: customSubject ? matiereLabel.trim() || null : null,
       professeurId: professeurId || null,
       classeId,
       academicYearId,
@@ -359,7 +366,7 @@ export function SeanceFormModal({
               <span>
                 {[
                   !classeId && t('Class required'),
-                  !matiereId && t('Course required'),
+                  !subjectReady && t('Course required'),
                   !timesValid && t('The end time must come after the start time.'),
                 ]
                   .filter(Boolean)
@@ -384,7 +391,7 @@ export function SeanceFormModal({
                   !complete
                     ? [
                         !classeId && t('Class required'),
-                        !matiereId && t('Course required'),
+                        !subjectReady && t('Course required'),
                         !timesValid && t('The end time must come after the start time.'),
                       ]
                         .filter(Boolean)
@@ -403,17 +410,47 @@ export function SeanceFormModal({
         {/* Classe → Matière (the class's affectations) → Enseignant (derived). */}
         <div className="grid gap-4 sm:grid-cols-2">
           <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={setClasseId} required allowClear={false} placeholder={t('Search for a class…')} emptyText={t('No classes')} />
-          <EntityPicker
-            label={t('Course')}
-            options={courseOptions}
-            value={matiereId}
-            onChange={setMatiereId}
-            required
-            allowClear={false}
-            disabled={!classeId}
-            placeholder={classeId ? t('Search for a subject…') : t('Choose the class first')}
-            emptyText={t('No subjects')}
-          />
+          {customSubject ? (
+            <div>
+              <label className="block">
+                <span className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+                  {t('Personalized subject')}
+                  <button type="button" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setCustomSubject(false)}>
+                    {t('Choose from the list')}
+                  </button>
+                </span>
+                <input
+                  className="field"
+                  value={matiereLabel}
+                  onChange={(e) => setMatiereLabel(e.target.value)}
+                  maxLength={120}
+                  placeholder={t('Type the subject name…')}
+                  required
+                />
+              </label>
+            </div>
+          ) : (
+            <div>
+              <EntityPicker
+                label={t('Course')}
+                options={courseOptions}
+                value={matiereId}
+                onChange={setMatiereId}
+                required
+                allowClear={false}
+                disabled={!classeId}
+                placeholder={classeId ? t('Search for a subject…') : t('Choose the class first')}
+                emptyText={t('No subjects')}
+              />
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+                onClick={() => { setCustomSubject(true); setMatiereId(''); }}
+              >
+                {t('Personalized subject')}
+              </button>
+            </div>
+          )}
           {!classeId ? (
             <div>
               <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher (optional)')}</span>

@@ -7689,7 +7689,10 @@ export async function apiGetBackupStatus(): Promise<{ configured: boolean; backu
  */
 export interface Seance {
   id: string;
-  matiereId: string;
+  /** The course id, or null for a personalised subject. */
+  matiereId: string | null;
+  /** The personalised subject typed by the school, when there is no course. */
+  matiereLabel: string | null;
   matiereName: string | null;
   professeurId: string | null;
   professeurName: string | null;
@@ -7713,7 +7716,10 @@ export interface Seance {
 }
 
 export interface SeanceInput {
-  matiereId: string;
+  /** The course id — omit/clear it when using `matiereLabel`. */
+  matiereId?: string | null;
+  /** A personalised subject that has no course record. */
+  matiereLabel?: string | null;
   professeurId?: string | null;
   classeId: string;
   academicYearId: string;

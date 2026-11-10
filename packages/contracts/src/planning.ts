@@ -54,7 +54,14 @@ function timeOrderOk(start: string, end: string): boolean {
 export const CreateSeanceSchema = blankToUndefined(
   z
     .object({
-      matiereId: z.string().min(1), // courses__course
+      /**
+       * The course (courses__course) — or omitted when the séance uses a
+       * PERSONALISED subject (`matiereLabel`) that does not exist in Pédagogiques.
+       * Exactly one of the two must be supplied.
+       */
+      matiereId: z.string().min(1).optional(), // courses__course
+      /** Free-text subject name for a personalised teaching that has no course record. */
+      matiereLabel: z.string().trim().min(1).max(120).optional(),
       professeurId: z.string().min(1).optional(), // teachers__teacher (optional, feedback #27)
       classeId: z.string().min(1), // classes__class (or cohort)
       academicYearId: z.string().min(1), // scheduling__academic_year
@@ -82,6 +89,7 @@ export const CreateSeanceSchema = blankToUndefined(
       force: z.boolean().optional(),
     })
     .refine((v) => timeOrderOk(v.startTime, v.endTime), { message: "l'heure de fin doit suivre l'heure de début", path: ['endTime'] })
+    .refine((v) => !!v.matiereId || !!v.matiereLabel, { message: 'la matière est requise', path: ['matiereId'] })
     .refine((v) => !v.validFrom || !v.validTo || v.validFrom <= v.validTo, {
       message: 'la date de fin doit suivre la date de début',
       path: ['validTo'],
@@ -93,7 +101,9 @@ export type CreateSeanceDto = z.infer<typeof CreateSeanceSchema>;
 
 export const UpdateSeanceSchema = z
   .object({
-    matiereId: z.string().min(1).optional(),
+    matiereId: z.string().min(1).nullable().optional(),
+    /** Personalised subject; `null` clears it. See {@link CreateSeanceSchema}. */
+    matiereLabel: z.string().trim().min(1).max(120).nullable().optional(),
     professeurId: z.string().min(1).nullable().optional(),
     classeId: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(),
@@ -240,7 +250,11 @@ export const DEFAULT_SEANCE_SLOTS: SeanceSlotDto[] = [
 /** A séance template, with matière/professeur/classe/salle names resolved over the bus. */
 export interface SeanceResponse {
   id: string;
-  matiereId: string;
+  /** The course id, or null for a personalised subject. */
+  matiereId: string | null;
+  /** The personalised subject typed by the school, when there is no course. */
+  matiereLabel: string | null;
+  /** Display name: the personalised label, else the resolved course name. */
   matiereName: string | null;
   professeurId: string | null;
   professeurName: string | null;

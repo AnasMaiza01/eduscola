@@ -51,7 +51,8 @@ import {
 
 interface SeanceRow {
   id: string;
-  matiere_id: string;
+  matiere_id: string | null;
+  matiere_label: string | null;
   professeur_id: string | null;
   classe_id: string;
   academic_year_id: string;
@@ -80,7 +81,7 @@ function timeOrderOk(start: string, end: string): boolean {
   const normalEnd = end === '00:00' ? '24:00' : end;
   return normalEnd > start;
 }
-const SEANCE_COLUMNS = `id, matiere_id, professeur_id, classe_id,
+const SEANCE_COLUMNS = `id, matiere_id, matiere_label, professeur_id, classe_id,
   academic_year_id, salle_id, is_online,
   day_of_week,
   to_char(start_time, 'HH24:MI') AS start_time,
@@ -123,8 +124,9 @@ async function toSeances(ctx: PluginExecutionContext, rows: SeanceRow[]): Promis
   const salles = await resolveNames(ctx, 'scheduling', 'getRoom', 'room', rows.map((r) => r.salle_id));
   return rows.map((r) => ({
     id: String(r.id),
-    matiereId: r.matiere_id,
-    matiereName: matieres.get(r.matiere_id) ?? null,
+    matiereId: r.matiere_id ?? null,
+    matiereLabel: r.matiere_label ?? null,
+    matiereName: r.matiere_label ?? (r.matiere_id ? matieres.get(r.matiere_id) ?? null : null),
     professeurId: r.professeur_id ?? null,
     professeurName: r.professeur_id ? profs.get(r.professeur_id) ?? null : null,
     classeId: r.classe_id,
@@ -405,6 +407,16 @@ const planning: PluginModule = {
         up: `ALTER TABLE planning__seance ALTER COLUMN professeur_id DROP NOT NULL;`,
         down: `ALTER TABLE planning__seance ALTER COLUMN professeur_id SET NOT NULL;`,
       },
+      {
+        // A séance may teach a PERSONALISED subject that has no course record
+        // ("Matière personnalisée"): `matiere_label` holds its name and
+        // `matiere_id` stays NULL. An ordinary séance keeps its course id.
+        id: '0005_seance_custom_subject',
+        up: `
+          ALTER TABLE planning__seance ALTER COLUMN matiere_id DROP NOT NULL;
+          ALTER TABLE planning__seance ADD COLUMN IF NOT EXISTS matiere_label TEXT;`,
+        down: `ALTER TABLE planning__seance DROP COLUMN IF EXISTS matiere_label;`,
+      },
     ],
   },
 
@@ -420,7 +432,7 @@ const planning: PluginModule = {
       const online = s.online === true;
       const salleId = online ? null : s.salleId ?? null;
 
-      await assertExists(ctx, 'courses', 'getById', 'course', s.matiereId, 'Matière');
+      if (s.matiereId) await assertExists(ctx, 'courses', 'getById', 'course', s.matiereId, 'Matière');
       if (s.professeurId) await assertExists(ctx, 'teachers', 'getById', 'teacher', s.professeurId, 'Professeur');
       await assertExists(ctx, 'classes', 'getById', 'class', s.classeId, 'Classe');
 
@@ -443,12 +455,12 @@ const planning: PluginModule = {
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO planning__seance
-             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id, is_online,
+             (matiere_id, matiere_label, professeur_id, classe_id, academic_year_id, salle_id, is_online,
               day_of_week, start_time, end_time, week_parity, valid_from, valid_to, notes)
-           VALUES ($1, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
+           VALUES ($1, $14, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
            RETURNING id`,
           [
-            s.matiereId,
+            s.matiereId ?? null,
             s.professeurId ?? null,
             s.classeId,
             s.academicYearId,
@@ -461,6 +473,7 @@ const planning: PluginModule = {
             s.validTo ?? null,
             s.notes ?? null,
             online,
+            s.matiereLabel ?? null,
           ],
         );
         const newId = String(rows[0].id);
@@ -559,6 +572,7 @@ const planning: PluginModule = {
         sets.push(`${column} = $${params.length}${cast}`);
       };
       set('matiere_id', p.matiereId);
+      set('matiere_label', p.matiereLabel);
       set('professeur_id', p.professeurId);
       set('classe_id', p.classeId);
       set('academic_year_id', p.academicYearId);
@@ -636,9 +650,9 @@ const planning: PluginModule = {
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO planning__seance
-             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id, is_online,
+             (matiere_id, matiere_label, professeur_id, classe_id, academic_year_id, salle_id, is_online,
               day_of_week, start_time, end_time, week_parity, valid_from, valid_to, notes)
-           VALUES ($1, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
+           VALUES ($1, $14, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
            RETURNING id`,
           [
             src.matiere_id,
@@ -654,6 +668,7 @@ const planning: PluginModule = {
             src.valid_to,
             src.notes,
             !!src.is_online,
+            src.matiere_label,
           ],
         );
         const newId = String(rows[0].id);

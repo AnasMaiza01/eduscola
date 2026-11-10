@@ -268,8 +268,6 @@ const shared = {
   '{count} session': '{count} séance',
   '{count} sessions': '{count} séances',
   'time::Start': 'Début',
-  Hour: 'Heure',
-  Minute: 'Minute',
   'Delete this session?': 'Supprimer cette séance ?',
   Evaluation: 'Évaluation',
   'No exams scheduled.': 'Aucun examen programmé.',
