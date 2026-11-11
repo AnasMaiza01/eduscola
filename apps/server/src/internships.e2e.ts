@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['documents__generated_template', 'internships__internship', 'students__student', 'teachers__teacher']) {
+    for (const tbl of ['documents__generated_template', 'internships__external_token', 'internships__logbook_entry', 'internships__document', 'internships__application', 'internships__internship', 'internships__offer', 'internships__company', 'students__student', 'teachers__teacher']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -88,6 +88,7 @@ async function main(): Promise<void> {
     'internships.internship.created',
     'internships.internship.evaluated',
     'internships.report.submitted',
+    'internships.magic-link.created',
   ]) {
     await bus.subscribe(eventSubscriptionSubject(type, 1), async (env) => {
       events.push(env);
@@ -261,6 +262,58 @@ async function main(): Promise<void> {
   const repBad = await send('PUT', `/internships/${stage.id}/report`, adminToken, { filename: 'x.pdf', base64: '' });
   check('uploading an empty report file → 400', !repBad.ok && repBad.status === 400);
   check('report file for unknown internship → 404', (await fetch(`${B}/internships/999999/report/file`, { headers: { Authorization: `Bearer ${adminToken}` } })).status === 404);
+
+  // ==========================================================================
+  banner('12. Weekly logbook + magic-link + convention hydration');
+  // fresh planned internship for logbook/magic flows (stage from banner 3 is completed)
+  const stage2 = (await send('POST', '/internships', acme, {
+    studentId: ada.id,
+    supervisorTeacherId: mentor.id,
+    company: 'TechCorp',
+    subject: 'Data pipeline',
+    startDate: '2026-09-01',
+    endDate: '2026-11-30',
+    compensation: 500,
+  })).body.internship;
+  check('stage2 created', !!stage2?.id);
+
+  const lbCreate = await send('POST', `/internships/${stage2.id}/logbook`, studentToken, {
+    studentId: ada.id,
+    weekNumber: 1,
+    startDate: '2026-09-01',
+    endDate: '2026-09-07',
+    tasksSummary: 'Onboarding and setup',
+    skillsUsed: 'Git, SQL',
+    hoursLogged: 35,
+  });
+  check('student creates logbook entry (own internship)', lbCreate.ok && lbCreate.body.entry?.status === 'submitted' && lbCreate.body.entry?.weekNumber === 1);
+  const lbList = await send('GET', `/internships/${stage2.id}/logbook`, adminToken);
+  check('list logbook entries returns created entry', lbList.ok && (lbList.body.entries as any[]).length === 1);
+  const entryId = lbCreate.body.entry.id as string;
+  const lbReview = await send('PATCH', `/internships/${stage2.id}/logbook/${entryId}/review`, adminToken, { status: 'approved', supervisorFeedback: 'Good start' });
+  check('admin reviews logbook entry', lbReview.ok && lbReview.body.entry?.status === 'approved' && lbReview.body.entry?.supervisorFeedback === 'Good start');
+  const lbForbidden = await send('POST', `/internships/${stage2.id}/logbook`, adminToken, { studentId: ada.id, weekNumber: 2, startDate: '2026-09-08', endDate: '2026-09-14', tasksSummary: 'x', skillsUsed: 'y', hoursLogged: 1 });
+  check('non-student cannot create logbook entry', lbForbidden.status === 400 || lbForbidden.status === 403);
+
+  // convention hydration stores a hydrated convention document
+  const hydrated = await send('POST', `/internships/${stage2.id}/convention/hydrate`, adminToken, {});
+  check('convention hydration creates convention document', hydrated.ok && hydrated.body.document?.kind === 'convention' && hydrated.body.hydrated?.studentName === 'Ada Lovelace');
+  const convDocs = await send('GET', `/internships/${stage2.id}/documents`, adminToken);
+  check('hydrated convention appears in documents', (convDocs.body.documents as any[]).some((d) => d.kind === 'convention'));
+
+  // magic link for final evaluation (public access + evaluate)
+  const ml = await send('POST', `/internships/${stage2.id}/magic-link`, adminToken, { email: 'external@corp.test', purpose: 'final_evaluation' });
+  check('generate magic link returns token', ml.ok && typeof ml.body.token === 'string' && ml.body.token.length === 64);
+  const gotMagicCreated = await waitFor(() => events.some((e) => e.type === 'internships.magic-link.created' && e.tenantId === 'acme'));
+  check('magic-link.created event emitted', gotMagicCreated);
+  const extPreview = await send('GET', `/internships/external/access/${ml.body.token}`, undefined);
+  check('external preview valid for token', extPreview.ok && extPreview.body.valid === true && extPreview.body.internship?.id === stage2.id);
+  const extEval = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 15, validated: true });
+  check('external evaluation completes internship', extEval.ok);
+  const stage2After = await send('GET', `/internships/${stage2.id}`, adminToken);
+  check('internship marked completed/validated by external eval', stage2After.ok && stage2After.body.internship?.status === 'completed' && stage2After.body.internship?.evaluationGrade === 15);
+  const extReuse = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 10, validated: false });
+  check('reusing magic token fails', !extReuse.ok && extReuse.status === 400);
 
   // ==========================================================================
   banner('Internships plugin — E2E');

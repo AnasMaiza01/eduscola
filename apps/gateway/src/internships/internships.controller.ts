@@ -21,22 +21,16 @@ import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { Public } from '../auth/public.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from '../documents/pdf.service';
 import { GeneratedDocumentTemplateService } from '../documents/generated-document-template.service';
 
 /**
- * Internships administration — CRUD + report submission + evaluation. Thin
- * forwarder to the Internships plugin over the bus; student/teacher names are
- * resolved there. Static sub-routes (stats, student/:id, teacher/:id) are
- * declared BEFORE the dynamic :id so they win route matching.
- *
- * `internships` is an ENTERPRISE feature. It was declared in FEATURES_MAP from
- * the start and the SPA has always gated /dashboard/internships on it, but this
- * controller carried only AuthGuard — so the API itself was open to every tier.
- * The portal tabs (portal.<portal>.internships) are a separate, narrower grant
- * and live in portal.controllers.ts; they are unaffected.
+ * Internships administration — CRUD + report submission + evaluation + logbook,
+ * magic-link external access, and convention hydration. Thin forwarder to the
+ * Internships plugin over the bus.
  */
 @Controller('internships')
 @UseGuards(AuthGuard, FeatureGuard)
@@ -68,11 +62,11 @@ export class InternshipsController {
 
   private fail(msg: string): never {
     if (msg.includes('not found')) throw new NotFoundException(msg);
+    if (msg.includes('invalid or expired') || msg.includes('already used') || msg.includes('purpose mismatch')) throw new BadRequestException(msg);
     if (msg.includes('failed') && !msg.includes('required') && !msg.includes('must be')) throw new InternalServerErrorException(msg);
     throw new BadRequestException(msg);
   }
 
-  /** Cross-plugin RPC — `call` above only ever targets the internships plugin. */
   private async crossCall(targetPlugin: string, operation: string, payload: Record<string, unknown>) {
     const ctx = this.context.get();
     const res = await this.bus.request({
@@ -87,143 +81,196 @@ export class InternshipsController {
     return res.payload as any;
   }
 
+  // --- Public external supervisor endpoints (must be before dynamic :id) ---
+  @Public()
+  @Get('external/access/:token')
+  async externalAccess(@Param('token') token: string) {
+    // Tenant context for public routes comes from resolver headers/subdomain.
+    const res = await this.call('tokens.verifyAndExecute', { token, action: 'preview' });
+    return res.preview;
+  }
+
+  @Public()
+  @Post('external/evaluate/:token')
+  async externalEvaluate(@Param('token') token: string, @Body() body: Record<string, unknown>) {
+    // External final evaluation via magic token.
+    return this.call('tokens.verifyAndExecute', {
+      token,
+      action: 'final_evaluation',
+      evaluationGrade: body.evaluationGrade,
+      validated: body.validated,
+    });
+  }
+
+  @Public()
+  @Post('external/access/:token/execute')
+  async externalExecute(@Param('token') token: string, @Body() body: Record<string, unknown>) {
+    // Generic token execution for convention signing or logbook review.
+    const action = String(body.action ?? '');
+    if (action === 'sign_convention') {
+      return this.call('tokens.verifyAndExecute', { token, action, documentId: body.documentId, signedBy: body.signedBy });
+    }
+    if (action === 'review_logbook') {
+      return this.call('tokens.verifyAndExecute', {
+        token,
+        action,
+        entryId: body.entryId,
+        status: body.status,
+        supervisorFeedback: body.supervisorFeedback,
+      });
+    }
+    if (action === 'final_evaluation') {
+      return this.call('tokens.verifyAndExecute', { token, action, evaluationGrade: body.evaluationGrade, validated: body.validated });
+    }
+    throw new BadRequestException('unsupported external action');
+  }
+
   @Get()
   async list(@Query('status') status?: string) {
     const res = await this.call('list', status ? { status } : {});
     const scope = await this.scope.resolve();
-    // A teacher sees the internships they SUPERVISE (not their whole roster's);
-    // a student their own; a parent their children's.
     return { internships: this.scope.filterInternships(scope, ((res as any)?.internships ?? []) as any[]) };
   }
 
   @Get('stats')
   stats() {
-    return this.call('getStats', {}); // { stats }
+    return this.call('getStats', {});
   }
 
   @Get('student/:studentId')
   async byStudent(@Param('studentId') studentId: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
-    return this.call('getByStudent', { studentId }); // { internships }
+    return this.call('getByStudent', { studentId });
   }
 
   @Get('teacher/:teacherId')
   async byTeacher(@Param('teacherId') teacherId: string) {
     this.scope.assertTeacher(await this.scope.resolve(), teacherId);
-    return this.call('getByTeacher', { teacherId }); // { internships }
+    return this.call('getByTeacher', { teacherId });
   }
 
-  /** Tenant-wide funnel stats (internships/companies/offers/applications). Staff only. */
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Get('dashboard')
   dashboard() {
-    return this.call('getDashboardStats', {}); // { dashboard }
+    return this.call('getDashboardStats', {});
   }
 
-  // ------------------------------------------------------------ Companies --
-  // Tenant-wide financial/administrative configuration — Admin/Manager only,
-  // same rule as fee templates in the Payments module.
-
+  // Companies
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Get('companies')
-  listCompanies() {
-    return this.call('listCompanies', {}); // { companies }
-  }
-
+  listCompanies() { return this.call('listCompanies', {}); }
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Post('companies')
-  createCompany(@Body() body: Record<string, unknown>) {
-    return this.call('createCompany', { ...body });
-  }
-
+  createCompany(@Body() body: Record<string, unknown>) { return this.call('createCompany', { ...body }); }
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Patch('companies/:id')
-  updateCompany(@Param('id') id: string, @Body() body: Record<string, unknown>) {
-    return this.call('updateCompany', { ...body, id });
-  }
-
+  updateCompany(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('updateCompany', { ...body, id }); }
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Delete('companies/:id')
-  deleteCompany(@Param('id') id: string) {
-    return this.call('deleteCompany', { id });
-  }
+  deleteCompany(@Param('id') id: string) { return this.call('deleteCompany', { id }); }
 
-  // ---------------------------------------------------------------- Offers --
-  // Read is open to any authenticated caller (students browse published
-  // offers to apply — the plugin itself only ever returns non-deleted rows;
-  // narrowing to 'published' for scoped callers happens here, not there,
-  // since Admin/Manager legitimately need to see drafts too).
-
+  // Offers
   @Get('offers')
   async listOffers(@Query('status') status?: string) {
     const scope = await this.scope.resolve();
-    // A student/parent/teacher never sees a draft or closed offer.
     const effectiveStatus = scope.scoped ? 'published' : status;
-    return this.call('listOffers', effectiveStatus ? { status: effectiveStatus } : {}); // { offers }
+    return this.call('listOffers', effectiveStatus ? { status: effectiveStatus } : {});
   }
-
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Post('offers')
-  createOffer(@Body() body: Record<string, unknown>) {
-    return this.call('createOffer', { ...body });
-  }
-
+  createOffer(@Body() body: Record<string, unknown>) { return this.call('createOffer', { ...body }); }
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Patch('offers/:id')
-  updateOffer(@Param('id') id: string, @Body() body: Record<string, unknown>) {
-    return this.call('updateOffer', { ...body, id });
-  }
-
+  updateOffer(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('updateOffer', { ...body, id }); }
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Delete('offers/:id')
-  deleteOffer(@Param('id') id: string) {
-    return this.call('deleteOffer', { id });
-  }
+  deleteOffer(@Param('id') id: string) { return this.call('deleteOffer', { id }); }
 
-  // ---------------------------------------------------------- Applications --
-  // A student applies for THEMSELVES only (assertStudent narrows a forged
-  // studentId); reviewing (accept/reject/etc) is staff-only, since accepting
-  // creates a real internship record.
-
+  // Applications
   @Get('applications')
   async listApplications(@Query('studentId') studentId?: string, @Query('offerId') offerId?: string, @Query('status') status?: string) {
     const scope = await this.scope.resolve();
     if (scope.scoped) {
-      // A scoped caller (student/parent) may only ever see their own — a
-      // Teacher's scope.studentIds is empty (CLASS, not STUDENT, authority),
-      // so this naturally returns nothing for a teacher rather than erroring.
       if (studentId) this.scope.assertStudent(scope, studentId);
       const own = studentId ? [studentId] : [...scope.studentIds];
       const results = await Promise.all(own.map((sid) => this.call('getApplicationsByStudent', { studentId: sid })));
       return { applications: results.flatMap((r: any) => r?.applications ?? []) };
     }
-    return this.call('listApplications', {
-      ...(studentId ? { studentId } : {}),
-      ...(offerId ? { offerId } : {}),
-      ...(status ? { status } : {}),
-    });
+    return this.call('listApplications', { ...(studentId ? { studentId } : {}), ...(offerId ? { offerId } : {}), ...(status ? { status } : {}) });
   }
-
   @Post('applications')
   async createApplication(@Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     if (scope.scoped) this.scope.assertStudent(scope, body.studentId as string);
     return this.call('createApplication', { ...body });
   }
-
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Patch('applications/:id/status')
   updateApplicationStatus(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('updateApplicationStatus', { ...body, id });
+  }
+
+  // Logbook
+  @Get(':id/logbook')
+  async listLogbook(@Param('id') id: string) {
+    await this.ownedInternship(id);
+    return this.call('logbook.listEntries', { internshipId: id });
+  }
+
+  @Post(':id/logbook')
+  async createLogbook(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    const internship = await this.ownedInternship(id);
+    // Student only and must own internship.
+    if (scope.kind !== 'student') throw new BadRequestException('only the student can create logbook entries');
+    this.scope.assertStudent(scope, internship.studentId);
+    const studentId = String(body.studentId ?? internship.studentId);
+    this.scope.assertStudent(scope, studentId);
+    if (String(internship.studentId) !== studentId) throw new BadRequestException('student does not own this internship');
+    return this.call('logbook.createEntry', { ...body, internshipId: id, studentId });
+  }
+
+  @Patch(':id/logbook/:entryId/review')
+  async reviewLogbook(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    const internship = await this.ownedInternship(id);
+    const role = (this.context.get().role || '').toLowerCase();
+    const isStaff = role === 'admin' || role === 'manager';
+    if (!isStaff) {
+      // Assigned teacher only.
+      if (scope.kind !== 'teacher') throw new BadRequestException('only assigned teacher or admin can review logbook entries');
+      this.scope.assertTeacher(scope, String(internship.supervisorTeacherId ?? ''));
+      if (String(internship.supervisorTeacherId ?? '') !== String(scope.teacherId ?? '')) throw new BadRequestException('not assigned to this internship');
+    }
+    return this.call('logbook.reviewEntry', { ...body, entryId });
+  }
+
+  @Post(':id/magic-link')
+  async generateMagicLink(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    const internship = await this.ownedInternship(id);
+    const role = (this.context.get().role || '').toLowerCase();
+    const isStaff = role === 'admin' || role === 'manager';
+    if (!isStaff) {
+      if (scope.kind !== 'student') throw new BadRequestException('only admin or assigned student can generate a magic link');
+      this.scope.assertStudent(scope, internship.studentId);
+    }
+    return this.call('tokens.generateMagicLink', { internshipId: id, email: body.email, purpose: body.purpose });
+  }
+
+  @Post(':id/convention/hydrate')
+  async hydrateConvention(@Param('id') id: string) {
+    await this.ownedInternship(id, { allowScopedWrite: true });
+    return this.call('documents.hydrateConvention', { internshipId: id });
   }
 
   @Get(':id')
@@ -233,7 +280,7 @@ export class InternshipsController {
     if (scope.scoped && !this.scope.ownsInternship(scope, res?.internship)) {
       throw new NotFoundException('internship not found');
     }
-    return res; // { internship }
+    return res;
   }
 
   @Post()
@@ -254,7 +301,6 @@ export class InternshipsController {
     return this.call('delete', { id });
   }
 
-  /** Read-only roles are rejected; a supervising teacher is narrowed to their own rows. */
   private async assertOwns(id: string): Promise<void> {
     const scope = await this.scope.resolve();
     if (!scope.scoped) return;
@@ -264,30 +310,16 @@ export class InternshipsController {
   }
 
   @Post(':id/submit-report')
-  submitReport(@Param('id') id: string) {
-    return this.call('submitReport', { id });
-  }
+  submitReport(@Param('id') id: string) { return this.call('submitReport', { id }); }
 
   @Post(':id/evaluate')
-  evaluate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
-    return this.call('evaluate', { ...body, id });
-  }
+  evaluate(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('evaluate', { ...body, id }); }
 
-  /** Admin sign-off that BOTH supervisor assignments (academic + professional) are correct. */
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Post(':id/validate-supervisors')
-  validateSupervisors(@Param('id') id: string) {
-    return this.call('validateSupervisors', { id });
-  }
+  validateSupervisors(@Param('id') id: string) { return this.call('validateSupervisors', { id }); }
 
-  /**
-   * Render one of the nine internship paperwork templates (convention, demande,
-   * attestation d'assurance, livret, journal, fiche d'évaluation, autorisation
-   * PFE, charte, cahier des charges) as a PDF. Same ownership rule as getById:
-   * a student may print their own, a parent their children's, a teacher the
-   * stages they supervise, staff any stage.
-   */
   @Get(':id/documents/:kind')
   async document(@Param('id') id: string, @Param('kind') kind: string, @Res() res: any) {
     if (!(INTERNSHIP_DOCUMENT_KINDS as readonly string[]).includes(kind)) {
@@ -301,17 +333,11 @@ export class InternshipsController {
       throw new NotFoundException('internship not found');
     }
 
-    // Student details over the bus: the internship row carries the display name
-    // already; program/class names and the email need a look-up. `get` (full
-    // record) is Admin/Manager-gated, so a scoped student asking for their own
-    // document falls back to the narrow `list` shape — best-effort either way.
     let s: any = null;
     try {
       const full = await this.crossCall('students', 'get', { id: internship.studentId });
       s = full?.student ?? null;
-    } catch {
-      s = null;
-    }
+    } catch { s = null; }
     if (!s) {
       const { students } = await this.crossCall('students', 'list', {});
       s = ((students as any[]) ?? []).find((x: any) => String(x.id) === String(internship.studentId)) ?? null;
@@ -346,11 +372,7 @@ export class InternshipsController {
       compensation: internship.compensation,
       evaluationGrade: internship.evaluationGrade,
     };
-    const generated = await this.generatedTemplates.render(
-      `internship-${kind}` as DocumentTemplateKind,
-      data,
-      header.logoDataUri,
-    );
+    const generated = await this.generatedTemplates.render(`internship-${kind}` as DocumentTemplateKind, data, header.logoDataUri);
     const buffer = generated?.buffer ?? (await this.pdf.internshipDocument(header, kind as any, data));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${kind}-${internship.id}.pdf"`);
@@ -359,27 +381,19 @@ export class InternshipsController {
     res.end(buffer);
   }
 
-  /** List the uploaded paperwork of an internship (same ownership rule as getById). */
   @Get(':id/documents')
   async listDocuments(@Param('id') id: string) {
     const internship = await this.ownedInternship(id);
     return this.call('listDocuments', { internshipId: internship.id });
   }
 
-  /** Upload an internship paperwork file (signed convention, insurance, ...). */
   @Post(':id/documents')
   async uploadDocument(@Param('id') id: string, @Body() body: { kind: string; filename: string; base64: string }) {
     const internship = await this.ownedInternship(id, { allowScopedWrite: true });
-    const res = await this.call('attachDocument', {
-      internshipId: internship.id,
-      kind: body.kind,
-      filename: body.filename,
-      base64: body.base64,
-    });
+    const res = await this.call('attachDocument', { internshipId: internship.id, kind: body.kind, filename: body.filename, base64: body.base64 });
     return res.document;
   }
 
-  /** Parent / student e-signature on an uploaded internship document. */
   @Post(':id/documents/:docId/sign')
   async signDocument(@Param('id') id: string, @Param('docId') docId: string, @Body() body: { signedBy?: string }) {
     await this.ownedInternship(id);
@@ -390,7 +404,6 @@ export class InternshipsController {
     return res.document;
   }
 
-  /** Download an uploaded internship document file. */
   @Get('documents/:docId/file')
   async documentFile(@Param('docId') docId: string, @Res() res: any) {
     const { file, mime } = await this.call('getDocumentFile', { id: docId });
@@ -401,7 +414,6 @@ export class InternshipsController {
     res.end(buf);
   }
 
-  /** Delete an uploaded internship document. */
   @Delete('documents/:docId')
   async deleteDocument(@Param('docId') docId: string) {
     const { internshipId } = await this.call('getDocumentInternship', { id: docId });
@@ -411,7 +423,6 @@ export class InternshipsController {
     return this.call('deleteDocument', { id: docId });
   }
 
-  /** Upload the written internship report (mémoire de stage). */
   @Put(':id/report')
   async uploadReport(@Param('id') id: string, @Body() body: { filename: string; base64: string }) {
     await this.ownedInternship(id);
@@ -419,7 +430,6 @@ export class InternshipsController {
     return res.internship;
   }
 
-  /** Download the internship report file. */
   @Get(':id/report/file')
   async reportFile(@Param('id') id: string, @Res() res: any) {
     const internship = await this.ownedInternship(id);
@@ -431,11 +441,6 @@ export class InternshipsController {
     res.end(buf);
   }
 
-  /**
-   * Fetch an internship and enforce the getById ownership rule. When
-   * allowScopedWrite is true, scoped callers (the student or their parent) are
-   * also permitted — mirroring assertStudent on the student documents.
-   */
   private async ownedInternship(id: string, opts: { allowScopedWrite?: boolean } = {}) {
     const res = await this.call('getById', { id });
     const internship = res?.internship;

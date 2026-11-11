@@ -7942,3 +7942,81 @@ export async function apiRestoreSeanceOccurrence(id: string, date: string): Prom
   });
   if (!res.ok) await planningError(res, msg('Restore failed'));
 }
+
+// --- Internship logbook & magic links ---------------------------------------
+
+export type InternshipLogbookStatus = 'submitted' | 'approved' | 'needs_revision';
+export interface InternshipLogbookEntry {
+  id: string;
+  internshipId: string;
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+  tasksSummary: string;
+  skillsUsed: string;
+  hoursLogged: number;
+  status: InternshipLogbookStatus;
+  supervisorFeedback: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function apiListInternshipLogbook(internshipId: string): Promise<InternshipLogbookEntry[]> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/logbook`, { headers: authHeader() });
+  if (!res.ok) await internshipError(res, msg('Failed to load logbook entries'));
+  return ((await res.json()) as { entries: InternshipLogbookEntry[] }).entries;
+}
+
+export async function apiCreateInternshipLogbookEntry(
+  internshipId: string,
+  input: { studentId: string; weekNumber: number; startDate: string; endDate: string; tasksSummary: string; skillsUsed: string; hoursLogged: number },
+): Promise<InternshipLogbookEntry> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/logbook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) await internshipError(res, msg('Failed to create logbook entry'));
+  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
+}
+
+export async function apiReviewInternshipLogbookEntry(
+  internshipId: string,
+  entryId: string,
+  input: { status: 'approved' | 'needs_revision'; supervisorFeedback?: string | null },
+): Promise<InternshipLogbookEntry> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/logbook/${entryId}/review`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) await internshipError(res, msg('Failed to review logbook entry'));
+  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
+}
+
+export type ExternalTokenPurpose = 'convention_sign' | 'logbook_review' | 'final_evaluation';
+export interface MagicLinkResult {
+  token: string;
+  expiresAt: string;
+  purpose: ExternalTokenPurpose;
+  internshipId: string;
+}
+
+export async function apiGenerateInternshipMagicLink(internshipId: string, input: { email: string; purpose: ExternalTokenPurpose }): Promise<MagicLinkResult> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/magic-link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) await internshipError(res, msg('Failed to generate magic link'));
+  return (await res.json()) as MagicLinkResult;
+}
+
+export async function apiHydrateInternshipConvention(internshipId: string): Promise<{ document: InternshipDocument; hydrated: Record<string, string> }> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/convention/hydrate`, {
+    method: 'POST',
+    headers: authHeader(),
+  });
+  if (!res.ok) await internshipError(res, msg('Failed to generate convention'));
+  return (await res.json()) as { document: InternshipDocument; hydrated: Record<string, string> };
+}

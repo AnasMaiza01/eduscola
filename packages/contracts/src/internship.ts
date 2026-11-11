@@ -69,22 +69,22 @@ export interface InternshipDocumentResponse {
 
 export const CreateInternshipSchema = blankToUndefined(
   z.object({
-  studentId: z.string().min(1),
-  supervisorTeacherId: optionalId(),
-  professionalSupervisorName: z.string().min(1).optional(),
-  professionalSupervisorEmail: z.string().min(1).optional(),
-  professionalSupervisorPhone: z.string().min(1).optional(),
-  company: z.string().min(1),
-  companyId: optionalId(),
-  subject: z.string().min(1),
-  description: z.string().optional(),
-  /** The skills (compétences) the internship covers, one entry each — not free text in `description` (feedback #513). */
-  skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  compensation: z.number().nonnegative().optional(),
-  status: z.enum(INTERNSHIP_STATUSES).default('planned'),
-}),
+    studentId: z.string().min(1),
+    supervisorTeacherId: optionalId(),
+    professionalSupervisorName: z.string().min(1).optional(),
+    professionalSupervisorEmail: z.string().min(1).optional(),
+    professionalSupervisorPhone: z.string().min(1).optional(),
+    company: z.string().min(1),
+    companyId: optionalId(),
+    subject: z.string().min(1),
+    description: z.string().optional(),
+    /** The skills (compétences) the internship covers, one entry each — not free text in `description` (feedback #513). */
+    skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    compensation: z.number().nonnegative().optional(),
+    status: z.enum(INTERNSHIP_STATUSES).default('planned'),
+  }),
 );
 export type CreateInternshipDto = z.infer<typeof CreateInternshipSchema>;
 
@@ -147,18 +147,93 @@ export interface InternshipResponse {
   updatedAt: string;
 }
 
+// --- logbook ----------------------------------------------------------------
+
+export const INTERNSHIP_LOGBOOK_STATUSES = ['submitted', 'approved', 'needs_revision'] as const;
+export type InternshipLogbookStatus = (typeof INTERNSHIP_LOGBOOK_STATUSES)[number];
+
+export const CreateLogbookEntrySchema = z.object({
+  internshipId: z.string().min(1),
+  /** Caller student id — enforced to own the internship. */
+  studentId: z.string().min(1),
+  weekNumber: z.number().int().positive(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tasksSummary: z.string().trim().min(1),
+  skillsUsed: z.string().trim().min(1),
+  hoursLogged: z.number().nonnegative(),
+});
+export type CreateLogbookEntryDto = z.infer<typeof CreateLogbookEntrySchema>;
+
+export const ReviewLogbookEntrySchema = z.object({
+  entryId: z.string().min(1),
+  status: z.enum(['approved', 'needs_revision']),
+  supervisorFeedback: z.string().trim().nullable().optional(),
+});
+export type ReviewLogbookEntryDto = z.infer<typeof ReviewLogbookEntrySchema>;
+
+export interface LogbookEntryResponse {
+  id: string;
+  internshipId: string;
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+  tasksSummary: string;
+  skillsUsed: string;
+  hoursLogged: number;
+  status: InternshipLogbookStatus;
+  supervisorFeedback: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- magic links / external supervisor tokens -------------------------------
+
+export const EXTERNAL_TOKEN_PURPOSES = ['convention_sign', 'logbook_review', 'final_evaluation'] as const;
+export type ExternalTokenPurpose = (typeof EXTERNAL_TOKEN_PURPOSES)[number];
+
+export const GenerateMagicLinkSchema = z.object({
+  internshipId: z.string().min(1),
+  email: z.string().email(),
+  purpose: z.enum(EXTERNAL_TOKEN_PURPOSES),
+});
+export type GenerateMagicLinkDto = z.infer<typeof GenerateMagicLinkSchema>;
+
+export const VerifyExternalTokenSchema = z.object({
+  token: z.string().min(1),
+  action: z.enum(['preview', 'sign_convention', 'review_logbook', 'final_evaluation']),
+  /** Required for sign_convention. */
+  documentId: z.string().min(1).optional(),
+  signedBy: z.string().trim().min(1).optional(),
+  /** Required for review_logbook. */
+  entryId: z.string().min(1).optional(),
+  status: z.enum(['approved', 'needs_revision']).optional(),
+  supervisorFeedback: z.string().trim().nullable().optional(),
+  /** Required for final_evaluation. */
+  evaluationGrade: z.number().min(0).max(20).optional(),
+  validated: z.boolean().optional(),
+});
+export type VerifyExternalTokenDto = z.infer<typeof VerifyExternalTokenSchema>;
+
+export interface ExternalTokenPreview {
+  valid: boolean;
+  purpose: ExternalTokenPurpose;
+  internshipId: string;
+  internship: Pick<InternshipResponse, 'id' | 'studentName' | 'company' | 'subject' | 'startDate' | 'endDate' | 'status' | 'evaluationGrade' | 'validated'> | null;
+}
+
 // --- companies --------------------------------------------------------------
 
 export const CreateCompanySchema = blankToUndefined(
   z.object({
-  name: z.string().min(1),
-  address: z.string().min(1).optional(),
-  phone: z.string().min(1).optional(),
-  email: z.string().min(1).optional(),
-  website: z.string().min(1).optional(),
-  contactPerson: z.string().min(1).optional(),
-  sector: z.string().min(1).optional(),
-}),
+    name: z.string().min(1),
+    address: z.string().min(1).optional(),
+    phone: z.string().min(1).optional(),
+    email: z.string().min(1).optional(),
+    website: z.string().min(1).optional(),
+    contactPerson: z.string().min(1).optional(),
+    sector: z.string().min(1).optional(),
+  }),
 );
 export type CreateCompanyDto = z.infer<typeof CreateCompanySchema>;
 

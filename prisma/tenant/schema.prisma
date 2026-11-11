@@ -565,27 +565,27 @@ model GradesPublication {
 }
 
 model InternshipsInternship {
-  id                            BigInt                   @id @default(autoincrement())
+  id                            BigInt                     @id @default(autoincrement())
   student_id                    String
   supervisor_teacher_id         String?
   professional_supervisor_name  String?
   professional_supervisor_email String?
   professional_supervisor_phone String?
-  supervisors_validated         Boolean                  @default(false)
+  supervisors_validated         Boolean                    @default(false)
   company                       String
   company_id                    BigInt?
   offer_id                      BigInt?
   subject                       String
   description                   String?
-  start_date                    DateTime                 @db.Date
-  end_date                      DateTime                 @db.Date
-  compensation                  Decimal?                 @db.Decimal
-  status                        String                   @default("planned")
-  report_submitted              Boolean                  @default(false)
-  evaluation_grade              Decimal?                 @db.Decimal
-  validated                     Boolean                  @default(false)
-  created_at                    DateTime                 @default(now()) @db.Timestamptz(6)
-  updated_at                    DateTime                 @default(now()) @db.Timestamptz(6)
+  start_date                    DateTime                   @db.Date
+  end_date                      DateTime                   @db.Date
+  compensation                  Decimal?                   @db.Decimal
+  status                        String                     @default("planned")
+  report_submitted              Boolean                    @default(false)
+  evaluation_grade              Decimal?                   @db.Decimal
+  validated                     Boolean                    @default(false)
+  created_at                    DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime                   @default(now()) @db.Timestamptz(6)
   // iteam parity (database-parity-report.md §D). iTeam's `title` maps onto
   // this model's existing `subject` column — not re-added here.
   company_contact_position      String?
@@ -600,15 +600,15 @@ model InternshipsInternship {
   evaluation_document           String?
   attendance_sheet              String?
   notes                         String?
-  is_remote                     Boolean                  @default(false)
-  is_paid                       Boolean                  @default(false)
-  salary                        Decimal?                 @db.Decimal(12, 2)
+  is_remote                     Boolean                    @default(false)
+  is_paid                       Boolean                    @default(false)
+  salary                        Decimal?                   @db.Decimal(12, 2)
   /// The uploaded report itself (plugin migration 0003_report_file). Stored in
   /// the row like every other document in this module, not on disk.
   report_filename               String?
   report_file_size              Int?
   report_payload                Bytes?
-  report_uploaded_at            DateTime?                @db.Timestamptz(6)
+  report_uploaded_at            DateTime?                  @db.Timestamptz(6)
   /// Real FKs (plugin migration 0004: `REFERENCES … (id)` with no ON DELETE,
   /// hence NoAction on both sides). Modelled for the same reason
   /// InternshipsApplication.internship is — an unmodelled FK reads as an
@@ -616,9 +616,11 @@ model InternshipsInternship {
   /// the resulting DROP.
   /// Named `company_entity`, not `company`: the free-text `company` column
   /// above predates the Company table and is still the one most rows carry.
-  company_entity                InternshipsCompany?      @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  offer                         InternshipsOffer?        @relation(fields: [offer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  company_entity                InternshipsCompany?        @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  offer                         InternshipsOffer?          @relation(fields: [offer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   applications                  InternshipsApplication[]
+  logbook_entries               InternshipsLogbookEntry[]
+  external_tokens               InternshipsExternalToken[]
 
   @@map("internships__internship")
 }
@@ -1871,4 +1873,40 @@ model PlanningSeanceException {
   @@unique([seance_id, date])
   @@index([date], map: "idx_planning__seance_exception_date")
   @@map("planning__seance_exception")
+}
+
+/// Weekly digital logbook (journal de stage) entries, owned by an internship.
+model InternshipsLogbookEntry {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  internship_id       BigInt
+  week_number         Int
+  start_date          DateTime              @db.Date
+  end_date            DateTime              @db.Date
+  tasks_summary       String
+  skills_used         String
+  hours_logged        Decimal               @db.Decimal(10, 2)
+  status              String                @default("submitted")
+  supervisor_feedback String?
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  internship          InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id, week_number], map: "idx_internships__logbook_entry_internship")
+  @@map("internships__logbook_entry")
+}
+
+/// Hashed magic-link tokens for external company supervisor actions.
+model InternshipsExternalToken {
+  id            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  internship_id BigInt
+  token         String                @unique
+  email         String
+  purpose       String
+  expires_at    DateTime              @db.Timestamptz(6)
+  used_at       DateTime?             @db.Timestamptz(6)
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id], map: "idx_internships__external_token_internship")
+  @@map("internships__external_token")
 }

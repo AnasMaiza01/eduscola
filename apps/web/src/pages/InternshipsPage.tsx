@@ -5,19 +5,24 @@ import { modalHost } from '../components/ui/Modal';
 import { StudentPicker } from '../components/StudentPicker';
 import { EntityPicker } from '../components/EntityPicker';
 import { TagInput } from '../components/ui/TagInput';
-import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Award, BookOpen, Briefcase, CheckCircle2, Copy, Download, FileText, Link2, Loader2, PenLine, Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
+  apiCreateInternshipLogbookEntry,
   apiDeleteInternship,
   apiDeleteInternshipDocument,
   apiDownloadInternshipDocument,
   apiEvaluateInternship,
+  apiGenerateInternshipMagicLink,
+  apiHydrateInternshipConvention,
   apiInternshipStats,
   apiListInternshipDocuments,
+  apiListInternshipLogbook,
   apiListInternships,
   apiListStudents,
   apiListTeachers,
   apiOpenInternshipDocument,
+  apiReviewInternshipLogbookEntry,
   apiSignInternshipDocument,
   apiSubmitInternshipReport,
   apiUpdateInternship,
@@ -30,10 +35,14 @@ import {
   InternshipDocument,
   InternshipDocumentKind,
   InternshipInput,
+  InternshipLogbookEntry,
   InternshipStats,
   InternshipStatus,
+  MagicLinkResult,
+  ExternalTokenPurpose,
   Student,
   Teacher,
+  loadUser,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { msg, useI18n, type TranslationKey } from '../i18n';
@@ -88,6 +97,11 @@ export function InternshipsList() {
   const [evaluating, setEvaluating] = useState<Internship | null>(null);
   const [documentsFor, setDocumentsFor] = useState<Internship | null>(null);
   const [reportFor, setReportFor] = useState<Internship | null>(null);
+  const [logbookFor, setLogbookFor] = useState<Internship | null>(null);
+  const [magicLinkFor, setMagicLinkFor] = useState<Internship | null>(null);
+  const user = loadUser();
+  const role = user?.role ?? null;
+  const canManageMagic = role === 'Admin' || role === 'Manager' || role === 'Student';
 
   async function reload() {
     setLoading(true);
@@ -238,20 +252,10 @@ export function InternshipsList() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
-                      <button
-                        onClick={() => setDocumentsFor(i)}
-                        title={t('Internship paperwork (PDF)')}
-                        className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
-                      >
-                        <FileText size={14} />
-                      </button>
-                      <button
-                        onClick={() => setReportFor(i)}
-                        title={i.reportFilename ? t('Internship report') : t('Upload internship report')}
-                        className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
-                      >
-                        {i.reportFilename ? <Download size={14} /> : <Upload size={14} />}
-                      </button>
+                      <button onClick={() => setLogbookFor(i)} title={t('Weekly logbook')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><BookOpen size={14} /></button>
+                      {canManageMagic && <button onClick={() => setMagicLinkFor(i)} title={t('External supervisor link')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Link2 size={14} /></button>}
+                      <button onClick={() => setDocumentsFor(i)} title={t('Internship paperwork (PDF)')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><FileText size={14} /></button>
+                      <button onClick={() => setReportFor(i)} title={i.reportFilename ? t('Internship report') : t('Upload internship report')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">{i.reportFilename ? <Download size={14} /> : <Upload size={14} />}</button>
                       <button onClick={() => setEditing(i)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
                       <button onClick={() => onDelete(i)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
                     </div>
@@ -292,6 +296,12 @@ export function InternshipsList() {
           onError={setError}
           onSaved={() => { setReportFor(null); reload(); }}
         />
+      )}
+      {logbookFor && (
+        <LogbookModal internship={logbookFor} onClose={() => setLogbookFor(null)} onError={setError} />
+      )}
+      {magicLinkFor && (
+        <MagicLinkModal internship={magicLinkFor} onClose={() => setMagicLinkFor(null)} onError={setError} />
       )}
     </div>
   );
@@ -764,6 +774,143 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
           </button>
         </div>
       </form>
+    </div>,
+    modalHost(),
+  );
+}
+
+function LogbookModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
+  const { t, formatDate } = useI18n();
+  const user = loadUser();
+  const role = user?.role ?? null;
+  const isStudent = role === 'Student';
+  const canReview = role === 'Admin' || role === 'Manager' || role === 'Teacher';
+  const [entries, setEntries] = useState<InternshipLogbookEntry[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ weekNumber: 1, startDate: '', endDate: '', tasksSummary: '', skillsUsed: '', hoursLogged: '' });
+
+  async function reload() {
+    try { setEntries(await apiListInternshipLogbook(internship.id)); } catch (e) { onError((e as Error).message); }
+  }
+  useEffect(() => { reload(); }, [internship.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const p = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = p; }; }, []);
+
+  async function addEntry(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiCreateInternshipLogbookEntry(internship.id, {
+        studentId: internship.studentId,
+        weekNumber: Number(form.weekNumber),
+        startDate: form.startDate,
+        endDate: form.endDate,
+        tasksSummary: form.tasksSummary,
+        skillsUsed: form.skillsUsed,
+        hoursLogged: Number(form.hoursLogged),
+      });
+      setForm((f) => ({ ...f, weekNumber: f.weekNumber + 1, tasksSummary: '', skillsUsed: '', hoursLogged: '' }));
+      await reload();
+    } catch (err) { onError((err as Error).message); } finally { setSaving(false); }
+  }
+
+  async function review(entry: InternshipLogbookEntry, status: 'approved' | 'needs_revision') {
+    const feedback = window.prompt(t('Supervisor feedback (optional)')) ?? '';
+    try { await apiReviewInternshipLogbookEntry(internship.id, entry.id, { status, supervisorFeedback: feedback || null }); await reload(); }
+    catch (err) { onError((err as Error).message); }
+  }
+
+  const badge = (s: InternshipLogbookEntry['status']) => s === 'approved' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : s === 'needs_revision' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300';
+  const statusLabel = (s: InternshipLogbookEntry['status']) => s === 'approved' ? t('Approved') : s === 'needs_revision' ? t('Needs revision') : t('Submitted');
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-3xl flex-col gap-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <div><h2 className="text-lg font-bold">{t('Weekly logbook')}</h2><p className="text-sm text-surface-500">{studentLabel(internship)} · {internship.company}</p></div>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
+        </div>
+        <div className="overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-800">
+          {entries === null ? <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>
+            : entries.length === 0 ? <div className="p-6 text-center text-sm text-surface-400">{t('No logbook entries yet.')}</div>
+            : <table className="w-full text-sm"><thead><tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800"><th className="px-3 py-2">{t('Week')}</th><th className="px-3 py-2">{t('Period')}</th><th className="px-3 py-2">{t('Tasks')}</th><th className="px-3 py-2">{t('Skills')}</th><th className="px-3 py-2">{t('Hours')}</th><th className="px-3 py-2">{t('Status')}</th><th className="px-3 py-2 text-right">{t('Actions')}</th></tr></thead><tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {entries.map((e) => (
+                <tr key={e.id}>
+                  <td className="px-3 py-2 font-medium">#{e.weekNumber}</td>
+                  <td className="px-3 py-2 text-xs text-surface-500">{formatDate(e.startDate)} → {formatDate(e.endDate)}</td>
+                  <td className="px-3 py-2 max-w-xs"><p className="line-clamp-2">{e.tasksSummary}</p>{e.supervisorFeedback && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t('Feedback')}: {e.supervisorFeedback}</p>}</td>
+                  <td className="px-3 py-2 text-xs text-surface-600 dark:text-surface-300">{e.skillsUsed}</td>
+                  <td className="px-3 py-2">{e.hoursLogged}</td>
+                  <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge(e.status)}`}>{statusLabel(e.status)}</span></td>
+                  <td className="px-3 py-2 text-right">{canReview && e.status !== 'approved' && <div className="flex justify-end gap-1"><button onClick={() => review(e, 'approved')} className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10">{t('Approve')}</button><button onClick={() => review(e, 'needs_revision')} className="rounded-lg px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-500/10">{t('Revise')}</button></div>}</td>
+                </tr>
+              ))}
+            </tbody></table>}
+        </div>
+        {isStudent && (
+          <form onSubmit={addEntry} className="rounded-lg border border-surface-200 p-4 dark:border-surface-800">
+            <h3 className="mb-3 text-sm font-semibold">{t('Add weekly entry')}</h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <label className="text-sm font-medium">{t('Week')}<input type="number" min={1} value={form.weekNumber} onChange={(e) => setForm({ ...form, weekNumber: Number(e.target.value) })} required className="mt-1 w-full rounded-lg border border-surface-200 px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+              <label className="text-sm font-medium">{t('Hours')}<input type="number" min={0} step="0.5" value={form.hoursLogged} onChange={(e) => setForm({ ...form, hoursLogged: e.target.value })} required className="mt-1 w-full rounded-lg border border-surface-200 px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+              <label className="text-sm font-medium">{t('Start date')}<input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className="mt-1 w-full rounded-lg border border-surface-200 px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+              <label className="text-sm font-medium">{t('End date')}<input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required className="mt-1 w-full rounded-lg border border-surface-200 px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+            </div>
+            <label className="mt-3 block text-sm font-medium">{t('Tasks summary')}<textarea value={form.tasksSummary} onChange={(e) => setForm({ ...form, tasksSummary: e.target.value })} required rows={2} className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+            <label className="mt-3 block text-sm font-medium">{t('Skills used')}<input value={form.skillsUsed} onChange={(e) => setForm({ ...form, skillsUsed: e.target.value })} required className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+            <div className="mt-3 flex justify-end"><button type="submit" disabled={saving} className="btn-primary">{saving && <Loader2 size={14} className="mr-1.5 animate-spin" />}{t('Submit entry')}</button></div>
+          </form>
+        )}
+      </div>
+    </div>,
+    modalHost(),
+  );
+}
+
+function MagicLinkModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
+  const { t } = useI18n();
+  const [email, setEmail] = useState(internship.professionalSupervisorEmail ?? '');
+  const [purpose, setPurpose] = useState<ExternalTokenPurpose>('logbook_review');
+  const [saving, setSaving] = useState(false);
+  const [hydrating, setHydrating] = useState(false);
+  const [result, setResult] = useState<MagicLinkResult | null>(null);
+
+  useEffect(() => { const p = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = p; }; }, []);
+
+  async function generate(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try { setResult(await apiGenerateInternshipMagicLink(internship.id, { email, purpose })); } catch (err) { onError((err as Error).message); } finally { setSaving(false); }
+  }
+  async function hydrate() {
+    setHydrating(true);
+    try { await apiHydrateInternshipConvention(internship.id); onError(t('Convention generated and attached.')); } catch (err) { onError((err as Error).message); } finally { setHydrating(false); }
+  }
+  const purposeLabel = (p: ExternalTokenPurpose) => p === 'convention_sign' ? t('Sign convention') : p === 'final_evaluation' ? t('Final evaluation') : t('Logbook review');
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between"><div><h2 className="text-lg font-bold">{t('External supervisor access')}</h2><p className="text-sm text-surface-500">{studentLabel(internship)} · {internship.company}</p></div><button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button></div>
+        <form onSubmit={generate} className="space-y-3 rounded-lg border border-surface-200 p-4 dark:border-surface-800">
+          <h3 className="text-sm font-semibold">{t('Generate magic link')}</h3>
+          <label className="block text-sm font-medium">{t('Supervisor email')}<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" /></label>
+          <label className="block text-sm font-medium">{t('Purpose')}<select value={purpose} onChange={(e) => setPurpose(e.target.value as ExternalTokenPurpose)} className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"><option value="logbook_review">{t('Logbook review')}</option><option value="convention_sign">{t('Sign convention')}</option><option value="final_evaluation">{t('Final evaluation')}</option></select></label>
+          <p className="text-xs text-surface-500">{t('The link expires in 14 days and can be used once.')}</p>
+          <button type="submit" disabled={saving} className="btn-primary">{saving ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <Link2 size={14} className="mr-1.5" />}{t('Generate link')}</button>
+        </form>
+        {result && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm dark:border-emerald-500/20 dark:bg-emerald-500/10">
+            <p className="font-semibold text-emerald-800 dark:text-emerald-300">{t('Magic link created')} · {purposeLabel(result.purpose)}</p>
+            <div className="mt-2 flex items-center gap-2"><input readOnly value={result.token} className="flex-1 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-mono text-xs dark:border-emerald-500/30 dark:bg-surface-900" /><button type="button" onClick={() => { navigator.clipboard.writeText(result.token); }} className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300" title={t('Copy')}><Copy size={14} /></button></div>
+            <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">{t('Share this token with the external supervisor (expires {date}).', { date: new Date(result.expiresAt).toLocaleDateString() })}</p>
+          </div>
+        )}
+        <div className="rounded-lg border border-surface-200 p-4 dark:border-surface-800">
+          <h3 className="text-sm font-semibold">{t('Convention hydration')}</h3>
+          <p className="mt-1 text-xs text-surface-500">{t('Generate a hydrated convention document with student, company, dates, compensation and supervisor placeholders filled in.')}</p>
+          <button type="button" onClick={hydrate} disabled={hydrating} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">{hydrating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}{t('Generate hydrated convention')}</button>
+        </div>
+      </div>
     </div>,
     modalHost(),
   );
