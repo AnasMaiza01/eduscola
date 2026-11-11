@@ -1026,12 +1026,25 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const [activeBlockIndex, setActiveBlockIndex] = useState(0);
   const [placeholderOptions, setPlaceholderOptions] = useState<string[]>([]);
   const [selectedPlaceholder, setSelectedPlaceholder] = useState('');
-  const editorRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
+  const editorRefs = useRef<Array<HTMLElement | null>>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creationMode, setCreationMode] = useState<'choose' | 'scratch' | 'standard'>(
     type ? 'standard' : 'choose',
   );
+  const scratchInit = useRef(false);
+
+  useEffect(() => {
+    if (creationMode === 'scratch' && !type && !scratchInit.current) {
+      scratchInit.current = true;
+      setEditorTemplate({ version: 1, blocks: [
+        { type: 'heading', text: '' },
+        { type: 'paragraph', text: '' },
+        { type: 'paragraph', text: '' },
+      ] });
+      setActiveBlockIndex(0);
+    }
+  }, [creationMode, type]);
 
   useEffect(() => {
     if (!pdfKind) {
@@ -1078,18 +1091,58 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   function insertPlaceholder() {
     const block = editorTemplate.blocks[activeBlockIndex];
     if (!block || !selectedPlaceholder) return;
-    const textarea = editorRefs.current[activeBlockIndex];
-    const start = textarea?.selectionStart ?? block.text.length;
-    const end = textarea?.selectionEnd ?? start;
-    const nextText = `${block.text.slice(0, start)}${selectedPlaceholder}${block.text.slice(end)}`;
+    const el = editorRefs.current[activeBlockIndex];
+    const text = block.text;
+    let start = text.length;
+    let end = text.length;
+    if (el && document.activeElement === el) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0);
+        if (el.contains(range.startContainer)) {
+          const pre = range.cloneRange();
+          pre.selectNodeContents(el);
+          pre.setEnd(range.startContainer, range.startOffset);
+          start = pre.toString().length;
+          const preEnd = range.cloneRange();
+          preEnd.selectNodeContents(el);
+          preEnd.setEnd(range.endContainer, range.endOffset);
+          end = preEnd.toString().length;
+        }
+      }
+    }
+    const nextText = `${text.slice(0, start)}${selectedPlaceholder}${text.slice(end)}`;
     updateBlock(activeBlockIndex, { text: nextText });
     setSelectedPlaceholder('');
     window.requestAnimationFrame(() => {
       const current = editorRefs.current[activeBlockIndex];
-      current?.focus();
-      current?.setSelectionRange(start + selectedPlaceholder.length, start + selectedPlaceholder.length);
+      if (!current) return;
+      current.focus();
+      const pos = start + selectedPlaceholder.length;
+      const walker = document.createTreeWalker(current, NodeFilter.SHOW_TEXT);
+      let node: Node | null = walker.nextNode();
+      let offset = pos;
+      while (node && offset > (node.textContent?.length ?? 0)) {
+        offset -= node.textContent?.length ?? 0;
+        node = walker.nextNode();
+      }
+      if (node) {
+        const r = document.createRange();
+        r.setStart(node, Math.min(offset, node.textContent?.length ?? 0));
+        r.collapse(true);
+        const s = window.getSelection();
+        s?.removeAllRanges();
+        s?.addRange(r);
+      }
     });
   }
+
+  useEffect(() => {
+    editorTemplate.blocks.forEach((b, i) => {
+      const el = editorRefs.current[i];
+      if (el && document.activeElement !== el && el.innerText !== b.text) el.innerText = b.text;
+    });
+  }, [editorTemplate.blocks]);
 
   const showEditor = creationMode === 'scratch'
     || (pdfKind && (!type || !type.templateFilename || type.editorTemplate));
@@ -1145,15 +1198,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setCreationMode('scratch');
-                    setEditorTemplate({ version: 1, blocks: [
-                      { type: 'heading', text: '' },
-                      { type: 'paragraph', text: '' },
-                      { type: 'paragraph', text: '' },
-                    ] });
-                    setActiveBlockIndex(0);
-                  }}
+                  onClick={() => setCreationMode('scratch')}
                   className="rounded-xl border-2 border-brand-200 bg-brand-50/40 p-4 text-left transition hover:border-brand-400 hover:bg-brand-50 dark:border-brand-500/30 dark:bg-brand-500/5 dark:hover:border-brand-400"
                 >
                   <span className="flex items-center gap-2 text-base font-semibold text-brand-700 dark:text-brand-300"><FileText size={18} /> {t('Create from scratch')}</span>
@@ -1251,16 +1296,38 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
                               </button>
                             </div>
                           </div>
-                          <textarea
-                            ref={(element) => { editorRefs.current[index] = element; }}
-                            value={block.text}
-                            onFocus={() => setActiveBlockIndex(index)}
-                            onChange={(event) => updateBlock(index, { text: event.target.value })}
-                            rows={block.type === 'heading' ? 2 : 4}
-                            maxLength={8000}
-                            placeholder={block.type === 'heading' ? t('Heading text…') : block.type === 'bullet' ? t('Bullet point…') : t('Write your document text here…')}
-                            className={`w-full resize-y bg-transparent px-1 py-1 outline-none placeholder:text-surface-400 ${block.type === 'heading' ? 'text-xl font-semibold' : block.type === 'bullet' ? 'text-sm before:content-["•_"]' : 'text-sm leading-7'}`}
-                          />
+                          <div className="flex items-start gap-2">
+                            {block.type === 'bullet' && <span className="mt-1 select-none text-base leading-7 text-surface-500">•</span>}
+                            <div
+                              ref={(element) => { editorRefs.current[index] = element; }}
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-multiline="true"
+                              data-placeholder={block.type === 'heading' ? t('Heading text…') : block.type === 'bullet' ? t('Bullet point…') : t('Write your document text here…')}
+                              onFocus={() => setActiveBlockIndex(index)}
+                              onInput={(e) => updateBlock(index, { text: (e.currentTarget.innerText ?? '').replace(/\n$/, '').slice(0, 8000) })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const nextType: DocumentTemplateBlockType = block.type === 'heading' ? 'paragraph' : block.type;
+                                  setEditorTemplate((current) => {
+                                    const blocks = [...current.blocks];
+                                    blocks.splice(index + 1, 0, { type: nextType, text: '' });
+                                    return { ...current, blocks };
+                                  });
+                                  setActiveBlockIndex(index + 1);
+                                  window.requestAnimationFrame(() => editorRefs.current[index + 1]?.focus());
+                                } else if (e.key === 'Backspace' && (e.currentTarget.innerText ?? '').trim() === '' && editorTemplate.blocks.length > 1) {
+                                  e.preventDefault();
+                                  setEditorTemplate((current) => ({ ...current, blocks: current.blocks.filter((_, i) => i !== index) }));
+                                  setActiveBlockIndex(Math.max(0, index - 1));
+                                  window.requestAnimationFrame(() => editorRefs.current[Math.max(0, index - 1)]?.focus());
+                                }
+                              }}
+                              className={`min-h-[1.75em] w-full whitespace-pre-wrap break-words bg-transparent px-1 py-1 outline-none empty:before:text-surface-400 empty:before:content-[attr(data-placeholder)] ${block.type === 'heading' ? 'text-xl font-semibold leading-snug' : 'text-sm leading-7'}`}
+                            />
+                          </div>
                         </div>
                       ))}
                       {!hasEditorContent && <p className="text-center text-xs text-surface-400">{t('Start typing to build your document. It will be saved when you create the document type.')}</p>}
