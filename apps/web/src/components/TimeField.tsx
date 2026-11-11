@@ -42,6 +42,7 @@ export function TimeField({
       disabled={disabled}
       aria-label={ariaLabel ?? t('Time')}
       autoComplete="off"
+      translate="no"
     />
   );
 }

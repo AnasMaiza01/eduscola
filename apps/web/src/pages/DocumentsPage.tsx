@@ -1029,6 +1029,9 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const editorRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [creationMode, setCreationMode] = useState<'choose' | 'scratch' | 'standard'>(
+    type ? 'standard' : 'choose',
+  );
 
   useEffect(() => {
     if (!pdfKind) {
@@ -1055,6 +1058,23 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
     setActiveBlockIndex(index);
   }
 
+  function moveBlock(index: number, dir: -1 | 1) {
+    setEditorTemplate((current) => {
+      const next = [...current.blocks];
+      const to = index + dir;
+      if (to < 0 || to >= next.length) return current;
+      const [item] = next.splice(index, 1);
+      next.splice(to, 0, item);
+      return { ...current, blocks: next };
+    });
+    setActiveBlockIndex((i) => {
+      const to = index + dir;
+      if (i === index) return to;
+      if (i === to) return index;
+      return i;
+    });
+  }
+
   function insertPlaceholder() {
     const block = editorTemplate.blocks[activeBlockIndex];
     if (!block || !selectedPlaceholder) return;
@@ -1071,12 +1091,16 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
     });
   }
 
+  const showEditor = creationMode === 'scratch'
+    || (pdfKind && (!type || !type.templateFilename || type.editorTemplate));
+  const hasEditorContent = editorTemplate.blocks.some((block) => block.text.trim());
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const savedEditorTemplate = editorTemplate.blocks.some((block) => block.text.trim()) ? editorTemplate : null;
+      const savedEditorTemplate = hasEditorContent ? editorTemplate : null;
       if (type) {
         await apiUpdateDocumentType(type.id, {
           name,
@@ -1108,118 +1132,182 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">{type ? t('Edit document type') : t('New document type')}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
-        </div>
-        <label className="text-sm font-medium">
-          {t('Name')}
-          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder={t('e.g. Certificat de scolarité')} className={input} />
-        </label>
-        <label className="text-sm font-medium">
-          {t('Description')}
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={input} />
-        </label>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={requiresSignature} onChange={(e) => setRequiresSignature(e.target.checked)} className="rounded" />
-          {t('Requires parent e-signature')}
-        </label>
-        <label className="text-sm font-medium">
-          {t('PDF template (optional — enables one-click generation)')}
-          <select value={pdfKind} onChange={(e) => setPdfKind(e.target.value as DocumentPdfKind | '')} className={input}>
-            <option value="">{t('manual document')}</option>
-            {PDF_KINDS.map((k) => <option key={k} value={k}>{t(PDF_KIND_LABEL[k])}</option>)}
-          </select>
-        </label>
-        {pdfKind && (!type || !type.templateFilename || type.editorTemplate) && (
-          <section className="rounded-lg border border-surface-200 p-4 dark:border-surface-700">
-            <h3 className="text-sm font-semibold">{t('Document editor')}</h3>
-            <p className="mt-1 text-xs text-surface-500">{t('Build a PDF template with headings, paragraphs and bullet points. Placeholders are filled when the PDF is generated.')}</p>
-            <div className="mt-3 flex flex-col gap-2">
-              {editorTemplate.blocks.map((block, index) => (
-                <div key={index} className="rounded-lg bg-surface-50 p-3 dark:bg-surface-800">
-                  <div className="mb-2 flex items-center gap-2">
-                    <select
-                      aria-label={t('Editor block type')}
-                      value={block.type}
-                      onChange={(event) => updateBlock(index, { type: event.target.value as DocumentTemplateBlockType })}
-                      className="rounded-md border border-surface-200 bg-white px-2 py-1 text-xs dark:border-surface-700 dark:bg-surface-900"
-                    >
-                      <option value="paragraph">{t('Paragraph')}</option>
-                      <option value="heading">{t('Heading')}</option>
-                      <option value="bullet">{t('Bullet')}</option>
-                    </select>
-                    <button
-                      type="button"
-                      disabled={editorTemplate.blocks.length <= 1}
-                      onClick={() => {
-                        setEditorTemplate((current) => ({
-                          ...current,
-                          blocks: current.blocks.filter((_, i) => i !== index),
-                        }));
-                        setActiveBlockIndex((current) => Math.min(current, editorTemplate.blocks.length - 2));
-                      }}
-                      className="ms-auto text-xs text-red-600 disabled:opacity-40"
-                    >
-                      {t('Remove block')}
-                    </button>
-                  </div>
-                  <textarea
-                    ref={(element) => { editorRefs.current[index] = element; }}
-                    value={block.text}
-                    onFocus={() => setActiveBlockIndex(index)}
-                    onChange={(event) => updateBlock(index, { text: event.target.value })}
-                    rows={block.type === 'heading' ? 2 : 4}
-                    maxLength={8000}
-                    placeholder={t('Write document text. Use the menu below to insert fields.')}
-                    className="w-full resize-y rounded-md border border-surface-200 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={() => addBlock('paragraph')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add paragraph')}</button>
-              <button type="button" onClick={() => addBlock('heading')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add heading')}</button>
-              <button type="button" onClick={() => addBlock('bullet')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium disabled:opacity-40 dark:border-surface-700">{t('Add bullet')}</button>
-            </div>
-            <div className="mt-4 border-t border-surface-200 pt-3 dark:border-surface-700">
-              <label className="text-xs font-medium">
-                {t('Insert placeholder')}
-                <span className="mt-1 flex gap-2">
-                  <select value={selectedPlaceholder} onChange={(event) => setSelectedPlaceholder(event.target.value)} className="min-w-0 flex-1 rounded-md border border-surface-200 bg-white px-2 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
-                    <option value="">{t('Choose a placeholder')}</option>
-                    {placeholderOptions.map((placeholder) => <option key={placeholder} value={placeholder}>{placeholder}</option>)}
+      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold">{type ? t('Edit document type') : t('New document type')}</h2>
+            <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
+          </div>
+
+          {creationMode === 'choose' && !type && (
+            <section className="space-y-3">
+              <p className="text-sm text-surface-500">{t('Choose how you want to create this document type.')}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreationMode('scratch');
+                    setEditorTemplate({ version: 1, blocks: [
+                      { type: 'heading', text: '' },
+                      { type: 'paragraph', text: '' },
+                      { type: 'paragraph', text: '' },
+                    ] });
+                    setActiveBlockIndex(0);
+                  }}
+                  className="rounded-xl border-2 border-brand-200 bg-brand-50/40 p-4 text-left transition hover:border-brand-400 hover:bg-brand-50 dark:border-brand-500/30 dark:bg-brand-500/5 dark:hover:border-brand-400"
+                >
+                  <span className="flex items-center gap-2 text-base font-semibold text-brand-700 dark:text-brand-300"><FileText size={18} /> {t('Create from scratch')}</span>
+                  <span className="mt-1 block text-sm text-surface-600 dark:text-surface-300">{t('Open a blank document editor to write your template now, then save it as a new document type.')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreationMode('standard')}
+                  className="rounded-xl border border-surface-200 p-4 text-left transition hover:border-surface-400 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                >
+                  <span className="flex items-center gap-2 text-base font-semibold"><Upload size={18} /> {t('Standard setup')}</span>
+                  <span className="mt-1 block text-sm text-surface-500">{t('Configure the type now and upload a file template or use the editor later.')}</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {(creationMode !== 'choose' || !!type) && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-medium sm:col-span-2">
+                  {t('Name')}
+                  <input value={name} onChange={(e) => setName(e.target.value)} required placeholder={t('e.g. Certificat de scolarité')} className={input} />
+                </label>
+                <label className="text-sm font-medium sm:col-span-2">
+                  {t('Description')}
+                  <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={input} />
+                </label>
+                <label className="text-sm font-medium">
+                  {t('PDF template (optional — enables one-click generation)')}
+                  <select value={pdfKind} onChange={(e) => setPdfKind(e.target.value as DocumentPdfKind | '')} className={input}>
+                    <option value="">{t('manual document')}</option>
+                    {PDF_KINDS.map((k) => <option key={k} value={k}>{t(PDF_KIND_LABEL[k])}</option>)}
                   </select>
-                  <button type="button" disabled={!selectedPlaceholder} onClick={insertPlaceholder} className="rounded-md bg-brand-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{t('Insert')}</button>
-                </span>
-              </label>
-              <p className="mt-1 text-xs text-surface-500">{t('Select a text block, then insert a placeholder.')}</p>
-            </div>
-          </section>
-        )}
-        {pdfKind && type && type.templateFilename && !type.editorTemplate && (
-          <p className="text-xs text-surface-500">{t('Remove the uploaded template before switching to the in-app editor.')}</p>
-        )}
-        <label className="text-sm font-medium">
-          {t('Category')} <span className="font-normal text-surface-400">{t('(for organizing the catalogue only)')}</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value as DocumentTemplateCategory | '')} className={input}>
-            <option value="">{t('category::none')}</option>
-            {DOCUMENT_TEMPLATE_CATEGORIES.map((c) => <option key={c} value={c}>{t(CATEGORY_LABEL[c])}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded" />
-          {t('Active')} <span className="font-normal text-surface-400">{t('(uncheck to stop this template from overriding the generated PDF, without deleting it)')}</span>
-        </label>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
-          <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-            {saving && <Loader2 size={14} className="animate-spin" />} {t('Save')}
-          </button>
-        </div>
+                </label>
+                <label className="text-sm font-medium">
+                  {t('Category')} <span className="font-normal text-surface-400">{t('(for organizing the catalogue only)')}</span>
+                  <select value={category} onChange={(e) => setCategory(e.target.value as DocumentTemplateCategory | '')} className={input}>
+                    <option value="">{t('category::none')}</option>
+                    {DOCUMENT_TEMPLATE_CATEGORIES.map((c) => <option key={c} value={c}>{t(CATEGORY_LABEL[c])}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={requiresSignature} onChange={(e) => setRequiresSignature(e.target.checked)} className="rounded" />
+                  {t('Requires parent e-signature')}
+                </label>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded" />
+                  {t('Active')} <span className="font-normal text-surface-400">{t('(uncheck to stop this template from overriding the generated PDF, without deleting it)')}</span>
+                </label>
+              </div>
+
+              {showEditor && (
+                <section className="rounded-xl border border-surface-200 p-4 dark:border-surface-700">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="flex items-center gap-2 text-sm font-semibold"><FileText size={16} /> {t('Document editor')}</h3>
+                      <p className="mt-1 text-xs text-surface-500">{t('Write your document like a page: add headings, paragraphs and bullet points. Save the type to keep this template.')}</p>
+                    </div>
+                    {creationMode === 'scratch' && <span className="rounded-full bg-brand-100 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{t('From scratch')}</span>}
+                  </div>
+                  <div className="mt-4 rounded-lg border border-surface-200 bg-surface-50/70 p-3 dark:border-surface-700 dark:bg-surface-950/30 sm:p-5">
+                    <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-md border border-surface-200 bg-white p-4 shadow-sm dark:border-surface-700 dark:bg-surface-900 sm:p-6">
+                      {editorTemplate.blocks.map((block, index) => (
+                        <div key={index} className={`group rounded-lg border p-3 transition ${activeBlockIndex === index ? 'border-brand-300 bg-brand-50/30 dark:border-brand-500/40 dark:bg-brand-500/5' : 'border-transparent hover:border-surface-200 dark:hover:border-surface-700'}`}>
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label={t('Editor block type')}
+                              value={block.type}
+                              onChange={(event) => updateBlock(index, { type: event.target.value as DocumentTemplateBlockType })}
+                              className="rounded-md border border-surface-200 bg-white px-2 py-1 text-xs dark:border-surface-700 dark:bg-surface-900"
+                            >
+                              <option value="paragraph">{t('Paragraph')}</option>
+                              <option value="heading">{t('Heading')}</option>
+                              <option value="bullet">{t('Bullet')}</option>
+                            </select>
+                            <div className="ms-auto flex items-center gap-1">
+                              <button type="button" disabled={index === 0} onClick={() => moveBlock(index, -1)} className="rounded-md px-2 py-1 text-xs text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={t('Move up')}>↑</button>
+                              <button type="button" disabled={index === editorTemplate.blocks.length - 1} onClick={() => moveBlock(index, 1)} className="rounded-md px-2 py-1 text-xs text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={t('Move down')}>↓</button>
+                              <button
+                                type="button"
+                                disabled={editorTemplate.blocks.length <= 1}
+                                onClick={() => {
+                                  setEditorTemplate((current) => ({
+                                    ...current,
+                                    blocks: current.blocks.filter((_, i) => i !== index),
+                                  }));
+                                  setActiveBlockIndex((current) => Math.min(current, editorTemplate.blocks.length - 2));
+                                }}
+                                className="rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                              >
+                                {t('Remove')}
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            ref={(element) => { editorRefs.current[index] = element; }}
+                            value={block.text}
+                            onFocus={() => setActiveBlockIndex(index)}
+                            onChange={(event) => updateBlock(index, { text: event.target.value })}
+                            rows={block.type === 'heading' ? 2 : 4}
+                            maxLength={8000}
+                            placeholder={block.type === 'heading' ? t('Heading text…') : block.type === 'bullet' ? t('Bullet point…') : t('Write your document text here…')}
+                            className={`w-full resize-y bg-transparent px-1 py-1 outline-none placeholder:text-surface-400 ${block.type === 'heading' ? 'text-xl font-semibold' : block.type === 'bullet' ? 'text-sm before:content-["•_"]' : 'text-sm leading-7'}`}
+                          />
+                        </div>
+                      ))}
+                      {!hasEditorContent && <p className="text-center text-xs text-surface-400">{t('Start typing to build your document. It will be saved when you create the document type.')}</p>}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => addBlock('paragraph')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add paragraph')}</button>
+                    <button type="button" onClick={() => addBlock('heading')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add heading')}</button>
+                    <button type="button" onClick={() => addBlock('bullet')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add bullet')}</button>
+                  </div>
+                  {pdfKind ? (
+                    <div className="mt-4 border-t border-surface-200 pt-3 dark:border-surface-700">
+                      <label className="text-xs font-medium">
+                        {t('Insert placeholder')}
+                        <span className="mt-1 flex gap-2">
+                          <select value={selectedPlaceholder} onChange={(event) => setSelectedPlaceholder(event.target.value)} className="min-w-0 flex-1 rounded-md border border-surface-200 bg-white px-2 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
+                            <option value="">{t('Choose a placeholder')}</option>
+                            {placeholderOptions.map((placeholder) => <option key={placeholder} value={placeholder}>{placeholder}</option>)}
+                          </select>
+                          <button type="button" disabled={!selectedPlaceholder} onClick={insertPlaceholder} className="rounded-md bg-brand-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{t('Insert')}</button>
+                        </span>
+                      </label>
+                      <p className="mt-1 text-xs text-surface-500">{t('Select a text block, then insert a placeholder.')}</p>
+                    </div>
+                  ) : (
+                    <p className="mt-4 border-t border-surface-200 pt-3 text-xs text-surface-500 dark:border-surface-700">{t('Choose a PDF template kind above to insert dynamic placeholders (student name, dates, etc.).')}</p>
+                  )}
+                </section>
+              )}
+
+              {creationMode === 'standard' && !pdfKind && !hasEditorContent && (
+                <p className="text-xs text-surface-500">{t('Tip: choose a PDF template kind to use the in-app document editor, or upload a file template after saving.')}</p>
+              )}
+
+              {pdfKind && type && type.templateFilename && !type.editorTemplate && (
+                <p className="text-xs text-surface-500">{t('Remove the uploaded template before switching to the in-app editor.')}</p>
+              )}
+            </>
+          )}
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+            <button type="submit" disabled={saving || (creationMode === 'choose' && !type)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+              {saving && <Loader2 size={14} className="animate-spin" />} {creationMode === 'scratch' ? t('Save document type') : t('Save')}
+            </button>
+          </div>
         </div>
       </form>
     </div>,

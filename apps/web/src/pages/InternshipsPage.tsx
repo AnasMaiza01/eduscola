@@ -837,7 +837,7 @@ function LogbookModal({ internship, onClose, onError }: { internship: Internship
                 <tr key={e.id}>
                   <td className="px-3 py-2 font-medium">#{e.weekNumber}</td>
                   <td className="px-3 py-2 text-xs text-surface-500">{formatDate(e.startDate)} → {formatDate(e.endDate)}</td>
-                  <td className="px-3 py-2 max-w-xs"><p className="line-clamp-2">{e.tasksSummary}</p>{e.supervisorFeedback && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t('Feedback')}: {e.supervisorFeedback}</p>}</td>
+                  <td className="px-3 py-2 max-w-xs"><p className="line-clamp-2">{e.tasksSummary}</p>{e.supervisorFeedback && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t('Supervisor feedback')}: {e.supervisorFeedback}</p>}</td>
                   <td className="px-3 py-2 text-xs text-surface-600 dark:text-surface-300">{e.skillsUsed}</td>
                   <td className="px-3 py-2">{e.hoursLogged}</td>
                   <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge(e.status)}`}>{statusLabel(e.status)}</span></td>
