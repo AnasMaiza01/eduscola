@@ -387,6 +387,8 @@ const communication = {
   'Standard setup': 'Configuration standard',
   'Configure the type now and upload a file template or use the editor later.': 'Configurez le type maintenant et téléversez un modèle ou utilisez l’éditeur plus tard.',
   'Write your document like a page: add headings, paragraphs and bullet points. Save the type to keep this template.': 'Rédigez votre document comme une page : ajoutez des titres, des paragraphes et des puces. Enregistrez le type pour conserver ce modèle.',
+  'Download .docx': 'Télécharger .docx',
+  'Failed to generate the Word template': 'Échec de la génération du modèle Word',
   'From scratch': 'De zéro',
   'Move up': 'Monter',
   'Move down': 'Descendre',

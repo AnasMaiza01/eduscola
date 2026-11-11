@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
+import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { useAuth } from '../auth';
 import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
 import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
@@ -61,6 +62,47 @@ function readAsBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error(translate('Failed to read file')));
     reader.readAsDataURL(file);
   });
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = () => reject(new Error(translate('Failed to read file')));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function buildDocxFromEditor(template: DocumentTemplateContent, title: string): Promise<Blob> {
+  const children = template.blocks.map((block) => {
+    const text = block.text ?? '';
+    if (block.type === 'heading') {
+      return new Paragraph({
+        heading: HeadingLevel.HEADING_2,
+        spacing: { after: 200, before: 120 },
+        children: [new TextRun({ text, bold: true, size: 32 })],
+      });
+    }
+    if (block.type === 'bullet') {
+      return new Paragraph({
+        bullet: { level: 0 },
+        spacing: { after: 120 },
+        children: [new TextRun({ text, size: 24 })],
+      });
+    }
+    return new Paragraph({
+      spacing: { after: 160 },
+      children: [new TextRun({ text, size: 24 })],
+    });
+  });
+  const doc = new Document({
+    title: title || undefined,
+    sections: [{ properties: {}, children: children.length ? children : [new Paragraph({ children: [new TextRun('')] })] }],
+  });
+  return Packer.toBlob(doc);
 }
 
 /**
@@ -1154,8 +1196,10 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
     setError(null);
     try {
       const savedEditorTemplate = hasEditorContent ? editorTemplate : null;
+      const shouldGenerateDocx = !!savedEditorTemplate && creationMode === 'scratch' && !type?.templateFilename;
+      let saved = type;
       if (type) {
-        await apiUpdateDocumentType(type.id, {
+        saved = await apiUpdateDocumentType(type.id, {
           name,
           description: description || null,
           requiresSignature,
@@ -1165,7 +1209,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
           editorTemplate: savedEditorTemplate,
         });
       } else {
-        await apiCreateDocumentType({
+        saved = await apiCreateDocumentType({
           name,
           description: description || undefined,
           requiresSignature,
@@ -1175,10 +1219,45 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
           editorTemplate: savedEditorTemplate ?? undefined,
         });
       }
+      if (shouldGenerateDocx && saved?.id) {
+        try {
+          const blob = await buildDocxFromEditor(savedEditorTemplate!, name || 'document');
+          const dataBase64 = await blobToBase64(blob);
+          const safeName = `${(name || 'document').trim().replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'document'}.docx`;
+          await apiUploadDocumentTypeTemplate(saved.id, {
+            originalName: safeName,
+            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            dataBase64,
+          });
+          // upload clears editor_template server-side; restore it so the in-app editor stays editable
+          await apiUpdateDocumentType(saved.id, { editorTemplate: savedEditorTemplate });
+        } catch (docxErr) {
+          // type is saved; docx generation/upload is best-effort
+          setError((docxErr as Error).message || t('Failed to generate the Word template'));
+          setSaving(false);
+          return;
+        }
+      }
       onSaved();
     } catch (err) {
       setError((err as Error).message);
       setSaving(false);
+    }
+  }
+
+  async function downloadEditorDocx() {
+    setError(null);
+    try {
+      const blob = await buildDocxFromEditor(editorTemplate, name || 'document');
+      const safeName = `${(name || 'document').trim().replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'document'}.docx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError((err as Error).message);
     }
   }
 
@@ -1337,6 +1416,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
                     <button type="button" onClick={() => addBlock('paragraph')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add paragraph')}</button>
                     <button type="button" onClick={() => addBlock('heading')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add heading')}</button>
                     <button type="button" onClick={() => addBlock('bullet')} disabled={editorTemplate.blocks.length >= 100} className="rounded-md border border-surface-200 px-3 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">{t('Add bullet')}</button>
+                    <button type="button" onClick={() => void downloadEditorDocx()} disabled={!hasEditorContent} className="ms-auto inline-flex items-center gap-1.5 rounded-md border border-brand-200 px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-40 dark:border-brand-500/30 dark:text-brand-300 dark:hover:bg-brand-500/10"><Download size={14} /> {t('Download .docx')}</button>
                   </div>
                   {pdfKind ? (
                     <div className="mt-4 border-t border-surface-200 pt-3 dark:border-surface-700">
