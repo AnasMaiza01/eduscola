@@ -214,9 +214,16 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
   ): Promise<Buffer> {
     if ((template as any).version === 2) {
       let html = String((template as any).html ?? '');
+      const lookup = new Map<string, unknown>();
+      for (const [key, value] of Object.entries(data ?? {})) {
+        lookup.set(key, value);
+        lookup.set(key.toLowerCase(), value);
+      }
       html = html.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_m, token: string) => {
-        const value = (data as any)[token];
-        return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? this.escapeHtml(String(value)) : '';
+        const value = lookup.has(token) ? lookup.get(token) : lookup.get(token.toLowerCase());
+        return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+          ? this.escapeHtml(String(value))
+          : _m;
       });
       const logo = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i.exec(logoDataUri ?? '');
       const logoTag = logo ? `<img src="${logoDataUri}" alt="" style="max-height:48px;max-width:160px;margin-bottom:12px;display:block" />` : '';

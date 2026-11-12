@@ -435,6 +435,7 @@ const communication = {
   'Message subject': 'Objet du message',
   'Message text': 'Texte du message',
   'A document is available for you.': 'Un document est disponible pour vous.',
+  'Image width (e.g. 25%, 120px). Leave empty to remove the image.': 'Largeur de l’image (ex. 25 %, 120px). Laissez vide pour supprimer l’image.',
 } satisfies Record<string, string>;
 
 export default communication;

@@ -102,8 +102,24 @@ function countWords(text: string): number {
 }
 
 function sanitizeEditorHtml(html: string): string {
-  const allowed = new Set(['P','BR','H1','H2','H3','UL','OL','LI','B','STRONG','I','EM','U','S','STRIKE','TABLE','THEAD','TBODY','TR','TD','TH','IMG','SPAN','DIV']);
-  const allowedAttrs: Record<string, Set<string>> = { IMG: new Set(['src','alt','width','height']), TD: new Set(['colspan','rowspan']), TH: new Set(['colspan','rowspan']), SPAN: new Set(['class']), P: new Set(['style']), H1: new Set(['style']), H2: new Set(['style']), H3: new Set(['style']), DIV: new Set(['style']), LI: new Set(['style']) };
+  const allowed = new Set(['P','BR','H1','H2','H3','UL','OL','LI','B','STRONG','I','EM','U','S','STRIKE','TABLE','THEAD','TBODY','TR','TD','TH','IMG','SPAN','DIV','FIGURE']);
+  const allowedAttrs: Record<string, Set<string>> = {
+    IMG: new Set(['src', 'alt', 'width', 'height', 'style']),
+    TD: new Set(['colspan', 'rowspan', 'style']),
+    TH: new Set(['colspan', 'rowspan', 'style']),
+    SPAN: new Set(['class']),
+    P: new Set(['style']),
+    H1: new Set(['style']),
+    H2: new Set(['style']),
+    H3: new Set(['style']),
+    DIV: new Set(['style']),
+    LI: new Set(['style']),
+    FIGURE: new Set(['style']),
+  };
+  const safeStyle = (tag: string, value: string): boolean => {
+    if (tag === 'IMG') return /^(?:\s*(?:width|max-width|height|margin|display)\s*:\s*[^;]+;?\s*)+$/i.test(value);
+    return /^(?:\s*(?:text-align|margin|width|max-width)\s*:\s*[^;]+;?\s*)+$/i.test(value);
+  };
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const walk = (node: Element) => {
     [...Array.from(node.children)].forEach((child) => {
@@ -115,12 +131,15 @@ function sanitizeEditorHtml(html: string): string {
       }
       [...Array.from(child.attributes)].forEach((attr) => {
         const name = attr.name.toLowerCase();
-        const ok = allowedAttrs[child.tagName]?.has(name) || (name === 'style' && /^(text-align|margin)/.test(attr.value));
-        if (!ok) child.removeAttribute(attr.name);
+        const ok = allowedAttrs[child.tagName]?.has(name);
+        if (!ok || (name === 'style' && !safeStyle(child.tagName, attr.value))) child.removeAttribute(attr.name);
       });
       if (child.tagName === 'IMG') {
         const src = child.getAttribute('src') || '';
-        if (!/^(https?:|data:image\/)/i.test(src)) child.remove();
+        if (!/^(https?:|data:image\/)/i.test(src)) {
+          child.remove();
+          return;
+        }
       }
       if (child.tagName === 'SPAN') {
         const cls = child.getAttribute('class') || '';
@@ -1355,20 +1374,46 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
     insertHtmlAtCursor(html);
   }
 
+  function insertImageHtml(src: string) {
+    insertHtmlAtCursor(`<img src="${src}" alt="" style="max-width:40%;height:auto;margin:6px 0;display:inline-block" /><p><br></p>`);
+  }
+
   async function onImageFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     const data = await readAsBase64(file);
     const src = `data:${file.type || 'image/png'};base64,${data}`;
-    insertHtmlAtCursor(`<img src="${src}" alt="" style="max-width:100%;height:auto;margin:6px 0" /><p><br></p>`);
+    insertImageHtml(src);
   }
 
   function insertImage() {
     const choice = window.confirm(t('Upload an image? (Cancel to insert from URL)'));
     if (choice) { imageInputRef.current?.click(); return; }
     const url = window.prompt(t('Image URL'));
-    if (url) insertHtmlAtCursor(`<img src="${url}" alt="" style="max-width:100%;height:auto;margin:6px 0" /><p><br></p>`);
+    if (url) insertImageHtml(url);
+  }
+
+  function onEditorClick(e: React.MouseEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement | null;
+    if (!target || target.tagName !== 'IMG' || previewMode) return;
+    e.preventDefault();
+    const img = target as HTMLImageElement;
+    const current = img.style.maxWidth || img.style.width || '40%';
+    const next = window.prompt(t('Image width (e.g. 25%, 120px). Leave empty to remove the image.'), current);
+    if (next === null) return;
+    if (!next.trim()) {
+      img.remove();
+      syncHtml();
+      return;
+    }
+    const value = next.trim();
+    if (/^\d{1,3}%$/.test(value) || /^\d{1,4}px$/.test(value)) {
+      img.style.maxWidth = value;
+      img.style.width = value;
+      img.style.height = 'auto';
+      syncHtml();
+    }
   }
 
   const plainText = editorHtmlToPlain(editorHtml);
@@ -1528,7 +1573,8 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
                       onKeyUp={saveSelection}
                       onMouseUp={saveSelection}
                       onBlur={saveSelection}
-                      className="mx-auto min-h-[1123px] w-full max-w-[794px] rounded-sm border border-surface-200 bg-white p-[20mm] text-[12pt] leading-[1.6] text-slate-900 shadow-lg outline-none dark:border-surface-700 [&_h1]:mb-2 [&_h1]:text-[20pt] [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-[13pt] [&_h3]:font-semibold [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-400 [&_td]:p-2 [&_th]:border [&_th]:border-slate-400 [&_th]:p-2 [&_.placeholder-token]:rounded [&_.placeholder-token]:bg-blue-100 [&_.placeholder-token]:px-1 [&_.placeholder-token]:font-mono [&_.placeholder-token]:text-[0.95em] [&_.placeholder-token]:text-blue-700"
+                      onClick={onEditorClick}
+                      className="mx-auto min-h-[1123px] w-full max-w-[794px] rounded-sm border border-surface-200 bg-white p-[20mm] text-[12pt] leading-[1.6] text-slate-900 shadow-lg outline-none dark:border-surface-700 [&_h1]:mb-2 [&_h1]:text-[20pt] [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-[13pt] [&_h3]:font-semibold [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-400 [&_td]:p-2 [&_th]:border [&_th]:border-slate-400 [&_th]:p-2 [&_img]:cursor-pointer [&_img]:max-w-full [&_.placeholder-token]:rounded [&_.placeholder-token]:bg-blue-100 [&_.placeholder-token]:px-1 [&_.placeholder-token]:font-mono [&_.placeholder-token]:text-[0.95em] [&_.placeholder-token]:text-blue-700"
                       style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
                     />
                   </div>
