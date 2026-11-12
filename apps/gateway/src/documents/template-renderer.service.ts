@@ -207,11 +207,43 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  renderEditorTemplate(
+  async renderEditorTemplate(
     template: DocumentTemplateContent,
     data: Record<string, unknown>,
     logoDataUri?: string | null,
   ): Promise<Buffer> {
+    if ((template as any).version === 2) {
+      let html = String((template as any).html ?? '');
+      html = html.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_m, token: string) => {
+        const value = (data as any)[token];
+        return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? this.escapeHtml(String(value)) : '';
+      });
+      const logo = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i.exec(logoDataUri ?? '');
+      const logoTag = logo ? `<img src="${logoDataUri}" alt="" style="max-height:48px;max-width:160px;margin-bottom:12px;display:block" />` : '';
+      const styledHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page { size: A4; margin: 20mm; }
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 12pt; line-height: 1.5; color: #111; margin: 0; }
+        p { margin: 0 0 0.6em; }
+        h1 { font-size: 20pt; margin: 0 0 0.5em; }
+        h2 { font-size: 16pt; margin: 0 0 0.5em; }
+        h3 { font-size: 13pt; margin: 0 0 0.4em; }
+        ul, ol { margin: 0 0 0.6em 1.4em; padding: 0; }
+        table { border-collapse: collapse; width: 100%; margin: 0.5em 0; }
+        td, th { border: 1px solid #9ca3af; padding: 6px 8px; vertical-align: top; }
+        img { max-width: 100%; height: auto; }
+        .token, .placeholder { background: #e0ecff; color: #1d4ed8; border-radius: 4px; padding: 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; }
+      </style></head><body>${logoTag}${html}</body></html>`;
+      const dir = join(this.tmpRoot, randomUUID());
+      try {
+        await mkdir(dir, { recursive: true });
+        const htmlPath = join(dir, 'in.html');
+        await writeFile(htmlPath, styledHtml, 'utf8');
+        return await this.printHtmlFile(htmlPath, dir);
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+    const v1 = template as { version: 1; blocks: Array<{ type: string; text: string }> };
     const doc = new PDFKitDocument({ size: 'A4', margin: 56 });
     const chunks: Buffer[] = [];
     return new Promise<Buffer>((resolve, reject) => {
@@ -228,7 +260,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
             this.logger.warn(`editor template logo could not be embedded: ${(error as Error).message}`);
           }
         }
-        for (const block of template.blocks) {
+        for (const block of v1.blocks) {
           const text = block.text.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_match, token: string) => {
             const value = data[token];
             return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
@@ -247,6 +279,10 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
         reject(error);
       }
     });
+  }
+
+  private escapeHtml(value: string): string {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   async renderDocxTemplate(buf: Buffer, data: Record<string, unknown>, logoDataUri?: string | null): Promise<Buffer> {

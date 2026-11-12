@@ -6792,10 +6792,15 @@ export interface DocumentTemplateBlock {
   type: DocumentTemplateBlockType;
   text: string;
 }
-export interface DocumentTemplateContent {
+export interface DocumentTemplateContentV1 {
   version: 1;
   blocks: DocumentTemplateBlock[];
 }
+export interface DocumentTemplateContentV2 {
+  version: 2;
+  html: string;
+}
+export type DocumentTemplateContent = DocumentTemplateContentV1 | DocumentTemplateContentV2;
 export interface DocumentType {
   id: string;
   name: string;

@@ -270,6 +270,56 @@ async function main(): Promise<void> {
     (!existsSync('/usr/bin/pdftotext') || editorPdfText.includes('Ada Lovelace'));
   check('editor template renders a PDF and fills supported placeholders', editorPdfOk);
   await send('DELETE', `/documents/types/${editorType.id}`, acme);
+
+  const v2EditorTypeRes = await send('POST', '/documents/types', acme, {
+    name: 'V2 Student Info Template',
+    pdfKind: 'enrollment-certificate',
+    editorTemplate: {
+      version: 2,
+      html: '<h1>Enrollment Certificate</h1><p>Student: <span class="placeholder-token" contenteditable="false">{{studentName}}</span></p><p>Code: {{studentCode}}</p><p>School: {{schoolName}}</p><p>Note: {{customNote}}</p>',
+    },
+  });
+  const v2EditorType = v2EditorTypeRes.body.type;
+  check(
+    'v2 editor template accepts HTML content and extracts placeholders incl. custom tokens',
+    v2EditorTypeRes.ok &&
+      v2EditorType?.editorTemplate?.version === 2 &&
+      v2EditorType.placeholders.includes('studentName') &&
+      v2EditorType.placeholders.includes('studentCode') &&
+      v2EditorType.placeholders.includes('schoolName') &&
+      v2EditorType.placeholders.includes('customNote'),
+  );
+  const v2EditorPdfRes = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, {
+    headers: { Authorization: `Bearer ${acme}` },
+  });
+  const v2EditorPdfBytes = Buffer.from(await v2EditorPdfRes.arrayBuffer());
+  let v2EditorPdfText = '';
+  if (existsSync('/usr/bin/pdftotext')) {
+    const v2PdfPath = join(process.cwd(), '.tmp-doc-render', `e2e-v2-editor-${process.pid}.pdf`);
+    mkdirSync(join(process.cwd(), '.tmp-doc-render'), { recursive: true });
+    try {
+      writeFileSync(v2PdfPath, v2EditorPdfBytes);
+      v2EditorPdfText = execFileSync('pdftotext', [v2PdfPath, '-'], { encoding: 'utf8' });
+    } finally {
+      rmSync(v2PdfPath, { force: true });
+    }
+  }
+  const chromiumForV2 =
+    !!process.env.E2E_CHROMIUM ||
+    ['/snap/bin/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].some((p) => existsSync(p));
+  if (chromiumForV2) {
+    check(
+      'v2 editor template renders a PDF with student info (template source)',
+      v2EditorPdfRes.ok &&
+        v2EditorPdfBytes.subarray(0, 5).toString() === '%PDF-' &&
+        v2EditorPdfRes.headers.get('x-document-source') === 'template' &&
+        (!existsSync('/usr/bin/pdftotext') || (v2EditorPdfText.includes('Ada Lovelace') && v2EditorPdfText.includes('School:'))),
+    );
+  } else {
+    check('v2 editor template without Chromium fails loudly (no silent built-in)', v2EditorPdfRes.status === 400);
+  }
+  await send('DELETE', `/documents/types/${v2EditorType.id}`, acme);
+
   // `invoice` is the single-charge FACTURE — the leftmost action on a payments
   // row, and for a long time the only payment kind MISSING from this enum, so a
   // school could not link a template to it and always got the built-in layout

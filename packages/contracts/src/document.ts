@@ -86,7 +86,7 @@ const DocumentTemplateBlockSchema = z.object({
   type: z.enum(DOCUMENT_TEMPLATE_BLOCK_TYPES),
   text: z.string().max(8000),
 }).strict();
-export const DocumentTemplateContentSchema = z.object({
+export const DocumentTemplateContentV1Schema = z.object({
   version: z.literal(1),
   blocks: z.array(DocumentTemplateBlockSchema).min(1).max(100),
 }).strict().superRefine((content, context) => {
@@ -98,7 +98,19 @@ export const DocumentTemplateContentSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'document template content cannot be empty' });
   }
 });
+export const DocumentTemplateContentV2Schema = z.object({
+  version: z.literal(2),
+  html: z.string().min(1).max(500_000),
+}).strict().superRefine((content, context) => {
+  const text = content.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+  if (!text) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'document template content cannot be empty' });
+  }
+});
+export const DocumentTemplateContentSchema = z.union([DocumentTemplateContentV1Schema, DocumentTemplateContentV2Schema]);
 export type DocumentTemplateBlockType = (typeof DOCUMENT_TEMPLATE_BLOCK_TYPES)[number];
+export type DocumentTemplateContentV1 = z.infer<typeof DocumentTemplateContentV1Schema>;
+export type DocumentTemplateContentV2 = z.infer<typeof DocumentTemplateContentV2Schema>;
 export type DocumentTemplateContent = z.infer<typeof DocumentTemplateContentSchema>;
 
 export const CreateDocumentTypeSchema = z.object({

@@ -109,10 +109,12 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
 
 function editorTemplatePlaceholders(template: DocumentTemplateContent): string[] {
   const tokens = new Set<string>();
-  for (const block of template.blocks) {
-    for (const match of block.text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g)) {
-      tokens.add(match[1]);
-    }
+  const raw = (template as any).version === 2
+    ? String((template as any).html ?? '')
+    : ((template as any).blocks ?? []).map((b: any) => String(b.text ?? '')).join('\n');
+  const text = raw.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  for (const match of text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g)) {
+    tokens.add(match[1]);
   }
   return [...tokens];
 }
