@@ -5956,12 +5956,9 @@ export async function apiSubmitContact(input: ContactInquiryInput): Promise<Cont
 
 // --- Messages (internal mail) -------------------------------------------------
 
-export interface MessageAttachment {
-  name: string;
-  type: string;
-  size: number;
-  dataUri: string;
-}
+export type MessageAttachment =
+  | { kind?: 'inline'; name: string; type: string; size: number; dataUri: string }
+  | { kind: 'document-request'; requestId: string; name: string; type?: string; size?: number };
 export interface Message {
   id: string;
   senderEmail: string;
@@ -6839,6 +6836,7 @@ export interface DocumentRequest {
   id: string;
   studentId: string;
   studentName: string | null;
+  studentEmail?: string | null;
   typeId: string;
   typeName: string;
   pdfKind: DocumentPdfKind | null;
@@ -7131,6 +7129,38 @@ export async function apiDownloadDocumentRequestPdf(requestId: string): Promise<
   const a = document.createElement('a');
   a.href = url;
   a.download = `document-request-${requestId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** POST /documents/requests/send — generate/ready a request and optionally send it as a message. */
+export async function apiGenerateAndSendDocument(input: {
+  studentId: string;
+  typeId: string;
+  sendMessage?: boolean;
+  subject?: string;
+  message?: string;
+}): Promise<{ request: DocumentRequest; message: Message | null }> {
+  const res = await fetch(`${BASE}/documents/requests/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to send the document'));
+  return (await res.json()) as { request: DocumentRequest; message: Message | null };
+}
+
+/** GET /messages/:id/attachments/:index — download an inline or document-ref attachment. */
+export async function apiDownloadMessageAttachment(messageId: string, index: number, filename: string): Promise<void> {
+  const res = await fetch(`${BASE}/messages/${encodeURIComponent(messageId)}/attachments/${index}`, { headers: authHeader() });
+  if (!res.ok) return messageError(res, msg('Failed to download the attachment'));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || 'attachment';
   document.body.appendChild(a);
   a.click();
   a.remove();

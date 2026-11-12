@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { useAuth } from '../auth';
 import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
-import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
+import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -21,6 +21,7 @@ import {
   apiDeleteGeneratedDocumentTemplate,
   apiDownloadDocumentTypeTemplate,
   apiDownloadGeneratedDocumentTemplate,
+  apiGenerateAndSendDocument,
   apiGetDocumentEditorPlaceholders,
   apiListArchivedDocumentRequests,
   apiListDocumentRequests,
@@ -482,6 +483,7 @@ function RequestsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [sendingDoc, setSendingDoc] = useState(false);
   const [uploadingRequestId, setUploadingRequestId] = useState<string | null>(null);
 
   async function reload() {
@@ -613,6 +615,11 @@ function RequestsTab() {
           >
             <Download size={16} /> {t('Export')}
           </button>
+          {mayManage && (
+            <button onClick={() => setSendingDoc(true)} className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300">
+              <Send size={16} /> {t('Generate & send')}
+            </button>
+          )}
           {user?.role !== 'Admin' && (
             <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
               <Plus size={16} /> {t('New request')}
@@ -773,6 +780,7 @@ function RequestsTab() {
       </div>
 
       {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
+      {sendingDoc && <GenerateSendModal onClose={() => setSendingDoc(false)} onSent={() => { setSendingDoc(false); reload(); }} />}
       {archiving && (
         <ConfirmModal
           title={t('Archive this request?')}
@@ -868,6 +876,92 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
           <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
             {saving && <Loader2 size={14} className="animate-spin" />} {t('Create')}
+          </button>
+        </div>
+      </form>
+    </div>,
+    modalHost(),
+  );
+}
+
+function GenerateSendModal({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
+  const { t } = useI18n();
+  const [students, setStudents] = useState<Student[]>([]);
+  const [types, setTypes] = useState<DocumentType[]>([]);
+  const [studentId, setStudentId] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const SENDABLE = new Set(['enrollment-certificate','success-attestation','transcript','payment-certificate','attendance-report','student-card']);
+
+  useEffect(() => {
+    apiListStudents().then(setStudents).catch(() => undefined);
+    apiListDocumentTypes().then((list) => setTypes(list.filter((dt) => dt.isActive && dt.pdfKind && SENDABLE.has(dt.pdfKind)))).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const dt = types.find((x) => String(x.id) === typeId);
+    if (dt && !subject) setSubject(dt.name);
+  }, [typeId, types]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSending(true);
+    setError(null);
+    try {
+      await apiGenerateAndSendDocument({
+        studentId,
+        typeId,
+        sendMessage: true,
+        subject: subject || undefined,
+        message: message || undefined,
+      });
+      onSent();
+    } catch (err) {
+      setError((err as Error).message);
+      setSending(false);
+    }
+  }
+
+  const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
+      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-lg flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">{t('Generate & send to student')}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-500">{t('The student will receive a message with this document attached.')}</p>
+        <label className="text-sm font-medium">
+          {t('Student')}
+          <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
+            <option value="">{t('Select a student…')}</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}{s.email ? ` (${s.email})` : ''}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">
+          {t('Document type')}
+          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
+            <option value="">{t('Select a type…')}</option>
+            {types.map((dt) => <option key={dt.id} value={dt.id}>{dt.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">
+          {t('Message subject')}
+          <input value={subject} onChange={(e) => setSubject(e.target.value)} className={input} />
+        </label>
+        <label className="text-sm font-medium">
+          {t('Message text')}
+          <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder={t('A document is available for you.')} className={input} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+          <button type="submit" disabled={sending} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            {sending && <Loader2 size={14} className="animate-spin" />} <Send size={14} /> {t('Send')}
           </button>
         </div>
       </form>

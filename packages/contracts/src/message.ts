@@ -8,12 +8,24 @@ import { z } from 'zod';
  * Isolation is by SCHEMA: rows live in t_<tenant>.messages__message.
  */
 
-export const MessageAttachmentSchema = z.object({
+const InlineMessageAttachmentSchema = z.object({
+  kind: z.literal('inline').optional(),
   name: z.string().min(1).max(200),
   type: z.string().max(100).default('application/octet-stream'),
   size: z.number().int().nonnegative(),
   dataUri: z.string().min(1),
 });
+
+/** Reference to a generated/ready document request PDF (downloaded on demand, not stored inline). */
+const DocumentRequestAttachmentSchema = z.object({
+  kind: z.literal('document-request'),
+  requestId: z.string().min(1),
+  name: z.string().min(1).max(200),
+  type: z.string().max(100).default('application/pdf'),
+  size: z.number().int().nonnegative().optional(),
+});
+
+export const MessageAttachmentSchema = z.union([DocumentRequestAttachmentSchema, InlineMessageAttachmentSchema]);
 export type MessageAttachment = z.infer<typeof MessageAttachmentSchema>;
 
 /** Keep inline attachments small — they travel through JSON bodies and JSONB. */

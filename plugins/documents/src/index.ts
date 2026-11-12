@@ -360,32 +360,36 @@ const documents: PluginModule = {
     const fetchRequest = async (ctx: PluginExecutionContext, id: string): Promise<RequestRow | null> =>
       (await ctx.db.query<RequestRow>(`SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.id = $1`, [id]))[0] ?? null;
 
-    /** Resolve student names over the bus once per read. */
+    /** Resolve student names/emails over the bus once per read. */
     const resolve = async (ctx: PluginExecutionContext, rows: RequestRow[]): Promise<DocumentRequestResponse[]> => {
-      const byId = new Map<string, { name?: string }>();
+      const byId = new Map<string, { name?: string; email?: string }>();
       if (rows.length) {
         const res = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (res.ok) {
-          for (const s of ((res.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) byId.set(String(s.id), s);
+          for (const s of ((res.payload as { students?: Array<{ id: string; name: string; email?: string }> }).students ?? [])) byId.set(String(s.id), s);
         }
       }
-      return rows.map((r) => ({
-        id: r.id,
-        studentId: r.student_id,
-        studentName: byId.get(String(r.student_id))?.name ?? null,
-        typeId: r.type_id,
-        typeName: r.type_name,
-        pdfKind: r.pdf_kind,
-        status: r.status,
-        notes: r.notes,
-        requiresSignature: r.requires_signature,
-        signedBy: r.signed_by,
-        signedAt: r.signed_at,
-        editedDocumentFilename: r.edited_document_filename,
-        archivedAt: r.archived_at ?? null,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      }));
+      return rows.map((r) => {
+        const student = byId.get(String(r.student_id));
+        return {
+          id: r.id,
+          studentId: r.student_id,
+          studentName: student?.name ?? null,
+          studentEmail: student?.email ?? null,
+          typeId: r.type_id,
+          typeName: r.type_name,
+          pdfKind: r.pdf_kind,
+          status: r.status,
+          notes: r.notes,
+          requiresSignature: r.requires_signature,
+          signedBy: r.signed_by,
+          signedAt: r.signed_at,
+          editedDocumentFilename: r.edited_document_filename,
+          archivedAt: r.archived_at ?? null,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+      });
     };
     const resolveOne = async (ctx: PluginExecutionContext, row: RequestRow) => (await resolve(ctx, [row]))[0];
 

@@ -174,7 +174,13 @@ const messages: PluginModule = {
       if (!parsed.success) throw new Error('recipientEmail, subject and body are required');
       const m = parsed.data;
       for (const a of m.attachments ?? []) {
-        if (a.dataUri.length > MAX_MESSAGE_ATTACHMENT_BYTES * 1.4) throw new Error('attachment too large (max 512KB each)');
+        if ((a as any).kind === 'document-request') {
+          if (!String((a as any).requestId ?? '').trim()) throw new Error('attachment document request is required');
+          continue;
+        }
+        const dataUri = String((a as any).dataUri ?? '');
+        if (!dataUri) throw new Error('attachment data is required');
+        if (dataUri.length > MAX_MESSAGE_ATTACHMENT_BYTES * 1.4) throw new Error('attachment too large (max 512KB each)');
       }
       const id = await ctx.tx(async (t) => {
         let parentId: string | null = null;
@@ -251,7 +257,13 @@ const messages: PluginModule = {
         throw new Error(`this audience has ${recipients.length} members, above the ${MAX_AUDIENCE_RECIPIENTS} allowed in one send`);
       }
       for (const a of p.attachments ?? []) {
-        if (a.dataUri.length > MAX_MESSAGE_ATTACHMENT_BYTES * 1.4) throw new Error('attachment too large (max 512KB each)');
+        if ((a as any).kind === 'document-request') {
+          if (!String((a as any).requestId ?? '').trim()) throw new Error('attachment document request is required');
+          continue;
+        }
+        const dataUri = String((a as any).dataUri ?? '');
+        if (!dataUri) throw new Error('attachment data is required');
+        if (dataUri.length > MAX_MESSAGE_ATTACHMENT_BYTES * 1.4) throw new Error('attachment too large (max 512KB each)');
       }
 
       const batchId = `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;

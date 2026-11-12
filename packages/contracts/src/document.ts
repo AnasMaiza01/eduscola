@@ -257,6 +257,7 @@ export interface DocumentRequestResponse {
   id: string;
   studentId: string;
   studentName: string | null;
+  studentEmail: string | null;
   typeId: string;
   typeName: string;
   pdfKind: DocumentPdfKind | null;

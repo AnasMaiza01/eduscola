@@ -7,7 +7,9 @@ import {
   apiArchiveMessage,
   apiAuthMe,
   apiDeleteMessage,
+  apiDownloadDocumentRequestPdf,
   apiInbox,
+  apiListDocumentRequests,
   apiMarkMessageRead,
   apiMessageDirectory,
   apiMessageThread,
@@ -18,6 +20,7 @@ import {
   MessageAudience,
   apiSentMessages,
   apiStarMessage,
+  DocumentRequest,
   Message,
   MessageAttachment,
   MessageDirectoryEntry,
@@ -267,16 +270,32 @@ export function MessagesPage() {
 
               {open.attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
-                  {open.attachments.map((a, i) => (
-                    <a
-                      key={i}
-                      href={a.dataUri}
-                      download={a.name}
-                      className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
-                    >
-                      <Paperclip size={12} /> {a.name} <span className="text-surface-400">{t('({size} KB)', { size: Math.ceil(a.size / 1024) })}</span>
-                    </a>
-                  ))}
+                  {open.attachments.map((a, i) => {
+                    const isDocRef = (a as any).kind === 'document-request';
+                    if (isDocRef) {
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => void apiDownloadDocumentRequestPdf(String((a as any).requestId))}
+                          className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                        >
+                          <Paperclip size={12} /> {a.name}
+                          <span className="text-surface-400">{t('Document')}</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <a
+                        key={i}
+                        href={(a as any).dataUri}
+                        download={a.name}
+                        className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                      >
+                        <Paperclip size={12} /> {a.name} <span className="text-surface-400">{t('({size} KB)', { size: Math.ceil((a as any).size / 1024) })}</span>
+                      </a>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -326,6 +345,8 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
   const [subject, setSubject] = useState(replyTo ? (replyTo.subject.startsWith('Re: ') ? replyTo.subject : `Re: ${replyTo.subject}`) : '');
   const [body, setBody] = useState('');
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
+  const [docRequests, setDocRequests] = useState<DocumentRequest[]>([]);
+  const [selectedDocRequest, setSelectedDocRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -341,6 +362,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       }
     }).catch(() => undefined);
     apiMessageDirectory().then(setDirectory).catch(() => undefined);
+    apiListDocumentRequests({ status: 'ready' }).then(setDocRequests).catch(() => setDocRequests([]));
     // A reply is always to one person, so the group option is not offered there.
     if (!replyTo) apiMessageAudiences().then(setAudiences).catch(() => setAudiences([]));
   }, [replyTo]);
@@ -374,7 +396,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       const reader = new FileReader();
       reader.onload = () => {
         setAttachments((list) =>
-          list.length >= 3 ? list : [...list, { name: file.name, type: file.type || 'application/octet-stream', size: file.size, dataUri: String(reader.result) }],
+          list.length >= 3 ? list : [...list, { kind: 'inline', name: file.name, type: file.type || 'application/octet-stream', size: file.size, dataUri: String(reader.result) }],
         );
       };
       reader.readAsDataURL(file);
@@ -593,21 +615,48 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
           />
         </label>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
-          >
-            <Paperclip size={12} /> {t('Attach (max 3 × 512KB)')}
-          </button>
-          <input ref={fileRef} type="file" multiple hidden onChange={(e) => onPickFiles(e.target.files)} />
-          {attachments.map((a, i) => (
-            <span key={i} className="flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs dark:bg-surface-800">
-              {a.name}
-              <button type="button" onClick={() => setAttachments((list) => list.filter((_, j) => j !== i))} className="text-surface-400 hover:text-red-600"><X size={12} /></button>
-            </span>
-          ))}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+            >
+              <Paperclip size={12} /> {t('Attach (max 3 × 512KB)')}
+            </button>
+            <input ref={fileRef} type="file" multiple hidden onChange={(e) => onPickFiles(e.target.files)} />
+            {attachments.map((a, i) => (
+              <span key={i} className="flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs dark:bg-surface-800">
+                {a.name}
+                <button type="button" onClick={() => setAttachments((list) => list.filter((_, j) => j !== i))} className="text-surface-400 hover:text-red-600"><X size={12} /></button>
+              </span>
+            ))}
+          </div>
+          {docRequests.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedDocRequest}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedDocRequest('');
+                  if (!id) return;
+                  if (attachments.length >= 3) { setError(t('Maximum 3 attachments')); return; }
+                  const reqDoc = docRequests.find((r) => String(r.id) === id);
+                  if (!reqDoc) return;
+                  setError(null);
+                  setAttachments((list) => list.some((a) => (a as any).kind === 'document-request' && String((a as any).requestId) === id)
+                    ? list
+                    : [...list, { kind: 'document-request', requestId: String(reqDoc.id), name: `${reqDoc.typeName || 'document'}.pdf`, type: 'application/pdf' }]);
+                }}
+                className="min-w-[14rem] flex-1 rounded-lg border border-surface-200 px-3 py-1.5 text-xs dark:border-surface-700 dark:bg-surface-800"
+              >
+                <option value="">{t('Attach a ready document…')}</option>
+                {docRequests.map((r) => (
+                  <option key={r.id} value={r.id}>{(r.studentName ?? r.studentId) + ' — ' + r.typeName}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {error && <p className="text-sm text-red-600">{error}</p>}

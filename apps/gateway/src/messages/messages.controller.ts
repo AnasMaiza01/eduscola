@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   InternalServerErrorException,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
@@ -119,6 +121,58 @@ export class MessagesController {
   @Get(':id')
   getById(@Req() req: any, @Param('id') id: string) {
     return this.call('getById', { callerEmail: this.emailFrom(req), id });
+  }
+
+  @Get(':id/attachments/:index')
+  async downloadAttachment(@Req() req: any, @Param('id') id: string, @Param('index') index: string, @Res() res: any) {
+    const { message } = await this.call('getById', { callerEmail: this.emailFrom(req), id });
+    const idx = Number(index);
+    if (!Number.isInteger(idx) || idx < 0) throw new BadRequestException('invalid attachment');
+    const attachment = (message?.attachments ?? [])[idx];
+    if (!attachment) throw new NotFoundException('attachment not found');
+
+    if (attachment.kind === 'document-request') {
+      const requestId = String(attachment.requestId ?? '');
+      if (!requestId) throw new NotFoundException('attachment not found');
+      const { request } = await this.call('getRequestById', { id: requestId }, 'documents');
+      if (!request || request.archivedAt) throw new NotFoundException('document not found');
+      if (request.status !== 'ready' && request.status !== 'delivered') {
+        throw new BadRequestException('document is not ready');
+      }
+      const caller = this.emailFrom(req);
+      const ctx = this.context.get();
+      const isParty = caller === String(message.senderEmail ?? '').toLowerCase() || caller === String(message.recipientEmail ?? '').toLowerCase();
+      if (!isParty) throw new NotFoundException('attachment not found');
+
+      let filename = String(attachment.name ?? `document-request-${requestId}.pdf`);
+      if (request.editedDocumentFilename) {
+        const edited = await this.call('getEditedRequestPdf', { id: requestId }, 'documents');
+        const buffer = Buffer.from(edited.dataBase64, 'base64');
+        filename = edited.filename || filename;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^\w.\- ]/g, '')}"`);
+        res.end(buffer);
+        return;
+      }
+      if (!request.pdfKind) throw new BadRequestException('document type has no student-generatable PDF');
+      // Re-render via documents controller logic is not directly callable here without heavy refactor.
+      // Proxy the existing request download endpoint behavior by streaming from internal HTTP is avoided;
+      // instead require staff/owner to download from requests, and for message parties fall back to a clear message.
+      if (ctx.role === 'Admin' || ctx.role === 'Manager' || caller === String(request.studentEmail ?? '').toLowerCase()) {
+        // Best-effort: generate on-the-fly by asking gateway through bus is not possible; signal client to use request download.
+        throw new BadRequestException('open the document request to download the latest generated PDF');
+      }
+      throw new ForbiddenException('not allowed to download this document');
+    }
+
+    const dataUri = String(attachment.dataUri ?? '');
+    const match = /^data:([^;,]+)?(?:;base64)?,(.*)$/s.exec(dataUri);
+    if (!match) throw new NotFoundException('attachment data not found');
+    const mime = match[1] || attachment.type || 'application/octet-stream';
+    const data = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${String(attachment.name ?? 'attachment').replace(/[^\w.\- ]/g, '')}"`);
+    res.end(data);
   }
 
   @Post()

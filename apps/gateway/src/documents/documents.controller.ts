@@ -12,6 +12,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -827,10 +828,81 @@ export class DocumentsController {
   @Feature('documents')
   @Post('requests')
   async request(@Body() body: Record<string, unknown>) {
-    // A student may request a document for THEMSELVES (self-service); anyone
-    // else's studentId requires staff reach.
-    this.scope.assertStudent(await this.scope.resolve(), (body as { studentId?: unknown })?.studentId);
+    const ctx = this.context.get();
+    if (ctx.role !== 'Admin' && ctx.role !== 'Manager') {
+      // A student may request a document for THEMSELVES (self-service); anyone
+      // else's studentId requires staff reach.
+      this.scope.assertStudent(await this.scope.resolve(), (body as { studentId?: unknown })?.studentId);
+    }
     return this.call('documents', 'request', body);
+  }
+
+  /**
+   * Create (or reuse) a student document request for a type, mark it ready, and
+   * optionally send it to the student as an internal message with a document
+   * attachment. Admin/Manager action: generate from template and deliver.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Feature('documents')
+  @Post('requests/send')
+  async generateAndSend(@Body() body: Record<string, unknown>, @Req() req: any) {
+    const studentId = String(body?.studentId ?? '').trim();
+    const typeId = String(body?.typeId ?? '').trim();
+    if (!studentId || !typeId) throw new BadRequestException('studentId and typeId are required');
+    const sendMessage = body?.sendMessage !== false;
+    const notes = typeof body?.notes === 'string' && body.notes.trim() ? body.notes.trim() : undefined;
+
+    const { types } = await this.call('documents', 'listTypes', {});
+    const type = ((types ?? []) as any[]).find((t) => String(t.id) === String(typeId));
+    if (!type) throw new NotFoundException('document type not found');
+    if (!type.pdfKind || !STUDENT_REQUEST_PDF_KINDS.has(String(type.pdfKind))) {
+      throw new BadRequestException('this document type cannot be generated as a student PDF');
+    }
+
+    const { requests } = await this.call('documents', 'getByStudent', { studentId });
+    let request = ((requests ?? []) as any[]).find((r) => String(r.typeId) === String(typeId) && !r.archivedAt);
+    if (!request) {
+      ({ request } = await this.call('documents', 'request', { studentId, typeId, ...(notes ? { notes } : {}) }));
+    } else if (notes && notes !== request.notes) {
+      // notes are immutable after create in current workflow; ignore
+    }
+    if (request.status === 'requested') {
+      ({ request } = await this.call('documents', 'updateStatus', { id: String(request.id), status: 'ready' }));
+    } else if (request.status === 'rejected') {
+      throw new BadRequestException('document request was rejected; create or restore a request before sending');
+    }
+
+    let message: any = null;
+    if (sendMessage) {
+      const recipientEmail = String(request.studentEmail ?? '').trim().toLowerCase();
+      if (!recipientEmail) throw new BadRequestException('this student has no email address to send the document to');
+      const subject = typeof body?.subject === 'string' && body.subject.trim() ? body.subject.trim() : String(type.name ?? 'Document');
+      const text =
+        typeof body?.message === 'string' && body.message.trim()
+          ? body.message.trim()
+          : `A document is available for you: ${type.name}.`;
+      const senderEmail = String(req?.user?.email ?? '').trim().toLowerCase();
+      if (!senderEmail) throw new BadRequestException('missing sender identity');
+      ({ message } = await this.call('messages', 'send', {
+        senderEmail,
+        senderName: typeof body?.senderName === 'string' ? body.senderName : null,
+        recipientEmail,
+        recipientName: request.studentName ?? null,
+        subject,
+        body: text,
+        attachments: [
+          {
+            kind: 'document-request',
+            requestId: String(request.id),
+            name: `${String(type.name ?? 'document').replace(/[^\w.\- ]+/g, '_') || 'document'}.pdf`,
+            type: 'application/pdf',
+          },
+        ],
+      }));
+    }
+
+    return { request, message };
   }
 
   @Feature('documents')
@@ -848,7 +920,7 @@ export class DocumentsController {
     if (!request) throw new NotFoundException('document request not found');
     this.scope.assertStudent(await this.scope.resolve(), request.studentId);
     if (request.archivedAt) throw new NotFoundException('document request not found');
-    if (request.status !== 'ready') throw new BadRequestException('document request is not ready');
+    if (request.status !== 'ready' && request.status !== 'delivered') throw new BadRequestException('document request is not ready');
     if (request.editedDocumentFilename) {
       const edited = await this.call('documents', 'getEditedRequestPdf', { id });
       res.setHeader('Content-Type', 'application/pdf');

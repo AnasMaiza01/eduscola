@@ -425,6 +425,16 @@ const communication = {
   'Type {{token}} or use Insert; select a PDF template kind for data-bound placeholders.': 'Saisissez {{token}} ou utilisez Insérer ; sélectionnez un type de modèle PDF pour les champs liés aux données.',
   'Tip: choose a PDF template kind to use the in-app document editor, or upload a file template after saving.': 'Astuce : choisissez un type de modèle PDF pour utiliser l’éditeur intégré, ou téléversez un modèle après l’enregistrement.',
   'Save document type': 'Enregistrer le type de document',
+  'Attach a ready document…': 'Joindre un document prêt…',
+  'Generate & send': 'Générer et envoyer',
+  'Generate & send to student': 'Générer et envoyer à l’étudiant',
+  'Document sent to the student.': 'Document envoyé à l’étudiant.',
+  'Failed to send the document': 'Impossible d’envoyer le document',
+  'Failed to download the attachment': 'Impossible de télécharger la pièce jointe',
+  'The student will receive a message with this document attached.': 'L’étudiant recevra un message avec ce document en pièce jointe.',
+  'Message subject': 'Objet du message',
+  'Message text': 'Texte du message',
+  'A document is available for you.': 'Un document est disponible pour vous.',
 } satisfies Record<string, string>;
 
 export default communication;
