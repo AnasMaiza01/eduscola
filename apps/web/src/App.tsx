@@ -51,6 +51,7 @@ const VerifyPage = lazy(publicPage(() => import('./pages/VerifyPage').then((m) =
 const ForgotPasswordPage = lazy(publicPage(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))));
 const ResetPasswordPage = lazy(publicPage(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))));
 const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage }))));
+const ExternalSupervisorPage = lazy(publicPage(() => import('./pages/ExternalSupervisorPage').then((m) => ({ default: m.ExternalSupervisorPage }))));
 const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
 const ProgramsPublicPage = lazy(publicPage(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage }))));
 const ProgramDetailPage = lazy(publicPage(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage }))));
@@ -322,6 +323,9 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/apply" element={<ApplyPage />} />
+            {/* A company supervisor's one-purpose link (sign / review the logbook / evaluate). No sign-in:
+                the link is the credential; the tenant comes from the subdomain like /apply. */}
+            <Route path="/stage/external/:token" element={<ExternalSupervisorPage />} />
             {/* Scolarité pre-enrollment — served ON the school's own subdomain
                 (like /login), tenant resolved server-side from it. */}
             <Route path="/pre-enroll" element={<PreEnrollPage />} />

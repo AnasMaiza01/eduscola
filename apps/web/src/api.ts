@@ -6353,7 +6353,16 @@ async function downloadHealthApprovalDocument(res: Response, filename: string): 
 
 // --- Internships ----------------------------------------------------------------
 
-export type InternshipStatus = 'planned' | 'in-progress' | 'completed' | 'cancelled';
+/**
+ * Lifecycle, hand-mirrored from contracts. The BACKEND is the source of truth for what may follow what:
+ * every internship carries `nextStatuses`, so the SPA never re-implements the graph. `planned` is the
+ * original "scheduled" state of pre-workflow rows.
+ */
+export const INTERNSHIP_STATUSES = [
+  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready',
+  'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed', 'rejected', 'cancelled',
+] as const;
+export type InternshipStatus = (typeof INTERNSHIP_STATUSES)[number];
 export interface Internship {
   id: string;
   studentId: string;
@@ -6367,6 +6376,9 @@ export interface Internship {
   company: string;
   companyId: string | null;
   offerId: string | null;
+  typeId: string | null;
+  typeCode: string | null;
+  typeLabel: string | null;
   subject: string;
   description: string | null;
   /** The skills the internship covers (feedback #513). */
@@ -6381,11 +6393,17 @@ export interface Internship {
   reportUploadedAt: string | null;
   evaluationGrade: number | null;
   validated: boolean;
+  defenseDate: string | null;
+  defenseLocation: string | null;
+  defenseJury: string | null;
+  /** What the lifecycle graph allows next (requirements are checked separately). */
+  nextStatuses: InternshipStatus[];
   createdAt: string;
   updatedAt: string;
 }
 export interface InternshipInput {
   studentId: string;
+  typeId?: string;
   supervisorTeacherId?: string;
   professionalSupervisorName?: string | null;
   professionalSupervisorEmail?: string | null;
@@ -6403,6 +6421,9 @@ export interface InternshipInput {
 export interface InternshipStats {
   total: number;
   byStatus: { planned: number; inProgress: number; completed: number; cancelled: number };
+  byStatusAll: Record<InternshipStatus, number>;
+  /** draft + submitted + under_review. */
+  pipeline: number;
   validated: number;
 }
 
@@ -6427,7 +6448,16 @@ export async function apiCreateInternship(input: InternshipInput): Promise<Inter
   if (!res.ok) return internshipError(res, msg('Failed to create internship'));
   return (await res.json()).internship as Internship;
 }
-export async function apiUpdateInternship(id: string, patch: Omit<Partial<InternshipInput>, 'supervisorTeacherId'> & { supervisorTeacherId?: string | null }): Promise<Internship> {
+export type InternshipPatch = Omit<Partial<InternshipInput>, 'supervisorTeacherId' | 'typeId'> & {
+  supervisorTeacherId?: string | null;
+  typeId?: string | null;
+  defenseDate?: string | null;
+  defenseLocation?: string | null;
+  defenseJury?: string | null;
+  /** Why dates / supervisor changed — recorded in the history (required once a stage has started). */
+  reason?: string;
+};
+export async function apiUpdateInternship(id: string, patch: InternshipPatch): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
   if (!res.ok) return internshipError(res, msg('Failed to update internship'));
   return (await res.json()).internship as Internship;
@@ -6441,8 +6471,12 @@ export async function apiSubmitInternshipReport(id: string): Promise<Internship>
   if (!res.ok) return internshipError(res, msg('Failed to submit report'));
   return (await res.json()).internship as Internship;
 }
-export async function apiEvaluateInternship(id: string, evaluationGrade: number, validated: boolean): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/evaluate`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ evaluationGrade, validated }) });
+export async function apiEvaluateInternship(id: string, evaluationGrade: number, validated: boolean, override?: { reason: string }): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ evaluationGrade, validated, ...(override ? { override: true, reason: override.reason } : {}) }),
+  });
   if (!res.ok) return internshipError(res, msg('Failed to evaluate internship'));
   return (await res.json()).internship as Internship;
 }
@@ -6457,6 +6491,175 @@ export async function apiValidateSupervisors(id: string): Promise<Internship> {
   if (!res.ok) return internshipError(res, msg('Failed to validate supervisors'));
   return (await res.json()).internship as Internship;
 }
+
+// --- Internship workflow: types, lifecycle, requirements, history ------------
+
+export interface InternshipType {
+  id: string;
+  code: string;
+  label: string;
+  description: string | null;
+  isDiploma: boolean;
+  requiresConvention: boolean;
+  requiresAcademicSupervisor: boolean;
+  requiresCompanySupervisor: boolean;
+  requiresLogbook: boolean;
+  requiresReport: boolean;
+  requiresDefense: boolean;
+  minWeeks: number | null;
+  minHours: number | null;
+  requiredDocuments: string[];
+  completionDocuments: string[];
+  legalReference: string | null;
+  programId: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  internshipCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export type InternshipTypeInput = Omit<InternshipType, 'id' | 'internshipCount' | 'createdAt' | 'updatedAt'>;
+
+export async function apiListInternshipTypes(activeOnly = false): Promise<InternshipType[]> {
+  const res = await fetch(`${BASE}/internships/types${activeOnly ? '?activeOnly=true' : ''}`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, msg('Failed to load internship types'));
+  return (await res.json()).types as InternshipType[];
+}
+export async function apiCreateInternshipType(input: InternshipTypeInput): Promise<InternshipType> {
+  const res = await fetch(`${BASE}/internships/types`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, msg('Failed to save the internship type'));
+  return (await res.json()).type as InternshipType;
+}
+export async function apiUpdateInternshipType(id: string, patch: Partial<InternshipTypeInput>): Promise<InternshipType> {
+  const res = await fetch(`${BASE}/internships/types/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
+  if (!res.ok) return internshipError(res, msg('Failed to save the internship type'));
+  return (await res.json()).type as InternshipType;
+}
+export async function apiDeleteInternshipType(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/types/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await internshipError(res, msg('Failed to delete the internship type'));
+}
+
+/** One line of the checklist; `key` is a stable code (never display text). */
+export interface InternshipRequirement {
+  key: string;
+  met: boolean;
+  requiredFor: InternshipStatus[];
+  params?: Record<string, string | number | null>;
+}
+export interface InternshipTransitionOption { status: InternshipStatus; missing: string[] }
+export interface InternshipRequirements {
+  internshipId: string;
+  status: InternshipStatus;
+  type: { id: string; code: string; label: string } | null;
+  requirements: InternshipRequirement[];
+  transitions: InternshipTransitionOption[];
+}
+export type InternshipEventKind =
+  | 'created' | 'status_changed' | 'override' | 'dates_changed' | 'supervisor_changed' | 'type_changed'
+  | 'document_added' | 'document_removed' | 'report_submitted' | 'evaluated' | 'supervisors_validated'
+  | 'defense_scheduled' | 'reminder' | 'note';
+export interface InternshipEvent {
+  id: string;
+  internshipId: string;
+  kind: InternshipEventKind;
+  fromStatus: InternshipStatus | null;
+  toStatus: InternshipStatus | null;
+  actorId: string | null;
+  actorName: string | null;
+  actorRole: string | null;
+  reason: string | null;
+  details: Record<string, any> | null;
+  createdAt: string;
+}
+export type InternshipNextActionCode =
+  | 'submit_request' | 'await_review' | 'fix_request' | 'upload_convention' | 'upload_documents' | 'assign_supervisor'
+  | 'await_start' | 'fill_logbook' | 'fix_logbook' | 'upload_report' | 'await_defense' | 'await_evaluation' | 'view_result' | 'none';
+export interface InternshipNextAction { code: InternshipNextActionCode; params?: Record<string, string | number | null> }
+export interface InternshipOverview {
+  internship: Internship;
+  requirements: InternshipRequirements;
+  nextAction: InternshipNextAction;
+  events: InternshipEvent[];
+  logbook: { entries: number; approved: number; pending: number; needsRevision: number; hoursApproved: number; hoursLogged: number };
+}
+export type InternshipAttentionFlag =
+  | 'pending_review' | 'missing_requirements' | 'start_overdue' | 'starting_soon' | 'ending_soon'
+  | 'end_overdue' | 'report_missing' | 'logbook_to_review' | 'supervisor_missing';
+export interface InternshipAttentionItem {
+  internshipId: string;
+  studentId: string;
+  studentName: string | null;
+  company: string;
+  status: InternshipStatus;
+  typeLabel: string | null;
+  startDate: string;
+  endDate: string;
+  flags: InternshipAttentionFlag[];
+  missing: string[];
+}
+export interface InternshipAttention { counts: Record<InternshipAttentionFlag, number>; items: InternshipAttentionItem[] }
+
+export async function apiInternshipOverview(id: string): Promise<InternshipOverview> {
+  const res = await fetch(`${BASE}/internships/${id}/overview`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, msg('Failed to load the internship'));
+  return (await res.json()) as InternshipOverview;
+}
+export async function apiTransitionInternship(id: string, input: { status: InternshipStatus; reason?: string; override?: boolean }): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/transition`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, msg('Failed to change the internship status'));
+  return (await res.json()).internship as Internship;
+}
+/** A student's own request: starts as a draft; `submit` sends it to staff straight away. */
+export interface InternshipDeclareInput {
+  typeId?: string;
+  company: string;
+  subject: string;
+  description?: string;
+  skills?: string[];
+  startDate: string;
+  endDate: string;
+  compensation?: number;
+  professionalSupervisorName?: string;
+  professionalSupervisorEmail?: string;
+  professionalSupervisorPhone?: string;
+  submit?: boolean;
+}
+export async function apiDeclareInternship(input: InternshipDeclareInput): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/declare`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, msg('Failed to create internship'));
+  return (await res.json()).internship as Internship;
+}
+export async function apiInternshipAttention(): Promise<InternshipAttention> {
+  const res = await fetch(`${BASE}/internships/attention`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
+  return (await res.json()).attention as InternshipAttention;
+}
+/** Idempotent housekeeping (promote ready stages, start those due, remind). Staff screens call it on open. */
+export async function apiSweepInternships(): Promise<{ promoted: number; started: number; reminded: number }> {
+  const res = await fetch(`${BASE}/internships/sweep`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
+  return (await res.json()) as { promoted: number; started: number; reminded: number };
+}
+export type InternshipNoteCategory = 'meeting' | 'difficulty' | 'feedback';
+export async function apiAddInternshipNote(id: string, text: string, category: InternshipNoteCategory): Promise<void> {
+  const res = await fetch(`${BASE}/internships/${id}/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ text, category }) });
+  if (!res.ok) await internshipError(res, msg('Failed to save the note'));
+}
+export async function apiUpdateInternshipLogbookEntry(
+  internshipId: string,
+  entryId: string,
+  patch: { weekNumber?: number; startDate?: string; endDate?: string; tasksSummary?: string; skillsUsed?: string; hoursLogged?: number },
+): Promise<InternshipLogbookEntry> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/logbook/${entryId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
+  if (!res.ok) await internshipError(res, msg('Failed to update the logbook entry'));
+  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
+}
+/** The signed / issued paperwork that exists only as an upload (no generated PDF). Hand-mirror of contracts. */
+export const INTERNSHIP_UPLOAD_ONLY_KINDS = [
+  'feuille-presence', 'avenant', 'pv-soutenance', 'attestation-stage', 'accord-confidentialite', 'declaration-accident', 'autre',
+] as const;
+export type InternshipUploadOnlyKind = (typeof INTERNSHIP_UPLOAD_ONLY_KINDS)[number];
 
 // --- Stages: companies / offers / applications / dashboard ------------------
 
@@ -6532,7 +6735,7 @@ export interface Application {
 }
 
 export interface InternshipDashboard {
-  internships: { total: number; byStatus: { planned: number; inProgress: number; completed: number; cancelled: number }; validated: number };
+  internships: { total: number; byStatus: { planned: number; inProgress: number; completed: number; cancelled: number }; byStatusAll: Record<InternshipStatus, number>; pipeline: number; validated: number };
   companies: number;
   offers: { total: number; published: number };
   applications: { total: number; submitted: number; underReview: number; accepted: number; rejected: number };
@@ -6679,7 +6882,7 @@ export async function apiDownloadInternshipReport(id: string, filename: string):
 export interface InternshipDocument {
   id: string;
   internshipId: string;
-  kind: InternshipDocumentKind;
+  kind: InternshipDocumentKind | InternshipUploadOnlyKind;
   filename: string;
   fileSize: number;
   signedBy: string | null;
@@ -6694,7 +6897,7 @@ export async function apiListInternshipDocuments(id: string): Promise<Internship
   return body.documents;
 }
 
-export async function apiUploadInternshipDocument(id: string, kind: InternshipDocumentKind, filename: string, base64: string): Promise<InternshipDocument> {
+export async function apiUploadInternshipDocument(id: string, kind: InternshipDocumentKind | InternshipUploadOnlyKind, filename: string, base64: string): Promise<InternshipDocument> {
   const res = await fetch(`${BASE}/internships/${id}/documents`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -8045,6 +8248,51 @@ export async function apiGenerateInternshipMagicLink(internshipId: string, input
   });
   if (!res.ok) await internshipError(res, msg('Failed to generate magic link'));
   return (await res.json()) as MagicLinkResult;
+}
+
+// --- External supervisor (public magic link) --------------------------------
+
+export interface ExternalPreview {
+  valid: boolean;
+  purpose: ExternalTokenPurpose;
+  internshipId: string;
+  internship: { id: string; studentName: string | null; company: string; subject: string; startDate: string; endDate: string; status: InternshipStatus; evaluationGrade: number | null; validated: boolean } | null;
+  /** logbook_review links only. */
+  entries?: Array<Pick<InternshipLogbookEntry, 'id' | 'weekNumber' | 'startDate' | 'endDate' | 'tasksSummary' | 'skillsUsed' | 'hoursLogged' | 'status' | 'supervisorFeedback'>>;
+  /** convention_sign links only. */
+  documents?: Array<Pick<InternshipDocument, 'id' | 'filename' | 'signedBy' | 'signedAt'>>;
+}
+
+// No session on purpose: the link IS the credential, and a stored session for another school would only get in the way.
+const externalInit = (extra: RequestInit = {}): RequestInit => ({ credentials: 'omit', ...extra, headers: { ...tenantHeader(), ...(extra.headers as Record<string, string> | undefined) } });
+
+export async function apiExternalPreview(token: string): Promise<ExternalPreview> {
+  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}`, externalInit());
+  if (!res.ok) return publicError(res, msg('This link is not valid or has expired.'));
+  return (await res.json()) as ExternalPreview;
+}
+export async function apiExternalExecute(
+  token: string,
+  body: { action: 'sign_convention'; documentId: string; signedBy: string } | { action: 'review_logbook'; entryId: string; status: 'approved' | 'needs_revision'; supervisorFeedback?: string },
+): Promise<void> {
+  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}/execute`, externalInit({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+  if (!res.ok) await publicError(res, msg('Your answer could not be sent.'));
+}
+export async function apiExternalEvaluate(token: string, input: { evaluationGrade: number; validated: boolean }): Promise<void> {
+  const res = await fetch(`${BASE}/internships/external/evaluate/${encodeURIComponent(token)}`, externalInit({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }));
+  if (!res.ok) await publicError(res, msg('Your answer could not be sent.'));
+}
+export async function apiExternalDownload(token: string, doc: { id: string; filename: string }): Promise<void> {
+  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}/documents/${encodeURIComponent(doc.id)}`, externalInit());
+  if (!res.ok) await publicError(res, msg('The document could not be downloaded.'));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = doc.filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function apiHydrateInternshipConvention(internshipId: string): Promise<{ document: InternshipDocument; hydrated: Record<string, string> }> {

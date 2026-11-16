@@ -1,0 +1,192 @@
+import { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import {
+  apiDeclareInternship,
+  apiListInternshipTypes,
+  apiTransitionInternship,
+  apiUpdateInternship,
+  Internship,
+  InternshipType,
+} from '../../api';
+import { Modal } from '../ui/Modal';
+import { TagInput } from '../ui/TagInput';
+import { useI18n } from '../../i18n';
+import { explainInternshipError } from './labels';
+
+/**
+ * A student's own internship request.
+ *
+ *  - no `internship`            → declare a new one (draft, or submitted straight away);
+ *  - draft / rejected           → edit everything, optionally submit;
+ *  - any later, still-open stage → only the company supervisor's details (the rest is
+ *                                  locked: it was approved as it stands).
+ *
+ * The server enforces all of this; the form only avoids offering what would be refused.
+ */
+export function StudentRequestModal({
+  internship,
+  onClose,
+  onSaved,
+}: {
+  internship?: Internship | null;
+  onClose: () => void;
+  onSaved: (created?: Internship) => void;
+}) {
+  const { t } = useI18n();
+  const editing = !!internship;
+  const coreEditable = !internship || internship.status === 'draft' || internship.status === 'rejected';
+  const [types, setTypes] = useState<InternshipType[]>([]);
+  const [form, setForm] = useState({
+    typeId: internship?.typeId ?? '',
+    company: internship?.company ?? '',
+    subject: internship?.subject ?? '',
+    description: internship?.description ?? '',
+    skills: internship?.skills ?? [],
+    startDate: internship?.startDate ?? '',
+    endDate: internship?.endDate ?? '',
+    compensation: internship?.compensation != null ? String(internship.compensation) : '',
+    supName: internship?.professionalSupervisorName ?? '',
+    supEmail: internship?.professionalSupervisorEmail ?? '',
+    supPhone: internship?.professionalSupervisorPhone ?? '',
+  });
+  const [saving, setSaving] = useState<null | 'save' | 'submit'>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiListInternshipTypes(true).then(setTypes).catch(() => undefined);
+  }, []);
+
+  const type = types.find((ty) => ty.id === form.typeId) ?? null;
+  const weeks = form.startDate && form.endDate && form.endDate >= form.startDate
+    ? (Math.round((Date.parse(form.endDate) - Date.parse(form.startDate)) / 86400000) + 1) / 7
+    : null;
+  const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm disabled:bg-surface-50 disabled:text-surface-500 dark:border-surface-700 dark:bg-surface-800 dark:disabled:bg-surface-900';
+
+  async function save(submit: boolean) {
+    setError(null);
+    if (coreEditable) {
+      if (types.length > 0 && !form.typeId) return setError(t('Choose an internship type.'));
+      if (!form.company.trim() || !form.subject.trim() || !form.startDate || !form.endDate) return setError(t('Fill in the company, the subject and the dates.'));
+      if (form.endDate < form.startDate) return setError(t('The end date must be on or after the start date.'));
+    }
+    setSaving(submit ? 'submit' : 'save');
+    try {
+      const sup = {
+        professionalSupervisorName: form.supName.trim() || undefined,
+        professionalSupervisorEmail: form.supEmail.trim() || undefined,
+        professionalSupervisorPhone: form.supPhone.trim() || undefined,
+      };
+      if (!internship) {
+        const created = await apiDeclareInternship({
+          typeId: form.typeId || undefined,
+          company: form.company.trim(),
+          subject: form.subject.trim(),
+          description: form.description.trim() || undefined,
+          skills: form.skills,
+          startDate: form.startDate,
+          endDate: form.endDate,
+          compensation: form.compensation === '' ? undefined : Number(form.compensation),
+          ...sup,
+          submit,
+        });
+        onSaved(created);
+        return;
+      }
+      await apiUpdateInternship(internship.id, {
+        ...(coreEditable ? {
+          typeId: form.typeId || null,
+          company: form.company.trim(),
+          subject: form.subject.trim(),
+          description: form.description.trim() || undefined,
+          skills: form.skills,
+          startDate: form.startDate,
+          endDate: form.endDate,
+          compensation: form.compensation === '' ? undefined : Number(form.compensation),
+        } : {}),
+        // Blank means "clear it": the API takes null for that.
+        professionalSupervisorName: form.supName.trim() || null,
+        professionalSupervisorEmail: form.supEmail.trim() || null,
+        professionalSupervisorPhone: form.supPhone.trim() || null,
+      });
+      if (submit && internship.status === 'draft') await apiTransitionInternship(internship.id, { status: 'submitted' });
+      onSaved();
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const isDraft = !internship || internship.status === 'draft';
+
+  return (
+    <Modal
+      onClose={onClose}
+      size="lg"
+      title={editing ? (coreEditable ? t('My internship request') : t('Company supervisor details')) : t('Declare an internship')}
+      description={!editing ? t('Tell us where you will do your internship. The office checks it and tells you what documents are needed.') : undefined}
+      onSubmit={(e) => { e.preventDefault(); void save(false); }}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+          <button type="submit" disabled={saving !== null} className="inline-flex items-center gap-2 rounded-lg border border-surface-300 px-4 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
+            {saving === 'save' && <Loader2 size={14} className="animate-spin" />}{isDraft && coreEditable ? t('Save as draft') : t('Save')}
+          </button>
+          {isDraft && coreEditable && (
+            <button type="button" disabled={saving !== null} onClick={() => void save(true)} className="btn-primary inline-flex items-center gap-2">
+              {saving === 'submit' && <Loader2 size={14} className="animate-spin" />}{t('Save and submit')}
+            </button>
+          )}
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        {!coreEditable && <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800 dark:text-surface-300">{t('This request was approved as it stands. You can still complete your company supervisor’s details.')}</p>}
+
+        {coreEditable && (
+          <>
+            <label className="block text-sm font-medium">
+              {t('Internship type')}
+              <select value={form.typeId} onChange={(e) => setForm({ ...form, typeId: e.target.value })} className={input} required={types.length > 0}>
+                <option value="">{types.length > 0 ? t('Choose…') : t('No type')}</option>
+                {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}</option>)}
+              </select>
+              {type?.description && <span className="mt-1 block text-xs font-normal text-surface-500">{type.description}</span>}
+            </label>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium">{t('Company')}<input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} required className={input} /></label>
+              <label className="text-sm font-medium">{t('Subject')}<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} required className={input} /></label>
+            </div>
+            <label className="block text-sm font-medium">{t('Description')}<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className={input} /></label>
+            <TagInput label={t('Target skills')} value={form.skills} onChange={(skills) => setForm({ ...form, skills })} placeholder={t('E.g. Java, React, SQL…')} />
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-sm font-medium">{t('Start date')}<input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className={input} /></label>
+              <label className="text-sm font-medium">{t('End date')}<input type="date" value={form.endDate} min={form.startDate || undefined} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required className={input} /></label>
+              <label className="text-sm font-medium">{t('Compensation, TND (optional)')}<input type="number" min={0} step="0.01" value={form.compensation} onChange={(e) => setForm({ ...form, compensation: e.target.value })} className={input} /></label>
+            </div>
+            {type?.minWeeks && weeks !== null && (
+              <p className={'text-xs ' + (weeks >= type.minWeeks ? 'text-emerald-600' : 'text-amber-700 dark:text-amber-300')}>
+                {weeks >= type.minWeeks
+                  ? t('Planned length: {planned} weeks — meets the {required} weeks asked for this type.', { planned: Math.round(weeks * 10) / 10, required: type.minWeeks })
+                  : t('Planned length: {planned} weeks — this type asks for at least {required}.', { planned: Math.round(weeks * 10) / 10, required: type.minWeeks })}
+              </p>
+            )}
+          </>
+        )}
+
+        <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Company supervisor')}</legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-sm font-medium">{t('Name')}<input value={form.supName} onChange={(e) => setForm({ ...form, supName: e.target.value })} className={input} /></label>
+            <label className="text-sm font-medium">{t('Email')}<input type="email" value={form.supEmail} onChange={(e) => setForm({ ...form, supEmail: e.target.value })} className={input} /></label>
+            <label className="text-sm font-medium">{t('Phone')}<input type="tel" inputMode="tel" placeholder="+216 …" value={form.supPhone} onChange={(e) => setForm({ ...form, supPhone: e.target.value })} className={input} /></label>
+          </div>
+        </fieldset>
+
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
+  );
+}

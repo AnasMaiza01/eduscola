@@ -4,6 +4,7 @@ import {
   FileText,
   Briefcase,
   BarChart3,
+  Settings2,
   Loader2,
   Plus,
   Pencil,
@@ -48,8 +49,12 @@ import {
   Application,
   ApplicationStatus,
   InternshipDashboard,
+  InternshipStatus,
+  loadUser,
 } from '../api';
-import { InternshipsList } from './InternshipsPage';
+import { StaffManager } from '../components/internships/StaffManager';
+import { TypesAdmin } from '../components/internships/TypesAdmin';
+import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
@@ -74,7 +79,7 @@ import { translate } from '../i18n/runtime';
  * dashboard tying it all together.
  */
 
-type Tab = 'internships' | 'documents' | 'offers' | 'dashboard';
+type Tab = 'internships' | 'documents' | 'offers' | 'dashboard' | 'types';
 // Tab label is "Overview" (not "Internships") — the page itself is already
 // titled "Internships" (see the h1 below), so the first tab would otherwise
 // duplicate the page name.
@@ -83,11 +88,15 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
   { key: 'documents', label: msg('Documents'), icon: <FileText size={16} /> },
   { key: 'offers', label: msg('Offers & applications'), icon: <Briefcase size={16} /> },
   { key: 'dashboard', label: msg('Dashboard'), icon: <BarChart3 size={16} /> },
+  // Configuration: the school's own rules per kind of internship. Admin only (the API enforces it too).
+  { key: 'types', label: msg('Internship types'), icon: <Settings2 size={16} /> },
 ];
 
 export function StagesPage() {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>('internships');
+  const isAdmin = loadUser()?.role === 'Admin';
+  const tabs = TABS.filter((tb) => tb.key !== 'types' || isAdmin);
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -96,8 +105,9 @@ export function StagesPage() {
         <h1 className="text-2xl font-bold tracking-tight">{t('Internships')}</h1>
         <p className="mt-1 text-surface-500">{t('Documents, offers & applications: the internship lifecycle in one place.')}</p>
       </div>
-      <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={TABS.map((tb) => ({ ...tb, label: t(tb.label) }))}>
-        {tab === 'internships' && <InternshipsList />}
+      <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={tabs.map((tb) => ({ ...tb, label: t(tb.label) }))}>
+        {tab === 'internships' && <StaffManager />}
+        {tab === 'types' && isAdmin && <TypesAdmin />}
         {tab === 'documents' && <DocumentsTab />}
         {tab === 'offers' && <OffersTab />}
         {tab === 'dashboard' && <DashboardTab />}
@@ -291,7 +301,7 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
           {docs?.map((doc) => (
             <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium" title={doc.filename}>{t('{label}: {file}', { label: t(INTERNSHIP_DOCUMENT_LABELS[doc.kind]), file: doc.filename })}</span>
+                <span className="truncate text-sm font-medium" title={doc.filename}>{t('{label}: {file}', { label: documentKindText(t, doc.kind), file: doc.filename })}</span>
                 <span className="text-xs text-surface-500">
                   {doc.signedAt ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> {t('Signed by {name}', { name: doc.signedBy ?? '' })}</span> : t('Awaiting signature')}
                 </span>
@@ -844,7 +854,11 @@ function DashboardTab() {
   if (loading) return <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   if (!dashboard) return null;
 
-  const maxStatus = Math.max(1, ...Object.values(dashboard.internships.byStatus));
+  // Exact count per lifecycle status (only the ones in use), in lifecycle order, side states last.
+  const statusRows = ([...LIFECYCLE, 'planned', 'suspended', 'rejected', 'cancelled'] as InternshipStatus[])
+    .map((st) => ({ status: st, value: dashboard.internships.byStatusAll?.[st] ?? 0 }))
+    .filter((r) => r.value > 0);
+  const maxStatus = Math.max(1, ...statusRows.map((r) => r.value));
   const maxCompany = Math.max(1, ...dashboard.topCompanies.map((c) => c.internshipCount));
 
   return (
@@ -859,19 +873,15 @@ function DashboardTab() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card space-y-3">
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Internships by status')}</h3>
-          {([
-            { label: msg('internships::Planned'), value: dashboard.internships.byStatus.planned, cls: 'bg-surface-400' },
-            { label: msg('In progress'), value: dashboard.internships.byStatus.inProgress, cls: 'bg-brand-500' },
-            { label: msg('internships::Completed'), value: dashboard.internships.byStatus.completed, cls: 'bg-emerald-500' },
-            { label: msg('internships::Cancelled'), value: dashboard.internships.byStatus.cancelled, cls: 'bg-red-500' },
-          ]).map((r) => (
-            <div key={r.label}>
+          {statusRows.length === 0 && <p className="text-sm text-surface-400">{t('No internships yet.')}</p>}
+          {statusRows.map((r) => (
+            <div key={r.status}>
               <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="font-medium text-surface-600 dark:text-surface-300">{t(r.label)}</span>
+                <span className="font-medium text-surface-600 dark:text-surface-300">{t(LIFECYCLE_LABEL[r.status])}</span>
                 <span className="font-semibold">{r.value}</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
-                <div className={`h-full rounded-full ${r.cls}`} style={{ width: `${(r.value / maxStatus) * 100}%` }} />
+                <div className={`h-full rounded-full ${r.status === 'rejected' || r.status === 'cancelled' || r.status === 'suspended' ? 'bg-red-500' : r.status === 'completed' || r.status === 'evaluated' || r.status === 'closed' ? 'bg-emerald-500' : r.status === 'in-progress' ? 'bg-brand-500' : 'bg-surface-400'}`} style={{ width: `${(r.value / maxStatus) * 100}%` }} />
               </div>
             </div>
           ))}

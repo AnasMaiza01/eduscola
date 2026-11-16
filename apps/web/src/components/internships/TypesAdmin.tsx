@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  apiCreateInternshipType,
+  apiDeleteInternshipType,
+  apiListInternshipTypes,
+  apiListPrograms,
+  apiUpdateInternshipType,
+  INTERNSHIP_DOCUMENT_KINDS,
+  INTERNSHIP_UPLOAD_ONLY_KINDS,
+  InternshipType,
+  InternshipTypeInput,
+  Program,
+} from '../../api';
+import { Badge } from '../ui/Badge';
+import { Modal, ConfirmModal } from '../ui/Modal';
+import { EmptyState, LoadingState } from '../ui/States';
+import { useToast } from '../../toast';
+import { useI18n } from '../../i18n';
+import { documentKindText, explainInternshipError } from './labels';
+
+/**
+ * Internship types — the school's own rules, one per kind of internship.
+ *
+ * Each type says which paperwork, supervisors, durations and evaluation steps a
+ * stage of that kind needs. Nothing here is imposed by the platform: the types
+ * a new school starts with are a convenient starting point, and every flag,
+ * length and document below is theirs to confirm, change or remove. The optional
+ * "legal reference" is a free-text note the school can attach (for example the
+ * text it follows); the platform does not interpret it.
+ */
+
+// i18n-ignore: an example identifier shown as a placeholder, not interface text
+const CODE_EXAMPLE = 'pfe';
+
+const ALL_KINDS = [...INTERNSHIP_DOCUMENT_KINDS, ...INTERNSHIP_UPLOAD_ONLY_KINDS] as const;
+
+export function TypesAdmin() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [types, setTypes] = useState<InternshipType[] | null>(null);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [editing, setEditing] = useState<InternshipType | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<InternshipType | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setTypes(await apiListInternshipTypes(false));
+      setError(null);
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+    }
+  }, [t]);
+  useEffect(() => { void load(); apiListPrograms().then(setPrograms).catch(() => undefined); }, [load]);
+
+  async function toggleActive(ty: InternshipType) {
+    try {
+      await apiUpdateInternshipType(ty.id, { isActive: !ty.isActive });
+      await load();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    }
+  }
+
+  async function remove(ty: InternshipType) {
+    try {
+      await apiDeleteInternshipType(ty.id);
+      setDeleting(null);
+      toast(t('Internship type deleted'), 'success');
+      await load();
+    } catch (e) {
+      setDeleting(null);
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    }
+  }
+
+  if (types === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
+  const programName = (id: string | null) => (id ? programs.find((p) => String(p.id) === id)?.name ?? id : null);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold tracking-tight">{t('Internship types')}</h2>
+          <p className="max-w-2xl text-sm text-surface-500">{t('Each type sets the documents, supervisors and conditions an internship of that kind needs. These are your institution’s rules: the starting types are only a convenience — confirm or change every one against your own regulations.')}</p>
+        </div>
+        <button type="button" onClick={() => setEditing('new')} className="btn-primary inline-flex items-center gap-2"><Plus size={16} /> {t('New type')}</button>
+      </div>
+
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {types.length === 0 ? (
+          <EmptyState title={t('No internship type yet')} action={<button type="button" onClick={() => setEditing('new')} className="btn-primary">{t('New type')}</button>} />
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">{t('Type')}</th>
+                <th className="px-4 py-3">{t('Conditions')}</th>
+                <th className="px-4 py-3">{t('In use')}</th>
+                <th className="px-4 py-3">{t('Status')}</th>
+                <th className="px-4 py-3 text-right">{t('Actions')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {types.map((ty) => (
+                <tr key={ty.id}>
+                  <td className="px-4 py-3">
+                    <p className="font-medium">{ty.label}</p>
+                    <p className="text-xs text-surface-500"><code>{ty.code}</code>{ty.isDiploma ? ` · ${t('Counts toward the diploma')}` : ''}{programName(ty.programId) ? ` · ${programName(ty.programId)}` : ''}</p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="flex flex-wrap gap-1">
+                      {ty.requiresConvention && <Badge>{t('Agreement')}</Badge>}
+                      {ty.requiresAcademicSupervisor && <Badge>{t('Academic supervisor')}</Badge>}
+                      {ty.requiresCompanySupervisor && <Badge>{t('Company supervisor')}</Badge>}
+                      {ty.requiresLogbook && <Badge>{t('Logbook')}</Badge>}
+                      {ty.requiresReport && <Badge>{t('Report')}</Badge>}
+                      {ty.requiresDefense && <Badge>{t('Defense')}</Badge>}
+                      {ty.minWeeks && <Badge tone="info">{t('{count} weeks min.', { count: ty.minWeeks })}</Badge>}
+                      {ty.minHours && <Badge tone="info">{t('{count} h min.', { count: ty.minHours })}</Badge>}
+                      {ty.requiredDocuments.length + ty.completionDocuments.length > 0 && <Badge tone="info">{t('{count} document(s)', { count: ty.requiredDocuments.length + ty.completionDocuments.length })}</Badge>}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 tabular-nums">{ty.internshipCount}</td>
+                  <td className="px-4 py-3">
+                    <button type="button" onClick={() => void toggleActive(ty)} aria-pressed={ty.isActive} title={ty.isActive ? t('Deactivate') : t('Activate')}>
+                      <Badge tone={ty.isActive ? 'success' : 'neutral'}>{ty.isActive ? t('Active') : t('Inactive')}</Badge>
+                    </button>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button type="button" onClick={() => setEditing(ty)} aria-label={t('Edit {name}', { name: ty.label })} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
+                      <button type="button" onClick={() => setDeleting(ty)} disabled={ty.internshipCount > 0} aria-label={t('Delete {name}', { name: ty.label })} title={ty.internshipCount > 0 ? t('In use: deactivate it instead') : undefined} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {editing && <TypeForm type={editing === 'new' ? null : editing} programs={programs} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
+      {deleting && (
+        <ConfirmModal
+          title={t('Delete this internship type?')}
+          description={t('“{name}” will be removed. Internships already using it are not affected.', { name: deleting.label })}
+          confirmLabel={t('Delete')}
+          onConfirm={() => void remove(deleting)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'description' | 'legalReference' | 'programId'> & {
+  minWeeks: string;
+  minHours: string;
+  description: string;
+  legalReference: string;
+  programId: string;
+};
+
+function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType | null; programs: Program[]; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n();
+  const [f, setF] = useState<FormState>({
+    code: type?.code ?? '',
+    label: type?.label ?? '',
+    description: type?.description ?? '',
+    isDiploma: type?.isDiploma ?? false,
+    requiresConvention: type?.requiresConvention ?? true,
+    requiresAcademicSupervisor: type?.requiresAcademicSupervisor ?? true,
+    requiresCompanySupervisor: type?.requiresCompanySupervisor ?? true,
+    requiresLogbook: type?.requiresLogbook ?? false,
+    requiresReport: type?.requiresReport ?? false,
+    requiresDefense: type?.requiresDefense ?? false,
+    minWeeks: type?.minWeeks != null ? String(type.minWeeks) : '',
+    minHours: type?.minHours != null ? String(type.minHours) : '',
+    requiredDocuments: type?.requiredDocuments ?? [],
+    completionDocuments: type?.completionDocuments ?? [],
+    legalReference: type?.legalReference ?? '',
+    programId: type?.programId ?? '',
+    isActive: type?.isActive ?? true,
+    sortOrder: type?.sortOrder ?? 100,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
+
+  const toggle = (key: 'requiredDocuments' | 'completionDocuments', kind: string) =>
+    setF((s) => ({ ...s, [key]: s[key].includes(kind) ? s[key].filter((k) => k !== kind) : [...s[key], kind] }));
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    const body: InternshipTypeInput = {
+      ...f,
+      code: f.code.trim().toLowerCase(),
+      label: f.label.trim(),
+      description: f.description.trim() || null,
+      minWeeks: f.minWeeks === '' ? null : Number(f.minWeeks),
+      minHours: f.minHours === '' ? null : Number(f.minHours),
+      legalReference: f.legalReference.trim() || null,
+      programId: f.programId || null,
+    };
+    try {
+      if (type) await apiUpdateInternshipType(type.id, body);
+      else await apiCreateInternshipType(body);
+      onSaved();
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+      setSaving(false);
+    }
+  }
+
+  const Flag = ({ k, label }: { k: 'isDiploma' | 'requiresConvention' | 'requiresAcademicSupervisor' | 'requiresCompanySupervisor' | 'requiresLogbook' | 'requiresReport' | 'requiresDefense' | 'isActive'; label: string }) => (
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="rounded" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /> {label}</label>
+  );
+  const DocPicker = ({ k, title }: { k: 'requiredDocuments' | 'completionDocuments'; title: string }) => (
+    <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+      <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{title}</legend>
+      <div className="grid gap-1 sm:grid-cols-2">
+        {ALL_KINDS.map((kind) => (
+          <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" className="rounded" checked={f[k].includes(kind)} onChange={() => toggle(k, kind)} /> {documentKindText(t, kind)}</label>
+        ))}
+      </div>
+    </fieldset>
+  );
+
+  return (
+    <Modal
+      onClose={onClose}
+      size="xl"
+      title={type ? t('Edit internship type') : t('New internship type')}
+      onSubmit={(e) => { e.preventDefault(); void save(); }}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+          <button type="submit" disabled={saving} className="btn-primary inline-flex items-center gap-2">{saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}{t('Save')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm font-medium sm:col-span-2">{t('Name')}<input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} required className={input} /></label>
+          <label className="text-sm font-medium">{t('Code')}<input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} required pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{1,39}" className={input + ' font-mono'} placeholder={CODE_EXAMPLE} /></label>
+        </div>
+        <label className="block text-sm font-medium">{t('Description (shown to students)')}<textarea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} rows={2} className={input} /></label>
+
+        <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Conditions')}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Flag k="isDiploma" label={t('Counts toward the diploma')} />
+            <Flag k="requiresConvention" label={t('Signed agreement required')} />
+            <Flag k="requiresAcademicSupervisor" label={t('Academic supervisor required')} />
+            <Flag k="requiresCompanySupervisor" label={t('Company supervisor required')} />
+            <Flag k="requiresLogbook" label={t('Logbook approved before completion')} />
+            <Flag k="requiresReport" label={t('Report required before evaluation')} />
+            <Flag k="requiresDefense" label={t('Defense required before evaluation')} />
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">{t('Minimum length (weeks)')}<input type="number" min={1} max={104} value={f.minWeeks} onChange={(e) => setF({ ...f, minWeeks: e.target.value })} className={input} placeholder={t('No minimum')} /></label>
+            <label className="text-sm font-medium">{t('Minimum validated hours')}<input type="number" min={1} step="0.5" value={f.minHours} onChange={(e) => setF({ ...f, minHours: e.target.value })} className={input} placeholder={t('No minimum')} /></label>
+          </div>
+          <p className="mt-2 text-xs text-surface-500">{t('Leave a length empty if your institution sets none for this type.')}</p>
+        </fieldset>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <DocPicker k="requiredDocuments" title={t('Documents required before the start')} />
+          <DocPicker k="completionDocuments" title={t('Documents required before completion')} />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-medium">{t('Only for this programme (optional)')}
+            <select value={f.programId} onChange={(e) => setF({ ...f, programId: e.target.value })} className={input}>
+              <option value="">{t('All programmes')}</option>
+              {programs.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-medium">{t('Reference (optional note)')}<input value={f.legalReference} onChange={(e) => setF({ ...f, legalReference: e.target.value })} maxLength={300} className={input} placeholder={t('E.g. the text or internal rule this type follows')} /></label>
+        </div>
+        <Flag k="isActive" label={t('Active (students can choose it)')} />
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
+  );
+}

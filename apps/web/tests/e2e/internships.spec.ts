@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures/auth';
 
 test.describe('internships', () => {
-  test('Admin sees the seeded internship, marks its report submitted, then evaluates it', async ({ adminPage, seedData }) => {
+  test('Admin sees the seeded internship, opens its sheet and evaluates it', async ({ adminPage, seedData }) => {
     await adminPage.goto('/dashboard/internships');
     await expect(adminPage.getByRole('heading', { name: 'Internships', level: 1 })).toBeVisible();
 
@@ -12,27 +12,33 @@ test.describe('internships', () => {
     await expect(internshipRow).toBeVisible();
     await expect(internshipRow.getByText('Acme Corp')).toBeVisible();
 
-    // --- report ------------------------------------------------------------
-    await internshipRow.getByRole('button', { name: 'Mark submitted' }).click();
-    await expect(internshipRow.getByText('Submitted')).toBeVisible();
+    // --- the internship sheet: timeline, next step, actions, history --------------
+    await internshipRow.click();
+    const sheet = adminPage.getByRole('dialog');
+    await expect(sheet.getByRole('list', { name: 'Internship progress' })).toBeVisible();
+    await expect(sheet.getByRole('region', { name: 'History' })).toBeVisible();
 
-    // --- evaluation ----------------------------------------------------------
-    await internshipRow.getByRole('button', { name: 'Evaluate' }).click();
-    const modal = adminPage.locator('div.fixed.inset-0.z-50');
+    // --- evaluation (a stage with no configured type carries no requirements) ------
+    await sheet.getByRole('button', { name: 'Evaluate' }).click();
+    const modal = adminPage.locator('div.fixed.inset-0.z-50').last();
     await expect(modal.getByRole('heading', { name: 'Evaluate internship' })).toBeVisible();
     await modal.getByLabel('Grade (/20)').fill('16');
     await modal.getByRole('button', { name: 'Save evaluation' }).click();
 
-    await expect(internshipRow.getByText('16/20')).toBeVisible();
+    await expect(sheet.getByText('16 / 20')).toBeVisible();
   });
 
-  test("a Teacher (without the 'internships' view permission by default) sees an access-denied page, not the internship list", async ({ teacherPage }) => {
+  test('a Teacher lands on the supervision desk, not on the school-wide list', async ({ teacherPage }) => {
     await teacherPage.goto('/dashboard/internships');
-    // Teacher's DEFAULT_ROLE_PERMISSIONS view list does not include
-    // 'internships' — the tenant is enterprise-tier (which DOES unlock the
-    // feature), so this is a role-permission denial (AccessDenied), not an
-    // upgrade prompt.
-    await expect(teacherPage.getByRole('heading', { name: 'access to Internships' })).toBeVisible();
+    // Teachers hold `internships` (view + write) by default so they can supervise the stages
+    // they are ASSIGNED to; the API never returns, or lets them change, any other.
+    await expect(teacherPage.getByRole('heading', { name: 'Internship supervision', level: 1 })).toBeVisible();
+  });
+
+  test('a Student sees their own internships page with the declare button', async ({ studentPage }) => {
+    await studentPage.goto('/dashboard/internships');
+    await expect(studentPage.getByRole('heading', { name: 'Internships', level: 1 })).toBeVisible();
+    await expect(studentPage.getByRole('button', { name: 'Declare an internship' })).toBeVisible();
   });
 
   test('deactivating the internships plugin removes its navbar entry', async ({ adminPage }) => {

@@ -1,0 +1,281 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Briefcase, CalendarDays, Loader2, MapPin, Plus } from 'lucide-react';
+import {
+  apiCreateApplication,
+  apiInternshipOverview,
+  apiListApplications,
+  apiListInternships,
+  apiListOffers,
+  apiListStudents,
+  Application,
+  Internship,
+  InternshipOverview,
+  Offer,
+  ApplicationStatus,
+} from '../../api';
+import { Badge, type BadgeTone } from '../ui/Badge';
+import { EmptyState, LoadingState } from '../ui/States';
+import { Modal } from '../ui/Modal';
+import { useToast } from '../../toast';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
+import { InternshipDetail } from './InternshipDetail';
+import { StudentRequestModal } from './StudentRequestModal';
+import { readAsBase64 } from './Modals';
+import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMINAL } from './labels';
+
+/**
+ * What a student (or a parent, read-only) sees: their internships, each with
+ * the ONE thing to do next, and — for a student — the offers they can apply to.
+ * Plain words, no jargon: the point is that nobody has to guess the next step.
+ */
+
+type Tab = 'mine' | 'offers';
+
+export function StudentHome({ readOnly = false }: { readOnly?: boolean }) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<Tab>('mine');
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Internships')}</h1>
+        <p className="text-sm text-surface-500">{readOnly ? t('Your child’s internships and what comes next.') : t('Your internships, what to do next, and the offers you can apply to.')}</p>
+      </div>
+      {!readOnly && (
+        <div role="tablist" aria-label={t('Internships')} className="flex gap-2">
+          {([['mine', t('My internships')], ['offers', t('Opportunities')]] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={'rounded-full px-4 py-1.5 text-sm font-semibold transition ' + (tab === key ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')}>{label}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'mine' || readOnly ? <MyInternships readOnly={readOnly} /> : <Opportunities onApplied={() => undefined} />}
+    </div>
+  );
+}
+
+function MyInternships({ readOnly }: { readOnly: boolean }) {
+  const { t, formatDate } = useI18n();
+  const [list, setList] = useState<Internship[] | null>(null);
+  const [overviews, setOverviews] = useState<Record<string, InternshipOverview>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [declaring, setDeclaring] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await apiListInternships();
+      setList(rows);
+      // One overview per live internship (a student has a handful at most): it carries the next step and the checklist.
+      const live = rows.filter((r) => !TERMINAL.includes(r.status)).slice(0, 6);
+      const entries = await Promise.all(live.map((r) => apiInternshipOverview(r.id).then((o) => [r.id, o] as const).catch(() => null)));
+      setOverviews(Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, InternshipOverview]>));
+      setError(null);
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+    }
+  }, [t]);
+  useEffect(() => { void load(); }, [load]);
+
+  if (list === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
+
+  return (
+    <>
+      {!readOnly && (
+        <div>
+          <button type="button" onClick={() => setDeclaring(true)} className="btn-primary inline-flex items-center gap-2"><Plus size={16} /> {t('Declare an internship')}</button>
+        </div>
+      )}
+      {list.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-surface-300 bg-white dark:border-surface-700 dark:bg-surface-900">
+          <EmptyState
+            icon={<Briefcase size={26} />}
+            title={t('No internship yet')}
+            description={readOnly ? undefined : t('Found a company already? Declare your internship. Looking for one? Browse the opportunities.')}
+            action={readOnly ? undefined : <button type="button" onClick={() => setDeclaring(true)} className="btn-primary">{t('Declare an internship')}</button>}
+          />
+        </div>
+      ) : (
+        <ul className="grid gap-4">
+          {list.map((i) => {
+            const ov = overviews[i.id];
+            const next = ov ? nextActionText(t, ov.nextAction, formatDate) : null;
+            const reqs = ov?.requirements.requirements ?? [];
+            const done = reqs.filter((r) => r.met).length;
+            const live = !TERMINAL.includes(i.status);
+            return (
+              <li key={i.id} className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+                      {i.company}
+                      <Badge tone={STATUS_TONE[i.status]}>{statusText(t, i.status)}</Badge>
+                      {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
+                    </p>
+                    <p className="text-sm text-surface-600 dark:text-surface-300">{i.subject}</p>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-surface-500">
+                      <span className="inline-flex items-center gap-1"><CalendarDays size={13} /> {formatDate(i.startDate)} → {formatDate(i.endDate)}</span>
+                      {i.supervisorTeacherName && <span>{t('Academic supervisor')}: {i.supervisorTeacherName}</span>}
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setOpen(i.id)} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">{t('Open')}</button>
+                </div>
+
+                {live && next && (
+                  <div className="mt-4 rounded-lg border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{readOnly ? t('Where it stands') : t('What to do now')}</p>
+                    <p className="font-semibold">{next.title}</p>
+                    <p className="text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
+                  </div>
+                )}
+                {live && reqs.length > 0 && (
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between text-xs text-surface-500">
+                      <span>{t('Requirements met')}</span>
+                      <span className="tabular-nums">{done} / {reqs.length}</span>
+                    </div>
+                    <div role="progressbar" aria-valuemin={0} aria-valuemax={reqs.length} aria-valuenow={done} aria-label={t('Requirements met')} className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+                      <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.round((done / reqs.length) * 100)}%` }} />
+                    </div>
+                  </div>
+                )}
+                {i.evaluationGrade !== null && (
+                  <p className="mt-3 text-sm"><span className="text-surface-500">{t('Final grade')}: </span><span className="font-semibold">{i.evaluationGrade} / 20</span></p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {open && <InternshipDetail internshipId={open} viewer={readOnly ? 'readonly' : 'student'} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {declaring && <StudentRequestModal onClose={() => setDeclaring(false)} onSaved={(created) => { setDeclaring(false); void load(); if (created) setOpen(created.id); }} />}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+const APPLICATION_LABEL: Record<ApplicationStatus, TranslationKey> = {
+  submitted: msg('application::Submitted'),
+  under_review: msg('Under review'),
+  accepted: msg('application::Accepted'),
+  rejected: msg('application::Rejected'),
+  withdrawn: msg('application::Withdrawn'),
+};
+const APPLICATION_TONE: Record<ApplicationStatus, BadgeTone> = {
+  submitted: 'info', under_review: 'warning', accepted: 'success', rejected: 'danger', withdrawn: 'neutral',
+};
+
+function Opportunities({ onApplied }: { onApplied: () => void }) {
+  const { t, formatDate } = useI18n();
+  const toast = useToast();
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [apps, setApps] = useState<Application[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [applyTo, setApplyTo] = useState<Offer | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [o, a] = await Promise.all([apiListOffers('published'), apiListApplications()]);
+      setOffers(o);
+      setApps(a);
+      setError(null);
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+    }
+  }, [t]);
+  useEffect(() => { void load(); }, [load]);
+
+  if (offers === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
+  const appliedTo = new Map(apps.map((a) => [a.offerId, a]));
+  const today = new Date().toISOString().slice(0, 10);
+
+  return (
+    <>
+      <section aria-label={t('Open offers')} className="grid gap-4 sm:grid-cols-2">
+        {offers.length === 0 ? (
+          <div className="sm:col-span-2 rounded-xl border border-dashed border-surface-300 bg-white dark:border-surface-700 dark:bg-surface-900"><EmptyState icon={<Briefcase size={26} />} title={t('No open offers right now')} description={t('New offers appear here as soon as companies publish them.')} /></div>
+        ) : offers.map((o) => {
+          const mine = appliedTo.get(o.id);
+          const closed = !!o.deadline && o.deadline < today;
+          return (
+            <article key={o.id} className="flex flex-col gap-2 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+              <div>
+                <h3 className="font-semibold">{o.title}</h3>
+                <p className="text-sm text-surface-500">{o.companyName}</p>
+              </div>
+              {o.description && <p className="line-clamp-3 text-sm text-surface-600 dark:text-surface-300">{o.description}</p>}
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500">
+                {o.location && <span className="inline-flex items-center gap-1"><MapPin size={12} /> {o.location}</span>}
+                {o.duration && <span>{o.duration}</span>}
+                {o.deadline && <span>{t('Apply before {date}', { date: formatDate(o.deadline) })}</span>}
+              </p>
+              {o.skills && <p className="text-xs text-surface-500">{o.skills}</p>}
+              <div className="mt-auto pt-2">
+                {mine ? <Badge tone={APPLICATION_TONE[mine.status]}>{t(APPLICATION_LABEL[mine.status])}</Badge>
+                  : closed ? <Badge tone="neutral">{t('Deadline passed')}</Badge>
+                    : <button type="button" onClick={() => setApplyTo(o)} className="btn-primary">{t('Apply')}</button>}
+              </div>
+            </article>
+          );
+        })}
+      </section>
+      {applyTo && <ApplyModal offer={applyTo} onClose={() => setApplyTo(null)} onDone={() => { setApplyTo(null); toast(t('Application sent'), 'success'); onApplied(); void load(); }} />}
+    </>
+  );
+}
+
+function ApplyModal({ offer, onClose, onDone }: { offer: Offer; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n();
+  const [motivation, setMotivation] = useState('');
+  const [cv, setCv] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send() {
+    setSaving(true);
+    setError(null);
+    try {
+      // A student's own record is the only one the list returns for them.
+      const me = (await apiListStudents())[0];
+      if (!me) throw new Error(t('Your student record could not be found.'));
+      await apiCreateApplication({
+        studentId: String(me.id),
+        offerId: offer.id,
+        motivation: motivation.trim() || undefined,
+        ...(cv ? { cvFilename: cv.name, cvBase64: await readAsBase64(cv) } : {}),
+      });
+      onDone();
+    } catch (e) {
+      setError(explainInternshipError(t, (e as Error).message));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      title={t('Apply: {title}', { title: offer.title })}
+      description={offer.companyName ?? undefined}
+      onSubmit={(e) => { e.preventDefault(); void send(); }}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+          <button type="submit" disabled={saving} className="btn-primary inline-flex items-center gap-2">{saving && <Loader2 size={14} className="animate-spin" />}{t('Send my application')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        <label className="block text-sm font-medium">
+          {t('Why this offer? (optional)')}
+          <textarea value={motivation} onChange={(e) => setMotivation(e.target.value)} rows={4} className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" />
+        </label>
+        <label className="block text-sm font-medium">
+          {t('Your CV (optional)')}
+          <input type="file" accept=".pdf" onChange={(e) => setCv(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm" />
+          <span className="mt-1 block text-xs font-normal text-surface-500">{t('PDF, 5 MB at most.')}</span>
+        </label>
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
+  );
+}

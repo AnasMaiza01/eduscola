@@ -62,7 +62,7 @@ export const RULES = [
     'pages/public/.*', 'components/(MarketingLayout|ContactSection|Seo|StructuredData|NeivosLogo|ProgramCard)\\.tsx',
     'components/marketing/.*', 'components/three/.*', 'marketing/.*', 'legal-entity\\.ts'),
   ...r('auth',
-    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
+    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
     'registration-options\\.ts'),
   ...r('landing', 'pages/LandingPage\\.tsx'),
   // ---- shared by both surfaces (common bundle)
@@ -98,7 +98,7 @@ export const RULES = [
   ...r('finance', 'pages/(Payments|TeacherPayments|Finances)Page\\.tsx', 'pages/dashboard/caisse/.*'),
   ...r('communication',
     'pages/(Messages|Documents|ContactInbox|Internships|Stages|BlogAdmin|FeedbackAdmin)Page\\.tsx',
-    'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'utils/html2canvas\\.ts'),
+    'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'components/internships/.*', 'utils/html2canvas\\.ts'),
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
     'components/(MfaCard|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal)\\.tsx',

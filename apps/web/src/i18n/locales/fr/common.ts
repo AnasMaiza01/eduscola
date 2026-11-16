@@ -161,6 +161,10 @@ const common = {
   'Add…': 'Ajouter…',
   'Press Enter or type a comma to add a skill.': 'Appuyez sur Entrée ou saisissez une virgule pour ajouter une compétence.',
   'Dismiss': 'Masquer',
+  // ---- Internships: the company supervisor's public page ----
+  'This link is not valid or has expired.': 'Ce lien n’est pas valide ou a expiré.',
+  'Your answer could not be sent.': 'Votre réponse n’a pas pu être envoyée.',
+  'The document could not be downloaded.': 'Le document n’a pas pu être téléchargé.',
 } satisfies Record<string, string>;
 
 export default common;

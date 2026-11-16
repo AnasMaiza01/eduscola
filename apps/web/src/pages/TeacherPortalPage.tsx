@@ -9,6 +9,7 @@ import { useSubscription } from '../subscription';
 import { money } from '../utils/format';
 import { PageTabs } from '../components/ui/Tabs';
 import { useI18n, msg, type TranslationKey } from '../i18n';
+import { STATUS_LABEL } from '../components/internships/labels';
 
 const DAYS: TranslationKey[] = [msg('Mon'), msg('Tue'), msg('Wed'), msg('Thu'), msg('Fri'), msg('Sat'), msg('Sun')];
 
@@ -18,9 +19,8 @@ const SESSION_STATUS_LABEL: Record<string, TranslationKey> = {
 const SESSION_TYPE_LABEL: Record<string, TranslationKey> = {
   course: msg('sessionType::Course'), td: msg('TD'), tp: msg('TP'), exam: msg('Exam'), other: msg('Other'),
 };
-const INTERNSHIP_STATUS_LABEL: Record<string, TranslationKey> = {
-  planned: msg('internshipStatus::Planned'), 'in-progress': msg('In progress'), completed: msg('internshipStatus::Completed'), cancelled: msg('internshipStatus::Cancelled'),
-};
+// The same names as the internships screens (all fourteen lifecycle statuses, not just the original four).
+const INTERNSHIP_STATUS_LABEL: Record<string, TranslationKey> = STATUS_LABEL;
 const PAYMENT_STATUS_LABEL: Record<string, TranslationKey> = { unpaid: msg('Unpaid'), paid: msg('Paid') };
 
 type Tab = 'classes' | 'schedule' | 'students' | 'exams' | 'grades' | 'attendance' | 'honoraires' | 'internships' | 'sessions';
