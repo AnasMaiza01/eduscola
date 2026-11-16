@@ -1263,6 +1263,11 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const [error, setError] = useState<string | null>(null);
   const [creationMode, setCreationMode] = useState<'choose' | 'scratch' | 'standard'>(type ? 'standard' : 'choose');
   const [previewMode, setPreviewMode] = useState(false);
+  // An uploaded file template and the in-app editor are mutually exclusive on the
+  // backend (uploading clears the editor template). A type that holds a file used
+  // to open with no editor and no explanation (feedback #602); the admin now opts
+  // in to replacing the file, and it is only deleted when the form is saved.
+  const [replaceFile, setReplaceFile] = useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRange = useRef<Range | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -1424,7 +1429,8 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
 
   const plainText = editorHtmlToPlain(editorHtml);
   const hasEditorContent = plainText.replace(/\s+/g, '').length > 0;
-  const showEditor = creationMode === 'scratch' || (pdfKind && (!type || !type.templateFilename || (type.editorTemplate as any)?.version === 2 || (type.editorTemplate as any)?.version === 1));
+  const hasFileTemplate = !!type?.templateFilename && !type.editorTemplate;
+  const showEditor = creationMode === 'scratch' || (pdfKind && (!type || !type.templateFilename || replaceFile || (type.editorTemplate as any)?.version === 2 || (type.editorTemplate as any)?.version === 1));
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1436,6 +1442,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
       const shouldGenerateDocx = !!savedEditorTemplate && creationMode === 'scratch' && !type?.templateFilename;
       let saved = type;
       if (type) {
+        if (replaceFile && type.templateFilename) await apiDeleteDocumentTypeTemplate(type.id);
         saved = await apiUpdateDocumentType(type.id, {
           name, description: description || null, requiresSignature,
           pdfKind: pdfKind || null, category: category || null, isActive,
@@ -1531,6 +1538,25 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
                 <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={requiresSignature} onChange={(e) => setRequiresSignature(e.target.checked)} className="rounded" />{t('Requires parent e-signature')}</label>
                 <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded" />{t('Active')}</label>
               </div>
+
+              {hasFileTemplate && !replaceFile && (
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+                  <p className="min-w-0 flex-1 text-amber-900 dark:text-amber-200">
+                    {t('This type uses an uploaded file template ({file}), so there is no editor. Download it to edit it in your word processor and upload it again, or replace it with the in-app editor.', { file: type?.templateFilename ?? '' })}
+                    {!pdfKind && <> {t('Choose a PDF template above to enable the editor.')}</>}
+                  </p>
+                  {pdfKind && (
+                    <button type="button" onClick={() => setReplaceFile(true)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-transparent dark:text-amber-200">
+                      {t('Replace with the in-app editor')}
+                    </button>
+                  )}
+                </section>
+              )}
+              {replaceFile && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                  {t('The uploaded file will be removed when you save, and replaced by the content of the editor below.')}
+                </p>
+              )}
 
               {showEditor && (
                 <section className="overflow-hidden rounded-xl border border-surface-200 dark:border-surface-700">
