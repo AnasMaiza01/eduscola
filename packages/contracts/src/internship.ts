@@ -12,7 +12,19 @@ import { optionalId } from './zod-optional-id';
  * t_<tenant>.internships__internship.
  */
 
-export const INTERNSHIP_STATUSES = ['planned', 'in-progress', 'completed', 'cancelled'] as const;
+/**
+ * Lifecycle (see internship-workflow.ts for the transition graph, which the
+ * plugin enforces): draft → submitted → under_review → approved →
+ * agreement_pending → ready → in-progress → completed → evaluated → closed,
+ * plus rejected / cancelled / suspended. `planned` is the ORIGINAL "scheduled"
+ * state every pre-workflow row and every staff-created stage still carries; it
+ * behaves like `ready` and stays so existing data, stats and exports keep working.
+ */
+export const INTERNSHIP_STATUSES = [
+  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready',
+  'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed',
+  'rejected', 'cancelled',
+] as const;
 export type InternshipStatus = (typeof INTERNSHIP_STATUSES)[number];
 
 /**
@@ -38,12 +50,29 @@ export const INTERNSHIP_DOCUMENT_KINDS = [
 export type InternshipDocumentKind = (typeof INTERNSHIP_DOCUMENT_KINDS)[number];
 
 /**
+ * Paperwork that exists only as an UPLOAD (a scan, a signed copy, a certificate
+ * issued by the company). The gateway renders no PDF for these, so they are NOT
+ * in INTERNSHIP_DOCUMENT_KINDS (which drives GET /internships/:id/documents/:kind).
+ */
+export const INTERNSHIP_UPLOAD_ONLY_KINDS = [
+  'feuille-presence',
+  'avenant',
+  'pv-soutenance',
+  'attestation-stage',
+  'accord-confidentialite',
+  'declaration-accident',
+  'autre',
+] as const;
+export const INTERNSHIP_ALL_DOCUMENT_KINDS = [...INTERNSHIP_DOCUMENT_KINDS, ...INTERNSHIP_UPLOAD_ONLY_KINDS] as const;
+export type InternshipAnyDocumentKind = (typeof INTERNSHIP_ALL_DOCUMENT_KINDS)[number];
+
+/**
  * Store an uploaded internship paperwork file (the signed convention etc.).
  * Files travel base64 over the bus and are stored as bytea in the plugin.
  */
 export const AttachInternshipDocumentSchema = z.object({
   internshipId: z.string().min(1),
-  kind: z.enum(INTERNSHIP_DOCUMENT_KINDS),
+  kind: z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS),
   filename: z.string().min(1).max(200),
   base64: z.string().min(1),
 });
@@ -59,7 +88,7 @@ export type SignInternshipDocumentDto = z.infer<typeof SignInternshipDocumentSch
 export interface InternshipDocumentResponse {
   id: string;
   internshipId: string;
-  kind: InternshipDocumentKind;
+  kind: InternshipAnyDocumentKind;
   filename: string;
   fileSize: number;
   signedBy: string | null;
@@ -76,6 +105,8 @@ export const CreateInternshipSchema = blankToUndefined(
     professionalSupervisorPhone: z.string().min(1).optional(),
     company: z.string().min(1),
     companyId: optionalId(),
+    /** The configured internship type (internships__type). Optional: legacy / untyped stages carry no requirements. */
+    typeId: optionalId(),
     subject: z.string().min(1),
     description: z.string().optional(),
     /** The skills (compétences) the internship covers, one entry each — not free text in `description` (feedback #513). */
@@ -83,6 +114,7 @@ export const CreateInternshipSchema = blankToUndefined(
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     compensation: z.number().nonnegative().optional(),
+    /** Staff-created stages default to `planned`; a student's own request starts as `draft` (forced by the gateway). */
     status: z.enum(INTERNSHIP_STATUSES).default('planned'),
   }),
 );
@@ -101,6 +133,15 @@ export const UpdateInternshipSchema = z
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     compensation: z.number().nonnegative().nullable().optional(),
+    typeId: z.string().min(1).nullable().optional(),
+    companyId: z.string().min(1).nullable().optional(),
+    /** Soutenance (defense) logistics — only meaningful when the type requires a defense. */
+    defenseDate: z.string().min(8).nullable().optional(),
+    defenseLocation: z.string().trim().max(200).nullable().optional(),
+    defenseJury: z.string().trim().max(500).nullable().optional(),
+    /** Why dates / supervisor changed (extension, replacement…) — recorded in the status history. */
+    reason: z.string().trim().max(500).optional(),
+    /** Routed through the transition engine, never written directly. */
     status: z.enum(INTERNSHIP_STATUSES).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
@@ -109,6 +150,9 @@ export type UpdateInternshipDto = z.infer<typeof UpdateInternshipSchema>;
 export const EvaluateInternshipSchema = z.object({
   evaluationGrade: z.number().min(0).max(20),
   validated: z.boolean().default(true),
+  /** Staff only: record the grade although the type's report / defense conditions are unmet. Needs `reason`. */
+  override: z.boolean().optional(),
+  reason: z.string().trim().max(500).optional(),
 });
 export type EvaluateInternshipDto = z.infer<typeof EvaluateInternshipSchema>;
 
@@ -129,6 +173,10 @@ export interface InternshipResponse {
   companyId: string | null;
   /** Set only when this internship was created by accepting an Offer application. */
   offerId: string | null;
+  /** The configured type, null for legacy / untyped stages. */
+  typeId: string | null;
+  typeCode: string | null;
+  typeLabel: string | null;
   subject: string;
   description: string | null;
   /** The skills the internship covers (empty when none were listed). */
@@ -143,6 +191,11 @@ export interface InternshipResponse {
   reportUploadedAt: string | null;
   evaluationGrade: number | null;
   validated: boolean;
+  defenseDate: string | null;
+  defenseLocation: string | null;
+  defenseJury: string | null;
+  /** Statuses the lifecycle graph allows next (requirements are checked separately, by getRequirements). */
+  nextStatuses: InternshipStatus[];
   createdAt: string;
   updatedAt: string;
 }
@@ -159,11 +212,33 @@ export const CreateLogbookEntrySchema = z.object({
   weekNumber: z.number().int().positive(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  tasksSummary: z.string().trim().min(1),
-  skillsUsed: z.string().trim().min(1),
-  hoursLogged: z.number().nonnegative(),
+  tasksSummary: z.string().trim().min(1).max(5000),
+  skillsUsed: z.string().trim().min(1).max(2000),
+  /** A week has 168 hours; anything above is a typo, not a long week. */
+  hoursLogged: z.number().nonnegative().max(168),
 });
 export type CreateLogbookEntryDto = z.infer<typeof CreateLogbookEntrySchema>;
+
+/**
+ * The student corrects an entry the supervisor sent back (`needs_revision`);
+ * saving resubmits it. An approved entry is never editable.
+ */
+export const UpdateLogbookEntrySchema = z
+  .object({
+    entryId: z.string().min(1),
+    studentId: z.string().min(1),
+    weekNumber: z.number().int().positive().optional(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    tasksSummary: z.string().trim().min(1).max(5000).optional(),
+    skillsUsed: z.string().trim().min(1).max(2000).optional(),
+    hoursLogged: z.number().nonnegative().max(168).optional(),
+  })
+  .refine(
+    (v) => [v.weekNumber, v.startDate, v.endDate, v.tasksSummary, v.skillsUsed, v.hoursLogged].some((x) => x !== undefined),
+    { message: 'at least one field is required' },
+  );
+export type UpdateLogbookEntryDto = z.infer<typeof UpdateLogbookEntrySchema>;
 
 export const ReviewLogbookEntrySchema = z.object({
   entryId: z.string().min(1),
@@ -201,8 +276,8 @@ export type GenerateMagicLinkDto = z.infer<typeof GenerateMagicLinkSchema>;
 
 export const VerifyExternalTokenSchema = z.object({
   token: z.string().min(1),
-  action: z.enum(['preview', 'sign_convention', 'review_logbook', 'final_evaluation']),
-  /** Required for sign_convention. */
+  action: z.enum(['preview', 'sign_convention', 'review_logbook', 'final_evaluation', 'download_document']),
+  /** Required for sign_convention and download_document. */
   documentId: z.string().min(1).optional(),
   signedBy: z.string().trim().min(1).optional(),
   /** Required for review_logbook. */
@@ -220,6 +295,10 @@ export interface ExternalTokenPreview {
   purpose: ExternalTokenPurpose;
   internshipId: string;
   internship: Pick<InternshipResponse, 'id' | 'studentName' | 'company' | 'subject' | 'startDate' | 'endDate' | 'status' | 'evaluationGrade' | 'validated'> | null;
+  /** Only for `logbook_review`: the entries the company supervisor may review. */
+  entries?: Array<Pick<LogbookEntryResponse, 'id' | 'weekNumber' | 'startDate' | 'endDate' | 'tasksSummary' | 'skillsUsed' | 'hoursLogged' | 'status' | 'supervisorFeedback'>>;
+  /** Only for `convention_sign`: the agreement(s) waiting for a signature. */
+  documents?: Array<Pick<InternshipDocumentResponse, 'id' | 'filename' | 'signedBy' | 'signedAt'>>;
 }
 
 // --- companies --------------------------------------------------------------
@@ -362,7 +441,18 @@ export interface ApplicationResponse {
 export interface InternshipDashboardResponse {
   internships: {
     total: number;
+    /**
+     * Legacy four-bucket view, kept for existing consumers. planned = every
+     * not-yet-started state (approved / agreement pending / ready / planned),
+     * inProgress = in-progress + suspended, completed = completed + evaluated +
+     * closed, cancelled = cancelled + rejected. Requests still in the approval
+     * pipeline (draft / submitted / under review) are in `pipeline`, not here.
+     */
     byStatus: { planned: number; inProgress: number; completed: number; cancelled: number };
+    /** Exact count per lifecycle status. */
+    byStatusAll: Record<InternshipStatus, number>;
+    /** draft + submitted + under_review. */
+    pipeline: number;
     validated: number;
   };
   companies: number;

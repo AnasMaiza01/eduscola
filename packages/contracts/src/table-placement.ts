@@ -56,6 +56,10 @@ export const YEAR_TABLES: readonly string[] = [
   'internships__internship',
   'internships__application',
   'internships__document',
+  // Hang off a per-year internship (FK per-year → per-year), so they follow it.
+  'internships__logbook_entry',
+  'internships__external_token',
+  'internships__event',
   'iso_competency__student_competency',
   'complaints__complaint',
   'import__file',
@@ -102,6 +106,8 @@ export const SHARED_TABLES: readonly string[] = [
   'iso_competency__audit',
   'internships__company',
   'internships__offer',
+  // Configuration, shared by every year; per-year internships point AT it.
+  'internships__type',
   'cash__transaction',
   'cash__expense',
   'materials__material',

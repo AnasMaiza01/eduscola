@@ -116,6 +116,8 @@ const notifications: PluginModule = {
       'payments.payment.created.v1',
       'teacher-payments.payment.created.v1',
       'attendance.record.updated.v1',
+      'internships.internship.status-changed.v1',
+      'internships.internship.reminder.v1',
     ],
     rpc: [
       { operation: 'create', version: 1 },
@@ -331,6 +333,51 @@ const notifications: PluginModule = {
           title: 'New teacher payment',
           message: amount ? `A payment of ${amount} has been recorded for you.` : 'A payment has been recorded for you.',
           link: null,
+        });
+      });
+    });
+
+    // An internship moves through its lifecycle → tell the student what it means for them.
+    // `approved` is skipped: approval always chains straight on to agreement_pending / ready.
+    reg.onEvent('internships.internship.status-changed', 1, async (payload, ctx) => {
+      const p = payload as { studentId?: unknown; from?: unknown; to?: unknown };
+      const to = String(p.to ?? '');
+      const messages: Record<string, { title: string; message: string }> = {
+        under_review: { title: 'Internship request under review', message: 'Your internship request is being reviewed.' },
+        agreement_pending: { title: 'Internship request approved', message: 'Your internship request was approved. Please upload the signed agreement and any required documents.' },
+        ready: p.from === 'agreement_pending'
+          ? { title: 'Internship paperwork complete', message: 'Your internship paperwork is complete. You are ready to start.' }
+          : { title: 'Internship request approved', message: 'Your internship request was approved.' },
+        'in-progress': { title: 'Internship started', message: 'Your internship has started.' },
+        suspended: { title: 'Internship suspended', message: 'Your internship was suspended.' },
+        rejected: { title: 'Internship request declined', message: 'Your internship request was declined.' },
+        draft: { title: 'Internship request sent back', message: 'Your internship request was sent back for changes.' },
+        completed: { title: 'Internship completed', message: 'Your internship is marked as completed.' },
+        evaluated: { title: 'Internship evaluated', message: 'Your internship evaluation is available.' },
+        cancelled: { title: 'Internship cancelled', message: 'Your internship was cancelled.' },
+      };
+      const note = messages[to];
+      if (!note) return;
+      const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
+      if (!email) return;
+      await ctx.tx(async (t) => {
+        await insertNotification(t, { userEmail: email, kind: 'internship.status', title: note.title, message: note.message, link: '/dashboard/internships' });
+      });
+    });
+
+    // Weekly nudge from the internships sweep: the start is near and paperwork is missing.
+    reg.onEvent('internships.internship.reminder', 1, async (payload, ctx) => {
+      const p = payload as { studentId?: unknown; startDate?: unknown };
+      const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
+      if (!email) return;
+      const start = String(p.startDate ?? '').slice(0, 10);
+      await ctx.tx(async (t) => {
+        await insertNotification(t, {
+          userEmail: email,
+          kind: 'internship.reminder',
+          title: 'Internship documents missing',
+          message: start ? `Your internship starts on ${start} and some required documents are still missing.` : 'Some required internship documents are still missing.',
+          link: '/dashboard/internships',
         });
       });
     });

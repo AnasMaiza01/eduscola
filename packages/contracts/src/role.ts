@@ -107,10 +107,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'students', 'teachers', 'classes', 'courses', 'programs', 'modules',
       'grades', 'exams', 'attendance', 'transcripts', 'timetabling', 'teacher-portal',
-      'competency', 'course-materials', 'complaints',
+      'competency', 'course-materials', 'complaints', 'internships',
       ...allPortalTabs('teacher'),
     ],
-    write: ['grades', 'exams', 'attendance', 'competency', 'course-materials', 'complaints', portalTabFeature('teacher', 'sessions')],
+    // `internships`: a teacher supervises stages (reviews a logbook, records an evaluation or a
+    // supervision note). InternshipsController restricts every one of those to the teacher ASSIGNED
+    // to the stage; the grant only lets the request reach that check (control-plane migration 0053).
+    write: ['grades', 'exams', 'attendance', 'competency', 'course-materials', 'complaints', 'internships', portalTabFeature('teacher', 'sessions')],
   },
   Parent: {
     // `student-payments` is granted so a parent can see their CHILDREN's fees —
@@ -156,14 +159,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       'students',
       // See the Parent note above — same self-service document request flow.
       'documents',
-      // VIEW only: a student prints their own internship paperwork (convention,
-      // attestation…) from GET /internships/:id/documents/:kind, which
-      // ScopeService already narrows to their own record. Not `write` — creating
-      // or evaluating a stage is staff work and that route carries no @Roles.
+      // A student prints their own internship paperwork (convention, attestation…)
+      // and, with `write` below, logs their logbook, uploads documents / the report
+      // and declares or corrects their own request. Evaluating, moving a status or
+      // editing anyone else's stage is NOT reachable: InternshipsController gates
+      // every mutating route on staff / the owning student / the assigned teacher.
       'internships',
       ...allPortalTabs('student'),
     ],
-    write: ['student-portal', 'complaints', 'students', 'documents', portalTabFeature('student', 'documents')],
+    write: ['student-portal', 'complaints', 'students', 'documents', 'internships', portalTabFeature('student', 'documents')],
   },
 };
 

@@ -1,0 +1,273 @@
+import { z } from 'zod';
+import { blankToUndefined, optionalId } from './zod-optional-id';
+import { INTERNSHIP_ALL_DOCUMENT_KINDS, INTERNSHIP_STATUSES, InternshipStatus } from './internship';
+
+/**
+ * Internship workflow contracts: the lifecycle graph, configurable internship
+ * TYPES, the requirement checklist, the status history and the "needs attention"
+ * view.
+ *
+ * Nothing here encodes a legal obligation. Which documents, durations and
+ * supervisors a given kind of stage needs is CONFIGURATION on an internship type
+ * (per institution, optionally per programme); the defaults seeded for a new
+ * tenant are deliberately permissive and only name the document set most
+ * institutions ask for, to be confirmed by the school. The graph below is the one
+ * thing that is fixed: which status may follow which.
+ */
+
+// --- lifecycle graph ---------------------------------------------------------
+
+/**
+ * status → the statuses that may follow it. The plugin enforces this on every
+ * write (an arbitrary `status` is never stored); the requirements for entering a
+ * status are checked on top, by getRequirements().
+ *
+ * `planned` is the legacy "scheduled" state and behaves like `ready`.
+ * `closed` and `cancelled` are terminal; `rejected` may be re-opened to `draft`
+ * so the student can correct and resubmit.
+ */
+export const INTERNSHIP_TRANSITIONS: Record<InternshipStatus, readonly InternshipStatus[]> = {
+  draft: ['submitted', 'cancelled'],
+  submitted: ['under_review', 'approved', 'rejected', 'draft', 'cancelled'],
+  under_review: ['approved', 'rejected', 'draft', 'cancelled'],
+  approved: ['agreement_pending', 'ready', 'in-progress', 'cancelled'],
+  agreement_pending: ['ready', 'in-progress', 'suspended', 'cancelled'],
+  ready: ['in-progress', 'agreement_pending', 'suspended', 'cancelled'],
+  planned: ['agreement_pending', 'ready', 'in-progress', 'suspended', 'cancelled'],
+  'in-progress': ['suspended', 'completed', 'cancelled'],
+  suspended: ['in-progress', 'ready', 'cancelled'],
+  completed: ['evaluated', 'in-progress', 'closed', 'cancelled'],
+  evaluated: ['closed', 'completed'],
+  closed: [],
+  rejected: ['draft'],
+  cancelled: [],
+};
+
+export function internshipNextStatuses(status: InternshipStatus): InternshipStatus[] {
+  return [...(INTERNSHIP_TRANSITIONS[status] ?? [])];
+}
+export function isInternshipTransitionAllowed(from: InternshipStatus, to: InternshipStatus): boolean {
+  return (INTERNSHIP_TRANSITIONS[from] ?? []).includes(to);
+}
+
+/** No further progression is possible. */
+export const INTERNSHIP_TERMINAL_STATUSES: readonly InternshipStatus[] = ['closed', 'cancelled'];
+/** Not yet part of the real calendar: a request or an approved-but-not-started stage. */
+export const INTERNSHIP_PRESTART_STATUSES: readonly InternshipStatus[] = [
+  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned',
+];
+/** The request is still in the approval pipeline (staff must decide). */
+export const INTERNSHIP_PIPELINE_STATUSES: readonly InternshipStatus[] = ['draft', 'submitted', 'under_review'];
+
+/**
+ * What a STUDENT may do to their own request. Everything else is staff work.
+ * (A teacher records feedback / evaluations but never moves a status.)
+ */
+export const STUDENT_INTERNSHIP_TRANSITIONS: Record<string, readonly InternshipStatus[]> = {
+  draft: ['submitted', 'cancelled'],
+  submitted: ['cancelled'],
+  under_review: ['cancelled'],
+  rejected: ['draft'],
+};
+/** Fields a student may edit on their own request, and only while it is in one of these statuses. */
+export const STUDENT_EDITABLE_STATUSES: readonly InternshipStatus[] = ['draft', 'rejected'];
+
+export const TransitionInternshipSchema = z.object({
+  status: z.enum(INTERNSHIP_STATUSES),
+  /** Free-text justification; required for reject / cancel / suspend and for any override. */
+  reason: z.string().trim().max(500).optional(),
+  /**
+   * Staff only: proceed although mandatory requirements are missing. Needs a
+   * `reason`, and the override is recorded in the history so it is never silent.
+   */
+  override: z.boolean().optional(),
+});
+export type TransitionInternshipDto = z.infer<typeof TransitionInternshipSchema>;
+
+/** Statuses whose entry must always be justified in writing. */
+export const INTERNSHIP_REASON_REQUIRED_STATUSES: readonly InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+
+// --- internship types (configuration) -----------------------------------------
+
+const TYPE_CODE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
+
+export const InternshipTypeFieldsSchema = z.object({
+  code: z.string().trim().toLowerCase().regex(TYPE_CODE, 'code must be 2-40 chars: a-z, 0-9, - or _'),
+  label: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).nullable().optional(),
+  /** Counts toward the diploma (PFE, compulsory stages) as opposed to a voluntary one. */
+  isDiploma: z.boolean().default(false),
+  requiresConvention: z.boolean().default(true),
+  requiresAcademicSupervisor: z.boolean().default(true),
+  requiresCompanySupervisor: z.boolean().default(true),
+  requiresLogbook: z.boolean().default(false),
+  requiresReport: z.boolean().default(false),
+  requiresDefense: z.boolean().default(false),
+  /** Null = no minimum. Never defaulted: a duration is the institution's rule, not ours. */
+  minWeeks: z.number().int().positive().max(104).nullable().optional(),
+  minHours: z.number().positive().max(10000).nullable().optional(),
+  /** Documents that must be on file before the stage may start. */
+  requiredDocuments: z.array(z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS)).max(20).default([]),
+  /** Documents that must be on file before the stage may be marked completed. */
+  completionDocuments: z.array(z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS)).max(20).default([]),
+  /** Free-text citation the school chooses to attach (e.g. the decree it follows). Informational only. */
+  legalReference: z.string().trim().max(300).nullable().optional(),
+  /** Restrict the type to one programme (plain id, resolved over the bus); null = institution-wide. */
+  programId: z.string().min(1).nullable().optional(),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(10000).default(100),
+});
+
+export const CreateInternshipTypeSchema = blankToUndefined(InternshipTypeFieldsSchema.extend({ programId: optionalId() }));
+export type CreateInternshipTypeDto = z.infer<typeof CreateInternshipTypeSchema>;
+
+export const UpdateInternshipTypeSchema = InternshipTypeFieldsSchema.partial()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
+export type UpdateInternshipTypeDto = z.infer<typeof UpdateInternshipTypeSchema>;
+
+export interface InternshipTypeResponse {
+  id: string;
+  code: string;
+  label: string;
+  description: string | null;
+  isDiploma: boolean;
+  requiresConvention: boolean;
+  requiresAcademicSupervisor: boolean;
+  requiresCompanySupervisor: boolean;
+  requiresLogbook: boolean;
+  requiresReport: boolean;
+  requiresDefense: boolean;
+  minWeeks: number | null;
+  minHours: number | null;
+  requiredDocuments: string[];
+  completionDocuments: string[];
+  legalReference: string | null;
+  programId: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  /** How many internships reference this type (a type in use is deactivated, not deleted). */
+  internshipCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- requirements --------------------------------------------------------------
+
+/**
+ * One line of the checklist. `key` is a stable code the UI maps to wording (the
+ * API never returns display strings): academic_supervisor, company_supervisor,
+ * convention, document:<kind>, completion_document:<kind>, min_weeks, min_hours,
+ * logbook, report, defense_held, evaluation.
+ */
+export interface InternshipRequirement {
+  key: string;
+  met: boolean;
+  /** Statuses that cannot be entered while this is unmet. */
+  requiredFor: InternshipStatus[];
+  /** Raw figures for the wording ("32 / 140 h"). */
+  params?: Record<string, string | number | null>;
+}
+
+export interface InternshipTransitionOption {
+  status: InternshipStatus;
+  /** Requirement keys blocking this move right now (empty = ready to go). */
+  missing: string[];
+}
+
+export interface InternshipRequirementsResponse {
+  internshipId: string;
+  status: InternshipStatus;
+  type: Pick<InternshipTypeResponse, 'id' | 'code' | 'label'> | null;
+  requirements: InternshipRequirement[];
+  transitions: InternshipTransitionOption[];
+}
+
+// --- history -----------------------------------------------------------------
+
+export const INTERNSHIP_EVENT_KINDS = [
+  'created', 'status_changed', 'override', 'dates_changed', 'supervisor_changed', 'type_changed',
+  'document_added', 'document_removed', 'report_submitted', 'evaluated', 'supervisors_validated',
+  'defense_scheduled', 'reminder', 'note',
+] as const;
+export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
+
+export interface InternshipEventResponse {
+  id: string;
+  internshipId: string;
+  kind: InternshipEventKind;
+  fromStatus: InternshipStatus | null;
+  toStatus: InternshipStatus | null;
+  actorId: string | null;
+  actorName: string | null;
+  actorRole: string | null;
+  reason: string | null;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+/** Who is acting, as stamped by the gateway from the verified session. Never taken from the request body. */
+export interface InternshipActor {
+  id: string | null;
+  name: string | null;
+  role: string | null;
+}
+
+// --- needs-attention view -------------------------------------------------------
+
+export const INTERNSHIP_ATTENTION_FLAGS = [
+  'pending_review',      // in the approval pipeline and waiting on staff
+  'missing_requirements', // a mandatory requirement for the NEXT step is unmet
+  'start_overdue',      // start date passed but the stage has not started
+  'starting_soon',      // starts within 14 days
+  'ending_soon',        // ends within 14 days
+  'end_overdue',        // end date passed and the stage is still running
+  'report_missing',     // finished, the type needs a report, none filed
+  'logbook_to_review',  // logbook entries waiting for the supervisor
+  'supervisor_missing', // the type needs an academic supervisor, none assigned
+] as const;
+export type InternshipAttentionFlag = (typeof INTERNSHIP_ATTENTION_FLAGS)[number];
+
+export interface InternshipAttentionItem {
+  internshipId: string;
+  studentId: string;
+  studentName: string | null;
+  company: string;
+  status: InternshipStatus;
+  typeLabel: string | null;
+  startDate: string;
+  endDate: string;
+  flags: InternshipAttentionFlag[];
+  /** Requirement keys unmet for the next forward step. */
+  missing: string[];
+}
+
+export interface InternshipAttentionResponse {
+  counts: Record<InternshipAttentionFlag, number>;
+  items: InternshipAttentionItem[];
+}
+
+// --- student "what do I do next" -----------------------------------------------
+
+/**
+ * Language-neutral next step for the student's banner. `code` is mapped to
+ * wording by the SPA (never a server string); `params` carry the figures.
+ */
+export const INTERNSHIP_NEXT_ACTION_CODES = [
+  'submit_request', 'await_review', 'fix_request', 'upload_convention', 'upload_documents',
+  'assign_supervisor', 'await_start', 'fill_logbook', 'fix_logbook', 'upload_report',
+  'await_defense', 'await_evaluation', 'view_result', 'none',
+] as const;
+export type InternshipNextActionCode = (typeof INTERNSHIP_NEXT_ACTION_CODES)[number];
+
+export interface InternshipNextAction {
+  code: InternshipNextActionCode;
+  params?: Record<string, string | number | null>;
+}
+
+export interface InternshipOverviewResponse {
+  internship: import('./internship').InternshipResponse;
+  requirements: InternshipRequirementsResponse;
+  nextAction: InternshipNextAction;
+  events: InternshipEventResponse[];
+  logbook: { entries: number; approved: number; pending: number; needsRevision: number; hoursApproved: number; hoursLogged: number };
+}

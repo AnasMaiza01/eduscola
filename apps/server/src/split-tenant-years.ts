@@ -84,6 +84,10 @@ const RULES: Rule[] = [
   { table: 'internships__internship', via: [STUDENT] },
   { table: 'internships__application', via: [STUDENT, { table: ['internships__internship'], col: 'internship_id' }] },
   { table: 'internships__document', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
+  // Everything that hangs off a stage follows the stage's year.
+  { table: 'internships__logbook_entry', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
+  { table: 'internships__external_token', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
+  { table: 'internships__event', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
   { table: 'iso_competency__student_competency', via: [STUDENT] },
   { table: 'complaints__complaint', via: [STUDENT] },
   { table: 'import__file', own: 'academic_year_id' },

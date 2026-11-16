@@ -112,6 +112,7 @@
     "e2e:migrations": "ts-node -r tsconfig-paths/register apps/server/src/migrations.e2e.ts",
     "e2e:messages": "ts-node -r tsconfig-paths/register apps/server/src/messages.e2e.ts",
     "e2e:internships": "ts-node -r tsconfig-paths/register apps/server/src/internships.e2e.ts",
+    "e2e:internships-workflow": "ts-node -r tsconfig-paths/register apps/server/src/internships-workflow.e2e.ts",
     "e2e:complaints": "ts-node -r tsconfig-paths/register apps/server/src/complaints.e2e.ts",
     "e2e:finances": "ts-node -r tsconfig-paths/register apps/server/src/finances.e2e.ts",
     "e2e:documents": "ts-node -r tsconfig-paths/register apps/server/src/documents.e2e.ts",

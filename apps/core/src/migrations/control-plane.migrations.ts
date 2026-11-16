@@ -1237,4 +1237,34 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       CREATE INDEX IF NOT EXISTS plugin_lifecycle_operations_tenant_created_idx
         ON plugin_lifecycle_operations (tenant_id, created_at DESC);`,
   },
+  {
+    /**
+     * Internships: the student's and the supervisor's own actions need `write`.
+     *
+     * Until now Student held `internships` for VIEW only and Teacher not at all for
+     * write, yet the module's self-service routes are all POST/PUT/PATCH: logging a
+     * logbook week, uploading the signed convention or the report, correcting a
+     * request (student); reviewing a logbook entry, recording an evaluation or a
+     * supervision note (teacher). FeatureGuard refused every one of them with
+     * "read-only access" before the handler ran, so those screens never worked.
+     *
+     * The grant is safe because the gateway no longer relies on the permission to
+     * decide who may do what: every mutating route in InternshipsController names
+     * its callers (staff / the owning student / the assigned teacher) and checks
+     * ownership. The permission only lets a request reach those checks.
+     * Mirrors DEFAULT_ROLE_PERMISSIONS in contracts/role.ts; default roles only,
+     * and idempotent.
+     */
+    id: '0053_internships_self_service_write',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{write}', COALESCE(permissions->'write', '[]'::jsonb) || '["internships"]'::jsonb, true)
+       WHERE name IN ('Student', 'Teacher') AND is_default = true AND permissions IS NOT NULL
+         AND NOT (COALESCE(permissions->'write', '[]'::jsonb) ? 'internships');
+      -- A teacher also needs to SEE the module to supervise a stage.
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{view}', COALESCE(permissions->'view', '[]'::jsonb) || '["internships"]'::jsonb, true)
+       WHERE name = 'Teacher' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (COALESCE(permissions->'view', '[]'::jsonb) ? 'internships');`,
+  },
 ];

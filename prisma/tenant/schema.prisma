@@ -621,8 +621,65 @@ model InternshipsInternship {
   applications                  InternshipsApplication[]
   logbook_entries               InternshipsLogbookEntry[]
   external_tokens               InternshipsExternalToken[]
+  /// Plugin migration 0011: the configured internship type and the defense
+  /// (soutenance) logistics. `REFERENCES … ON DELETE SET NULL`, update NoAction.
+  type_id                       BigInt?
+  defense_date                  DateTime?                  @db.Timestamptz(6)
+  defense_location              String?
+  defense_jury                  String?
+  type                          InternshipsType?           @relation(fields: [type_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  events                        InternshipsEvent[]
 
   @@map("internships__internship")
+}
+
+/// Configurable internship types (plugin migration 0011): which paperwork,
+/// supervisors and durations a kind of stage needs. Per institution, optionally
+/// per programme (`program_id` is a plain text id resolved over the bus).
+model InternshipsType {
+  id                           BigInt                  @id @default(autoincrement())
+  code                         String                  @unique
+  label                        String
+  description                  String?
+  is_diploma                   Boolean                 @default(false)
+  requires_convention          Boolean                 @default(true)
+  requires_academic_supervisor Boolean                 @default(true)
+  requires_company_supervisor  Boolean                 @default(true)
+  requires_logbook             Boolean                 @default(false)
+  requires_report              Boolean                 @default(false)
+  requires_defense             Boolean                 @default(false)
+  min_weeks                    Int?
+  min_hours                    Decimal?                @db.Decimal(8, 2)
+  required_documents           Json                    @default("[]")
+  completion_documents         Json                    @default("[]")
+  legal_reference              String?
+  program_id                   String?
+  is_active                    Boolean                 @default(true)
+  sort_order                   Int                     @default(100)
+  created_at                   DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at                   DateTime                @default(now()) @db.Timestamptz(6)
+  internships                  InternshipsInternship[]
+
+  @@map("internships__type")
+}
+
+/// Status history of an internship: who moved it, when, why (plugin migration 0011).
+model InternshipsEvent {
+  id            BigInt                @id @default(autoincrement())
+  internship_id BigInt
+  kind          String
+  from_status   String?
+  to_status     String?
+  actor_id      String?
+  actor_name    String?
+  actor_role    String?
+  reason        String?
+  details       Json?
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id, created_at], map: "idx_internships__event_internship")
+  @@map("internships__event")
 }
 
 /// Stage paperwork (convention, report, evaluation grid) as stored bytes, one

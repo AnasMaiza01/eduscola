@@ -103,10 +103,10 @@ async function main(): Promise<void> {
   const PORT = Number(process.env.E2E_INTERNSHIPS_PORT ?? 4123);
   await app.listen(PORT);
   const B = `http://localhost:${PORT}`;
-  const send = async (method: string, path: string, tok?: string, body?: unknown) => {
+  const send = async (method: string, path: string, tok?: string, body?: unknown, extraHeaders: Record<string, string> = {}) => {
     const r = await fetch(`${B}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...extraHeaders },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('10. Internship document upload + e-signature (P3)');
-  const payload = 'fake-signed-convention-v1';
+  const payload = '%PDF-1.4 fake-signed-convention-v1';
   const up = await send('POST', `/internships/${stage.id}/documents`, adminToken, { kind: 'convention', filename: 'convention-signed.pdf', base64: Buffer.from(payload).toString('base64') });
   check('upload → 2xx with kind + filename', up.ok && up.body.id && up.body.kind === 'convention' && up.body.filename === 'convention-signed.pdf');
   const docId = up.body.id as string;
@@ -253,7 +253,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('11. Internship report upload + download (P4)');
-  const repFile = 'fake-memoire-de-stage-v2';
+  const repFile = '%PDF-1.4 fake-memoire-de-stage-v2';
   const upRep = await send('PUT', `/internships/${stage.id}/report`, adminToken, { filename: 'memoire.pdf', base64: Buffer.from(repFile).toString('base64') });
   check('upload report → reportSubmitted + filename set', upRep.ok && upRep.body.reportSubmitted === true && upRep.body.reportFilename === 'memoire.pdf');
   const repFetch = await fetch(`${B}/internships/${stage.id}/report/file`, { headers: { Authorization: `Bearer ${adminToken}` } });
@@ -306,13 +306,15 @@ async function main(): Promise<void> {
   check('generate magic link returns token', ml.ok && typeof ml.body.token === 'string' && ml.body.token.length === 64);
   const gotMagicCreated = await waitFor(() => events.some((e) => e.type === 'internships.magic-link.created' && e.tenantId === 'acme'));
   check('magic-link.created event emitted', gotMagicCreated);
-  const extPreview = await send('GET', `/internships/external/access/${ml.body.token}`, undefined);
+  // A magic link is opened from {tenant}.domain; here the tenant is supplied by header, as the SPA does on the apex.
+  const PUBLIC = { 'X-Tenant-Code': 'acme' };
+  const extPreview = await send('GET', `/internships/external/access/${ml.body.token}`, undefined, undefined, PUBLIC);
   check('external preview valid for token', extPreview.ok && extPreview.body.valid === true && extPreview.body.internship?.id === stage2.id);
-  const extEval = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 15, validated: true });
+  const extEval = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 15, validated: true }, PUBLIC);
   check('external evaluation completes internship', extEval.ok);
   const stage2After = await send('GET', `/internships/${stage2.id}`, adminToken);
   check('internship marked completed/validated by external eval', stage2After.ok && stage2After.body.internship?.status === 'completed' && stage2After.body.internship?.evaluationGrade === 15);
-  const extReuse = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 10, validated: false });
+  const extReuse = await send('POST', `/internships/external/evaluate/${ml.body.token}`, undefined, { evaluationGrade: 10, validated: false }, PUBLIC);
   check('reusing magic token fails', !extReuse.ok && extReuse.status === 400);
 
   // ==========================================================================

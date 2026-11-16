@@ -2,6 +2,7 @@ import {
   PluginModule,
   PluginRegistration,
   PluginExecutionContext,
+  PluginTransaction,
   InternshipResponse,
   InternshipStatus,
   CreateInternshipSchema,
@@ -28,9 +29,41 @@ import {
   CreateApplicationSchema,
   UpdateApplicationStatusSchema,
   InternshipDashboardResponse,
+  INTERNSHIP_STATUSES,
+  INTERNSHIP_REASON_REQUIRED_STATUSES,
+  CreateInternshipTypeSchema,
+  UpdateInternshipTypeSchema,
+  TransitionInternshipSchema,
+  UpdateLogbookEntrySchema,
+  InternshipTypeResponse,
+  InternshipActor,
+  InternshipEventKind,
+  InternshipEventResponse,
+  InternshipRequirementsResponse,
+  InternshipOverviewResponse,
+  InternshipAttentionResponse,
+  InternshipAttentionItem,
+  InternshipAttentionFlag,
+  INTERNSHIP_ATTENTION_FLAGS,
+  internshipNextStatuses,
+  isInternshipTransitionAllowed,
 } from '@eduscola/contracts';
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
+import {
+  WorkflowFacts,
+  WorkflowType,
+  LogbookSummary,
+  attentionWeight,
+  computeAttentionFlags,
+  computeNextAction,
+  computeRequirements,
+  daysBetween,
+  missingFor,
+  missingForTransition,
+  postApprovalStatus,
+  transitionOptions,
+} from './services/workflow';
 
 /**
  * Internships — student internships/stages (iteam/Audexy parity).
@@ -47,6 +80,10 @@ interface InternshipRow {
   company: string;
   company_id: string | null;
   offer_id: string | null;
+  type_id: string | null;
+  defense_date: string | null;
+  defense_location: string | null;
+  defense_jury: string | null;
   subject: string;
   description: string | null;
   skills: string | null;
@@ -62,6 +99,49 @@ interface InternshipRow {
   validated: boolean;
   created_at: string;
   updated_at: string;
+}
+
+interface TypeRow {
+  id: string;
+  code: string;
+  label: string;
+  description: string | null;
+  is_diploma: boolean;
+  requires_convention: boolean;
+  requires_academic_supervisor: boolean;
+  requires_company_supervisor: boolean;
+  requires_logbook: boolean;
+  requires_report: boolean;
+  requires_defense: boolean;
+  min_weeks: number | null;
+  min_hours: number | null;
+  required_documents: string[] | null;
+  completion_documents: string[] | null;
+  legal_reference: string | null;
+  program_id: string | null;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface EventRow {
+  id: string;
+  internship_id: string;
+  kind: InternshipEventKind;
+  from_status: InternshipStatus | null;
+  to_status: InternshipStatus | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_role: string | null;
+  reason: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+/** Anything with `query` — the tenant connection or an open transaction. */
+interface Queryable {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
 }
 
 interface CompanyRow {
@@ -149,6 +229,9 @@ interface ExternalTokenRow {
 const COLUMNS = `id, student_id, supervisor_teacher_id,
   professional_supervisor_name, professional_supervisor_email, professional_supervisor_phone,
   supervisors_validated, company, company_id::text AS company_id, offer_id::text AS offer_id,
+  type_id::text AS type_id,
+  to_char(defense_date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS defense_date,
+  defense_location, defense_jury,
   subject, description, skills,
   start_date::text AS start_date, end_date::text AS end_date,
   compensation::float8 AS compensation, status, report_submitted,
@@ -169,6 +252,18 @@ function formatSkills(skills: string[] | null | undefined): string | null {
   const list = parseSkills((skills ?? []).join(','));
   return list.length ? list.join(', ') : null;
 }
+
+const TYPE_COLUMNS = `id::text AS id, code, label, description, is_diploma, requires_convention,
+  requires_academic_supervisor, requires_company_supervisor, requires_logbook, requires_report, requires_defense,
+  min_weeks, min_hours::float8 AS min_hours, required_documents, completion_documents, legal_reference,
+  program_id, is_active, sort_order, created_at, updated_at`;
+const EVENT_COLUMNS = `id::text AS id, internship_id::text AS internship_id, kind, from_status, to_status,
+  actor_id, actor_name, actor_role, reason, details, created_at`;
+
+/** Hydrated convention drafts are generated HTML, not the signed paper: they never satisfy a requirement unless signed. */
+const REAL_DOCUMENT_FILTER = `NOT (filename LIKE 'convention-hydrated-%' AND signed_by IS NULL)`;
+
+const SYSTEM_ACTOR: InternshipActor = { id: null, name: 'system', role: 'System' };
 
 const COMPANY_COLUMNS = `id, name, address, phone, email, website, contact_person, sector, created_at, updated_at`;
 const OFFER_COLUMNS = `o.id, o.company_id::text AS company_id, c.name AS company_name, o.title, o.description,
@@ -210,6 +305,9 @@ const internships: PluginModule = {
       { type: 'internships.application.accepted', version: 1 },
       { type: 'internships.supervisors.validated', version: 1 },
       { type: 'internships.magic-link.created', version: 1 },
+      { type: 'internships.internship.status-changed', version: 1 },
+      { type: 'internships.internship.reminder', version: 1 },
+      { type: 'internships.type.changed', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -254,6 +352,18 @@ const internships: PluginModule = {
       { operation: 'tokens.generateMagicLink', version: 1 },
       { operation: 'tokens.verifyAndExecute', version: 1 },
       { operation: 'documents.hydrateConvention', version: 1 },
+      { operation: 'types.list', version: 1 },
+      { operation: 'types.create', version: 1 },
+      { operation: 'types.update', version: 1 },
+      { operation: 'types.delete', version: 1 },
+      { operation: 'transition', version: 1 },
+      { operation: 'getRequirements', version: 1 },
+      { operation: 'getOverview', version: 1 },
+      { operation: 'listEvents', version: 1 },
+      { operation: 'getAttention', version: 1 },
+      { operation: 'sweep', version: 1 },
+      { operation: 'logbook.updateEntry', version: 1 },
+      { operation: 'addNote', version: 1 },
     ],
     entitlement: 'internships',
     migrations: [
@@ -472,6 +582,76 @@ const internships: PluginModule = {
           DROP TABLE IF EXISTS internships__external_token;
           DROP TABLE IF EXISTS internships__logbook_entry;`,
       },
+      {
+        id: '0011_internship_types_workflow',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__type (
+            id                           BIGSERIAL PRIMARY KEY,
+            code                         TEXT NOT NULL UNIQUE,
+            label                        TEXT NOT NULL,
+            description                  TEXT,
+            is_diploma                   BOOLEAN NOT NULL DEFAULT false,
+            requires_convention          BOOLEAN NOT NULL DEFAULT true,
+            requires_academic_supervisor BOOLEAN NOT NULL DEFAULT true,
+            requires_company_supervisor  BOOLEAN NOT NULL DEFAULT true,
+            requires_logbook             BOOLEAN NOT NULL DEFAULT false,
+            requires_report              BOOLEAN NOT NULL DEFAULT false,
+            requires_defense             BOOLEAN NOT NULL DEFAULT false,
+            min_weeks                    INTEGER,
+            min_hours                    NUMERIC(8,2),
+            required_documents           JSONB NOT NULL DEFAULT '[]'::jsonb,
+            completion_documents         JSONB NOT NULL DEFAULT '[]'::jsonb,
+            legal_reference              TEXT,
+            program_id                   TEXT,
+            is_active                    BOOLEAN NOT NULL DEFAULT true,
+            sort_order                   INTEGER NOT NULL DEFAULT 100,
+            created_at                   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at                   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS type_id          BIGINT REFERENCES internships__type(id) ON DELETE SET NULL,
+            ADD COLUMN IF NOT EXISTS defense_date     TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS defense_location TEXT,
+            ADD COLUMN IF NOT EXISTS defense_jury     TEXT;
+          CREATE TABLE IF NOT EXISTS internships__event (
+            id            BIGSERIAL PRIMARY KEY,
+            internship_id BIGINT NOT NULL REFERENCES internships__internship(id) ON DELETE CASCADE,
+            kind          TEXT NOT NULL,
+            from_status   TEXT,
+            to_status     TEXT,
+            actor_id      TEXT,
+            actor_name    TEXT,
+            actor_role    TEXT,
+            reason        TEXT,
+            details       JSONB,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__event_internship
+            ON internships__event (internship_id, created_at);
+          -- Starting set only: every flag below is an editable default the school
+          -- confirms or changes. Durations are left empty on purpose — a minimum
+          -- length is the institution's rule, never ours.
+          INSERT INTO internships__type
+            (code, label, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
+             requires_logbook, requires_report, requires_defense, sort_order)
+          VALUES
+            ('initiation',       'Stage d’initiation / stage ouvrier',           false, true, true, true, false, false, false, 10),
+            ('perfectionnement', 'Stage de perfectionnement / stage technicien', false, true, true, true, false, true,  false, 20),
+            ('pfa',              'Stage PFA (projet de fin d’année)',            true,  true, true, true, false, true,  false, 30),
+            ('pfe',              'PFE (projet de fin d’études)',                 true,  true, true, true, true,  true,  true,  40),
+            ('obligatoire',      'Stage obligatoire',                            true,  true, true, true, false, true,  false, 50),
+            ('alternance',       'Formation par alternance',                     true,  true, true, true, true,  false, false, 60),
+            ('facultatif',       'Stage facultatif',                             false, true, true, true, false, false, false, 70)
+          ON CONFLICT (code) DO NOTHING;`,
+        down: `
+          DROP TABLE IF EXISTS internships__event;
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS type_id,
+            DROP COLUMN IF EXISTS defense_date,
+            DROP COLUMN IF EXISTS defense_location,
+            DROP COLUMN IF EXISTS defense_jury;
+          DROP TABLE IF EXISTS internships__type;`,
+      },
     ],
   },
 
@@ -485,11 +665,12 @@ const internships: PluginModule = {
       return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s) ? s : null;
     };
 
-    const fetchRow = async (ctx: PluginExecutionContext, id: string): Promise<InternshipRow | null> => {
+    const fetchRowDb = async (db: Queryable, id: string): Promise<InternshipRow | null> => {
       const safe = parseId(id);
       if (!safe) return null;
-      return (await ctx.db.query<InternshipRow>(`SELECT ${COLUMNS} FROM internships__internship WHERE id = $1`, [safe]))[0] ?? null;
+      return (await db.query<InternshipRow>(`SELECT ${COLUMNS} FROM internships__internship WHERE id = $1`, [safe]))[0] ?? null;
     };
+    const fetchRow = (ctx: PluginExecutionContext, id: string): Promise<InternshipRow | null> => fetchRowDb(ctx.db, id);
 
     const resolve = async (ctx: PluginExecutionContext, rows: InternshipRow[]): Promise<InternshipResponse[]> => {
       const studentsById = new Map<string, { name?: string }>();
@@ -509,6 +690,15 @@ const internships: PluginModule = {
           teachersById.set(tid, (tres.payload as { teacher: { name?: string } }).teacher);
         }
       }
+      const typeIds = [...new Set(rows.map((r) => r.type_id).filter((x): x is string => !!x))];
+      const typesById = new Map<string, { code: string; label: string }>();
+      if (typeIds.length) {
+        const trows = await ctx.db.query<{ id: string; code: string; label: string }>(
+          `SELECT id::text AS id, code, label FROM internships__type WHERE id = ANY($1::bigint[])`,
+          [typeIds],
+        );
+        for (const tr of trows) typesById.set(tr.id, tr);
+      }
       return rows.map((r) => ({
         id: r.id,
         studentId: r.student_id,
@@ -522,6 +712,9 @@ const internships: PluginModule = {
         company: r.company,
         companyId: r.company_id,
         offerId: r.offer_id,
+        typeId: r.type_id,
+        typeCode: r.type_id ? (typesById.get(r.type_id)?.code ?? null) : null,
+        typeLabel: r.type_id ? (typesById.get(r.type_id)?.label ?? null) : null,
         subject: r.subject,
         description: r.description,
         skills: parseSkills(r.skills),
@@ -535,6 +728,10 @@ const internships: PluginModule = {
         reportUploadedAt: r.report_uploaded_at,
         evaluationGrade: r.evaluation_grade,
         validated: r.validated,
+        defenseDate: r.defense_date,
+        defenseLocation: r.defense_location,
+        defenseJury: r.defense_jury,
+        nextStatuses: internshipNextStatuses(r.status),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -551,6 +748,588 @@ const internships: PluginModule = {
       const res = await ctx.request('teachers', 'getById', 1, { id: teacherId });
       if (!res.ok || !(res.payload as { teacher?: unknown }).teacher) throw new Error('teacher not found');
     };
+
+    // --- workflow plumbing ---------------------------------------------------------
+    // Everything below is the engine the handlers share: who acted, the type's
+    // requirements, the status graph. The pure rules live in services/workflow.ts.
+
+    const actorOf = (payload: unknown): InternshipActor => {
+      const a = (payload as { actor?: Partial<InternshipActor> } | null | undefined)?.actor;
+      const clip = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+      return { id: clip(a?.id, 100), name: clip(a?.name, 200), role: clip(a?.role, 40) };
+    };
+
+    const recordEvent = async (
+      db: Queryable,
+      internshipId: string,
+      kind: InternshipEventKind,
+      e: { from?: InternshipStatus | null; to?: InternshipStatus | null; actor: InternshipActor; reason?: string | null; details?: Record<string, unknown> | null },
+    ): Promise<void> => {
+      await db.query(
+        `INSERT INTO internships__event
+           (internship_id, kind, from_status, to_status, actor_id, actor_name, actor_role, reason, details)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
+        [
+          internshipId, kind, e.from ?? null, e.to ?? null, e.actor.id, e.actor.name, e.actor.role,
+          e.reason ?? null, e.details ? JSON.stringify(e.details) : null,
+        ],
+      );
+    };
+
+    const toWorkflowType = (r: TypeRow): WorkflowType => ({
+      id: r.id, code: r.code, label: r.label,
+      requiresConvention: r.requires_convention,
+      requiresAcademicSupervisor: r.requires_academic_supervisor,
+      requiresCompanySupervisor: r.requires_company_supervisor,
+      requiresLogbook: r.requires_logbook,
+      requiresReport: r.requires_report,
+      requiresDefense: r.requires_defense,
+      minWeeks: r.min_weeks,
+      minHours: r.min_hours,
+      requiredDocuments: r.required_documents ?? [],
+      completionDocuments: r.completion_documents ?? [],
+    });
+
+    const loadTypeRow = async (db: Queryable, typeId: string | null): Promise<TypeRow | null> => {
+      const safe = parseId(typeId);
+      if (!safe) return null;
+      return (await db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM internships__type WHERE id = $1`, [safe]))[0] ?? null;
+    };
+
+    const emptyLogbook = (): LogbookSummary => ({ entries: 0, approved: 0, pending: 0, needsRevision: 0, hoursApproved: 0, hoursLogged: 0 });
+    const toLogbookSummary = (r: { entries: number; approved: number; needs_revision: number; hours_approved: number; hours_logged: number } | undefined): LogbookSummary =>
+      r
+        ? {
+            entries: r.entries, approved: r.approved, pending: r.entries - r.approved, needsRevision: r.needs_revision,
+            hoursApproved: r.hours_approved, hoursLogged: r.hours_logged,
+          }
+        : emptyLogbook();
+    const LOGBOOK_AGG = `count(*)::int AS entries,
+           count(*) FILTER (WHERE status = 'approved')::int AS approved,
+           count(*) FILTER (WHERE status = 'needs_revision')::int AS needs_revision,
+           COALESCE(sum(hours_logged) FILTER (WHERE status = 'approved'), 0)::float8 AS hours_approved,
+           COALESCE(sum(hours_logged), 0)::float8 AS hours_logged`;
+
+    const buildFacts = (row: InternshipRow, docKinds: Iterable<string>, logbook: LogbookSummary): WorkflowFacts => ({
+      status: row.status,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      supervisorTeacherId: row.supervisor_teacher_id,
+      professionalSupervisorName: row.professional_supervisor_name,
+      reportSubmitted: row.report_submitted,
+      evaluationGrade: row.evaluation_grade,
+      defenseDate: row.defense_date,
+      documentKinds: new Set(docKinds),
+      logbook,
+    });
+
+    /** Facts + type + checklist for ONE internship, read through `db` (a transaction sees its own writes). */
+    const loadWorkflow = async (db: Queryable, row: InternshipRow) => {
+      const typeRow = await loadTypeRow(db, row.type_id);
+      const docs = await db.query<{ kind: string }>(
+        `SELECT DISTINCT kind FROM internships__document WHERE internship_id = $1 AND ${REAL_DOCUMENT_FILTER}`,
+        [row.id],
+      );
+      const lb = await db.query<{ entries: number; approved: number; needs_revision: number; hours_approved: number; hours_logged: number }>(
+        `SELECT ${LOGBOOK_AGG} FROM internships__logbook_entry WHERE internship_id = $1`,
+        [row.id],
+      );
+      const facts = buildFacts(row, docs.map((d) => d.kind), toLogbookSummary(lb[0]));
+      const type = typeRow ? toWorkflowType(typeRow) : null;
+      return { typeRow, type, facts, requirements: computeRequirements(type, facts) };
+    };
+
+    /**
+     * Move an internship to `to`, inside the caller's transaction: the graph is
+     * enforced, the type's requirements are checked (an Admin/Manager may override
+     * with a written reason, recorded), the change is stamped with who and why, and
+     * an event announces it. Approval chains on to `ready` (or `agreement_pending`
+     * while paperwork is missing) so staff never click through a no-op step.
+     */
+    const transitionIn = async (
+      ctx: PluginExecutionContext,
+      t: PluginTransaction,
+      id: string,
+      to: InternshipStatus,
+      opts: { actor: InternshipActor; reason?: string | null; override?: boolean; auto?: boolean },
+    ): Promise<InternshipStatus> => {
+      const row = await fetchRowDb(t, id);
+      if (!row) throw new Error('internship not found');
+      const from = row.status;
+      if (from === to) throw new Error(`internship is already ${to}`);
+      if (!isInternshipTransitionAllowed(from, to)) throw new Error(`cannot move an internship from ${from} to ${to}`);
+      // `evaluated` is entered by RECORDING a grade (evaluateIn), never by a bare status change.
+      if (to === 'evaluated' && row.evaluation_grade === null) throw new Error('record the evaluation grade to mark the internship as evaluated');
+      const reason = opts.reason?.trim() || null;
+      if (!opts.auto && (INTERNSHIP_REASON_REQUIRED_STATUSES as readonly string[]).includes(to) && !reason) {
+        throw new Error(`a reason is required to move an internship to ${to}`);
+      }
+      const { requirements } = await loadWorkflow(t, row);
+      const missing = missingForTransition(requirements, to);
+      let overridden = false;
+      if (missing.length) {
+        if (!opts.override) throw new Error(`requirements not met: ${missing.join(', ')}`);
+        if (!reason || reason.length < 5) throw new Error('a reason of at least 5 characters is required to override missing requirements');
+        overridden = true;
+      }
+      const upd = await t.query<{ id: string }>(
+        `UPDATE internships__internship SET status = $2, updated_at = now() WHERE id = $1 AND status = $3 RETURNING id`,
+        [id, to, from],
+      );
+      if (!upd[0]) throw new Error('the internship was changed by someone else — reload and try again');
+      await recordEvent(t, id, overridden ? 'override' : 'status_changed', {
+        from, to, actor: opts.actor, reason,
+        details: overridden ? { missing } : opts.auto ? { auto: true } : null,
+      });
+      t.emit('internships.internship.status-changed', 1, {
+        id, studentId: row.student_id, supervisorTeacherId: row.supervisor_teacher_id, from, to, auto: !!opts.auto,
+      });
+      ctx.logger.info('internship status changed', { id, from, to, overridden, auto: !!opts.auto });
+      if (to !== 'approved') return to;
+      const approved = (await fetchRowDb(t, id))!;
+      const next = postApprovalStatus((await loadWorkflow(t, approved)).requirements);
+      return transitionIn(ctx, t, id, next, { actor: SYSTEM_ACTOR, auto: true });
+    };
+
+    /** Paperwork arrived or supervisors changed: if that was all a stage in `agreement_pending` was waiting for, it is ready. */
+    const autoAdvanceIn = async (ctx: PluginExecutionContext, t: PluginTransaction, id: string): Promise<void> => {
+      const row = await fetchRowDb(t, id);
+      if (!row || row.status !== 'agreement_pending') return;
+      const { requirements } = await loadWorkflow(t, row);
+      if (missingFor(requirements, 'ready').length === 0) {
+        await transitionIn(ctx, t, id, 'ready', { actor: SYSTEM_ACTOR, auto: true });
+      }
+    };
+
+    /** Statuses in which nothing may be changed any more. */
+    const READ_ONLY_STATUSES: InternshipStatus[] = ['closed', 'cancelled'];
+    /** Where logging a week makes sense. */
+    const WORK_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress', 'completed'];
+    /** Where filing a report makes sense. */
+    const REPORT_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress', 'completed', 'evaluated'];
+
+    const mapType = (r: TypeRow, internshipCount: number): InternshipTypeResponse => ({
+      id: r.id, code: r.code, label: r.label, description: r.description,
+      isDiploma: r.is_diploma,
+      requiresConvention: r.requires_convention,
+      requiresAcademicSupervisor: r.requires_academic_supervisor,
+      requiresCompanySupervisor: r.requires_company_supervisor,
+      requiresLogbook: r.requires_logbook,
+      requiresReport: r.requires_report,
+      requiresDefense: r.requires_defense,
+      minWeeks: r.min_weeks,
+      minHours: r.min_hours,
+      requiredDocuments: r.required_documents ?? [],
+      completionDocuments: r.completion_documents ?? [],
+      legalReference: r.legal_reference,
+      programId: r.program_id,
+      isActive: r.is_active,
+      sortOrder: r.sort_order,
+      internshipCount,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    });
+
+    /**
+     * Record a grade. A typed stage must already be `completed` (its completion
+     * requirements were checked on the way there) and lands in `evaluated` when the
+     * type's report / defense conditions hold; an untyped legacy stage keeps its
+     * original behaviour (grade + completed, or evaluated if it already was).
+     */
+    const evaluateIn = async (
+      t: PluginTransaction,
+      id: string,
+      grade: number,
+      validated: boolean,
+      opts: { actor: InternshipActor; override?: boolean; reason?: string | null },
+    ): Promise<void> => {
+      const row = await fetchRowDb(t, id);
+      if (!row) throw new Error('internship not found');
+      const blocked: InternshipStatus[] = ['draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'suspended', 'rejected', 'cancelled', 'closed'];
+      if (blocked.includes(row.status)) throw new Error(`cannot evaluate an internship that is ${row.status}`);
+      const { type, facts } = await loadWorkflow(t, row);
+      let target: InternshipStatus;
+      let overridden = false;
+      let missing: string[] = [];
+      if (type) {
+        if (row.status !== 'completed' && row.status !== 'evaluated') throw new Error('mark the internship as completed before evaluating it');
+        target = 'evaluated';
+        missing = missingForTransition(computeRequirements(type, { ...facts, evaluationGrade: grade }), 'evaluated');
+        if (missing.length) {
+          const reason = opts.reason?.trim() ?? '';
+          if (!opts.override) throw new Error(`requirements not met: ${missing.join(', ')}`);
+          if (reason.length < 5) throw new Error('a reason of at least 5 characters is required to override missing requirements');
+          overridden = true;
+        }
+      } else {
+        target = row.status === 'completed' || row.status === 'evaluated' ? 'evaluated' : 'completed';
+      }
+      await t.query(
+        `UPDATE internships__internship SET evaluation_grade = $2, validated = $3, status = $4, updated_at = now() WHERE id = $1`,
+        [id, grade, validated, target],
+      );
+      await recordEvent(t, id, 'evaluated', {
+        from: row.status, to: target, actor: opts.actor, reason: overridden ? opts.reason?.trim() ?? null : null,
+        details: { grade, validated, ...(overridden ? { overridden: true, missing } : {}) },
+      });
+      t.emit('internships.internship.evaluated', 1, { id, evaluationGrade: grade, validated });
+      if (target !== row.status) {
+        t.emit('internships.internship.status-changed', 1, {
+          id, studentId: row.student_id, supervisorTeacherId: row.supervisor_teacher_id, from: row.status, to: target, auto: false,
+        });
+      }
+    };
+
+
+    // --- status counts (dashboard + stats) -----------------------------------------
+    // `filter` narrows to what a scoped caller may see (the gateway passes the
+    // caller's own student ids / teacher id); no filter = the whole school.
+    const statusCounts = async (db: Queryable, filter?: { studentIds?: string[]; teacherId?: string }) => {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (filter?.studentIds) { params.push(filter.studentIds); where.push(`student_id = ANY($${params.length}::text[])`); }
+      if (filter?.teacherId) { params.push(filter.teacherId); where.push(`supervisor_teacher_id = $${params.length}`); }
+      const rows = await db.query<{ status: InternshipStatus; n: number; validated: number }>(
+        `SELECT status, count(*)::int AS n, count(*) FILTER (WHERE validated)::int AS validated
+           FROM internships__internship ${where.length ? `WHERE ${where.join(' AND ')}` : ''} GROUP BY status`,
+        params,
+      );
+      const byStatusAll = Object.fromEntries(INTERNSHIP_STATUSES.map((st) => [st, 0])) as Record<InternshipStatus, number>;
+      let total = 0;
+      let validated = 0;
+      for (const r of rows) {
+        if (r.status in byStatusAll) byStatusAll[r.status] = r.n;
+        total += r.n;
+        validated += r.validated;
+      }
+      const c = byStatusAll;
+      return {
+        total,
+        validated,
+        byStatusAll,
+        pipeline: c.draft + c.submitted + c.under_review,
+        // Legacy four-bucket view (see InternshipDashboardResponse).
+        byStatus: {
+          planned: c.planned + c.approved + c.agreement_pending + c.ready,
+          inProgress: c['in-progress'] + c.suspended,
+          completed: c.completed + c.evaluated + c.closed,
+          cancelled: c.cancelled + c.rejected,
+        },
+      };
+    };
+
+    const mapEvent = (r: EventRow): InternshipEventResponse => ({
+      id: r.id, internshipId: r.internship_id, kind: r.kind, fromStatus: r.from_status, toStatus: r.to_status,
+      actorId: r.actor_id, actorName: r.actor_name, actorRole: r.actor_role, reason: r.reason, details: r.details, createdAt: r.created_at,
+    });
+
+    // --- internship types (configuration) -------------------------------------------
+    const isUniqueViolation = (err: unknown): boolean => /duplicate key|unique constraint/i.test(String((err as Error)?.message ?? err));
+
+    reg.onRequest('types.list', 1, async (payload, ctx) => {
+      const activeOnly = (payload as { activeOnly?: unknown } | null)?.activeOnly === true;
+      const programId = String((payload as { programId?: unknown } | null)?.programId ?? '').trim() || null;
+      const rows = await ctx.db.query<TypeRow & { cnt: number }>(
+        `SELECT ${TYPE_COLUMNS},
+                (SELECT count(*)::int FROM internships__internship i WHERE i.type_id = internships__type.id) AS cnt
+           FROM internships__type
+          WHERE ($1::boolean = false OR is_active)
+            AND ($2::text IS NULL OR program_id IS NULL OR program_id = $2)
+          ORDER BY sort_order, label`,
+        [activeOnly, programId],
+      );
+      return { types: rows.map((r) => mapType(r, r.cnt)) };
+    });
+
+    reg.onRequest('types.create', 1, async (payload, ctx) => {
+      const parsed = CreateInternshipTypeSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(`invalid internship type: ${parsed.error.issues[0]?.message ?? 'check the fields'}`);
+      const p = parsed.data;
+      let id: string;
+      try {
+        id = await ctx.tx(async (t) => {
+          const rows = await t.query<{ id: string }>(
+            `INSERT INTO internships__type
+               (code, label, description, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
+                requires_logbook, requires_report, requires_defense, min_weeks, min_hours, required_documents, completion_documents,
+                legal_reference, program_id, is_active, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18)
+             RETURNING id::text AS id`,
+            [
+              p.code, p.label, p.description ?? null, p.isDiploma, p.requiresConvention, p.requiresAcademicSupervisor,
+              p.requiresCompanySupervisor, p.requiresLogbook, p.requiresReport, p.requiresDefense, p.minWeeks ?? null, p.minHours ?? null,
+              JSON.stringify(p.requiredDocuments), JSON.stringify(p.completionDocuments), p.legalReference ?? null, p.programId ?? null,
+              p.isActive, p.sortOrder,
+            ],
+          );
+          t.emit('internships.type.changed', 1, { id: rows[0].id });
+          return rows[0].id;
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Error('an internship type with that code already exists');
+        throw err;
+      }
+      return { type: mapType((await loadTypeRow(ctx.db, id))!, 0) };
+    });
+
+    reg.onRequest('types.update', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateInternshipTypeSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(`invalid internship type: ${parsed.error.issues[0]?.message ?? 'check the fields'}`);
+      const p = parsed.data;
+      const sets: string[] = [];
+      const params: unknown[] = [id];
+      const set = (col: string, val: unknown, cast = '') => { params.push(val); sets.push(`${col} = $${params.length}${cast}`); };
+      if (p.code !== undefined) set('code', p.code);
+      if (p.label !== undefined) set('label', p.label);
+      if (p.description !== undefined) set('description', p.description);
+      if (p.isDiploma !== undefined) set('is_diploma', p.isDiploma);
+      if (p.requiresConvention !== undefined) set('requires_convention', p.requiresConvention);
+      if (p.requiresAcademicSupervisor !== undefined) set('requires_academic_supervisor', p.requiresAcademicSupervisor);
+      if (p.requiresCompanySupervisor !== undefined) set('requires_company_supervisor', p.requiresCompanySupervisor);
+      if (p.requiresLogbook !== undefined) set('requires_logbook', p.requiresLogbook);
+      if (p.requiresReport !== undefined) set('requires_report', p.requiresReport);
+      if (p.requiresDefense !== undefined) set('requires_defense', p.requiresDefense);
+      if (p.minWeeks !== undefined) set('min_weeks', p.minWeeks);
+      if (p.minHours !== undefined) set('min_hours', p.minHours);
+      if (p.requiredDocuments !== undefined) set('required_documents', JSON.stringify(p.requiredDocuments), '::jsonb');
+      if (p.completionDocuments !== undefined) set('completion_documents', JSON.stringify(p.completionDocuments), '::jsonb');
+      if (p.legalReference !== undefined) set('legal_reference', p.legalReference);
+      if (p.programId !== undefined) set('program_id', p.programId);
+      if (p.isActive !== undefined) set('is_active', p.isActive);
+      if (p.sortOrder !== undefined) set('sort_order', p.sortOrder);
+      try {
+        await ctx.tx(async (t) => {
+          const rows = await t.query<{ id: string }>(`UPDATE internships__type SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING id`, params);
+          if (!rows[0]) throw new Error('internship type not found');
+          t.emit('internships.type.changed', 1, { id });
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Error('an internship type with that code already exists');
+        throw err;
+      }
+      const count = (await ctx.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__internship WHERE type_id = $1`, [id]))[0]?.n ?? 0;
+      return { type: mapType((await loadTypeRow(ctx.db, id))!, count) };
+    });
+
+    reg.onRequest('types.delete', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const used = (await t.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__internship WHERE type_id = $1`, [id]))[0]?.n ?? 0;
+        if (used > 0) throw new Error('this internship type is in use; deactivate it instead of deleting it');
+        const rows = await t.query<{ id: string }>(`DELETE FROM internships__type WHERE id = $1 RETURNING id`, [id]);
+        if (!rows[0]) throw new Error('internship type not found');
+        t.emit('internships.type.changed', 1, { id });
+      });
+      return { id, deleted: true };
+    });
+
+    // --- lifecycle ------------------------------------------------------------------
+    reg.onRequest('transition', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      const parsed = TransitionInternshipSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('a valid status is required');
+      const p = parsed.data;
+      const actor = actorOf(payload);
+      await ctx.tx((t) => transitionIn(ctx, t, id, p.status, { actor, reason: p.reason, override: p.override === true }));
+      return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    const requirementsFor = (row: InternshipRow, w: Awaited<ReturnType<typeof loadWorkflow>>): InternshipRequirementsResponse => ({
+      internshipId: row.id,
+      status: row.status,
+      type: w.typeRow ? { id: w.typeRow.id, code: w.typeRow.code, label: w.typeRow.label } : null,
+      requirements: w.requirements,
+      transitions: transitionOptions(row.status, w.requirements),
+    });
+
+    reg.onRequest('getRequirements', 1, async (payload, ctx) => {
+      const row = await fetchRow(ctx, String((payload as { id?: unknown } | null)?.id ?? ''));
+      if (!row) throw new Error('internship not found');
+      return { requirements: requirementsFor(row, await loadWorkflow(ctx.db, row)) };
+    });
+
+    reg.onRequest('listEvents', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM internships__event WHERE internship_id = $1 ORDER BY created_at DESC, id DESC LIMIT 200`,
+        [id],
+      );
+      return { events: rows.map(mapEvent) };
+    });
+
+    // Supervision journal: a meeting held, a difficulty raised, feedback given. Internal — the gateway
+    // hides these from the student; they are part of the history staff and the supervisor see.
+    reg.onRequest('addNote', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      const text = String((payload as { text?: unknown }).text ?? '').trim();
+      if (!text) throw new Error('text is required');
+      if (text.length > 2000) throw new Error('text must be 2000 characters or fewer');
+      const rawCategory = String((payload as { category?: unknown }).category ?? 'feedback');
+      const category = ['meeting', 'difficulty', 'feedback'].includes(rawCategory) ? rawCategory : 'feedback';
+      const actor = actorOf(payload);
+      await ctx.tx(async (t) => {
+        if (!(await fetchRowDb(t, id))) throw new Error('internship not found');
+        await recordEvent(t, id, 'note', { actor, reason: text, details: { category } });
+      });
+      return { ok: true };
+    });
+
+    // Everything the detail panel needs in one round trip.
+    reg.onRequest('getOverview', 1, async (payload, ctx) => {
+      const row = await fetchRow(ctx, String((payload as { id?: unknown } | null)?.id ?? ''));
+      if (!row) throw new Error('internship not found');
+      const w = await loadWorkflow(ctx.db, row);
+      const events = await ctx.db.query<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM internships__event WHERE internship_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100`,
+        [row.id],
+      );
+      const overview: InternshipOverviewResponse = {
+        internship: await resolveOne(ctx, row),
+        requirements: requirementsFor(row, w),
+        nextAction: computeNextAction(w.type, w.facts, w.requirements),
+        events: events.map(mapEvent),
+        logbook: w.facts.logbook,
+      };
+      return { overview };
+    });
+
+    // --- "needs attention" + deadlines ------------------------------------------------
+    reg.onRequest('getAttention', 1, async (_payload, ctx) => {
+      // Drafts are the student's own business until submitted; terminal states need nothing.
+      const rows = await ctx.db.query<InternshipRow>(
+        `SELECT ${COLUMNS} FROM internships__internship WHERE status NOT IN ('closed','cancelled','rejected','draft')`,
+      );
+      const ids = rows.map((r) => r.id);
+      const docRows = ids.length
+        ? await ctx.db.query<{ internship_id: string; kind: string }>(
+            `SELECT DISTINCT internship_id::text AS internship_id, kind FROM internships__document
+              WHERE internship_id = ANY($1::bigint[]) AND ${REAL_DOCUMENT_FILTER}`,
+            [ids],
+          )
+        : [];
+      const lbRows = ids.length
+        ? await ctx.db.query<{ internship_id: string; entries: number; approved: number; needs_revision: number; hours_approved: number; hours_logged: number; to_review: number }>(
+            `SELECT internship_id::text AS internship_id, ${LOGBOOK_AGG}, count(*) FILTER (WHERE status = 'submitted')::int AS to_review
+               FROM internships__logbook_entry WHERE internship_id = ANY($1::bigint[]) GROUP BY internship_id`,
+            [ids],
+          )
+        : [];
+      const typeRows = await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM internships__type`);
+      const types = new Map(typeRows.map((tr) => [tr.id, tr]));
+      const docsBy = new Map<string, Set<string>>();
+      for (const d of docRows) {
+        if (!docsBy.has(d.internship_id)) docsBy.set(d.internship_id, new Set());
+        docsBy.get(d.internship_id)!.add(d.kind);
+      }
+      const lbBy = new Map(lbRows.map((l) => [l.internship_id, l]));
+
+      const counts = Object.fromEntries(INTERNSHIP_ATTENTION_FLAGS.map((f) => [f, 0])) as Record<InternshipAttentionFlag, number>;
+      const flagged: Array<{ row: InternshipRow; flags: InternshipAttentionFlag[]; missing: string[]; weight: number; typeLabel: string | null }> = [];
+      for (const row of rows) {
+        const tr = row.type_id ? types.get(row.type_id) ?? null : null;
+        const type = tr ? toWorkflowType(tr) : null;
+        const lb = lbBy.get(row.id);
+        const facts = buildFacts(row, docsBy.get(row.id) ?? [], toLogbookSummary(lb));
+        const requirements = computeRequirements(type, facts);
+        const { flags, missing } = computeAttentionFlags({
+          status: row.status, startDate: row.start_date, endDate: row.end_date, facts, type, requirements, logbookToReview: lb?.to_review ?? 0,
+        });
+        if (!flags.length) continue;
+        for (const f of flags) counts[f] += 1;
+        flagged.push({ row, flags, missing, weight: attentionWeight(flags), typeLabel: tr?.label ?? null });
+      }
+      flagged.sort((a, b) => b.weight - a.weight || a.row.start_date.localeCompare(b.row.start_date));
+      const top = flagged.slice(0, 300);
+
+      const names = new Map<string, string>();
+      if (top.length) {
+        const sres = await ctx.request('students', 'getBasics', 1, { ids: [...new Set(top.map((x) => x.row.student_id))] });
+        if (sres.ok) for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) names.set(String(s.id), s.name);
+      }
+      const items: InternshipAttentionItem[] = top.map((x) => ({
+        internshipId: x.row.id,
+        studentId: x.row.student_id,
+        studentName: names.get(String(x.row.student_id)) ?? null,
+        company: x.row.company,
+        status: x.row.status,
+        typeLabel: x.typeLabel,
+        startDate: x.row.start_date,
+        endDate: x.row.end_date,
+        flags: x.flags,
+        missing: x.missing,
+      }));
+      const attention: InternshipAttentionResponse = { counts, items };
+      return { attention };
+    });
+
+    /**
+     * The only "scheduler" this module has: an idempotent pass that staff screens
+     * trigger (there is no cron in the platform). It promotes a stage whose
+     * paperwork is now complete, starts a `ready` stage on its start date, and
+     * nudges the student once a week about what is still missing. It never touches
+     * legacy `planned` rows or anything already running.
+     */
+    reg.onRequest('sweep', 1, async (_payload, ctx) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const rows = await ctx.db.query<InternshipRow>(
+        `SELECT ${COLUMNS} FROM internships__internship WHERE status IN ('approved','agreement_pending','ready')`,
+      );
+      let promoted = 0;
+      let started = 0;
+      let reminded = 0;
+      for (const row of rows) {
+        const result = await ctx.tx(async (t) => {
+          const cur = await fetchRowDb(t, row.id);
+          if (!cur) return 'none' as const;
+          let status = cur.status;
+          let did: 'promoted' | 'started' | 'none' = 'none';
+          if (status === 'agreement_pending' || status === 'approved') {
+            const { requirements } = await loadWorkflow(t, cur);
+            if (missingFor(requirements, 'ready').length === 0) {
+              status = await transitionIn(ctx, t, cur.id, 'ready', { actor: SYSTEM_ACTOR, auto: true });
+              did = 'promoted';
+            }
+          }
+          if (status === 'ready' && cur.start_date <= today) {
+            const fresh = (await fetchRowDb(t, cur.id))!;
+            const { requirements } = await loadWorkflow(t, fresh);
+            if (missingFor(requirements, 'in-progress').length === 0) {
+              await transitionIn(ctx, t, cur.id, 'in-progress', { actor: SYSTEM_ACTOR, auto: true });
+              did = 'started';
+            }
+          }
+          return did;
+        });
+        if (result === 'promoted') promoted += 1;
+        if (result === 'started') started += 1;
+
+        // Reminder: start within a week, something mandatory still missing, none sent in the last 7 days.
+        const after = await fetchRow(ctx, row.id);
+        if (!after || !['approved', 'agreement_pending', 'ready'].includes(after.status)) continue;
+        const toStart = daysBetween(today, after.start_date);
+        if (toStart > 7) continue;
+        const { requirements } = await loadWorkflow(ctx.db, after);
+        const missing = missingFor(requirements, 'in-progress');
+        if (!missing.length) continue;
+        const recent = await ctx.db.query<{ id: string }>(
+          `SELECT id::text AS id FROM internships__event WHERE internship_id = $1 AND kind = 'reminder' AND created_at > now() - interval '7 days' LIMIT 1`,
+          [after.id],
+        );
+        if (recent[0]) continue;
+        await ctx.tx(async (t) => {
+          await recordEvent(t, after.id, 'reminder', { actor: SYSTEM_ACTOR, details: { missing, startDate: after.start_date } });
+          t.emit('internships.internship.reminder', 1, { id: after.id, studentId: after.student_id, missing, startDate: after.start_date });
+        });
+        reminded += 1;
+      }
+      return { promoted, started, reminded };
+    });
 
     const mapLogbook = (r: LogbookRow): LogbookEntryResponse => ({
       id: r.id,
@@ -570,27 +1349,43 @@ const internships: PluginModule = {
     // --- existing internship CRUD / docs / report / stats / companies / offers / applications / dashboard ---
     // (handlers below are preserved and extended)
 
+    /** A type must exist, be active, and (when scoped to a programme) match the student's programme. */
+    const assertType = async (db: Queryable, typeId: string, studentId: string | null, ctx: PluginExecutionContext): Promise<TypeRow> => {
+      const tr = await loadTypeRow(db, typeId);
+      if (!tr) throw new Error('internship type not found');
+      if (!tr.is_active) throw new Error('this internship type is not active');
+      if (tr.program_id && studentId) {
+        const res = await ctx.request('students', 'get', 1, { id: studentId });
+        const prog = res.ok ? (res.payload as { student?: { program_id?: unknown } }).student?.program_id : null;
+        if (prog != null && String(prog) !== String(tr.program_id)) throw new Error('this internship type is not available for the student’s programme');
+      }
+      return tr;
+    };
+
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateInternshipSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId, company, subject, startDate and endDate are required');
       const p = parsed.data;
+      const actor = actorOf(payload);
       if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
       await assertStudent(ctx, p.studentId);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
+      if (p.typeId) await assertType(ctx.db, p.typeId, p.studentId, ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__internship
              (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
-              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14)
+              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills, type_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14,$15::bigint)
            RETURNING id`,
           [
             p.studentId, p.supervisorTeacherId ?? null, p.professionalSupervisorName?.trim() ?? null,
             p.professionalSupervisorEmail?.trim() ?? null, p.professionalSupervisorPhone?.trim() ?? null,
             p.company.trim(), p.companyId ?? null, p.subject.trim(), p.description?.trim() ?? null,
-            p.startDate, p.endDate, p.compensation ?? null, p.status, formatSkills(p.skills),
+            p.startDate, p.endDate, p.compensation ?? null, p.status, formatSkills(p.skills), p.typeId ?? null,
           ],
         );
+        await recordEvent(t, rows[0].id, 'created', { to: p.status, actor, details: { typeId: p.typeId ?? null } });
         t.emit('internships.internship.created', 1, { id: rows[0].id, studentId: p.studentId });
         return rows[0].id;
       });
@@ -621,48 +1416,77 @@ const internships: PluginModule = {
       const parsed = UpdateInternshipSchema.safeParse(payload);
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
+      const actor = actorOf(payload);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
       await ctx.tx(async (t) => {
-        const current = await t.query<{ start_date: string; end_date: string }>(
-          'SELECT start_date::text AS start_date, end_date::text AS end_date FROM internships__internship WHERE id = $1',
-          [id],
-        );
-        if (!current[0]) throw new Error('internship not found');
-        const effStart = p.startDate ?? current[0].start_date;
-        const effEnd = p.endDate ?? current[0].end_date;
+        const cur = await fetchRowDb(t, id);
+        if (!cur) throw new Error('internship not found');
+        if (READ_ONLY_STATUSES.includes(cur.status)) throw new Error(`internship is ${cur.status} and can no longer be edited`);
+        const effStart = p.startDate ?? cur.start_date;
+        const effEnd = p.endDate ?? cur.end_date;
         if (effEnd < effStart) throw new Error('endDate must be on or after startDate');
-        const rows = await t.query<{ id: string }>(
-          `UPDATE internships__internship
-              SET supervisor_teacher_id = CASE WHEN $2::boolean THEN $3 ELSE supervisor_teacher_id END,
-                  professional_supervisor_name  = CASE WHEN $13::boolean THEN $14 ELSE professional_supervisor_name END,
-                  professional_supervisor_email = CASE WHEN $15::boolean THEN $16 ELSE professional_supervisor_email END,
-                  professional_supervisor_phone = CASE WHEN $17::boolean THEN $18 ELSE professional_supervisor_phone END,
-                  company      = COALESCE($4, company),
-                  subject      = COALESCE($5, subject),
-                  description  = CASE WHEN $6::boolean THEN $7 ELSE description END,
-                  start_date   = COALESCE($8::date, start_date),
-                  end_date     = COALESCE($9::date, end_date),
-                  compensation = CASE WHEN $10::boolean THEN $11::numeric ELSE compensation END,
-                  status       = COALESCE($12, status),
-                  skills       = CASE WHEN $19::boolean THEN $20 ELSE skills END,
-                  updated_at   = now()
-            WHERE id = $1 RETURNING id`,
-          [
-            id,
-            p.supervisorTeacherId !== undefined, p.supervisorTeacherId ?? null,
-            p.company?.trim() ?? null, p.subject?.trim() ?? null,
-            p.description !== undefined, p.description?.trim() ?? null,
-            p.startDate ?? null, p.endDate ?? null,
-            p.compensation !== undefined, p.compensation ?? null,
-            p.status ?? null,
-            p.professionalSupervisorName !== undefined, p.professionalSupervisorName?.trim() ?? null,
-            p.professionalSupervisorEmail !== undefined, p.professionalSupervisorEmail?.trim() ?? null,
-            p.professionalSupervisorPhone !== undefined, p.professionalSupervisorPhone?.trim() ?? null,
-            p.skills !== undefined, formatSkills(p.skills),
-          ],
-        );
-        if (!rows[0]) throw new Error('internship not found');
+        if (p.typeId && p.typeId !== cur.type_id) await assertType(t, p.typeId, cur.student_id, ctx);
+        if (p.defenseDate && Number.isNaN(Date.parse(p.defenseDate))) throw new Error('defenseDate must be a valid date');
+
+        const reason = p.reason?.trim() || null;
+        const datesChanged = effStart !== cur.start_date || effEnd !== cur.end_date;
+        // Once the stage has begun, moving its dates is an extension / shortening, not a typo: say why.
+        const STARTED: InternshipStatus[] = ['in-progress', 'suspended', 'completed', 'evaluated'];
+        if (datesChanged && STARTED.includes(cur.status) && (reason?.length ?? 0) < 3) {
+          throw new Error('a reason is required to change the dates of an internship that has started');
+        }
+
+        const sets: string[] = [];
+        const params: unknown[] = [id];
+        // Column names below are literals; every VALUE goes through a placeholder.
+        const set = (col: string, val: unknown, cast = '') => { params.push(val); sets.push(`${col} = $${params.length}${cast}`); };
+        const newTeacher = p.supervisorTeacherId === undefined ? cur.supervisor_teacher_id : (p.supervisorTeacherId ?? null);
+        const newCompanySup = p.professionalSupervisorName === undefined ? cur.professional_supervisor_name : (p.professionalSupervisorName?.trim() || null);
+        if (p.supervisorTeacherId !== undefined) set('supervisor_teacher_id', p.supervisorTeacherId);
+        if (p.professionalSupervisorName !== undefined) set('professional_supervisor_name', p.professionalSupervisorName?.trim() || null);
+        if (p.professionalSupervisorEmail !== undefined) set('professional_supervisor_email', p.professionalSupervisorEmail?.trim() || null);
+        if (p.professionalSupervisorPhone !== undefined) set('professional_supervisor_phone', p.professionalSupervisorPhone?.trim() || null);
+        if (p.company !== undefined) set('company', p.company.trim());
+        if (p.companyId !== undefined) set('company_id', p.companyId, '::bigint');
+        if (p.subject !== undefined) set('subject', p.subject.trim());
+        if (p.description !== undefined) set('description', p.description?.trim() ?? null);
+        if (p.startDate !== undefined) set('start_date', p.startDate, '::date');
+        if (p.endDate !== undefined) set('end_date', p.endDate, '::date');
+        if (p.compensation !== undefined) set('compensation', p.compensation, '::numeric');
+        if (p.skills !== undefined) set('skills', formatSkills(p.skills));
+        if (p.typeId !== undefined) set('type_id', p.typeId, '::bigint');
+        if (p.defenseDate !== undefined) set('defense_date', p.defenseDate, '::timestamptz');
+        if (p.defenseLocation !== undefined) set('defense_location', p.defenseLocation?.trim() || null);
+        if (p.defenseJury !== undefined) set('defense_jury', p.defenseJury?.trim() || null);
+        const supervisorsChanged = newTeacher !== cur.supervisor_teacher_id || newCompanySup !== cur.professional_supervisor_name;
+        // The admin sign-off covered the OLD assignment; a new supervisor needs a new one.
+        if (supervisorsChanged && cur.supervisors_validated) sets.push('supervisors_validated = false');
+        if (sets.length) {
+          await t.query(`UPDATE internships__internship SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, params);
+        }
+
+        if (datesChanged) {
+          await recordEvent(t, id, 'dates_changed', {
+            actor, reason, details: { from: { startDate: cur.start_date, endDate: cur.end_date }, to: { startDate: effStart, endDate: effEnd } },
+          });
+        }
+        if (supervisorsChanged) {
+          await recordEvent(t, id, 'supervisor_changed', {
+            actor, reason,
+            details: { academic: { from: cur.supervisor_teacher_id, to: newTeacher }, company: { from: cur.professional_supervisor_name, to: newCompanySup } },
+          });
+        }
+        if (p.typeId !== undefined && (p.typeId ?? null) !== cur.type_id) {
+          await recordEvent(t, id, 'type_changed', { actor, details: { from: cur.type_id, to: p.typeId ?? null } });
+        }
+        if (p.defenseDate !== undefined || p.defenseLocation !== undefined || p.defenseJury !== undefined) {
+          await recordEvent(t, id, 'defense_scheduled', {
+            actor, details: { date: p.defenseDate ?? cur.defense_date, location: p.defenseLocation ?? cur.defense_location, jury: p.defenseJury ?? cur.defense_jury },
+          });
+        }
         t.emit('internships.internship.updated', 1, { id });
+        if (p.status && p.status !== cur.status) await transitionIn(ctx, t, id, p.status, { actor, reason });
+        else await autoAdvanceIn(ctx, t, id);
       });
       ctx.logger.info('internship updated', { id });
       return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
@@ -672,8 +1496,11 @@ const internships: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>('DELETE FROM internships__internship WHERE id = $1 RETURNING id', [id]);
-        if (!rows[0]) throw new Error('internship not found');
+        const cur = await fetchRowDb(t, id);
+        if (!cur) throw new Error('internship not found');
+        // An evaluated / closed stage is part of the student's record: it is closed, never erased.
+        if (cur.status === 'evaluated' || cur.status === 'closed') throw new Error(`an ${cur.status} internship cannot be deleted`);
+        await t.query('DELETE FROM internships__internship WHERE id = $1', [id]);
         t.emit('internships.internship.deleted', 1, { id });
       });
       ctx.logger.info('internship deleted', { id });
@@ -697,9 +1524,13 @@ const internships: PluginModule = {
     reg.onRequest('submitReport', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
+      const actor = actorOf(payload);
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(`UPDATE internships__internship SET report_submitted = true, updated_at = now() WHERE id = $1 RETURNING id`, [id]);
-        if (!rows[0]) throw new Error('internship not found');
+        const cur = await fetchRowDb(t, id);
+        if (!cur) throw new Error('internship not found');
+        if (!REPORT_STATUSES.includes(cur.status)) throw new Error(`cannot submit a report for an internship that is ${cur.status}`);
+        await t.query(`UPDATE internships__internship SET report_submitted = true, updated_at = now() WHERE id = $1`, [id]);
+        await recordEvent(t, id, 'report_submitted', { actor });
         t.emit('internships.report.submitted', 1, { id });
       });
       ctx.logger.info('internship report submitted', { id });
@@ -712,32 +1543,18 @@ const internships: PluginModule = {
       const parsed = EvaluateInternshipSchema.safeParse(payload);
       if (!parsed.success) throw new Error('evaluationGrade between 0 and 20 is required');
       const p = parsed.data;
-      await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
-          `UPDATE internships__internship
-              SET evaluation_grade = $2, validated = $3, status = 'completed', updated_at = now()
-            WHERE id = $1 RETURNING id`,
-          [id, p.evaluationGrade, p.validated],
-        );
-        if (!rows[0]) throw new Error('internship not found');
-        t.emit('internships.internship.evaluated', 1, { id, evaluationGrade: p.evaluationGrade, validated: p.validated });
-      });
+      const actor = actorOf(payload);
+      await ctx.tx((t) => evaluateIn(t, id, p.evaluationGrade, p.validated, { actor, override: p.override, reason: p.reason }));
       ctx.logger.info('internship evaluated', { id });
       return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
     });
 
-    reg.onRequest('getStats', 1, async (_payload, ctx) => {
-      const rows = await ctx.db.query<{ total: number; planned: number; in_progress: number; completed: number; cancelled: number; validated: number }>(
-        `SELECT count(*)::int AS total,
-                count(*) FILTER (WHERE status = 'planned')::int     AS planned,
-                count(*) FILTER (WHERE status = 'in-progress')::int AS in_progress,
-                count(*) FILTER (WHERE status = 'completed')::int   AS completed,
-                count(*) FILTER (WHERE status = 'cancelled')::int   AS cancelled,
-                count(*) FILTER (WHERE validated)::int              AS validated
-           FROM internships__internship`,
-      );
-      const r = rows[0];
-      return { stats: { total: r?.total ?? 0, byStatus: { planned: r?.planned ?? 0, inProgress: r?.in_progress ?? 0, completed: r?.completed ?? 0, cancelled: r?.cancelled ?? 0 }, validated: r?.validated ?? 0 } };
+    reg.onRequest('getStats', 1, async (payload, ctx) => {
+      const raw = payload as { studentIds?: unknown; teacherId?: unknown } | null;
+      const studentIds = Array.isArray(raw?.studentIds) ? raw!.studentIds.map(String) : undefined;
+      const teacherId = raw?.teacherId != null && String(raw.teacherId).trim() ? String(raw.teacherId).trim() : undefined;
+      const { total, byStatus, byStatusAll, pipeline, validated } = await statusCounts(ctx.db, { studentIds, teacherId });
+      return { stats: { total, byStatus, byStatusAll, pipeline, validated } };
     });
 
     // --- documents ---
@@ -756,7 +1573,12 @@ const internships: PluginModule = {
       const parsed = AttachInternshipDocumentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('internshipId, kind, filename and a base64 payload are required');
       const p = parsed.data;
-      if (!(await fetchRow(ctx, p.internshipId))) throw new Error('internship not found');
+      const actor = actorOf(payload);
+      const target = await fetchRow(ctx, p.internshipId);
+      if (!target) throw new Error('internship not found');
+      if (target.status === 'closed' || target.status === 'cancelled' || target.status === 'rejected') {
+        throw new Error(`cannot add documents to an internship that is ${target.status}`);
+      }
       const bytes = Buffer.from(p.base64, 'base64');
       if (bytes.length > 5 * 1024 * 1024) throw new Error('file is too large (max 5 MB)');
       const id = await ctx.tx(async (t) => {
@@ -764,7 +1586,9 @@ const internships: PluginModule = {
           `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
           [p.internshipId, p.kind, p.filename, bytes.length, bytes],
         );
+        await recordEvent(t, p.internshipId, 'document_added', { actor, details: { kind: p.kind, filename: p.filename } });
         t.emit('internships.document.attached', 1, { id: rows[0].id, internshipId: p.internshipId, kind: p.kind });
+        await autoAdvanceIn(ctx, t, p.internshipId);
         return rows[0].id;
       });
       ctx.logger.info('internship document attached', { id, internshipId: p.internshipId, kind: p.kind, size: bytes.length });
@@ -781,8 +1605,13 @@ const internships: PluginModule = {
     reg.onRequest('getDocumentFile', 1, async (payload, ctx) => {
       const id = parseId((payload ?? {}).id);
       if (!id) return { file: null, mime: 'application/octet-stream' };
-      const row = await ctx.db.query<{ payload: Buffer }>(`SELECT payload FROM internships__document WHERE id = $1`, [id]);
-      return { file: row[0]?.payload ? row[0].payload.toString('base64') : null, mime: 'application/octet-stream' };
+      const row = await ctx.db.query<{ payload: Buffer; filename: string; kind: string }>(`SELECT payload, filename, kind FROM internships__document WHERE id = $1`, [id]);
+      return {
+        file: row[0]?.payload ? row[0].payload.toString('base64') : null,
+        filename: row[0]?.filename ?? null,
+        kind: row[0]?.kind ?? null,
+        mime: 'application/octet-stream',
+      };
     });
 
     reg.onRequest('getDocumentInternship', 1, async (payload, ctx) => {
@@ -795,7 +1624,17 @@ const internships: PluginModule = {
     reg.onRequest('deleteDocument', 1, async (payload, ctx) => {
       const id = parseId((payload ?? {}).id);
       if (!id) throw new Error('document not found');
-      await ctx.db.query(`DELETE FROM internships__document WHERE id = $1`, [id]);
+      const actor = actorOf(payload);
+      await ctx.tx(async (t) => {
+        const doc = (await t.query<{ internship_id: string; kind: string; filename: string }>(
+          `SELECT internship_id::text AS internship_id, kind, filename FROM internships__document WHERE id = $1`, [id],
+        ))[0];
+        if (!doc) throw new Error('document not found');
+        const owner = await fetchRowDb(t, doc.internship_id);
+        if (owner && READ_ONLY_STATUSES.includes(owner.status)) throw new Error(`cannot remove documents from an internship that is ${owner.status}`);
+        await t.query(`DELETE FROM internships__document WHERE id = $1`, [id]);
+        await recordEvent(t, doc.internship_id, 'document_removed', { actor, details: { kind: doc.kind, filename: doc.filename } });
+      });
       return { ok: true };
     });
 
@@ -806,7 +1645,10 @@ const internships: PluginModule = {
       const doc = await fetchDoc(ctx, p.id);
       if (!doc) throw new Error('internship document not found');
       if (doc.signed_by) throw new Error('document already signed');
-      await ctx.db.query(`UPDATE internships__document SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`, [p.id, p.signedBy]);
+      await ctx.tx(async (t) => {
+        await t.query(`UPDATE internships__document SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`, [p.id, p.signedBy]);
+        await autoAdvanceIn(ctx, t, doc.internship_id);
+      });
       ctx.logger.info('internship document signed', { id: p.id, signedBy: p.signedBy });
       return { document: mapDoc((await fetchDoc(ctx, p.id))!) };
     });
@@ -814,6 +1656,7 @@ const internships: PluginModule = {
     reg.onRequest('uploadReport', 1, async (payload, ctx) => {
       const id = parseId((payload ?? {}).id);
       if (!id) throw new Error('id is required');
+      const actor = actorOf(payload);
       const filename = String((payload as { filename?: unknown }).filename ?? '').trim();
       const base64 = String((payload as { base64?: unknown }).base64 ?? '').trim();
       if (!filename || !base64) throw new Error('filename and a base64 payload are required');
@@ -822,7 +1665,7 @@ const internships: PluginModule = {
       if (bytes.length > 10 * 1024 * 1024) throw new Error('file is too large (max 10 MB)');
       const internship = await fetchRow(ctx, id);
       if (!internship) throw new Error('internship not found');
-      if (internship.status === 'cancelled') throw new Error('cannot upload a report for a cancelled internship');
+      if (!REPORT_STATUSES.includes(internship.status)) throw new Error(`cannot upload a report for an internship that is ${internship.status}`);
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `UPDATE internships__internship
@@ -832,6 +1675,7 @@ const internships: PluginModule = {
           [id, filename, bytes.length, bytes],
         );
         if (!rows[0]) throw new Error('internship not found');
+        await recordEvent(t, id, 'report_submitted', { actor, details: { filename, size: bytes.length } });
         t.emit('internships.report.submitted', 1, { id, filename, size: bytes.length });
       });
       ctx.logger.info('internship report uploaded', { id, filename, size: bytes.length });
@@ -851,6 +1695,7 @@ const internships: PluginModule = {
     reg.onRequest('validateSupervisors', 1, async (payload, ctx) => {
       const id = parseId((payload as { id?: unknown }).id);
       if (!id) throw new Error('id is required');
+      const actor = actorOf(payload);
       const row = await fetchRow(ctx, id);
       if (!row) throw new Error('internship not found');
       if (!row.supervisor_teacher_id || !row.professional_supervisor_name) {
@@ -858,6 +1703,7 @@ const internships: PluginModule = {
       }
       await ctx.tx(async (t) => {
         await t.query(`UPDATE internships__internship SET supervisors_validated = true, updated_at = now() WHERE id = $1`, [id]);
+        await recordEvent(t, id, 'supervisors_validated', { actor });
         t.emit('internships.supervisors.validated', 1, { id });
       });
       ctx.logger.info('internship supervisors validated', { id });
@@ -872,7 +1718,9 @@ const internships: PluginModule = {
       const internship = await fetchRow(ctx, p.internshipId);
       if (!internship) throw new Error('internship not found');
       if (String(internship.student_id) !== String(p.studentId)) throw new Error('student does not own this internship');
+      if (!WORK_STATUSES.includes(internship.status)) throw new Error(`cannot add logbook entries to an internship that is ${internship.status}`);
       if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
+      if (p.endDate < internship.start_date || p.startDate > internship.end_date) throw new Error('the week must overlap the internship dates');
       const rows = await ctx.db.query<LogbookRow>(
         `INSERT INTO internships__logbook_entry
            (internship_id, week_number, start_date, end_date, tasks_summary, skills_used, hours_logged, status)
@@ -881,6 +1729,35 @@ const internships: PluginModule = {
         [p.internshipId, p.weekNumber, p.startDate, p.endDate, p.tasksSummary, p.skillsUsed, p.hoursLogged],
       );
       ctx.logger.info('logbook entry created', { internshipId: p.internshipId, weekNumber: p.weekNumber });
+      return { entry: mapLogbook(rows[0]) };
+    });
+
+    // The student fixes an entry the supervisor sent back; saving resubmits it.
+    reg.onRequest('logbook.updateEntry', 1, async (payload, ctx) => {
+      const parsed = UpdateLogbookEntrySchema.safeParse(payload);
+      if (!parsed.success) throw new Error('invalid logbook entry');
+      const p = parsed.data;
+      const entryId = parseUuid(p.entryId);
+      if (!entryId) throw new Error('logbook entry not found');
+      const cur = (await ctx.db.query<LogbookRow>(`SELECT ${LOGBOOK_COLUMNS} FROM internships__logbook_entry WHERE id = $1::uuid`, [entryId]))[0];
+      if (!cur) throw new Error('logbook entry not found');
+      const internship = await fetchRow(ctx, cur.internship_id);
+      if (!internship) throw new Error('internship not found');
+      if (String(internship.student_id) !== String(p.studentId)) throw new Error('student does not own this internship');
+      if (cur.status !== 'needs_revision') throw new Error('only an entry sent back for revision can be edited');
+      if (!WORK_STATUSES.includes(internship.status)) throw new Error(`cannot edit logbook entries of an internship that is ${internship.status}`);
+      const start = p.startDate ?? cur.start_date;
+      const end = p.endDate ?? cur.end_date;
+      if (end < start) throw new Error('endDate must be on or after startDate');
+      const rows = await ctx.db.query<LogbookRow>(
+        `UPDATE internships__logbook_entry
+            SET week_number = $2, start_date = $3::date, end_date = $4::date, tasks_summary = $5, skills_used = $6,
+                hours_logged = $7, status = 'submitted', updated_at = now()
+          WHERE id = $1::uuid
+          RETURNING ${LOGBOOK_COLUMNS}`,
+        [entryId, p.weekNumber ?? cur.week_number, start, end, p.tasksSummary ?? cur.tasks_summary, p.skillsUsed ?? cur.skills_used, p.hoursLogged ?? cur.hours_logged],
+      );
+      ctx.logger.info('logbook entry resubmitted', { id: entryId });
       return { entry: mapLogbook(rows[0]) };
     });
 
@@ -959,6 +1836,21 @@ const internships: PluginModule = {
       if (!internship) throw new Error('internship not found');
 
       if (p.action === 'preview') {
+        // What the link is FOR is all it shows: the entries to review, or the agreement to sign.
+        let entries: LogbookEntryResponse[] | undefined;
+        let documents: InternshipDocumentResponse[] | undefined;
+        if (tok.purpose === 'logbook_review') {
+          entries = (await ctx.db.query<LogbookRow>(
+            `SELECT ${LOGBOOK_COLUMNS} FROM internships__logbook_entry WHERE internship_id = $1 ORDER BY week_number ASC, created_at ASC`,
+            [tok.internship_id],
+          )).map(mapLogbook);
+        }
+        if (tok.purpose === 'convention_sign') {
+          documents = (await ctx.db.query<InternshipDocRow>(
+            `SELECT ${DOC_COLUMNS} FROM internships__document WHERE internship_id = $1 AND kind = 'convention' ORDER BY created_at ASC`,
+            [tok.internship_id],
+          )).map(mapDoc);
+        }
         return {
           preview: {
             valid: true,
@@ -975,8 +1867,23 @@ const internships: PluginModule = {
               evaluationGrade: internship.evaluation_grade,
               validated: internship.validated,
             },
+            ...(entries ? { entries: entries.map((e) => ({ id: e.id, weekNumber: e.weekNumber, startDate: e.startDate, endDate: e.endDate, tasksSummary: e.tasksSummary, skillsUsed: e.skillsUsed, hoursLogged: e.hoursLogged, status: e.status, supervisorFeedback: e.supervisorFeedback })) } : {}),
+            ...(documents ? { documents: documents.map((d) => ({ id: d.id, filename: d.filename, signedBy: d.signedBy, signedAt: d.signedAt })) } : {}),
           },
         };
+      }
+
+      // Read the agreement before signing it. Only for a convention_sign link, only that internship's convention.
+      if (p.action === 'download_document') {
+        if (tok.purpose !== 'convention_sign') throw new Error('token purpose mismatch');
+        const docId = parseId(p.documentId);
+        if (!docId) throw new Error('documentId is required');
+        const row = await ctx.db.query<{ payload: Buffer; filename: string }>(
+          `SELECT payload, filename FROM internships__document WHERE id = $1 AND internship_id = $2 AND kind = 'convention'`,
+          [docId, tok.internship_id],
+        );
+        if (!row[0]) throw new Error('convention document not found');
+        return { file: row[0].payload.toString('base64'), filename: row[0].filename };
       }
 
       if (p.action === 'sign_convention') {
@@ -990,8 +1897,11 @@ const internships: PluginModule = {
         if (!doc[0] || String(doc[0].internship_id) !== String(tok.internship_id) || doc[0].kind !== 'convention') throw new Error('convention document not found');
         if (doc[0].signed_by) throw new Error('document already signed');
         const signedBy = (p.signedBy ?? tok.email).trim();
-        await ctx.db.query(`UPDATE internships__external_token SET used_at = now() WHERE id = $1::uuid`, [tok.id]);
-        await ctx.db.query(`UPDATE internships__document SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`, [docId, signedBy]);
+        await ctx.tx(async (t) => {
+          await t.query(`UPDATE internships__external_token SET used_at = now() WHERE id = $1::uuid`, [tok.id]);
+          await t.query(`UPDATE internships__document SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`, [docId, signedBy]);
+          await autoAdvanceIn(ctx, t, tok.internship_id);
+        });
         return { ok: true, action: 'sign_convention' };
       }
 
@@ -1004,11 +1914,12 @@ const internships: PluginModule = {
           [entryId],
         );
         if (!entry[0] || String(entry[0].internship_id) !== String(tok.internship_id)) throw new Error('logbook entry not found');
+        // Unlike signing or evaluating, reviewing is many small acts: the link is NOT consumed (it still
+        // expires, still only reaches this internship's entries, and the entry check above pins it).
         await ctx.db.query(
           `UPDATE internships__logbook_entry SET status = $2, supervisor_feedback = $3, updated_at = now() WHERE id = $1::uuid`,
           [entryId, p.status, p.supervisorFeedback?.trim() || null],
         );
-        await ctx.db.query(`UPDATE internships__external_token SET used_at = now() WHERE id = $1::uuid`, [tok.id]);
         return { ok: true, action: 'review_logbook' };
       }
 
@@ -1017,12 +1928,9 @@ const internships: PluginModule = {
         const grade = p.evaluationGrade;
         if (grade === undefined || grade < 0 || grade > 20) throw new Error('evaluationGrade between 0 and 20 is required');
         await ctx.tx(async (t) => {
-          await t.query(
-            `UPDATE internships__internship SET evaluation_grade = $2, validated = $3, status = 'completed', updated_at = now() WHERE id = $1`,
-            [tok.internship_id, grade, p.validated ?? true],
-          );
+          // Same engine as the staff path: the company supervisor cannot skip the type's conditions.
+          await evaluateIn(t, tok.internship_id, grade, p.validated ?? true, { actor: { id: null, name: tok.email, role: 'Company supervisor' } });
           await t.query(`UPDATE internships__external_token SET used_at = now() WHERE id = $1::uuid`, [tok.id]);
-          t.emit('internships.internship.evaluated', 1, { id: tok.internship_id, evaluationGrade: grade, validated: p.validated ?? true });
         });
         return { ok: true, action: 'final_evaluation' };
       }
@@ -1307,6 +2215,7 @@ const internships: PluginModule = {
             [app.student_id, companyName, offer.company_id, app.offer_id, offer.title, offer.description, p.startDate, p.endDate],
           );
           const newInternshipId = irows[0].id;
+          await recordEvent(t, newInternshipId, 'created', { to: 'planned', actor: actorOf(payload), details: { source: 'application', applicationId: id } });
           await t.query(`UPDATE internships__application SET status = 'accepted', internship_id = $2, updated_at = now() WHERE id = $1`, [id, newInternshipId]);
           t.emit('internships.application.accepted', 1, { id, internshipId: newInternshipId, studentId: app.student_id });
           return newInternshipId;
@@ -1324,16 +2233,7 @@ const internships: PluginModule = {
     });
 
     reg.onRequest('getDashboardStats', 1, async (_payload, ctx) => {
-      const internshipRows = await ctx.db.query<{ total: number; planned: number; in_progress: number; completed: number; cancelled: number; validated: number }>(
-        `SELECT count(*)::int AS total,
-                count(*) FILTER (WHERE status = 'planned')::int AS planned,
-                count(*) FILTER (WHERE status = 'in-progress')::int AS in_progress,
-                count(*) FILTER (WHERE status = 'completed')::int AS completed,
-                count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
-                count(*) FILTER (WHERE validated)::int AS validated
-           FROM internships__internship`,
-      );
-      const ir = internshipRows[0];
+      const ir = await statusCounts(ctx.db);
       const companyRows = await ctx.db.query<{ count: number }>(`SELECT count(*)::int AS count FROM internships__company WHERE deleted_at IS NULL`);
       const offerRows = await ctx.db.query<{ total: number; published: number }>(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'published')::int AS published FROM internships__offer WHERE deleted_at IS NULL`);
       const appRows = await ctx.db.query<{ total: number; submitted: number; under_review: number; accepted: number; rejected: number }>(
@@ -1351,7 +2251,7 @@ const internships: PluginModule = {
       );
       const ar = appRows[0];
       const dashboard: InternshipDashboardResponse = {
-        internships: { total: ir?.total ?? 0, byStatus: { planned: ir?.planned ?? 0, inProgress: ir?.in_progress ?? 0, completed: ir?.completed ?? 0, cancelled: ir?.cancelled ?? 0 }, validated: ir?.validated ?? 0 },
+        internships: { total: ir.total, byStatus: ir.byStatus, byStatusAll: ir.byStatusAll, pipeline: ir.pipeline, validated: ir.validated },
         companies: companyRows[0]?.count ?? 0,
         offers: { total: offerRows[0]?.total ?? 0, published: offerRows[0]?.published ?? 0 },
         applications: { total: ar?.total ?? 0, submitted: ar?.submitted ?? 0, underReview: ar?.under_review ?? 0, accepted: ar?.accepted ?? 0, rejected: ar?.rejected ?? 0 },
