@@ -16,7 +16,7 @@ import {
   TeacherCapacity,
 } from '../../api';
 import { Badge } from '../ui/Badge';
-import { EmptyState, LoadingState } from '../ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
 import { documentKindText, explainInternshipError } from './labels';
@@ -116,17 +116,32 @@ export function PfeSettingsAdmin() {
   const [types, setTypes] = useState<InternshipDocType[]>([]);
   const [saving, setSaving] = useState(false);
   const [newType, setNewType] = useState({ code: '', label: '', maxMb: '' });
+  // A failed first load must end the spinner: with `s` still null the tab
+  // would otherwise show « Chargement… » forever (feedback #604).
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       setS(await apiInternshipSettings());
       setTypes(await apiInternshipDocTypes());
     } catch (e) {
-      toast(explainInternshipError(t, (e as Error).message), 'error');
+      const msg = explainInternshipError(t, (e as Error).message);
+      setLoadError(msg);
+      toast(msg, 'error');
     }
   }, [t, toast]);
   useEffect(() => { void load(); }, [load]);
 
+  if (!s && loadError) {
+    return (
+      <ErrorState
+        title={t('The PFE settings could not be loaded')}
+        description={loadError}
+        action={<button type="button" className="btn-secondary" onClick={() => void load()}>{t('Retry')}</button>}
+      />
+    );
+  }
   if (!s) return <LoadingState />;
   const save = async () => {
     setSaving(true);

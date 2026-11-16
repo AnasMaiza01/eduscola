@@ -796,6 +796,7 @@ const communication = {
   'PFE form and company supervisor': 'Fiche PFE et encadrant entreprise',
   'PFE form saved': 'Fiche PFE enregistrée',
   'PFE settings': 'Paramètres PFE',
+  'The PFE settings could not be loaded': 'Impossible de charger les paramètres PFE',
   'PFE subject': 'Sujet du PFE',
   'PFE workflow': 'Parcours PFE',
   'PV (PDF)': 'PV (PDF)',
