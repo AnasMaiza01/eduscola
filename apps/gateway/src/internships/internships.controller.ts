@@ -5,7 +5,6 @@ import {
   Delete,
   ForbiddenException,
   Get,
-  InternalServerErrorException,
   NotFoundException,
   Param,
   Patch,
@@ -35,6 +34,8 @@ import { PdfService, logoDataUriFor } from '../documents/pdf.service';
 import { GeneratedDocumentTemplateService } from '../documents/generated-document-template.service';
 import { resolvePublicTenant } from '../public/public-tenant';
 import { downloadHeaders, validateUpload } from './upload-safety';
+import { InternshipsAccess } from './internships-access.service';
+import { InternshipsPfeService } from './internships-pfe.service';
 import { randomUUID } from 'crypto';
 
 /** Formats accepted for internship paperwork / the final report. */
@@ -71,35 +72,16 @@ export class InternshipsController {
     private readonly core: CoreClient,
     private readonly pdf: PdfService,
     private readonly generatedTemplates: GeneratedDocumentTemplateService,
+    private readonly access: InternshipsAccess,
+    private readonly pfe: InternshipsPfeService,
   ) {}
 
-  /** Who is acting — from the verified session, so a body can never claim to be someone else. */
-  private actor() {
-    const c = this.context.get();
-    return { id: c.userId ?? null, name: c.email ?? null, role: c.role ?? null };
-  }
-
-  private async call(operation: string, payload: Record<string, unknown>) {
-    const ctx = this.context.get();
-    const res = await this.bus.request({
-      targetPlugin: 'internships',
-      operation,
-      version: 1,
-      tenantId: ctx.tenantId,
-      source: 'gateway',
-      correlationId: ctx.correlationId,
-      // `actor` goes last on purpose: a client-supplied `actor` in the body is overwritten.
-      payload: { ...payload, actor: this.actor() },
-    });
-    if (!res.ok) this.fail(res.error?.message ?? `${operation} failed`);
-    return res.payload as any;
+  private call(operation: string, payload: Record<string, unknown>) {
+    return this.access.call(operation, payload);
   }
 
   private fail(msg: string): never {
-    if (msg.includes('not found')) throw new NotFoundException(msg);
-    if (msg.includes('invalid or expired') || msg.includes('already used') || msg.includes('purpose mismatch')) throw new BadRequestException(msg);
-    if (msg.includes('failed') && !msg.includes('required') && !msg.includes('must be')) throw new InternalServerErrorException(msg);
-    throw new BadRequestException(msg);
+    return this.access.fail(msg);
   }
 
   private async crossCall(targetPlugin: string, operation: string, payload: Record<string, unknown>) {
@@ -137,28 +119,8 @@ export class InternshipsController {
     return res.payload as any;
   }
 
-  /** Admin / Manager by NAME (override and configuration are theirs; a custom unscoped role is not). */
   private isAdminOrManager(): boolean {
-    const role = (this.context.get().role || '').toLowerCase();
-    return role === 'admin' || role === 'manager';
-  }
-
-  /**
-   * May the caller WRITE to this stage, in which capacity? `staff` = any unscoped
-   * role; `student` = the student who owns it; `supervisor` = the assigned teacher.
-   * Parents and every other combination fail closed.
-   */
-  private assertMay(scope: CallerScope, internship: any, who: Array<'staff' | 'student' | 'supervisor'>): void {
-    if (!scope.scoped) {
-      if (who.includes('staff')) return;
-    } else if (scope.kind === 'student' && who.includes('student')) {
-      if (this.scope.ownsInternship(scope, internship)) return;
-    } else if (scope.kind === 'teacher' && who.includes('supervisor')) {
-      if (this.scope.ownsInternship(scope, internship)) return;
-    }
-    // A stage the caller cannot even see is a 404, not a 403: do not confirm it exists.
-    if (scope.scoped && !this.scope.ownsInternship(scope, internship)) throw new NotFoundException('internship not found');
-    throw new ForbiddenException('your role may not perform this action on this internship');
+    return this.access.isAdminOrManager();
   }
 
   /** The history, as the viewer may see it: staff and the supervisor see everything; the student does not see internal notes, overrides or who exactly acted. */
@@ -242,6 +204,7 @@ export class InternshipsController {
     if (!scope.scoped) return this.call('getStats', {});
     // A scoped caller sees the totals of THEIR OWN stages only — never the whole school's.
     if (scope.kind === 'teacher') return this.call('getStats', { teacherId: scope.teacherId ?? '__none__' });
+    if (scope.kind === 'company') return this.call('getStats', { studentIds: ['__none__'] });
     return this.call('getStats', { studentIds: [...scope.studentIds] });
   }
 
@@ -407,18 +370,24 @@ export class InternshipsController {
     const status = String(body.status ?? '');
     if (scope.scoped) {
       if (scope.kind !== 'student') throw new ForbiddenException('your role may not change the status of an internship');
-      this.assertMay(scope, internship, ['student']);
+      await this.access.assertMay(scope, internship, ['student']);
       const allowed = STUDENT_INTERNSHIP_TRANSITIONS[internship.status] ?? [];
       if (!allowed.includes(status as any)) throw new ForbiddenException('you cannot make this change to your internship');
       return this.call('transition', { id, status, reason: body.reason });
     }
-    return this.call('transition', { id, status, reason: body.reason, override: body.override === true && this.isAdminOrManager() });
+    const res = await this.call('transition', { id, status, reason: body.reason, override: body.override === true && this.isAdminOrManager() });
+    // PFE phase 2: approval of the request creates the company supervisor's account (no-op otherwise).
+    if (status === 'approved') {
+      const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
+      return { ...res, companyAccount };
+    }
+    return res;
   }
 
   // Logbook
   @Get(':id/logbook')
   async listLogbook(@Param('id') id: string) {
-    await this.ownedInternship(id);
+    await this.ownedInternship(id, { jury: true });
     return this.call('logbook.listEntries', { internshipId: id });
   }
 
@@ -441,7 +410,7 @@ export class InternshipsController {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
     if (scope.kind !== 'student') throw new ForbiddenException('only the student can edit their logbook entries');
-    this.assertMay(scope, internship, ['student']);
+    await this.access.assertMay(scope, internship, ['student']);
     const { entries } = await this.call('logbook.listEntries', { internshipId: id });
     if (!(entries as any[]).some((e) => String(e.id) === entryId)) throw new NotFoundException('logbook entry not found');
     return this.call('logbook.updateEntry', { ...body, entryId, studentId: String(internship.studentId) });
@@ -451,7 +420,8 @@ export class InternshipsController {
   async reviewLogbook(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'supervisor']);
+    const companyMay = scope.kind === 'company' && (await this.pfe.settings()).journal.companyMayValidate;
+    await this.access.assertMay(scope, internship, companyMay ? ['staff', 'supervisor', 'company'] : ['staff', 'supervisor']);
     const { entries } = await this.call('logbook.listEntries', { internshipId: id });
     // The entry must belong to THIS internship: the id in the path is what we authorised.
     if (!(entries as any[]).some((e) => String(e.id) === entryId)) throw new NotFoundException('logbook entry not found');
@@ -463,7 +433,7 @@ export class InternshipsController {
   async addNote(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'supervisor']);
+    await this.access.assertMay(scope, internship, ['staff', 'supervisor']);
     return this.call('addNote', { id, text: body.text, category: body.category });
   }
 
@@ -471,7 +441,7 @@ export class InternshipsController {
   async generateMagicLink(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'student']);
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
     return this.call('tokens.generateMagicLink', { internshipId: id, email: body.email, purpose: body.purpose });
   }
 
@@ -479,7 +449,7 @@ export class InternshipsController {
   async hydrateConvention(@Param('id') id: string) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'student']);
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
     return this.call('documents.hydrateConvention', { internshipId: id });
   }
 
@@ -487,9 +457,11 @@ export class InternshipsController {
   @Get(':id/overview')
   async overview(@Param('id') id: string) {
     const scope = await this.scope.resolve();
-    await this.ownedInternship(id);
+    const internship = await this.ownedInternship(id, { jury: true });
     const { overview } = await this.call('getOverview', { id });
-    return { ...overview, events: this.viewerEvents(overview.events, scope) };
+    // A jury member who does not supervise the stage gets the student's view of the history.
+    const asJury = scope.kind === 'teacher' && !this.scope.ownsInternship(scope, internship);
+    return { ...overview, events: asJury ? this.viewerEvents(overview.events, { ...scope, kind: 'student' }) : this.viewerEvents(overview.events, scope) };
   }
 
   @Get(':id/requirements')
@@ -525,11 +497,15 @@ export class InternshipsController {
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
-    if (!scope.scoped) return this.call('update', { ...body, id });
+    if (!scope.scoped) {
+      const res = await this.call('update', { ...body, id });
+      if (body.professionalSupervisorEmail !== undefined) await this.pfe.provisionCompanySupervisor(id).catch(() => null);
+      return res;
+    }
     // A scoped caller: only the student who owns the request, and only the fields below.
     if (scope.kind !== 'student') throw new ForbiddenException('your role may not edit an internship');
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['student']);
+    await this.access.assertMay(scope, internship, ['student']);
     const patch: Record<string, unknown> = {};
     if ((STUDENT_EDITABLE_STATUSES as readonly string[]).includes(internship.status)) {
       for (const k of STUDENT_CORE_FIELDS) if (body[k] !== undefined) patch[k] = body[k];
@@ -550,7 +526,7 @@ export class InternshipsController {
   @Post(':id/submit-report')
   async submitReport(@Param('id') id: string) {
     const scope = await this.scope.resolve();
-    this.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
+    await this.access.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
     return this.call('submitReport', { id });
   }
 
@@ -558,7 +534,7 @@ export class InternshipsController {
   @Post(':id/evaluate')
   async evaluate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
-    this.assertMay(scope, await this.ownedInternship(id), ['staff', 'supervisor']);
+    await this.access.assertMay(scope, await this.ownedInternship(id), ['staff', 'supervisor']);
     return this.call('evaluate', {
       id,
       evaluationGrade: body.evaluationGrade,
@@ -636,7 +612,7 @@ export class InternshipsController {
 
   @Get(':id/documents')
   async listDocuments(@Param('id') id: string) {
-    const internship = await this.ownedInternship(id);
+    const internship = await this.ownedInternship(id, { jury: true });
     return this.call('listDocuments', { internshipId: internship.id });
   }
 
@@ -644,9 +620,17 @@ export class InternshipsController {
   async uploadDocument(@Param('id') id: string, @Body() body: { kind: string; filename: string; base64: string }) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'student']);
-    const upload = validateUpload(body, DOCUMENT_FORMATS);
-    const res = await this.call('attachDocument', { internshipId: internship.id, kind: body.kind, filename: upload.filename, base64: upload.buffer.toString('base64') });
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
+    const { documentType } = await this.call('pfe.docTypes.get', { code: String(body.kind ?? '').trim().toLowerCase() });
+    if (!documentType || !documentType.isActive) throw new BadRequestException(`unknown document type: ${body.kind}`);
+    const formats = ((documentType.formats as string[]) ?? []).filter((f) => (DOCUMENT_FORMATS as readonly string[]).includes(f)) as Array<(typeof DOCUMENT_FORMATS)[number]>;
+    const upload = validateUpload(body, formats.length ? formats : DOCUMENT_FORMATS);
+    const res = await this.call('attachDocument', {
+      internshipId: internship.id, kind: body.kind, filename: upload.filename, base64: upload.buffer.toString('base64'),
+      // Staff uploads are validated on arrival; a student's wait for review (PFE types).
+      uploadedByStaff: !scope.scoped,
+    });
+    if (!scope.scoped) await this.pfe.ensureAssignmentLetter(String(internship.id)).catch(() => null);
     return res.document;
   }
 
@@ -654,7 +638,7 @@ export class InternshipsController {
   async signDocument(@Param('id') id: string, @Param('docId') docId: string, @Body() body: { signedBy?: string }) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    this.assertMay(scope, internship, ['staff', 'student']);
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
     await this.assertDocumentBelongsTo(docId, internship.id);
     const ctx = this.context.get();
     const fallback = ctx.role === 'Student' ? 'Élève' : ctx.role === 'Parent' ? 'Parent' : 'Équipe administrative';
@@ -668,7 +652,7 @@ export class InternshipsController {
     // Ownership first: a document id alone must never be enough to read someone's paperwork.
     const { internshipId } = await this.call('getDocumentInternship', { id: docId });
     if (!internshipId) throw new NotFoundException('document not found');
-    await this.ownedInternship(String(internshipId));
+    await this.ownedInternship(String(internshipId), { jury: true });
     const { file, filename } = await this.call('getDocumentFile', { id: docId });
     if (!file) throw new NotFoundException('document file not found');
     const buf = Buffer.from(file as string, 'base64');
@@ -682,14 +666,14 @@ export class InternshipsController {
     if (!internshipId) throw new NotFoundException('document not found');
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(String(internshipId));
-    this.assertMay(scope, internship, ['staff', 'student']);
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
     return this.call('deleteDocument', { id: docId });
   }
 
   @Put(':id/report')
   async uploadReport(@Param('id') id: string, @Body() body: { filename: string; base64: string }) {
     const scope = await this.scope.resolve();
-    this.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
+    await this.access.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
     const upload = validateUpload(body, REPORT_FORMATS);
     const res = await this.call('uploadReport', { id, filename: upload.filename, base64: upload.buffer.toString('base64') });
     return res.internship;
@@ -697,7 +681,7 @@ export class InternshipsController {
 
   @Get(':id/report/file')
   async reportFile(@Param('id') id: string, @Res() res: any) {
-    const internship = await this.ownedInternship(id);
+    const internship = await this.ownedInternship(id, { jury: true });
     const { file, filename } = await this.call('getReportFile', { id });
     if (!file) throw new NotFoundException('report not uploaded');
     const buf = Buffer.from(file as string, 'base64');
@@ -712,14 +696,7 @@ export class InternshipsController {
   }
 
   /** Load the stage and make sure the caller may SEE it (a scoped caller gets a 404 for anyone else's). */
-  private async ownedInternship(id: string) {
-    const res = await this.call('getById', { id });
-    const internship = res?.internship;
-    if (!internship) throw new NotFoundException('internship not found');
-    const scope = await this.scope.resolve();
-    if (scope.scoped && !this.scope.ownsInternship(scope, internship)) {
-      throw new NotFoundException('internship not found');
-    }
-    return internship as any;
+  private ownedInternship(id: string, opts: { jury?: boolean } = {}) {
+    return this.access.owned(id, opts);
   }
 }

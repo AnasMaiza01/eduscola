@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { blankToUndefined, optionalId } from './zod-optional-id';
-import { INTERNSHIP_ALL_DOCUMENT_KINDS, INTERNSHIP_STATUSES, InternshipStatus } from './internship';
+import { INTERNSHIP_STATUSES, InternshipStatus } from './internship';
+import { internshipDocumentCode } from './internship-pfe';
 
 /**
  * Internship workflow contracts: the lifecycle graph, configurable internship
@@ -107,9 +108,14 @@ export const InternshipTypeFieldsSchema = z.object({
   minWeeks: z.number().int().positive().max(104).nullable().optional(),
   minHours: z.number().positive().max(10000).nullable().optional(),
   /** Documents that must be on file before the stage may start. */
-  requiredDocuments: z.array(z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS)).max(20).default([]),
+  requiredDocuments: z.array(internshipDocumentCode()).max(20).default([]),
   /** Documents that must be on file before the stage may be marked completed. */
-  completionDocuments: z.array(z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS)).max(20).default([]),
+  completionDocuments: z.array(internshipDocumentCode()).max(20).default([]),
+  /** Stages of this type follow the five-phase PFE workflow (internship-pfe.ts). */
+  pfeWorkflow: z.boolean().default(false),
+  /** Allowed length in calendar months; null = the tenant setting (PFE workflow types only). */
+  minMonths: z.number().int().min(0).max(36).nullable().optional(),
+  maxMonths: z.number().int().min(1).max(36).nullable().optional(),
   /** Free-text citation the school chooses to attach (e.g. the decree it follows). Informational only. */
   legalReference: z.string().trim().max(300).nullable().optional(),
   /** Restrict the type to one programme (plain id, resolved over the bus); null = institution-wide. */
@@ -141,6 +147,9 @@ export interface InternshipTypeResponse {
   minHours: number | null;
   requiredDocuments: string[];
   completionDocuments: string[];
+  pfeWorkflow: boolean;
+  minMonths: number | null;
+  maxMonths: number | null;
   legalReference: string | null;
   programId: string | null;
   isActive: boolean;
@@ -188,6 +197,10 @@ export const INTERNSHIP_EVENT_KINDS = [
   'created', 'status_changed', 'override', 'dates_changed', 'supervisor_changed', 'type_changed',
   'document_added', 'document_removed', 'report_submitted', 'evaluated', 'supervisors_validated',
   'defense_scheduled', 'reminder', 'note',
+  // PFE workflow (internship-pfe.ts)
+  'document_reviewed', 'letter_issued', 'pfe_form_saved', 'company_account', 'supervision_requested',
+  'supervision_decided', 'quota_refused', 'company_authorization', 'milestone_changed', 'journal_entry',
+  'defense_requested', 'defense_decided', 'pv_jury_set', 'pv_row_saved', 'pv_locked',
 ] as const;
 export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
 

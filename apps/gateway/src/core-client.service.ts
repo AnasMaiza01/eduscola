@@ -537,6 +537,11 @@ export class CoreClient {
     };
   }
 
+  /** A set-password link for an account THIS school created (home school only, enforced by core). No mail is sent. */
+  async issuePasswordSetupLink(userId: string, tenantId: string, appUrl: string, ttlHours: number): Promise<string> {
+    return String((await this.call('issuePasswordSetupLink', { userId, tenantId, appUrl, ttlHours })).link ?? '');
+  }
+
   /**
    * Redeem a reset token and set the new password in ONE operation — validating
    * and writing separately would leave a window where a token is known good but

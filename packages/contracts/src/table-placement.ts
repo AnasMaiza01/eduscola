@@ -60,6 +60,12 @@ export const YEAR_TABLES: readonly string[] = [
   'internships__logbook_entry',
   'internships__external_token',
   'internships__event',
+  // PFE workflow: all hang off a per-year internship.
+  'internships__supervision_request',
+  'internships__milestone',
+  'internships__defense',
+  'internships__pv',
+  'internships__pv_jury',
   'iso_competency__student_competency',
   'complaints__complaint',
   'import__file',
@@ -108,6 +114,10 @@ export const SHARED_TABLES: readonly string[] = [
   'internships__offer',
   // Configuration, shared by every year; per-year internships point AT it.
   'internships__type',
+  'internships__settings',
+  'internships__document_type',
+  // A teacher's quota is per teacher, not per year (the COUNT it caps is per year).
+  'internships__teacher_quota',
   'cash__transaction',
   'cash__expense',
   'materials__material',

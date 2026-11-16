@@ -64,6 +64,8 @@ export const DOCUMENT_TEMPLATE_KINDS = [
   'internship-autorisation-pfe',
   'internship-charte',
   'internship-cahier-charges',
+  'internship-lettre-affectation',
+  'internship-pv-jury',
 ] as const;
 export type DocumentTemplateKind = (typeof DOCUMENT_TEMPLATE_KINDS)[number];
 

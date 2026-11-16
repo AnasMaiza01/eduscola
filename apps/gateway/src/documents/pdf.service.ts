@@ -743,6 +743,68 @@ export class PdfService {
     }
   }
 
+  /**
+   * Lettre d'affectation — issued ONCE when every required document of a PFE
+   * dossier is validated, then stored locked (the bytes never change).
+   */
+  async internshipAssignmentLetter(header: PdfSchoolHeader, d: InternshipLetterData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'LETTRE D’AFFECTATION / ASSIGNMENT LETTER');
+    doc.font('Helvetica').fontSize(10).fillColor('#444444').text(`Réf. : STG-${d.reference}`, { align: 'right' });
+    doc.fillColor('#000000').moveDown(0.8).fontSize(11);
+    doc.text(`À l’attention de : ${d.company}${d.companySupervisorName ? ` — ${d.companySupervisorName}${d.companySupervisorPosition ? `, ${d.companySupervisorPosition}` : ''}` : ''}`);
+    doc.moveDown(0.8);
+    doc.text(`Objet : affectation de ${d.studentName} en stage (${d.typeLabel ?? 'stage'})`);
+    doc.moveDown(0.8);
+    doc.text('Madame, Monsieur,');
+    doc.moveDown(0.4);
+    doc.text(
+      `${header.schoolName} a le plaisir de vous confirmer l’affectation de ${d.studentName}` +
+        `${d.programName ? `, inscrit(e) en ${d.programName}` : ''}${d.speciality ? `, spécialité ${d.speciality}` : ''},` +
+        ` au sein de ${d.company} pour un stage portant sur « ${d.subject} », du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}.`,
+    );
+    doc.moveDown(0.4);
+    doc.text('Les documents administratifs du dossier (demande, convention et pièces requises) ont été vérifiés et validés par l’établissement.');
+    if (d.academicSupervisorName) {
+      doc.moveDown(0.4);
+      doc.text(`L’encadrement académique est assuré par ${d.academicSupervisorName}.`);
+    }
+    doc.moveDown(0.4);
+    doc.text('Nous vous remercions de l’accueil réservé à notre étudiant(e) et vous prions d’agréer, Madame, Monsieur, l’expression de nos salutations distinguées.');
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /** Procès-verbal de soutenance: the jury's lines, the final grade, and the lock stamp. */
+  async internshipJuryPv(header: PdfSchoolHeader, d: InternshipPvData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'PROCÈS-VERBAL DE SOUTENANCE');
+    doc.font('Helvetica').fontSize(11);
+    doc.text(`Étudiant(e) : ${d.studentName}`);
+    if (d.programName) doc.text(`Programme : ${d.programName}`);
+    if (d.speciality) doc.text(`Spécialité : ${d.speciality}`);
+    doc.text(`Entreprise : ${d.company}`);
+    doc.text(`Sujet : ${d.subject}`);
+    doc.text(`Soutenance : ${d.defenseDate ? PdfService.frDate(d.defenseDate.slice(0, 10)) : '…'}${d.defenseLocation ? ` — ${d.defenseLocation}` : ''}`);
+    doc.moveDown(0.8);
+    const roleLabel: Record<string, string> = { president: 'Président(e)', rapporteur: 'Rapporteur', member: 'Membre' };
+    doc.font('Helvetica-Bold').text('Composition du jury et notes');
+    doc.moveDown(0.3);
+    for (const r of d.rows) {
+      doc.font('Helvetica-Bold').fontSize(10.5).text(`${roleLabel[r.role] ?? r.role} — ${r.name ?? '…'} : ${r.grade === null ? '—' : `${r.grade.toFixed(2)} / 20`}`);
+      if (r.comment) doc.font('Helvetica').fontSize(10).fillColor('#333333').text(r.comment, { indent: 14 });
+      doc.fillColor('#000000').moveDown(0.3);
+    }
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(12).text(`Note finale : ${d.finalGrade === null ? '—' : `${d.finalGrade.toFixed(2)} / 20`}`);
+    doc.font('Helvetica').fontSize(9.5).fillColor('#444444').moveDown(0.4);
+    doc.text(d.lockedAt ? `Procès-verbal validé et verrouillé le ${PdfService.frDate(d.lockedAt.slice(0, 10))}.` : 'PROJET — procès-verbal non encore validé par l’administration.');
+    doc.fillColor('#000000');
+    this.signatureColumns(doc, d.rows.slice(0, 3).map((r) => ({ title: roleLabel[r.role] ?? r.role, role: r.name ?? '' })));
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
   /** Shared identification block for every internship document. */
   private internshipBlock(doc: PDFKit.PDFDocument, d: InternshipPdfData): void {
     doc.font('Helvetica').fontSize(11);
@@ -1823,6 +1885,34 @@ export class PdfService {
 }
 
 /** Data needed to render any internship document (gateway assembles it over the bus). */
+export interface InternshipLetterData {
+  reference: string;
+  studentName: string;
+  programName?: string | null;
+  speciality?: string | null;
+  typeLabel?: string | null;
+  company: string;
+  companySupervisorName?: string | null;
+  companySupervisorPosition?: string | null;
+  academicSupervisorName?: string | null;
+  subject: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface InternshipPvData {
+  studentName: string;
+  programName?: string | null;
+  speciality?: string | null;
+  company: string;
+  subject: string;
+  defenseDate?: string | null;
+  defenseLocation?: string | null;
+  rows: Array<{ role: string; name: string | null; grade: number | null; comment: string | null }>;
+  finalGrade: number | null;
+  lockedAt?: string | null;
+}
+
 export interface InternshipPdfData {
   studentName: string;
   studentId: string;

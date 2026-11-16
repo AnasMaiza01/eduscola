@@ -50,6 +50,11 @@ import {
 } from '@eduscola/contracts';
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
+import type { InternshipRow, TypeRow } from './rows';
+import {
+  PFE_EVENTS, PFE_MIGRATION, PFE_RPC, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
+  readSpeciality, registerPfe,
+} from './pfe';
 import {
   WorkflowFacts,
   WorkflowType,
@@ -68,62 +73,6 @@ import {
 /**
  * Internships — student internships/stages (iteam/Audexy parity).
  */
-
-interface InternshipRow {
-  id: string;
-  student_id: string;
-  supervisor_teacher_id: string | null;
-  professional_supervisor_name: string | null;
-  professional_supervisor_email: string | null;
-  professional_supervisor_phone: string | null;
-  supervisors_validated: boolean;
-  company: string;
-  company_id: string | null;
-  offer_id: string | null;
-  type_id: string | null;
-  defense_date: string | null;
-  defense_location: string | null;
-  defense_jury: string | null;
-  subject: string;
-  description: string | null;
-  skills: string | null;
-  start_date: string;
-  end_date: string;
-  compensation: number | null;
-  status: InternshipStatus;
-  report_submitted: boolean;
-  report_filename: string | null;
-  report_file_size: number | null;
-  report_uploaded_at: string | null;
-  evaluation_grade: number | null;
-  validated: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-interface TypeRow {
-  id: string;
-  code: string;
-  label: string;
-  description: string | null;
-  is_diploma: boolean;
-  requires_convention: boolean;
-  requires_academic_supervisor: boolean;
-  requires_company_supervisor: boolean;
-  requires_logbook: boolean;
-  requires_report: boolean;
-  requires_defense: boolean;
-  min_weeks: number | null;
-  min_hours: number | null;
-  required_documents: string[] | null;
-  completion_documents: string[] | null;
-  legal_reference: string | null;
-  program_id: string | null;
-  is_active: boolean;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
 
 interface EventRow {
   id: string;
@@ -197,6 +146,14 @@ interface InternshipDocRow {
   file_size: number;
   signed_by: string | null;
   signed_at: string | null;
+  review_status: 'pending' | 'validated' | 'rejected';
+  review_reason: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  locked: boolean;
+  sha256: string | null;
+  supersedes_id: string | null;
+  uploaded_by: string | null;
   created_at: string;
 }
 
@@ -211,6 +168,10 @@ interface LogbookRow {
   hours_logged: number;
   status: 'submitted' | 'approved' | 'needs_revision';
   supervisor_feedback: string | null;
+  entry_date: string | null;
+  difficulties: string | null;
+  work_mode: 'on_site' | 'remote' | null;
+  milestone_ids: string[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -237,7 +198,10 @@ const COLUMNS = `id, student_id, supervisor_teacher_id,
   compensation::float8 AS compensation, status, report_submitted,
   report_filename, report_file_size::int4 AS report_file_size,
   report_uploaded_at::text AS report_uploaded_at,
-  evaluation_grade::float8 AS evaluation_grade, validated, created_at, updated_at`;
+  evaluation_grade::float8 AS evaluation_grade, validated,
+  speciality, company_supervisor_first_name, company_supervisor_last_name, company_contact_position,
+  company_supervisor_user_id, company_authorized, company_authorized_at::text AS company_authorized_at,
+  created_at, updated_at`;
 
 function parseSkills(text: string | null): string[] {
   const seen = new Set<string>();
@@ -255,7 +219,8 @@ function formatSkills(skills: string[] | null | undefined): string | null {
 
 const TYPE_COLUMNS = `id::text AS id, code, label, description, is_diploma, requires_convention,
   requires_academic_supervisor, requires_company_supervisor, requires_logbook, requires_report, requires_defense,
-  min_weeks, min_hours::float8 AS min_hours, required_documents, completion_documents, legal_reference,
+  min_weeks, min_hours::float8 AS min_hours, required_documents, completion_documents,
+  pfe_workflow, min_months, max_months, legal_reference,
   program_id, is_active, sort_order, created_at, updated_at`;
 const EVENT_COLUMNS = `id::text AS id, internship_id::text AS internship_id, kind, from_status, to_status,
   actor_id, actor_name, actor_role, reason, details, created_at`;
@@ -278,7 +243,8 @@ const APPLICATION_FROM = `internships__application a
   JOIN internships__company c ON c.id = o.company_id`;
 const LOGBOOK_COLUMNS = `id, internship_id::text AS internship_id, week_number::int4 AS week_number,
   start_date::text AS start_date, end_date::text AS end_date, tasks_summary, skills_used,
-  hours_logged::float8 AS hours_logged, status, supervisor_feedback, created_at, updated_at`;
+  hours_logged::float8 AS hours_logged, status, supervisor_feedback,
+  entry_date::text AS entry_date, difficulties, work_mode, milestone_ids, created_at, updated_at`;
 
 function hashToken(raw: string): string {
   return createHash('sha256').update(raw).digest('hex');
@@ -308,6 +274,7 @@ const internships: PluginModule = {
       { type: 'internships.internship.status-changed', version: 1 },
       { type: 'internships.internship.reminder', version: 1 },
       { type: 'internships.type.changed', version: 1 },
+      ...PFE_EVENTS.map((type) => ({ type, version: 1 })),
     ],
     subscribes: [],
     rpc: [
@@ -364,6 +331,7 @@ const internships: PluginModule = {
       { operation: 'sweep', version: 1 },
       { operation: 'logbook.updateEntry', version: 1 },
       { operation: 'addNote', version: 1 },
+      ...PFE_RPC.map((operation) => ({ operation, version: 1 })),
     ],
     entitlement: 'internships',
     migrations: [
@@ -652,6 +620,7 @@ const internships: PluginModule = {
             DROP COLUMN IF EXISTS defense_jury;
           DROP TABLE IF EXISTS internships__type;`,
       },
+      PFE_MIGRATION,
     ],
   },
 
@@ -731,6 +700,11 @@ const internships: PluginModule = {
         defenseDate: r.defense_date,
         defenseLocation: r.defense_location,
         defenseJury: r.defense_jury,
+        speciality: r.speciality,
+        companySupervisorFirstName: r.company_supervisor_first_name,
+        companySupervisorLastName: r.company_supervisor_last_name,
+        companySupervisorPosition: r.company_contact_position,
+        companyAuthorized: r.company_authorized,
         nextStatuses: internshipNextStatuses(r.status),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
@@ -826,9 +800,13 @@ const internships: PluginModule = {
     /** Facts + type + checklist for ONE internship, read through `db` (a transaction sees its own writes). */
     const loadWorkflow = async (db: Queryable, row: InternshipRow) => {
       const typeRow = await loadTypeRow(db, row.type_id);
+      // A rejected document never counts; on a PFE-workflow type one still awaiting review does not either.
+      const reviewOnly = isPfeType(typeRow) && (await loadSettings(db)).phases.documentReview;
       const docs = await db.query<{ kind: string }>(
-        `SELECT DISTINCT kind FROM internships__document WHERE internship_id = $1 AND ${REAL_DOCUMENT_FILTER}`,
-        [row.id],
+        `SELECT DISTINCT kind FROM internships__document
+          WHERE internship_id = $1 AND ${REAL_DOCUMENT_FILTER}
+            AND review_status <> 'rejected' AND ($2::boolean = false OR review_status = 'validated')`,
+        [row.id, reviewOnly],
       );
       const lb = await db.query<{ entries: number; approved: number; needs_revision: number; hours_approved: number; hours_logged: number }>(
         `SELECT ${LOGBOOK_AGG} FROM internships__logbook_entry WHERE internship_id = $1`,
@@ -864,7 +842,14 @@ const internships: PluginModule = {
       if (!opts.auto && (INTERNSHIP_REASON_REQUIRED_STATUSES as readonly string[]).includes(to) && !reason) {
         throw new Error(`a reason is required to move an internship to ${to}`);
       }
-      const { requirements } = await loadWorkflow(t, row);
+      const { requirements, typeRow } = await loadWorkflow(t, row);
+      if (isPfeType(typeRow) && (to === 'submitted' || to === 'approved')) {
+        assertPfePeriod(typeRow, await loadSettings(t), row.start_date, row.end_date);
+        // Frozen from the academic record at submission; never taken from a request body.
+        if (to === 'submitted') {
+          await t.query(`UPDATE internships__internship SET speciality = $2 WHERE id = $1`, [id, await readSpeciality(ctx, row.student_id)]);
+        }
+      }
       const missing = missingForTransition(requirements, to);
       let overridden = false;
       if (missing.length) {
@@ -921,6 +906,9 @@ const internships: PluginModule = {
       minHours: r.min_hours,
       requiredDocuments: r.required_documents ?? [],
       completionDocuments: r.completion_documents ?? [],
+      pfeWorkflow: r.pfe_workflow,
+      minMonths: r.min_months,
+      maxMonths: r.max_months,
       legalReference: r.legal_reference,
       programId: r.program_id,
       isActive: r.is_active,
@@ -1045,6 +1033,8 @@ const internships: PluginModule = {
       const parsed = CreateInternshipTypeSchema.safeParse(payload);
       if (!parsed.success) throw new Error(`invalid internship type: ${parsed.error.issues[0]?.message ?? 'check the fields'}`);
       const p = parsed.data;
+      await assertDocumentCodes(ctx.db, [...p.requiredDocuments, ...p.completionDocuments]);
+      if (p.minMonths != null && p.maxMonths != null && p.minMonths > p.maxMonths) throw new Error('minMonths must not exceed maxMonths');
       let id: string;
       try {
         id = await ctx.tx(async (t) => {
@@ -1052,14 +1042,14 @@ const internships: PluginModule = {
             `INSERT INTO internships__type
                (code, label, description, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
                 requires_logbook, requires_report, requires_defense, min_weeks, min_hours, required_documents, completion_documents,
-                legal_reference, program_id, is_active, sort_order)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18)
+                legal_reference, program_id, is_active, sort_order, pfe_workflow, min_months, max_months)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21)
              RETURNING id::text AS id`,
             [
               p.code, p.label, p.description ?? null, p.isDiploma, p.requiresConvention, p.requiresAcademicSupervisor,
               p.requiresCompanySupervisor, p.requiresLogbook, p.requiresReport, p.requiresDefense, p.minWeeks ?? null, p.minHours ?? null,
               JSON.stringify(p.requiredDocuments), JSON.stringify(p.completionDocuments), p.legalReference ?? null, p.programId ?? null,
-              p.isActive, p.sortOrder,
+              p.isActive, p.sortOrder, p.pfeWorkflow, p.minMonths ?? null, p.maxMonths ?? null,
             ],
           );
           t.emit('internships.type.changed', 1, { id: rows[0].id });
@@ -1099,6 +1089,10 @@ const internships: PluginModule = {
       if (p.programId !== undefined) set('program_id', p.programId);
       if (p.isActive !== undefined) set('is_active', p.isActive);
       if (p.sortOrder !== undefined) set('sort_order', p.sortOrder);
+      if (p.pfeWorkflow !== undefined) set('pfe_workflow', p.pfeWorkflow);
+      if (p.minMonths !== undefined) set('min_months', p.minMonths);
+      if (p.maxMonths !== undefined) set('max_months', p.maxMonths);
+      await assertDocumentCodes(ctx.db, [...(p.requiredDocuments ?? []), ...(p.completionDocuments ?? [])]);
       try {
         await ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(`UPDATE internships__type SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING id`, params);
@@ -1342,6 +1336,10 @@ const internships: PluginModule = {
       hoursLogged: r.hours_logged,
       status: r.status,
       supervisorFeedback: r.supervisor_feedback,
+      entryDate: r.entry_date,
+      difficulties: r.difficulties,
+      workMode: r.work_mode,
+      milestoneIds: (r.milestone_ids ?? []).map(String),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     });
@@ -1370,19 +1368,23 @@ const internships: PluginModule = {
       if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
       await assertStudent(ctx, p.studentId);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
-      if (p.typeId) await assertType(ctx.db, p.typeId, p.studentId, ctx);
+      const typeRow = p.typeId ? await assertType(ctx.db, p.typeId, p.studentId, ctx) : null;
+      assertPfePeriod(typeRow, await loadSettings(ctx.db), p.startDate, p.endDate);
+      const speciality = isPfeType(typeRow) ? await readSpeciality(ctx, p.studentId) : null;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__internship
              (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
-              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills, type_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14,$15::bigint)
+              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills, type_id,
+              speciality)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14,$15::bigint,$16)
            RETURNING id`,
           [
             p.studentId, p.supervisorTeacherId ?? null, p.professionalSupervisorName?.trim() ?? null,
             p.professionalSupervisorEmail?.trim() ?? null, p.professionalSupervisorPhone?.trim() ?? null,
             p.company.trim(), p.companyId ?? null, p.subject.trim(), p.description?.trim() ?? null,
             p.startDate, p.endDate, p.compensation ?? null, p.status, formatSkills(p.skills), p.typeId ?? null,
+            speciality,
           ],
         );
         await recordEvent(t, rows[0].id, 'created', { to: p.status, actor, details: { typeId: p.typeId ?? null } });
@@ -1427,6 +1429,10 @@ const internships: PluginModule = {
         if (effEnd < effStart) throw new Error('endDate must be on or after startDate');
         if (p.typeId && p.typeId !== cur.type_id) await assertType(t, p.typeId, cur.student_id, ctx);
         if (p.defenseDate && Number.isNaN(Date.parse(p.defenseDate))) throw new Error('defenseDate must be a valid date');
+        const effType = await loadTypeRow(t, p.typeId !== undefined ? (p.typeId ?? null) : cur.type_id);
+        if (effStart !== cur.start_date || effEnd !== cur.end_date || p.typeId !== undefined) {
+          assertPfePeriod(effType, await loadSettings(t), effStart, effEnd);
+        }
 
         const reason = p.reason?.trim() || null;
         const datesChanged = effStart !== cur.start_date || effEnd !== cur.end_date;
@@ -1444,7 +1450,13 @@ const internships: PluginModule = {
         const newCompanySup = p.professionalSupervisorName === undefined ? cur.professional_supervisor_name : (p.professionalSupervisorName?.trim() || null);
         if (p.supervisorTeacherId !== undefined) set('supervisor_teacher_id', p.supervisorTeacherId);
         if (p.professionalSupervisorName !== undefined) set('professional_supervisor_name', p.professionalSupervisorName?.trim() || null);
-        if (p.professionalSupervisorEmail !== undefined) set('professional_supervisor_email', p.professionalSupervisorEmail?.trim() || null);
+        if (p.professionalSupervisorEmail !== undefined) {
+          set('professional_supervisor_email', p.professionalSupervisorEmail?.trim() || null);
+          // Another e-mail is another person: the provisioned account no longer belongs to this stage.
+          if ((p.professionalSupervisorEmail?.trim().toLowerCase() || null) !== (cur.professional_supervisor_email?.trim().toLowerCase() || null)) {
+            sets.push('company_supervisor_user_id = NULL');
+          }
+        }
         if (p.professionalSupervisorPhone !== undefined) set('professional_supervisor_phone', p.professionalSupervisorPhone?.trim() || null);
         if (p.company !== undefined) set('company', p.company.trim());
         if (p.companyId !== undefined) set('company_id', p.companyId, '::bigint');
@@ -1521,6 +1533,13 @@ const internships: PluginModule = {
       return { internships: await resolve(ctx, rows) };
     });
 
+    /** PFE workflow: the final report waits for the company's authorization (hard rule, every path). */
+    const assertReportAllowed = async (db: Queryable, row: InternshipRow): Promise<void> => {
+      if (isPfeType(await loadTypeRow(db, row.type_id)) && !row.company_authorized) {
+        throw new Error('the final report can only be filed once the company has given its authorization');
+      }
+    };
+
     reg.onRequest('submitReport', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
@@ -1529,6 +1548,7 @@ const internships: PluginModule = {
         const cur = await fetchRowDb(t, id);
         if (!cur) throw new Error('internship not found');
         if (!REPORT_STATUSES.includes(cur.status)) throw new Error(`cannot submit a report for an internship that is ${cur.status}`);
+        await assertReportAllowed(t, cur);
         await t.query(`UPDATE internships__internship SET report_submitted = true, updated_at = now() WHERE id = $1`, [id]);
         await recordEvent(t, id, 'report_submitted', { actor });
         t.emit('internships.report.submitted', 1, { id });
@@ -1558,7 +1578,9 @@ const internships: PluginModule = {
     });
 
     // --- documents ---
-    const DOC_COLUMNS = `id, internship_id, kind, filename, file_size, signed_by, signed_at::text AS signed_at, created_at`;
+    const DOC_COLUMNS = `id, internship_id, kind, filename, file_size, signed_by, signed_at::text AS signed_at,
+      review_status, review_reason, reviewed_by, reviewed_at::text AS reviewed_at, locked, sha256,
+      supersedes_id::text AS supersedes_id, uploaded_by, created_at`;
     const fetchDoc = async (ctx: PluginExecutionContext, id: string): Promise<InternshipDocRow | null> => {
       const safe = parseId(id);
       if (!safe) return null;
@@ -1566,7 +1588,9 @@ const internships: PluginModule = {
     };
     const mapDoc = (r: InternshipDocRow): InternshipDocumentResponse => ({
       id: r.id, internshipId: r.internship_id, kind: r.kind as InternshipDocumentKind, filename: r.filename,
-      fileSize: r.file_size, signedBy: r.signed_by, signedAt: r.signed_at, createdAt: r.created_at,
+      fileSize: r.file_size, signedBy: r.signed_by, signedAt: r.signed_at,
+      reviewStatus: r.review_status, reviewReason: r.review_reason, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at,
+      locked: r.locked, sha256: r.sha256, supersedesId: r.supersedes_id, uploadedBy: r.uploaded_by, createdAt: r.created_at,
     });
 
     reg.onRequest('attachDocument', 1, async (payload, ctx) => {
@@ -1579,15 +1603,36 @@ const internships: PluginModule = {
       if (target.status === 'closed' || target.status === 'cancelled' || target.status === 'rejected') {
         throw new Error(`cannot add documents to an internship that is ${target.status}`);
       }
+      const docType = await docTypeByCode(ctx.db, p.kind);
+      if (!docType || !docType.isActive) throw new Error(`unknown document type: ${p.kind}`);
+      if (docType.generated) throw new Error('this document is generated by the platform and cannot be uploaded');
+      const settings = await loadSettings(ctx.db);
+      const maxMb = docType.maxMb ?? settings.uploads.defaultMaxMb;
       const bytes = Buffer.from(p.base64, 'base64');
-      if (bytes.length > 5 * 1024 * 1024) throw new Error('file is too large (max 5 MB)');
+      if (bytes.length > maxMb * 1024 * 1024) throw new Error(`file is too large (max ${maxMb} MB)`);
+      const typeRow = await loadTypeRow(ctx.db, target.type_id);
+      // Staff uploads are validated on arrival (the upload IS the check); a student's wait for review.
+      const reviewed = !(isPfeType(typeRow) && settings.phases.documentReview && (payload as { uploadedByStaff?: unknown }).uploadedByStaff !== true);
       const id = await ctx.tx(async (t) => {
+        const prev = (await t.query<{ id: string }>(
+          `SELECT id::text AS id FROM internships__document WHERE internship_id = $1 AND kind = $2 AND review_status = 'rejected' ORDER BY id DESC LIMIT 1`,
+          [p.internshipId, p.kind],
+        ))[0];
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-          [p.internshipId, p.kind, p.filename, bytes.length, bytes],
+          `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload, review_status, sha256, supersedes_id, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+          [p.internshipId, p.kind, p.filename, bytes.length, bytes, reviewed ? 'validated' : 'pending',
+            createHash('sha256').update(bytes).digest('hex'), prev?.id ?? null, actor.id ?? actor.name],
         );
-        await recordEvent(t, p.internshipId, 'document_added', { actor, details: { kind: p.kind, filename: p.filename } });
+        await recordEvent(t, p.internshipId, 'document_added', { actor, details: { kind: p.kind, filename: p.filename, reviewStatus: reviewed ? 'validated' : 'pending' } });
         t.emit('internships.document.attached', 1, { id: rows[0].id, internshipId: p.internshipId, kind: p.kind });
+        if (reviewed && p.kind === 'autorisation-entreprise' && isPfeType(typeRow) && !target.company_authorized) {
+          await t.query(
+            `UPDATE internships__internship SET company_authorized = true, company_authorized_at = now(), company_authorized_by = $2, updated_at = now() WHERE id = $1`,
+            [p.internshipId, actor.id ?? actor.name],
+          );
+          await recordEvent(t, p.internshipId, 'company_authorization', { actor, details: { from: false, to: true, source: 'document' } });
+        }
         await autoAdvanceIn(ctx, t, p.internshipId);
         return rows[0].id;
       });
@@ -1626,10 +1671,13 @@ const internships: PluginModule = {
       if (!id) throw new Error('document not found');
       const actor = actorOf(payload);
       await ctx.tx(async (t) => {
-        const doc = (await t.query<{ internship_id: string; kind: string; filename: string }>(
-          `SELECT internship_id::text AS internship_id, kind, filename FROM internships__document WHERE id = $1`, [id],
+        const doc = (await t.query<{ internship_id: string; kind: string; filename: string; locked: boolean; reviewed_by: string | null; review_status: string }>(
+          `SELECT internship_id::text AS internship_id, kind, filename, locked, reviewed_by, review_status FROM internships__document WHERE id = $1`, [id],
         ))[0];
         if (!doc) throw new Error('document not found');
+        // Immutable originals: a generated document, or one staff explicitly validated, stays.
+        if (doc.locked) throw new Error('this document was issued by the platform and cannot be removed');
+        if (doc.review_status === 'validated' && doc.reviewed_by) throw new Error('a validated document cannot be removed');
         const owner = await fetchRowDb(t, doc.internship_id);
         if (owner && READ_ONLY_STATUSES.includes(owner.status)) throw new Error(`cannot remove documents from an internship that is ${owner.status}`);
         await t.query(`DELETE FROM internships__document WHERE id = $1`, [id]);
@@ -1666,6 +1714,7 @@ const internships: PluginModule = {
       const internship = await fetchRow(ctx, id);
       if (!internship) throw new Error('internship not found');
       if (!REPORT_STATUSES.includes(internship.status)) throw new Error(`cannot upload a report for an internship that is ${internship.status}`);
+      await assertReportAllowed(ctx.db, internship);
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `UPDATE internships__internship
@@ -1777,13 +1826,23 @@ const internships: PluginModule = {
       const p = parsed.data;
       const entryId = parseUuid(p.entryId);
       if (!entryId) throw new Error('logbook entry not found');
-      const rows = await ctx.db.query<LogbookRow>(
-        `UPDATE internships__logbook_entry
-            SET status = $2, supervisor_feedback = $3, updated_at = now()
-          WHERE id = $1::uuid
-          RETURNING ${LOGBOOK_COLUMNS}`,
-        [entryId, p.status, p.supervisorFeedback?.trim() || null],
-      );
+      const actor = actorOf(payload);
+      const rows = await ctx.tx(async (t) => {
+        const prev = (await t.query<{ status: string }>(`SELECT status FROM internships__logbook_entry WHERE id = $1::uuid FOR UPDATE`, [entryId]))[0];
+        const out = await t.query<LogbookRow>(
+          `UPDATE internships__logbook_entry
+              SET status = $2, supervisor_feedback = $3, reviewed_by = $4, updated_at = now()
+            WHERE id = $1::uuid
+            RETURNING ${LOGBOOK_COLUMNS}`,
+          [entryId, p.status, p.supervisorFeedback?.trim() || null, actor.id ?? actor.name],
+        );
+        if (out[0]) {
+          await recordEvent(t, out[0].internship_id, 'journal_entry', {
+            actor, reason: p.supervisorFeedback?.trim() || null, details: { entryId, action: 'reviewed', from: prev?.status ?? null, to: p.status },
+          });
+        }
+        return out;
+      });
       if (!rows[0]) throw new Error('logbook entry not found');
       ctx.logger.info('logbook entry reviewed', { id: entryId, status: p.status });
       return { entry: mapLogbook(rows[0]) };
@@ -2231,6 +2290,8 @@ const internships: PluginModule = {
       const row = (await ctx.db.query<ApplicationRow>(`SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} WHERE a.id = $1`, [id]))[0];
       return { application: (await resolveApplications(ctx, [row]))[0] };
     });
+
+    registerPfe(reg, { parseId, fetchRowDb, loadTypeRow, recordEvent, actorOf, autoAdvanceIn, evaluateIn });
 
     reg.onRequest('getDashboardStats', 1, async (_payload, ctx) => {
       const ir = await statusCounts(ctx.db);

@@ -12,6 +12,7 @@ import { MailService } from './mail.service';
  *
  *   core.requestPasswordReset({ email, appUrl, schoolName }) → { issued, throttled }
  *   core.resetPasswordWithToken({ token, passwordHash })      → { result, userId, email }
+ *   core.issuePasswordSetupLink({ userId, tenantId, appUrl, ttlHours }) → { link } (no mail sent)
  *
  * Design notes, each of which is load-bearing:
  *
@@ -63,7 +64,12 @@ export class PasswordResetRpc implements OnModuleInit {
     await this.bus.respond('core', 'resetPasswordWithToken', 1, (req) =>
       this.handle(req, async (p) => this.redeem(String(p.token ?? ''), String(p.passwordHash ?? ''))),
     );
-    this.log.info('password-reset RPC responders registered', { operations: 2 });
+    await this.bus.respond('core', 'issuePasswordSetupLink', 1, (req) =>
+      this.handle(req, async (p) =>
+        this.issueSetupLink(String(p.userId ?? ''), String(p.tenantId ?? ''), String(p.appUrl ?? ''), Number(p.ttlHours)),
+      ),
+    );
+    this.log.info('password-reset RPC responders registered', { operations: 3 });
   }
 
   /** SHA-256 of the emailed token — what is stored and what is looked up. */
@@ -103,6 +109,26 @@ export class PasswordResetRpc implements OnModuleInit {
     const link = `${base}/reset-password?token=${encodeURIComponent(token)}`;
     const sent = await this.send(user.email, link, schoolName);
     return { issued: true, throttled: false, sent };
+  }
+
+  /**
+   * A set-password link for an account a school has just CREATED (the company
+   * supervisor of an internship), returned to the gateway so the school's own
+   * template carries it. Same token/verifier as a reset, longer lifetime (an
+   * invitation is not read within the hour). Refused for an account whose HOME
+   * school is not the caller's — otherwise any school could mint a working
+   * credential for another school's user.
+   */
+  private async issueSetupLink(userId: string, tenantId: string, appUrl: string, ttlHours: number): Promise<{ link: string }> {
+    const user = await this.repo.getUserById(userId);
+    if (!user) throw new Error('user not found');
+    if (user.tenant_id !== tenantId) throw new Error('a set-password link can only be issued by the account\'s home school');
+    if (user.is_suspended) throw new Error('the account is suspended');
+    const hours = Number.isFinite(ttlHours) ? Math.min(Math.max(Math.trunc(ttlHours), 1), 336) : 72;
+    const token = randomBytes(32).toString('hex');
+    await this.repo.setResetToken(user.id, PasswordResetRpc.verifier(token), new Date(Date.now() + hours * 3_600_000));
+    const base = appUrl.replace(/\/+$/, '');
+    return { link: `${base}/reset-password?token=${encodeURIComponent(token)}` };
   }
 
   private async redeem(

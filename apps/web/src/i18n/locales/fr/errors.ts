@@ -368,6 +368,26 @@ const errors = {
   'Failed to save the time slots': 'Échec de l\'enregistrement des créneaux',
   'Cancellation failed': 'Échec de l\'annulation',
   'Restore failed': 'Échec de la restauration',
+// Internships — PFE workflow
+  'Failed to decide the defense request': 'Impossible de traiter la demande de soutenance',
+  'Failed to decide the supervision request': 'Impossible de traiter la demande d’encadrement',
+  'Failed to delete the milestone': 'Impossible de supprimer le jalon',
+  'Failed to load supervision requests': 'Impossible de charger les demandes d’encadrement',
+  'Failed to load the settings': 'Impossible de charger les paramètres',
+  'Failed to lock the PV': 'Impossible de verrouiller le PV',
+  'Failed to request the defense': 'Impossible de demander la soutenance',
+  'Failed to review the document': 'Impossible de traiter le document',
+  'Failed to save the PFE form': 'Impossible d’enregistrer la fiche PFE',
+  'Failed to save the company authorization': 'Impossible d’enregistrer l’autorisation de l’entreprise',
+  'Failed to save the document type': 'Impossible d’enregistrer le type de document',
+  'Failed to save the grade': 'Impossible d’enregistrer la note',
+  'Failed to save the journal entry': 'Impossible d’enregistrer l’entrée du journal',
+  'Failed to save the jury': 'Impossible d’enregistrer le jury',
+  'Failed to save the milestone': 'Impossible d’enregistrer le jalon',
+  'Failed to save the quota': 'Impossible d’enregistrer le quota',
+  'Failed to save the settings': 'Impossible d’enregistrer les paramètres',
+  'Failed to schedule the defense': 'Impossible de programmer la soutenance',
+  'Failed to send the supervision request': 'Impossible d’envoyer la demande d’encadrement',
 } satisfies Record<string, string>;
 
 export default errors;

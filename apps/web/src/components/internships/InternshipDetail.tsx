@@ -54,6 +54,7 @@ import {
   studentLabel,
 } from './Modals';
 import { StudentRequestModal } from './StudentRequestModal';
+import { PfePanel } from './PfePanel';
 
 /**
  * The internship sheet: where a stage is understood and acted on.
@@ -70,7 +71,8 @@ import { StudentRequestModal } from './StudentRequestModal';
  * a button that would be refused.
  */
 
-export type Viewer = 'staff' | 'student' | 'supervisor' | 'readonly';
+/** `company` = the company supervisor's account; `jury` = a teacher on the PV who does not supervise the stage. */
+export type Viewer = 'staff' | 'student' | 'supervisor' | 'company' | 'jury' | 'readonly';
 
 /** What a student may do to their own request — hand-mirror of STUDENT_INTERNSHIP_TRANSITIONS. */
 const STUDENT_MOVES: Partial<Record<InternshipStatus, InternshipStatus[]>> = {
@@ -327,11 +329,13 @@ export function InternshipDetail({
             )}
           </section>
 
+          {i.typeId && <PfePanel internship={i} viewer={viewer} isAdmin={isAdmin} onChanged={() => void changed()} />}
+
           {/* ----- tools ----- */}
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
-            <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>
+            {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
             <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>
-            <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>
+            {(viewer !== 'company' || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}

@@ -629,6 +629,20 @@ model InternshipsInternship {
   defense_jury                  String?
   type                          InternshipsType?           @relation(fields: [type_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   events                        InternshipsEvent[]
+  /// Plugin migration 0012 (PFE workflow): speciality frozen from the academic
+  /// record at submission, the company supervisor's split name + provisioned
+  /// account, and the company's authorization.
+  speciality                    String?
+  company_supervisor_first_name String?
+  company_supervisor_last_name  String?
+  company_supervisor_user_id    String?
+  company_authorized            Boolean                    @default(false)
+  company_authorized_at         DateTime?                  @db.Timestamptz(6)
+  company_authorized_by         String?
+  supervision_requests          InternshipsSupervisionRequest[]
+  milestones                    InternshipsMilestone[]
+  defenses                      InternshipsDefense[]
+  pv                            InternshipsPv?
 
   @@map("internships__internship")
 }
@@ -652,6 +666,10 @@ model InternshipsType {
   min_hours                    Decimal?                @db.Decimal(8, 2)
   required_documents           Json                    @default("[]")
   completion_documents         Json                    @default("[]")
+  /// Plugin migration 0012: the type follows the five-phase PFE workflow.
+  pfe_workflow                 Boolean                 @default(false)
+  min_months                   Int?
+  max_months                   Int?
   legal_reference              String?
   program_id                   String?
   is_active                    Boolean                 @default(true)
@@ -695,6 +713,15 @@ model InternshipsDocument {
   signed_at     DateTime? @db.Timestamptz(6)
   created_at    DateTime  @default(now()) @db.Timestamptz(6)
   updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+  /// Plugin migration 0012: document review + immutability (generated letters/PVs are locked, sha256 kept).
+  review_status String    @default("validated")
+  review_reason String?
+  reviewed_by   String?
+  reviewed_at   DateTime? @db.Timestamptz(6)
+  locked        Boolean   @default(false)
+  sha256        String?
+  supersedes_id BigInt?
+  uploaded_by   String?
 
   @@map("internships__document")
 }
@@ -1947,6 +1974,13 @@ model InternshipsLogbookEntry {
   created_at          DateTime              @default(now()) @db.Timestamptz(6)
   updated_at          DateTime              @default(now()) @db.Timestamptz(6)
   internship          InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// Plugin migration 0012: daily journal fields. One entry per (internship, entry_date) is a
+  /// PARTIAL unique index (WHERE entry_date IS NOT NULL), deliberately not declared here.
+  entry_date          DateTime?             @db.Date
+  difficulties        String?
+  work_mode           String?
+  milestone_ids       Json                  @default("[]")
+  reviewed_by         String?
 
   @@index([internship_id, week_number], map: "idx_internships__logbook_entry_internship")
   @@map("internships__logbook_entry")
@@ -1966,4 +2000,133 @@ model InternshipsExternalToken {
 
   @@index([internship_id], map: "idx_internships__external_token_internship")
   @@map("internships__external_token")
+}
+
+/// PFE workflow (plugin migration 0012) — tenant settings, one row keyed 'default'.
+model InternshipsSettings {
+  key        String   @id
+  value      Json     @default("{}")
+  updated_by String?
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__settings")
+}
+
+/// Configurable document types (built-ins seeded, schools add their own).
+model InternshipsDocumentType {
+  code       String   @id
+  label      String
+  label_en   String?
+  formats    Json     @default("[\"pdf\",\"png\",\"jpg\",\"docx\"]")
+  max_mb     Int?
+  phase      Int?
+  built_in   Boolean  @default(false)
+  generated  Boolean  @default(false)
+  is_active  Boolean  @default(true)
+  sort_order Int      @default(100)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__document_type")
+}
+
+/// Per-teacher override of the supervision quota (tenant-shared; the count it caps is per year).
+model InternshipsTeacherQuota {
+  teacher_id   String   @id
+  max_students Int
+  updated_by   String?
+  updated_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__teacher_quota")
+}
+
+/// Student↔teacher supervision proposals (either side initiates; staff decide).
+model InternshipsSupervisionRequest {
+  id            BigInt                @id @default(autoincrement())
+  internship_id BigInt
+  teacher_id    String
+  initiator     String
+  status        String                @default("pending")
+  reason        String?
+  requested_by  String?
+  decided_by    String?
+  decided_at    DateTime?             @db.Timestamptz(6)
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id], map: "idx_internships__supervision_request_internship")
+  @@index([teacher_id, status], map: "idx_internships__supervision_request_teacher")
+  @@map("internships__supervision_request")
+}
+
+/// Milestones taken from the specifications (cahier des charges); progress is computed from them.
+model InternshipsMilestone {
+  id            BigInt                @id @default(autoincrement())
+  internship_id BigInt
+  title         String
+  weight        Int                   @default(1)
+  due_date      DateTime?             @db.Date
+  sort_order    Int                   @default(0)
+  created_by    String?
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id], map: "idx_internships__milestone_internship")
+  @@map("internships__milestone")
+}
+
+/// Mid-term (requested by the student) and final (scheduled by staff) defenses.
+model InternshipsDefense {
+  id            BigInt                @id @default(autoincrement())
+  internship_id BigInt
+  kind          String
+  status        String                @default("requested")
+  scheduled_at  DateTime?             @db.Timestamptz(6)
+  location      String?
+  reason        String?
+  requested_by  String?
+  decided_by    String?
+  decided_at    DateTime?             @db.Timestamptz(6)
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id], map: "idx_internships__defense_internship")
+  @@map("internships__defense")
+}
+
+/// The jury PV of one internship; `document_id` is the stored locked PDF (plain id, no FK).
+model InternshipsPv {
+  id            BigInt                @id @default(autoincrement())
+  internship_id BigInt                @unique
+  status        String                @default("open")
+  final_grade   Decimal?              @db.Decimal(5, 2)
+  locked_by     String?
+  locked_at     DateTime?             @db.Timestamptz(6)
+  document_id   BigInt?
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
+  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  jury          InternshipsPvJury[]
+
+  @@map("internships__pv")
+}
+
+/// One jury member's line of a PV (own row only; frozen once the PV is locked).
+model InternshipsPvJury {
+  id           BigInt        @id @default(autoincrement())
+  pv_id        BigInt
+  teacher_id   String
+  jury_role    String
+  grade        Decimal?      @db.Decimal(5, 2)
+  comment      String?
+  submitted_at DateTime?     @db.Timestamptz(6)
+  created_at   DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime      @default(now()) @db.Timestamptz(6)
+  pv           InternshipsPv @relation(fields: [pv_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([pv_id, teacher_id])
+  @@map("internships__pv_jury")
 }

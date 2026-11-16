@@ -126,6 +126,10 @@ export const UPLOAD_ONLY_LABEL: Record<string, TranslationKey> = {
   'accord-confidentialite': msg('Confidentiality agreement'),
   'declaration-accident': msg('Accident report'),
   autre: msg('Other document'),
+  'fiche-eval-scan': msg('Signed evaluation sheet (scan)'),
+  'autorisation-entreprise': msg('Company authorization'),
+  'lettre-affectation': msg('Assignment letter'),
+  'pv-jury': msg('Defense report (PV)'),
 };
 
 export function documentKindText(t: T, kind: string): string {
@@ -235,6 +239,23 @@ export function eventText(t: T, e: InternshipEvent): string {
     case 'defense_scheduled': return t('Defense scheduled');
     case 'reminder': return t('Reminder sent about missing documents');
     case 'note': return t('Supervision note');
+    case 'document_reviewed': return d.to === 'validated'
+      ? t('Document validated: {name}', { name: documentKindText(t, String(d.kind ?? '')) })
+      : t('Document rejected: {name}', { name: documentKindText(t, String(d.kind ?? '')) });
+    case 'letter_issued': return t('Assignment letter issued');
+    case 'pfe_form_saved': return t('PFE form saved');
+    case 'company_account': return t('Company supervisor account set up');
+    case 'supervision_requested': return t('Supervision requested');
+    case 'supervision_decided': return d.to === 'validated' ? t('Supervision validated') : d.to === 'withdrawn' ? t('Supervision request withdrawn') : t('Supervision refused');
+    case 'quota_refused': return t('Supervision refused: quota reached');
+    case 'company_authorization': return d.to ? t('Company authorization given') : t('Company authorization withdrawn');
+    case 'milestone_changed': return t('Milestones updated');
+    case 'journal_entry': return d.action === 'reviewed' ? t('Journal entry reviewed') : t('Journal entry written');
+    case 'defense_requested': return t('Mid-term defense requested');
+    case 'defense_decided': return t('Defense request decided');
+    case 'pv_jury_set': return t('Jury set');
+    case 'pv_row_saved': return t('Jury grade entered');
+    case 'pv_locked': return t('Defense report locked: {grade} / 20', { grade: d.finalGrade ?? '—' });
     default: return e.kind;
   }
 }
@@ -271,5 +292,17 @@ export function explainInternshipError(t: T, message: string): string {
   if (/mark the internship as completed before evaluating/.test(m)) return t('Mark the internship as completed before evaluating it.');
   if (/can no longer be edited|cannot be deleted|cannot add|cannot remove/.test(m)) return t('This internship is closed: it can no longer be changed.');
   if (/only an entry sent back for revision can be edited/.test(m)) return t('Only an entry sent back for changes can be edited.');
+  if ((hit = m.match(/must last at least (\d+) months/))) return t('The internship must last at least {n} months.', { n: hit[1] });
+  if ((hit = m.match(/must last at most (\d+) months/))) return t('The internship must last at most {n} months.', { n: hit[1] });
+  if (/^quota reached/.test(m)) return t('This teacher has no supervision place left.');
+  if (/mid-term defense not available/.test(m)) return t('The mid-term defense is not available yet: progress and the company’s authorization are both required.');
+  if (/final report can only be filed once the company/.test(m)) return t('The final report can be filed once the company has given its authorization.');
+  if (/already a journal entry for this day/.test(m)) return t('There is already a journal entry for this day.');
+  if (/cannot be dated in the future/.test(m)) return t('A journal entry cannot be dated in the future.');
+  if (/you can only edit your own line/.test(m)) return t('You can only edit your own line of the PV.');
+  if (/the PV is locked/.test(m)) return t('The PV is locked.');
+  if (/every jury member must enter a grade/.test(m)) return t('Every jury member must enter a grade first.');
+  if (/a validated document cannot be removed|issued by the platform and cannot be removed/.test(m)) return t('A validated or issued document cannot be removed.');
+  if (/file is too large \(max (\d+) MB\)/.test(m)) return t('The file is too large.');
   return m;
 }

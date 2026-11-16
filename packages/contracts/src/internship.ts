@@ -72,7 +72,8 @@ export type InternshipAnyDocumentKind = (typeof INTERNSHIP_ALL_DOCUMENT_KINDS)[n
  */
 export const AttachInternshipDocumentSchema = z.object({
   internshipId: z.string().min(1),
-  kind: z.enum(INTERNSHIP_ALL_DOCUMENT_KINDS),
+  /** A built-in kind or a code configured in internships__document_type (the plugin checks it exists). */
+  kind: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
   filename: z.string().min(1).max(200),
   base64: z.string().min(1),
 });
@@ -88,11 +89,24 @@ export type SignInternshipDocumentDto = z.infer<typeof SignInternshipDocumentSch
 export interface InternshipDocumentResponse {
   id: string;
   internshipId: string;
-  kind: InternshipAnyDocumentKind;
+  /** A built-in kind (InternshipAnyDocumentKind) or a school-configured code. */
+  kind: InternshipAnyDocumentKind | string;
   filename: string;
   fileSize: number;
   signedBy: string | null;
   signedAt: string | null;
+  /** PFE document review: staff uploads are `validated` on arrival, a student's wait as `pending`. */
+  reviewStatus: 'pending' | 'validated' | 'rejected';
+  reviewReason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  /** Generated once by the platform (assignment letter, jury PV) or validated: never deleted or replaced. */
+  locked: boolean;
+  /** SHA-256 of the stored bytes — the immutability check for generated documents. */
+  sha256: string | null;
+  /** The earlier version this upload replaces (a rejected document is never edited). */
+  supersedesId: string | null;
+  uploadedBy: string | null;
   createdAt: string;
 }
 
@@ -194,6 +208,13 @@ export interface InternshipResponse {
   defenseDate: string | null;
   defenseLocation: string | null;
   defenseJury: string | null;
+  /** PFE workflow: copied from the student's academic record at submission, never typed in. */
+  speciality: string | null;
+  companySupervisorFirstName: string | null;
+  companySupervisorLastName: string | null;
+  companySupervisorPosition: string | null;
+  /** The company allowed the mid-term defense and the final report to go ahead. */
+  companyAuthorized: boolean;
   /** Statuses the lifecycle graph allows next (requirements are checked separately, by getRequirements). */
   nextStatuses: InternshipStatus[];
   createdAt: string;
@@ -258,6 +279,11 @@ export interface LogbookEntryResponse {
   hoursLogged: number;
   status: InternshipLogbookStatus;
   supervisorFeedback: string | null;
+  /** Daily journal (PFE workflow) — null on a weekly logbook entry. */
+  entryDate: string | null;
+  difficulties: string | null;
+  workMode: 'on_site' | 'remote' | null;
+  milestoneIds: string[];
   createdAt: string;
   updatedAt: string;
 }

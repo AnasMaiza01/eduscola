@@ -64,6 +64,9 @@ import { FeedbackController } from './feedback/feedback.controller';
 import { MessagesController } from './messages/messages.controller';
 import { AudienceService } from './messages/audience.service';
 import { InternshipsController } from './internships/internships.controller';
+import { InternshipsPfeController } from './internships/internships-pfe.controller';
+import { InternshipsAccess } from './internships/internships-access.service';
+import { InternshipsPfeService } from './internships/internships-pfe.service';
 import { DocumentsController } from './documents/documents.controller';
 import { PdfService } from './documents/pdf.service';
 import { TemplateRenderer } from './documents/template-renderer.service';
@@ -163,6 +166,8 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     IsoController,
     FeedbackController,
     MessagesController,
+    // Before InternshipsController: its static paths must be matched ahead of `:id`.
+    InternshipsPfeController,
     InternshipsController,
     DocumentsController,
     TeacherSessionsController,
@@ -211,6 +216,8 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     PdfService,
     TemplateRenderer,
     GeneratedDocumentTemplateService,
+    InternshipsAccess,
+    InternshipsPfeService,
     AntiSpamService,
     AdminCapabilityGuard,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

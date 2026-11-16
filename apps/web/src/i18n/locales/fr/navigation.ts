@@ -85,6 +85,8 @@ const navigation = {
   '{feature} is a premium feature': '« {feature} » est une fonctionnalité premium',
   'This feature is available on the Professional and Enterprise plans. Contact support to upgrade your subscription.': 'Cette fonctionnalité est disponible avec les offres Professional et Enterprise. Contactez le support pour faire évoluer votre abonnement.',
   'View subscription': 'Voir l’abonnement',
+// Platform role of the company (host organisation) internship supervisor
+  'role::Company supervisor': 'Encadrant entreprise',
 } satisfies Record<string, string>;
 
 export default navigation;

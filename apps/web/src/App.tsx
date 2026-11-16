@@ -23,6 +23,7 @@ const MistralChat = import.meta.env.DEV ? lazy(() => import('./dev/MistralChat')
 import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
 import { BUNDLES_FOR, requireBundles } from './i18n/runtime';
 import { getTenantCode } from './api';
+import { COMPANY_SUPERVISOR_ROLE } from './utils/moduleLabels';
 
 /**
  * Route map. Two bundles, split via React.lazy():
@@ -217,6 +218,12 @@ function EvaluationsAccess({ children }: { children: ReactNode }) {
  * check is this ternary itself); everyone else gets their own scoped
  * internship list, unchanged.
  */
+/** The dashboard home has nothing for a company supervisor: their whole space is the internships module. */
+function DashboardIndex() {
+  const { user } = useAuth();
+  return user?.role === COMPANY_SUPERVISOR_ROLE ? <Navigate to="/dashboard/internships" replace /> : <DashboardPage />;
+}
+
 function InternshipsRoute() {
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
@@ -374,7 +381,7 @@ export default function App() {
               <Route path="/admin/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/student/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
-                <Route index element={<DashboardPage />} />
+                <Route index element={<DashboardIndex />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests

@@ -5,6 +5,8 @@ import {
   Briefcase,
   BarChart3,
   Settings2,
+  SlidersHorizontal,
+  Users,
   Loader2,
   Plus,
   Pencil,
@@ -54,6 +56,7 @@ import {
 } from '../api';
 import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
+import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
@@ -79,24 +82,26 @@ import { translate } from '../i18n/runtime';
  * dashboard tying it all together.
  */
 
-type Tab = 'internships' | 'documents' | 'offers' | 'dashboard' | 'types';
+type Tab = 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings';
 // Tab label is "Overview" (not "Internships") — the page itself is already
 // titled "Internships" (see the h1 below), so the first tab would otherwise
 // duplicate the page name.
 const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
   { key: 'internships', label: msg('Overview'), icon: <Award size={16} /> },
+  { key: 'supervision', label: msg('Supervision'), icon: <Users size={16} /> },
   { key: 'documents', label: msg('Documents'), icon: <FileText size={16} /> },
   { key: 'offers', label: msg('Offers & applications'), icon: <Briefcase size={16} /> },
   { key: 'dashboard', label: msg('Dashboard'), icon: <BarChart3 size={16} /> },
   // Configuration: the school's own rules per kind of internship. Admin only (the API enforces it too).
   { key: 'types', label: msg('Internship types'), icon: <Settings2 size={16} /> },
+  { key: 'pfe-settings', label: msg('PFE settings'), icon: <SlidersHorizontal size={16} /> },
 ];
 
 export function StagesPage() {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>('internships');
   const isAdmin = loadUser()?.role === 'Admin';
-  const tabs = TABS.filter((tb) => tb.key !== 'types' || isAdmin);
+  const tabs = TABS.filter((tb) => (tb.key !== 'types' && tb.key !== 'pfe-settings') || isAdmin);
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -108,6 +113,8 @@ export function StagesPage() {
       <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={tabs.map((tb) => ({ ...tb, label: t(tb.label) }))}>
         {tab === 'internships' && <StaffManager />}
         {tab === 'types' && isAdmin && <TypesAdmin />}
+        {tab === 'supervision' && <SupervisionDesk isAdmin={isAdmin} />}
+        {tab === 'pfe-settings' && isAdmin && <PfeSettingsAdmin />}
         {tab === 'documents' && <DocumentsTab />}
         {tab === 'offers' && <OffersTab />}
         {tab === 'dashboard' && <DashboardTab />}

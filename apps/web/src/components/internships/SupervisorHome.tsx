@@ -2,10 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Briefcase, Search } from 'lucide-react';
 import {
   apiInternshipOverview,
+  apiJuryInternships,
   apiListInternships,
+  apiRequestSupervision,
+  apiUnassignedInternships,
   Internship,
   InternshipOverview,
+  UnassignedInternship,
 } from '../../api';
+import { useToast } from '../../toast';
 import { Badge } from '../ui/Badge';
 import { EmptyState, LoadingState } from '../ui/States';
 import { Pager, usePaged } from '../ui/Pager';
@@ -32,6 +37,10 @@ export function SupervisorHome() {
   const [q, setQ] = useState('');
   const [view, setView] = useState<View>('active');
   const [open, setOpen] = useState<string | null>(null);
+  const [openJury, setOpenJury] = useState<string | null>(null);
+  const [juries, setJuries] = useState<Internship[]>([]);
+  const [unassigned, setUnassigned] = useState<UnassignedInternship[]>([]);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -40,6 +49,9 @@ export function SupervisorHome() {
       const live = list.filter((r) => !TERMINAL.includes(r.status)).slice(0, 40);
       const entries = await Promise.all(live.map((r) => apiInternshipOverview(r.id).then((o) => [r.id, o] as const).catch(() => null)));
       setOverviews(Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, InternshipOverview]>));
+      // PFE workflow: dossiers whose jury I sit on, and students still looking for a supervisor.
+      setJuries((await apiJuryInternships().catch(() => [])).filter((j) => !list.some((r) => r.id === j.id)));
+      setUnassigned(await apiUnassignedInternships().catch(() => []));
       setError(null);
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
@@ -140,7 +152,47 @@ export function SupervisorHome() {
         )}
       </div>
 
+      {juries.length > 0 && (
+        <section aria-label={t('Juries')} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+          <h2 className="mb-2 text-sm font-semibold">{t('Juries')}</h2>
+          <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
+            {juries.map((j) => (
+              <li key={j.id} className="flex items-center gap-3 py-2">
+                <span className="flex-1"><span className="font-medium">{studentLabel(j)}</span> · {j.subject}</span>
+                <button type="button" className="text-xs font-semibold text-brand-600 hover:underline" onClick={() => setOpenJury(j.id)}>{t('Open the PV')}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {unassigned.length > 0 && (
+        <section aria-label={t('Students looking for a supervisor')} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+          <h2 className="mb-2 text-sm font-semibold">{t('Students looking for a supervisor')}</h2>
+          <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
+            {unassigned.map((u) => (
+              <li key={u.internshipId} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="flex-1">
+                  <span className="font-medium">{u.studentName ?? '—'}</span>{u.speciality ? <span className="text-surface-500"> · {u.speciality}</span> : null}
+                  <span className="block text-xs text-surface-500">{u.company} — {u.subject} · {formatDate(u.startDate)} → {formatDate(u.endDate)}</span>
+                </span>
+                {u.requestedByMe
+                  ? <Badge tone="warning">{t('Requested — awaiting validation')}</Badge>
+                  : (
+                    <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => {
+                      apiRequestSupervision(u.internshipId)
+                        .then(() => { toast(t('Request sent to the administration'), 'success'); void load(); })
+                        .catch((e) => toast(explainInternshipError(t, (e as Error).message), 'error'));
+                    }}>{t('Supervise this student')}</button>
+                  )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {open && <InternshipDetail internshipId={open} viewer="supervisor" onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {openJury && <InternshipDetail internshipId={openJury} viewer="jury" onClose={() => setOpenJury(null)} onChanged={() => void load()} />}
     </div>
   );
 }
