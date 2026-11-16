@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { Bug, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
+import { Bug, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
 import { apiAdminListFeedback, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { formatDateTime } from '../i18n/runtime';
@@ -38,6 +38,7 @@ const typeMeta = (type: FeedbackType): { label: TranslationKey | null; raw: stri
 const HIDDEN_STATUSES: FeedbackStatus[] = ['failed'];
 const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'pending', 'analyzing', 'fixing', 'resolved'];
 const ACTIVE: FeedbackStatus[] = ['analyzing', 'fixing'];
+const PAGE_SIZE = 15;
 
 /** In the interface language; the page re-renders on a language switch (useI18n). */
 function formatDate(iso: string): string {
@@ -45,7 +46,7 @@ function formatDate(iso: string): string {
 }
 
 export function FeedbackAdminPage() {
-  const { t, rich } = useI18n();
+  const { t, rich, plural } = useI18n();
   const typeLabel = (type: FeedbackType) => {
     const m = typeMeta(type);
     return m.label ? t(m.label) : m.raw;
@@ -55,6 +56,7 @@ export function FeedbackAdminPage() {
   const [filter, setFilter] = useState<FeedbackStatus | 'all'>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Feedback | null>(null);
   const openRef = useRef<Feedback | null>(null);
   openRef.current = open;
@@ -78,6 +80,7 @@ export function FeedbackAdminPage() {
   }
 
   useEffect(() => {
+    setPage(1);
     reload();
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -96,6 +99,11 @@ export function FeedbackAdminPage() {
     const id = setInterval(() => reload(false), 4000);
     return () => clearInterval(id);
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  // The 4 s poll can shrink the list under the reader; never sit past the last page.
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = useMemo(() => items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE), [items, currentPage]);
 
   // NOTE: the "Fix Now" action was deliberately removed. Queueing an item sent
   // it to `analyzing` and asked the AI Fixer to write code from user-submitted
@@ -155,7 +163,7 @@ export function FeedbackAdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((f) => {
+                {pageItems.map((f) => {
                   const TypeIcon = typeMeta(f.type).icon;
                   const busy = ACTIVE.includes(f.status);
                   return (
@@ -182,6 +190,31 @@ export function FeedbackAdminPage() {
                 })}
               </tbody>
             </table>
+            {items.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
+                <span>
+                  {plural(items.length, { one: '{count} report · page {page} of {pages}', other: '{count} reports · page {page} of {pages}' }, { page: currentPage, pages: pageCount })}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage(currentPage - 1)}
+                    aria-label={t('Previous page')}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                    disabled={currentPage >= pageCount}
+                    onClick={() => setPage(currentPage + 1)}
+                    aria-label={t('Next page')}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
