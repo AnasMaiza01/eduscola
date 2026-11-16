@@ -8,6 +8,7 @@ import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plu
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useSubscription } from '../subscription';
 import { downloadCsv } from '../utils/exportCsv';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { Pager, usePaged } from '../components/ui/Pager';
@@ -491,8 +492,13 @@ function GeneratedTemplatesTab() {
 function RequestsTab() {
   const { t, formatDate } = useI18n();
   const { user } = useAuth();
+  const { canWrite } = useSubscription();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const mayManage = useStaffWrite('documents');
+  // POST /documents/requests passes FeatureGuard only for a role whose `write`
+  // list holds `documents`; without this the button rendered and then 403'd
+  // ("Your role has read-only access to this feature", feedback #601).
+  const mayRequest = user?.role !== 'Admin' && canWrite('documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
   const [archived, setArchived] = useState<DocumentRequest[]>([]);
@@ -639,7 +645,7 @@ function RequestsTab() {
               <Send size={16} /> {t('Generate & send')}
             </button>
           )}
-          {user?.role !== 'Admin' && (
+          {mayRequest && (
             <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
               <Plus size={16} /> {t('New request')}
             </button>
