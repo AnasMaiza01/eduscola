@@ -61,6 +61,8 @@ interface FieldDef {
   key: keyof StudentDetail;
   label: TranslationKey;
   kind?: Kind;
+  /** Still editable in the form, but not shown in the read-only profile. */
+  hideInView?: boolean;
 }
 interface Section {
   title: TranslationKey;
@@ -103,7 +105,7 @@ const SECTIONS: Section[] = [
       { key: 'class_id', label: msg('Class'), kind: 'cohort' },
       { key: 'academic_year_id', label: msg('Academic year'), kind: 'academicYear' },
       { key: 'pre_registration_date', label: msg('Pre-registration date'), kind: 'date' },
-      { key: 'is_definitive', label: msg('Definitive'), kind: 'bool' },
+      { key: 'is_definitive', label: msg('Definitive'), kind: 'bool', hideInView: true },
       { key: 'is_complete', label: msg('File complete'), kind: 'bool' },
       { key: 'is_scholarship', label: msg('Scholarship'), kind: 'bool' },
       { key: 'is_redoublant', label: msg('Repeating year'), kind: 'bool' },
@@ -909,7 +911,7 @@ export function StudentDetailPage() {
       ) : tab === 'info' ? (
         <div className="grid gap-6 lg:grid-cols-2">
           {SECTIONS.map((section) => {
-            const filled = section.fields.filter((f) => display(f, student) !== '');
+            const filled = section.fields.filter((f) => !f.hideInView && display(f, student) !== '');
             if (filled.length === 0) return null; // an all-empty section is noise
             return (
               <div key={section.title} className="card space-y-4">
