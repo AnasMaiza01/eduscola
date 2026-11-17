@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Hospital } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Hospital } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -31,14 +31,6 @@ import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cooki
  * be built from the tenant's enabled plugins.
  */
 /** Icons / labels of the Stages menu entries the plugin manifest declares (labels are msg() keys, never raw API text). */
-const STAGES_NAV_ICONS: Record<string, typeof LayoutDashboard> = { 'folder-kanban': FolderKanban, briefcase: Briefcase, users: Users };
-const STAGES_NAV_LABELS: Record<string, TranslationKey> = {
-  Internships: msg('Internships'),
-  'My internship': msg('My internship'),
-  'My supervisions': msg('My supervisions'),
-  'My intern': msg('My intern'),
-};
-
 export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
@@ -277,15 +269,11 @@ export function AppShell() {
           // already reach it there; the sidebar no longer needs a second entry).
           // Parents management moved into Scolarité → Parents the same way.
           { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },
-          // Stages: one entry per capacity the viewer holds (management, my
-          // internship, my supervisions, my intern), as DECLARED by the plugin
-          // manifest and filtered on `can` by the gateway (GET /internships/ui) —
-          // a teacher who is also a juror, or a multi-capacity staff member, gets
-          // a merged menu without any role name here. A viewer with no stages
-          // permission (a parent) keeps one read-only entry.
-          ...(stagesOn && stages.nav.length
-            ? stages.nav.map((e) => ({ to: e.to, icon: STAGES_NAV_ICONS[e.icon ?? ''] ?? Briefcase, label: STAGES_NAV_LABELS[e.label] ?? msg('Internships') }))
-            : [{ to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading }]),
+          // Stages: ONE entry, whatever the viewer holds. /dashboard/internships lands on the
+          // viewer's first declared home (GET /internships/ui, filtered on `can`); a viewer with
+          // several capacities (staff who also supervise, a teacher on a jury…) switches between
+          // them inside the page (InternshipsPage), never through extra menu lines.
+          { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading },
           { to: '/dashboard/health-plugin/hospitals', icon: Hospital, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the

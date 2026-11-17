@@ -1025,6 +1025,8 @@ const communication = {
   'Your role does not allow this action.': 'Votre rôle ne permet pas cette action.',
 // Stages & PFE redesign (internships_module_design)
   'Members of the jury': 'Membres du jury',
+  'Internship spaces': 'Espaces stage',
+  'Management': 'Gestion',
   '1. The internship': '1. Le stage',
   '2. Company supervisor': '2. Encadrant professionnel',
   'A rejection needs a reason, which is e-mailed to the student.': 'Le rejet demande un motif, envoyé à l’étudiant par e-mail.',
