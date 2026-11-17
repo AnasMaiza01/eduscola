@@ -142,14 +142,24 @@ export function StudentRequestModal({
 
         {coreEditable && (
           <>
-            <label className="block text-sm font-medium">
-              {t('Internship type')}
-              <select value={form.typeId} onChange={(e) => setForm({ ...form, typeId: e.target.value })} className={input} required={types.length > 0}>
-                <option value="">{types.length > 0 ? t('Choose…') : t('No type')}</option>
-                {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}</option>)}
-              </select>
-              {type?.description && <span className="mt-1 block text-xs font-normal text-surface-500">{type.description}</span>}
-            </label>
+            <fieldset>
+              <legend className="text-sm font-medium">{t('Internship type')}</legend>
+              {types.length === 0 ? (
+                <p className="mt-1 text-sm text-surface-500">{t('No type (no requirements)')}</p>
+              ) : (
+                <div className="mt-1 space-y-2">
+                  {types.map((ty) => (
+                    <label key={ty.id} className={'flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-sm ' + (form.typeId === ty.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20' : 'border-surface-200 dark:border-surface-700')}>
+                      <input type="radio" name="internship-type" value={ty.id} checked={form.typeId === ty.id} onChange={() => setForm({ ...form, typeId: ty.id })} required className="mt-0.5" />
+                      <span>
+                        <span className="font-medium">{ty.label}</span>
+                        {ty.description && <span className="block text-xs font-normal text-surface-500">{ty.description}</span>}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-medium">{t('Company')}<input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} required className={input} /></label>
