@@ -176,7 +176,6 @@ const administration = {
   "<b>View</b> lets the role open and read a feature; <b>Edit</b> also lets it create, change and delete.": "<b>Voir</b> permet au rôle d’ouvrir et de consulter une fonctionnalité ; <b>Modifier</b> lui permet en plus de créer, modifier et supprimer.",
   "Checking Edit grants View automatically.": "Cocher Modifier accorde automatiquement Voir.",
   "Access is limited further by your subscription plan.": "L’accès est en outre limité par votre formule d’abonnement.",
-  "Create the role first, then edit it to set which features it can access.": "Créez d’abord le rôle, puis modifiez-le pour choisir les fonctionnalités auxquelles il a accès.",
   "Create role": "Créer le rôle",
   "This permanently removes <b>{name}</b>.": "Ceci supprime définitivement <b>{name}</b>.",
   "It currently has <b>{count}</b> user; reassign them first.": "Il a actuellement <b>{count}</b> utilisateur ; réaffectez-le d’abord.",

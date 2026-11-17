@@ -201,7 +201,9 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
   // restricted = the role has an explicit access list; otherwise it's unrestricted (full access).
-  const [restricted, setRestricted] = useState<boolean>(role?.permissions != null);
+  // A NEW role starts restricted with nothing granted: the Admin picks what it may open,
+  // rather than a fresh role silently holding full access.
+  const [restricted, setRestricted] = useState<boolean>(role ? role.permissions != null : true);
   const [view, setView] = useState<Set<string>>(new Set(role?.permissions?.view ?? []));
   const [write, setWrite] = useState<Set<string>>(new Set(role?.permissions?.write ?? []));
   const [saving, setSaving] = useState(false);
@@ -245,8 +247,8 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
     setWrite(new Set());
   };
 
-  // Only existing, non-Admin roles expose the feature-access editor.
-  const showAccess = !!role && !isAdmin;
+  // Every role but Admin exposes the feature-access editor, at creation too.
+  const showAccess = !isAdmin;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -256,7 +258,8 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
       const payload: RoleInput = { name: name.trim(), description: description.trim() || null };
       if (showAccess) payload.permissions = restricted ? { view: [...view], write: [...write] } : null;
       if (role) await apiUpdateRole(role.id, payload);
-      else await apiCreateRole({ ...payload, description: payload.description ?? undefined });
+      // Created with its grants in the same request (null = full access is simply omitted).
+      else await apiCreateRole({ ...payload, description: payload.description ?? undefined, permissions: payload.permissions ?? undefined });
       toast(role ? t('Role “{name}” updated', { name: name.trim() }) : t('Role “{name}” created', { name: name.trim() }));
       await onSaved();
     } catch (err) {
@@ -298,7 +301,7 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
             <p className="flex items-center gap-2 rounded-lg bg-surface-50 px-3 py-2 text-xs text-surface-500 dark:bg-surface-800">
               <ShieldCheck size={14} /> {t('The Admin role always has full access to every feature and can’t be restricted.')}
             </p>
-          ) : showAccess ? (
+          ) : (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-surface-700 dark:text-surface-300">{t('Feature access')}</span>
@@ -345,8 +348,6 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                 {t('Checking Edit grants View automatically.')} {t('Access is limited further by your subscription plan.')}
               </p>
             </div>
-          ) : (
-            <p className="text-xs text-surface-400">{t('Create the role first, then edit it to set which features it can access.')}</p>
           )}
 
           {error && <p className="text-sm text-red-600">{error}</p>}

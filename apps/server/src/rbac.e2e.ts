@@ -138,6 +138,21 @@ async function main(): Promise<void> {
   check('duplicate role name → 409', (await send('POST', '/roles', adminToken, { name: 'Department Head' })).status === 409);
   const upd = await send('PATCH', `/roles/${deptId}`, adminToken, { description: 'Leads a department' });
   check('update role → 200 + patched description', upd.ok && upd.body.role.description === 'Leads a department');
+  check('role created without permissions is unrestricted (null)', created.body.role?.permissions === null);
+  // Grants in the create request itself: no unrestricted window before a PATCH.
+  const withGrants = await send('POST', '/roles', adminToken, {
+    name: 'Secretary', permissions: { view: ['students', 'classes'], write: ['students', 'payments'] },
+  });
+  const wg = withGrants.body.role?.permissions;
+  check('create role WITH permissions → 2xx + stored restricted', withGrants.ok && wg != null);
+  check('create: view list stored', ['students', 'classes'].every((f) => wg?.view?.includes(f)));
+  check('create: write list stored', wg?.write?.length === 2 && wg.write.includes('students') && wg.write.includes('payments'));
+  check('create: write implies view (payments added to view)', wg?.view?.includes('payments') === true);
+  const empty = await send('POST', '/roles', adminToken, { name: 'No Access Yet', permissions: { view: [], write: [] } });
+  check('create role with an EMPTY grant list → restricted, not unrestricted', empty.ok && empty.body.role?.permissions?.view?.length === 0);
+  check('create role with a malformed permissions value → 400', (await send('POST', '/roles', adminToken, { name: 'Bad', permissions: { view: 'students' } })).status === 400);
+  await send('DELETE', `/roles/${withGrants.body.role?.id}`, adminToken);
+  await send('DELETE', `/roles/${empty.body.role?.id}`, adminToken);
 
   // ==========================================================================
   banner('4. Delete protection');
@@ -187,8 +202,7 @@ async function main(): Promise<void> {
   // BOTH `student-portal` and `portal.student.<tab>` — FeatureGuard merges the
   // controller- and handler-level requirements rather than overriding.
   // Same harness caveat as 5b: allowed == "not 403" (no portal plugins mounted).
-  // NOTE: CreateRoleSchema takes only name/description — permissions are set by a
-  // follow-up PATCH (the Roles page does the same), so create-then-patch here.
+  // The role is re-PATCHed per case below; creating it bare (unrestricted) is fine here.
   const tabRole = await send('POST', '/roles', adminToken, { name: 'Tab Limited' });
   const tabRoleId = tabRole.body?.role?.id ?? '';
   const asTabRole = async (view: string[]): Promise<string> => {

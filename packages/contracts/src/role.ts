@@ -171,14 +171,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
   },
 };
 
-export const CreateRoleSchema = blankToUndefined(
-  z.object({
-  name: z.string().min(1),
-  description: z.string().min(1).optional(),
-}),
-);
-export type CreateRoleDto = z.infer<typeof CreateRoleSchema>;
-
 /**
  * Accepted `permissions` payload: the canonical `{ view, write }` object, a legacy
  * flat `string[]` (normalized on the way in), or `null` (unrestricted). The server
@@ -191,6 +183,20 @@ export const RolePermissionsSchema = z.union([
     write: z.array(z.string().min(1)),
   }),
 ]);
+
+/**
+ * `permissions` lets a role be created with its feature grants in ONE step.
+ * Omitted (or null — blankToUndefined drops it) still means unrestricted, which
+ * the internal callers (portal enrolment, Company supervisor) rely on.
+ */
+export const CreateRoleSchema = blankToUndefined(
+  z.object({
+  name: z.string().min(1),
+  description: z.string().min(1).optional(),
+  permissions: RolePermissionsSchema.optional(),
+}),
+);
+export type CreateRoleDto = z.infer<typeof CreateRoleSchema>;
 
 /**
  * Partial update — at least one field. `description` may be nulled to clear it.

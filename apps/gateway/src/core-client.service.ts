@@ -722,8 +722,13 @@ export class CoreClient {
   async getRoleByName(tenantId: string, name: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleByName', tenantId, { name })).role as RoleRecord | null) ?? null;
   }
-  async createRole(tenantId: string, name: string, description: string | null): Promise<RoleRecord> {
-    return (await this.callTenant('createRole', tenantId, { name, description })).role as RoleRecord;
+  async createRole(
+    tenantId: string,
+    name: string,
+    description: string | null,
+    permissions?: RolePermissions | null,
+  ): Promise<RoleRecord> {
+    return (await this.callTenant('createRole', tenantId, { name, description, permissions })).role as RoleRecord;
   }
   async updateRole(
     tenantId: string,

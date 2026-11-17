@@ -564,7 +564,13 @@ export class ControlPlaneRpc implements OnModuleInit {
     );
     await this.bus.respond('core', 'createRole', 1, (req) =>
       this.handle(req, async (p) => ({
-        role: await this.repo.createRole(req.tenantId, String(p.name), p.description != null ? String(p.description) : null),
+        role: await this.repo.createRole(
+          req.tenantId,
+          String(p.name),
+          p.description != null ? String(p.description) : null,
+          // Absent → unrestricted (NULL), as before; the repo normalizes any shape.
+          p.permissions != null ? (p.permissions as RolePermissions | string[]) : null,
+        ),
       })),
     );
     await this.bus.respond('core', 'updateRole', 1, (req) =>

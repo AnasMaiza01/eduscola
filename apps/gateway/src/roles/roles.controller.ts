@@ -76,7 +76,8 @@ export class RolesController {
     const parsed = CreateRoleSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('name is required');
     try {
-      const role = await this.core.createRole(this.tenant(), parsed.data.name.trim(), parsed.data.description?.trim() ?? null);
+      const permissions = parsed.data.permissions !== undefined ? normalizeRolePermissions(parsed.data.permissions) : undefined;
+      const role = await this.core.createRole(this.tenant(), parsed.data.name.trim(), parsed.data.description?.trim() ?? null, permissions);
       return { role: this.toResponse(role) };
     } catch (e) {
       return this.fail((e as Error).message);

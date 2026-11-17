@@ -1665,14 +1665,22 @@ export class ControlPlaneRepo {
     return rows[0] ? ControlPlaneRepo.hydrateRole(rows[0]) : null;
   }
 
-  async createRole(tenantId: string, name: string, description: string | null): Promise<RoleRow> {
+  async createRole(
+    tenantId: string,
+    name: string,
+    description: string | null,
+    permissions: RolePermissions | string[] | null = null,
+  ): Promise<RoleRow> {
     if (await this.getRoleByName(tenantId, name)) {
       throw new Error(`a role named "${name}" already exists`);
     }
     const id = uuid();
+    // Grants go in with the row: a create-then-PATCH left the role UNRESTRICTED
+    // (NULL) in between, and for good if the PATCH never came.
+    const permValue = permissions === null ? null : normalizeRolePermissions(permissions);
     await this.db.controlQuery(
-      `INSERT INTO roles (id, tenant_id, name, description) VALUES ($1,$2,$3,$4)`,
-      [id, tenantId, name, description],
+      `INSERT INTO roles (id, tenant_id, name, description, permissions) VALUES ($1,$2,$3,$4,$5::jsonb)`,
+      [id, tenantId, name, description, permValue === null ? null : JSON.stringify(permValue)],
     );
     return (await this.getRoleById(tenantId, id))!;
   }

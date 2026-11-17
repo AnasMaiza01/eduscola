@@ -3008,7 +3008,7 @@ export async function apiListRoles(search?: string): Promise<Role[]> {
   return roles.map((r) => ({ ...r, permissions: normalizeRolePermissions(r.permissions) }));
 }
 
-/** POST /roles — create a role (name unique per tenant). */
+/** POST /roles — create a role (name unique per tenant), with its feature grants if given. */
 export async function apiCreateRole(input: RoleInput): Promise<Role> {
   const res = await fetch(`${BASE}/roles`, {
     method: 'POST',
