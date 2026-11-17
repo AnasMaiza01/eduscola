@@ -318,7 +318,8 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                     <span className="ml-auto text-surface-400">{t('{view} view · {write} write', { view: view.size, write: write.size })}</span>
                   </div>
                   {/* Column headers for the view/write matrix */}
-                  <div className="flex items-center gap-3 border-b border-surface-100 pb-1 text-[11px] font-semibold uppercase tracking-wider text-surface-400 dark:border-surface-800">
+                  {/* Pinned: the matrix scrolls, and two bare checkbox columns are unreadable (feedback #489). */}
+                  <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-surface-100 bg-white pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-surface-400 dark:border-surface-800 dark:bg-surface-900">
                     <span className="flex-1">{t('Feature')}</span>
                     <span className="w-10 text-center">{t('View')}</span>
                     <span className="w-10 text-center">{t('Edit')}</span>
@@ -330,8 +331,19 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                         {MANAGEABLE_FEATURES.filter((f) => f.group === g).map((f) => (
                           <div key={f.key} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-surface-800/60">
                             <span className="flex-1 truncate">{t(f.label)}</span>
-                            <label className="grid w-10 place-items-center" title={t('Allow viewing {feature}', { feature: t(f.label) })}>
-                              <input type="checkbox" className="rounded border-surface-300" checked={view.has(f.key)} onChange={() => toggleView(f.key)} />
+                            {/* Edit implies View (feedback #489): while Edit is ticked, View is locked on —
+                                a role may never edit what it cannot read. */}
+                            <label
+                              className="grid w-10 place-items-center"
+                              title={write.has(f.key) ? t('Included with Edit') : t('Allow viewing {feature}', { feature: t(f.label) })}
+                            >
+                              <input
+                                type="checkbox"
+                                className="rounded border-surface-300 disabled:cursor-not-allowed disabled:opacity-60"
+                                checked={view.has(f.key) || write.has(f.key)}
+                                disabled={write.has(f.key)}
+                                onChange={() => toggleView(f.key)}
+                              />
                             </label>
                             <label className="grid w-10 place-items-center" title={t('Allow editing {feature}', { feature: t(f.label) })}>
                               <input type="checkbox" className="rounded border-surface-300" checked={write.has(f.key)} onChange={() => toggleWrite(f.key)} />

@@ -172,6 +172,7 @@ const administration = {
   "Full access (view & edit everything)": "Accès complet (tout voir et tout modifier)",
   "Feature": "Fonctionnalité",
   "Allow viewing {feature}": "Autoriser la consultation : {feature}",
+  "Included with Edit": "Inclus avec « Modifier »",
   "Allow editing {feature}": "Autoriser la modification : {feature}",
   "<b>View</b> lets the role open and read a feature; <b>Edit</b> also lets it create, change and delete.": "<b>Voir</b> permet au rôle d’ouvrir et de consulter une fonctionnalité ; <b>Modifier</b> lui permet en plus de créer, modifier et supprimer.",
   "Checking Edit grants View automatically.": "Cocher Modifier accorde automatiquement Voir.",
