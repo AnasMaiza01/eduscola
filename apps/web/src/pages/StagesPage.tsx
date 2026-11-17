@@ -58,6 +58,8 @@ import {
 } from '../api';
 import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
+import { ValidationsDesk } from '../components/internships/ValidationsDesk';
+import { PageHeading, StagesFrame } from '../components/internships/stages-ui';
 import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
 import { useToast } from '../toast';
@@ -84,11 +86,13 @@ import { translate } from '../i18n/runtime';
  * dashboard tying it all together.
  */
 
-type Tab = 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings' | 'permissions';
+type Tab = 'validations' | 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings' | 'permissions';
 // Tab label is "Overview" (not "Internships") — the page itself is already
 // titled "Internships" (see the h1 below), so the first tab would otherwise
 // duplicate the page name.
 const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
+  // The staff desk of the design ("Validations en attente"): what waits for a decision.
+  { key: 'validations', label: msg('Validations'), icon: <CheckCircle2 size={16} /> },
   { key: 'internships', label: msg('Overview'), icon: <Award size={16} /> },
   { key: 'supervision', label: msg('Supervision'), icon: <Users size={16} /> },
   { key: 'documents', label: msg('Documents'), icon: <FileText size={16} /> },
@@ -102,19 +106,18 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
 
 export function StagesPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('internships');
   const { has } = useStagesAccess();
   const isAdmin = has('stages.config.manage');
-  const tabs = TABS.filter((tb) => (tb.key !== 'types' && tb.key !== 'pfe-settings' && tb.key !== 'permissions') || isAdmin);
+  const validates = has(['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate']);
+  const [tab, setTab] = useState<Tab>(validates ? 'validations' : 'internships');
+  const tabs = TABS.filter((tb) => (tb.key === 'validations' ? validates : (tb.key !== 'types' && tb.key !== 'pfe-settings' && tb.key !== 'permissions') || isAdmin));
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        {/* Translated like every title: « Stages » in French. It used to be pinned to "Internships" in
-            every language (data-no-translate) only because the old machine translator mangled it. */}
-        <h1 className="text-2xl font-bold tracking-tight">{t('Internships')}</h1>
-        <p className="mt-1 text-surface-500">{t('Documents, offers & applications: the internship lifecycle in one place.')}</p>
-      </div>
+    <StagesFrame>
+      {/* Translated like every title: « Stages » in French. It used to be pinned to "Internships" in
+          every language (data-no-translate) only because the old machine translator mangled it. */}
+      <PageHeading eyebrow={t('Administration')} title={t('Internships')} lede={t('Documents, offers & applications: the internship lifecycle in one place.')} />
       <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={tabs.map((tb) => ({ ...tb, label: t(tb.label) }))}>
+        {tab === 'validations' && validates && <ValidationsDesk onEditQuotas={() => setTab('supervision')} />}
         {tab === 'internships' && <StaffManager />}
         {tab === 'types' && isAdmin && <TypesAdmin />}
         {tab === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
@@ -124,7 +127,7 @@ export function StagesPage() {
         {tab === 'offers' && <OffersTab />}
         {tab === 'dashboard' && <DashboardTab />}
       </PageTabs>
-    </div>
+    </StagesFrame>
   );
 }
 

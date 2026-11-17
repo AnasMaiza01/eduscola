@@ -228,6 +228,12 @@ async function main(): Promise<void> {
     check('a rejected document cannot then be validated → 409', (await rev(docs.demande.id, adminT, { decision: 'validated' })).status === 409);
     const demande2 = (await up(adaT, 'demande')).body;
     check('the new version points at the rejected one', demande2?.supersedesId === String(docs.demande.id));
+    const vq = await send('GET', '/internships/validations', adminT);
+    check('validations desk: pending current documents listed, the re-filed one flagged, the rejected version gone',
+      vq.ok && (vq.body.documents as any[]).some((d) => d.documentId === String(demande2.id) && d.resubmitted === true && d.studentName)
+      && !(vq.body.documents as any[]).some((d) => d.documentId === String(docs.demande.id)));
+    check('…a student or a teacher cannot read the desk → 403',
+      (await send('GET', '/internships/validations', adaT)).status === 403 && (await send('GET', '/internships/validations', mentorT)).status === 403);
     for (const k of ['convention', 'attestation-assurance']) await rev(docs[k].id, adminT, { decision: 'validated' });
     const pre = await send('GET', `/internships/${sid}/pfe`, adaT);
     check('overview: two pending, no letter yet', pre.ok && pre.body.pfe?.documents?.pending?.length === 2 && pre.body.pfe?.letterDocumentId === null && pre.body.pfe?.phase === 1);
@@ -305,6 +311,9 @@ async function main(): Promise<void> {
     const cydStage = (await send('POST', '/internships', adminT, { studentId: cyd.id, typeId, company: 'C Corp', subject: 'Cloud', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     const cap = await send('GET', '/internships/supervision/teachers', adaT);
     check('a student sees who has room, not colleagues’ loads', cap.ok && (cap.body.teachers as any[]).every((t) => t.active === undefined && typeof t.remaining === 'number'));
+    const capMentor = await send('GET', '/internships/supervision/teachers', mentorT);
+    check('a teacher sees their own quota only', capMentor.ok && (capMentor.body.teachers as any[]).length === 1
+      && String(capMentor.body.teachers[0].teacherId) === String(mentor.id) && typeof capMentor.body.teachers[0].quota === 'number');
     const reqA = await send('POST', `/internships/${sid}/supervision-requests`, adaT, { teacherId: mentor.id });
     check('flow A: the student proposes a teacher (initiator recorded)', reqA.ok && reqA.body.request?.initiator === 'student' && reqA.body.request?.status === 'pending');
     check('a duplicate proposal → 409', (await send('POST', `/internships/${sid}/supervision-requests`, adaT, { teacherId: mentor.id })).status === 409);
@@ -427,6 +436,8 @@ async function main(): Promise<void> {
     await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct - 0.01) * 100) / 100 });
     const mid = await send('POST', `/internships/${sid}/defenses`, adaT, {});
     check('progress JUST ABOVE the threshold → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
+    check('validations desk: the follow-up defense request is listed',
+      ((await send('GET', '/internships/validations', adminT)).body.midTermRequests as any[] ?? []).some((m) => m.defenseId === String(mid.body.defense.id)));
     check('a second request → 409', (await send('POST', `/internships/${sid}/defenses`, adaT, {})).status === 409);
     check('accepting without date and jury → 400', (await send('POST', `/internships/defenses/${mid.body.defense.id}/decide`, adminT, { decision: 'validated' })).status === 400);
     const m1 = mail.sentLog.length;
@@ -498,9 +509,13 @@ async function main(): Promise<void> {
     const draftOnly = await send('PUT', `/internships/${sid}/pv/my-row`, mentorT, { scores: { technical: 17, oral: 9 } });
     check('…a draft does not reveal it either', ((draftOnly.body.pv?.rows as any[]) ?? []).find((r) => r.teacherId === String(other.id))?.hidden === true);
     check('validation refused while a member has not submitted → 400', (await send('POST', `/internships/${sid}/pv/lock`, adminT, {})).status === 400);
+    check('validations desk: a PV with a line still open is not listed as ready',
+      !((await send('GET', '/internships/validations', adminT)).body.pvsReady as any[] ?? []).some((p) => p.internshipId === String(sid)));
     const sub2 = await send('PUT', `/internships/${sid}/pv/my-row`, mentorT, { scores: { technical: 17, oral: 9 }, submit: true });
     const g2 = (sub2.body.pv?.rows as any[])?.find((r) => r.teacherId === String(mentor.id))?.grade;
     check('once submitted, the member sees the others', ((sub2.body.pv?.rows as any[]) ?? []).every((r) => r.hidden === false));
+    check('validations desk: once every line is submitted the PV is listed as ready',
+      ((await send('GET', '/internships/validations', adminT)).body.pvsReady as any[] ?? []).some((p) => p.internshipId === String(sid) && p.members === 2));
     const draftPdf = await fetchFile(`/internships/${sid}/pv.pdf`, otherT);
     check('a draft PV PDF can be previewed by the jury before the lock', draftPdf.status === 200 && draftPdf.buf.subarray(0, 5).toString() === '%PDF-');
     check('a Teacher cannot validate → 403', (await send('POST', `/internships/${sid}/pv/lock`, mentorT, {})).status === 403);

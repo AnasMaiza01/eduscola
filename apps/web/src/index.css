@@ -53,6 +53,22 @@
   font-display: swap;
 }
 
+/* Stages & PFE module typeface (docs/stages/PLAN.md D8): self-hosted Geist, Latin
+   subset, variable 400–700 (OFL, public/fonts/Geist.LICENSE.md). Scoped to the
+   module's screens through .stages-ui; anything outside the subset falls back to Inter. */
+@font-face {
+  font-family: 'Geist';
+  src: url('/fonts/Geist-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+.stages-ui {
+  font-family: 'Twemoji Country Flags', 'Geist', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
 html,
 body,
 #root {

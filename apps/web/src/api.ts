@@ -8528,6 +8528,13 @@ export const apiDecideSupervision = (rid: string, decision: 'validated' | 'rejec
   pfeJson<{ request: SupervisionRequest }>(`/supervision-requests/${rid}/decide`, msg('Failed to decide the supervision request'), { method: 'POST', body: { decision, reason } });
 export const apiWithdrawSupervision = (rid: string) =>
   pfeJson<{ ok: true }>(`/supervision-requests/${rid}/withdraw`, msg('Failed to withdraw the request'), { method: 'POST', body: {} });
+/** Staff validations desk (hand-mirror of the plugin's pfe.validations.queue). */
+export interface ValidationsQueue {
+  documents: Array<{ documentId: string; internshipId: string; studentName: string | null; kind: string; filename: string; createdAt: string; resubmitted: boolean; typeLabel: string | null }>;
+  midTermRequests: Array<{ defenseId: string; internshipId: string; studentName: string | null; company: string; createdAt: string }>;
+  pvsReady: Array<{ internshipId: string; studentName: string | null; members: number; submittedAt: string | null }>;
+}
+export const apiValidationsQueue = () => pfeJson<ValidationsQueue>('/validations', msg('Failed to load the validation queues'));
 export const apiSetTeacherQuota = (teacherId: string, maxStudents: number | null) =>
   pfeJson<{ teacher: TeacherCapacity }>(`/teachers/${teacherId}/quota`, msg('Failed to save the quota'), { method: 'PUT', body: { maxStudents } });
 

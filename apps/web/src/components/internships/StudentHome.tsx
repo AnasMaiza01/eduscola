@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Briefcase, CalendarDays, Loader2, MapPin, Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import {
   apiCreateApplication,
+  apiPfeOverview,
   apiInternshipOverview,
   apiListApplications,
   apiListInternships,
@@ -22,6 +24,8 @@ import { InternshipDetail } from './InternshipDetail';
 import { StudentRequestModal } from './StudentRequestModal';
 import { readAsBase64 } from './Modals';
 import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMINAL } from './labels';
+import { PageHeading, SpaceTabs, StagesFrame } from './stages-ui';
+import { STUDENT_TABS, StudentDossier, StudentJournal, StudentOverview, StudentPfeForm, usePfeDossier } from './StudentSpace';
 
 /**
  * What a student (or a parent, read-only) sees: their internships, each with
@@ -30,25 +34,63 @@ import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMIN
  */
 
 type Tab = 'mine' | 'offers';
+type SpaceTab = 'overview' | 'dossier' | 'form' | 'journal' | 'all' | 'offers';
+const SPACE_TABS: SpaceTab[] = ['overview', 'dossier', 'form', 'journal', 'all', 'offers'];
 
 export function StudentHome({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>('mine');
+  // The student's live PFE file (if any) opens the full space: journey, file, form, journal.
+  const [pfeId, setPfeId] = useState<string | null | undefined>(readOnly ? null : undefined);
+  useEffect(() => {
+    if (readOnly) return;
+    let gone = false;
+    (async () => {
+      try {
+        const live = (await apiListInternships()).filter((r) => !TERMINAL.includes(r.status) && r.typeId).sort((a, b) => b.startDate.localeCompare(a.startDate)).slice(0, 6);
+        for (const r of live) {
+          const pfe = await apiPfeOverview(r.id).catch(() => null);
+          if (pfe?.enabled) { if (!gone) setPfeId(r.id); return; }
+        }
+        if (!gone) setPfeId(null);
+      } catch {
+        if (!gone) setPfeId(null);
+      }
+    })();
+    return () => { gone = true; };
+  }, [readOnly]);
+
+  if (pfeId === undefined) return <StagesFrame><LoadingState /></StagesFrame>;
+  if (pfeId) return <StudentPfeSpace internshipId={pfeId} />;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Internships')}</h1>
-        <p className="text-sm text-surface-500">{readOnly ? t('Your child’s internships and what comes next.') : t('Your internships, what to do next, and the offers you can apply to.')}</p>
-      </div>
-      {!readOnly && (
-        <div role="tablist" aria-label={t('Internships')} className="flex gap-2">
-          {([['mine', t('My internships')], ['offers', t('Opportunities')]] as const).map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={'rounded-full px-4 py-1.5 text-sm font-semibold transition ' + (tab === key ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')}>{label}</button>
-          ))}
-        </div>
-      )}
+    <StagesFrame>
+      <PageHeading title={t('Internships')} lede={readOnly ? t('Your child’s internships and what comes next.') : t('Your internships, what to do next, and the offers you can apply to.')} />
+      {!readOnly && <SpaceTabs label={t('Internships')} value={tab} onChange={setTab} tabs={[{ key: 'mine', label: t('My internships') }, { key: 'offers', label: t('Opportunities') }]} />}
       {tab === 'mine' || readOnly ? <MyInternships readOnly={readOnly} /> : <Opportunities onApplied={() => undefined} />}
-    </div>
+    </StagesFrame>
+  );
+}
+
+/** The design's student space for a PFE file; the section is kept in the URL (?tab=). */
+function StudentPfeSpace({ internshipId }: { internshipId: string }) {
+  const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') as SpaceTab | null;
+  const tab: SpaceTab = asked && SPACE_TABS.includes(asked) ? asked : 'overview';
+  const go = (next: SpaceTab) => { const p = new URLSearchParams(params); p.set('tab', next); setParams(p, { replace: true }); window.scrollTo?.({ top: 0 }); };
+  const { dossier, error, reload } = usePfeDossier(internshipId);
+  const tabs = [...STUDENT_TABS.map((x) => ({ key: x.key as SpaceTab, label: t(x.label), icon: x.icon })), { key: 'offers' as SpaceTab, label: t('Opportunities'), icon: <Briefcase size={18} aria-hidden /> }];
+  return (
+    <StagesFrame>
+      <SpaceTabs label={t('My internship space')} value={tab} onChange={go} tabs={tabs} />
+      {tab === 'all' ? <MyInternships readOnly={false} />
+        : tab === 'offers' ? <Opportunities onApplied={() => undefined} />
+          : !dossier ? (error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />)
+            : tab === 'dossier' ? <StudentDossier dossier={dossier} onChanged={() => void reload()} />
+              : tab === 'form' ? <StudentPfeForm dossier={dossier} onChanged={() => void reload()} />
+                : tab === 'journal' ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
+                  : <StudentOverview dossier={dossier} go={go} onChanged={() => void reload()} />}
+    </StagesFrame>
   );
 }
 

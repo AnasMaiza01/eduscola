@@ -23,6 +23,27 @@ Branche : `feature/stages-pfe` (base : `fix/deployment-and-health-workflows` @ b
 - **Doc** : `settings.md` §5, `README.md`, `docs/claude-spec.md` (section « Stages module — permissions & policies »), `CLAUDE.md`.
 - **Tests** : unitaires 14 + 6 + 8 (nouveau `apps/gateway/src/internships/stages-policy.test.ts`). E2E `internships-pfe` 179/179, `internships-pfe-tenants` 60/60 (nouvelle section 8 : permissions par école, révocation immédiate API et UI, isolation A/B, rôle non restreint, provisioning rejoué deux fois), `internships`, `internships-workflow` 117, `table-placement`, `year-split`, `scoping`, `rbac`, `notifications`, `documents`, `mail`, `build`, `boundaries`, `web:typecheck`, `test:ui:typecheck`, `i18n:check`, `test:i18n` : tous verts.
 
+### Maquettes appliquées (`internships_module_design/`) ✅
+Les 7 écrans de la maquette sont appliqués à l'interface, sur les données que l'API renvoie déjà.
+- **Langage visuel** : `components/internships/stages-ui.tsx` regroupe les cartes, pastilles de statut, boutons de 46/40 px, le parcours, la courbe SVG avec seuil, les compteurs, le contrôle segmenté et les onglets d'espace. La police Geist est auto-hébergée (`public/fonts/Geist-latin.woff2` + licence OFL, D8) et limitée au module par la classe `.stages-ui`.
+- **Étudiant** (`StudentSpace.tsx`, ouvert par `StudentHome` quand l'étudiant a un dossier PFE en cours ; onglet dans `?tab=`) :
+  - Mon stage : parcours en 8 étapes déduit du dossier, avancement avec courbe et seuil, conditions de la soutenance de suivi, journal, documents officiels.
+  - Dossier et documents : nature du stage en lecture seule, motif de rejet, lettre « X sur Y validés ».
+  - Formulaire PFE : en page, durée vérifiée en direct, liste de vérification, brouillon ou soumission.
+  - Journal : modalité, jalons, compétences en étiquettes, calendrier du mois, dernières entrées.
+- **Enseignant** (`SupervisorHome.tsx`) : quota personnel, ce qui m'attend, mes étudiants, mes jurys et étudiants sans encadrant. Le PV de jury est un écran à part (`JuryPv.tsx`) : lignes des autres jurés masquées selon l'API, ma rubrique, dossier de l'étudiant.
+- **Administration** : nouvel onglet **Validations** (`ValidationsDesk.tsx`), avec 4 compteurs et 4 files (documents, propositions d'encadrement avec quota, demandes de soutenance de suivi, PV prêts) et le quota par défaut avec ses exceptions.
+- **Backend** :
+  - RPC en lecture seule `pfe.validations.queue` et route `GET /internships/validations`. Elle est réservée aux comptes non restreints qui détiennent une permission de gestion.
+  - `GET /internships/supervision/teachers` renvoie désormais à un enseignant **sa seule ligne** (son quota).
+  - 6 vérifications e2e ajoutées, `e2e:internships-pfe` 185/185.
+- **Écarts assumés** (les données n'existent pas encore) :
+  - Les 3 cartes radio de nature, prévues au lot 2, sont remplacées par le type choisi à la déclaration, en lecture seule.
+  - L'autorisation de soutenance reste celle de l'encadrant **pro**, en attendant D4 (lot 5).
+  - La colonne « Avancement / dernier journal » est absente de la liste enseignant.
+  - Les boutons « Exporter » et « Planifier une soutenance » de l'admin ne sont pas repris : la planification se fait depuis le dossier.
+  - Le compte de l'encadrant pro reçoit un **lien** pour définir son mot de passe (la maquette parle d'un mot de passe temporaire : D2, lot 3).
+
 ## Points signalés
 - La relation (étudiant, enseignant, encadrant pro) reste déduite par `ScopeService` de la plateforme, qui s'appuie sur le nom du rôle (Teacher/Student/`Company supervisor`). C'est hors du module ; à traiter au niveau plateforme si vous le souhaitez.
 - La dérive control-plane `tenants.dashboard_background` signalée par `prisma:drift` existait avant ce lot.

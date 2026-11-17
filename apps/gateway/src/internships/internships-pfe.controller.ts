@@ -171,6 +171,12 @@ export class InternshipsPfeController {
   @Get('supervision/teachers')
   async capacity() {
     const scope = await this.access.resolveScope();
+    // A teacher sees their OWN load only (the "my quota" card), never colleagues'.
+    if (scope.scoped && scope.kind === 'teacher' && scope.teacherId) {
+      await this.access.policy.assertHas(['stages.encadrement.manage', 'stages.encadrement.propose']);
+      const res = await this.access.call('pfe.supervision.capacity', { teacherIds: [scope.teacherId] });
+      return { teachers: (res.teachers as any[]).filter((t) => String(t.teacherId) === String(scope.teacherId)) };
+    }
     if (scope.scoped && scope.kind !== 'student') throw new ForbiddenException('your role may not list supervisor capacity');
     await this.access.policy.assertHas(scope.scoped ? ['stages.encadrement.propose'] : STAGES_MANAGEMENT_PERMISSIONS);
     const res = await this.access.call('pfe.supervision.capacity', {});
@@ -198,6 +204,20 @@ export class InternshipsPfeController {
     const internships = [];
     for (const id of (internshipIds as string[]) ?? []) internships.push((await this.access.call('getById', { id })).internship);
     return { internships };
+  }
+
+  /**
+   * Staff validations desk: pending documents, follow-up defense requests and PVs
+   * ready to validate across the school. Lists every student's name, so a scoped
+   * caller (teacher, student, company) is refused even if a role grants them a
+   * management permission.
+   */
+  @Get('validations')
+  async validationsQueue() {
+    const scope = await this.access.resolveScope();
+    if (scope.scoped) throw new ForbiddenException('only the administration sees the validation queues');
+    await this.access.policy.assertHas(STAGES_MANAGEMENT_PERMISSIONS);
+    return this.access.call('pfe.validations.queue', {});
   }
 
   @Get('supervision-requests')

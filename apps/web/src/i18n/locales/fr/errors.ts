@@ -373,6 +373,7 @@ const errors = {
   'Failed to decide the supervision request': 'Impossible de traiter la demande d’encadrement',
   'Failed to delete the milestone': 'Impossible de supprimer le jalon',
   'Failed to load supervision requests': 'Impossible de charger les demandes d’encadrement',
+  'Failed to load the validation queues': 'Impossible de charger les validations en attente',
   'Failed to load the settings': 'Impossible de charger les paramètres',
   'Failed to lock the PV': 'Impossible de verrouiller le PV',
   'Failed to request the defense': 'Impossible de demander la soutenance',

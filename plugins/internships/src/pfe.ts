@@ -399,6 +399,8 @@ export const PFE_RPC = [
   // 0013: tasks, journal lock / comments / reminders, letter versions, PV reopening, company suggestions.
   'pfe.milestones.validate', 'pfe.journal.list', 'pfe.journal.unlock', 'pfe.journal.comment', 'pfe.journal.comments',
   'pfe.journal.remind', 'pfe.letter.markStale', 'pfe.pv.reopen', 'pfe.companies.suggest',
+  // Staff validations desk (read-only queues).
+  'pfe.validations.queue',
 ] as const;
 
 export const PFE_EVENTS = [
@@ -1716,6 +1718,61 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       [str(payload, 'teacherId')],
     );
     return { internshipIds: rows.map((r) => r.internship_id) };
+  });
+
+  /**
+   * Staff "Validations" desk: across every PFE dossier still open, the documents
+   * waiting for review (current versions only), the follow-up defense requests and
+   * the PVs whose every juror has submitted. Read-only; each decision still goes
+   * through its own route and its own checks (a PV listed here can still refuse to
+   * lock on a missing role).
+   */
+  reg.onRequest('pfe.validations.queue', 1, async (_payload, ctx) => {
+    const settings = await loadSettings(ctx.db);
+    const docs = await ctx.db.query<{ id: string; internship_id: string; student_id: string; kind: string; filename: string; created_at: string; resubmitted: boolean; type_label: string | null }>(
+      `SELECT d.id::text AS id, d.internship_id::text AS internship_id, i.student_id, d.kind, d.filename, d.created_at::text AS created_at,
+              (d.supersedes_id IS NOT NULL) AS resubmitted, ty.label AS type_label
+         FROM internships__document d
+         JOIN internships__internship i ON i.id = d.internship_id
+         JOIN internships__type ty ON ty.id = i.type_id
+         LEFT JOIN internships__document_type dt ON dt.code = d.kind
+        WHERE ty.pfe_workflow AND d.review_status = 'pending' AND d.superseded_at IS NULL
+          AND COALESCE(dt.generated, false) = false
+          AND i.status NOT IN ('closed','cancelled','rejected')
+        ORDER BY d.created_at, d.id
+        LIMIT 200`,
+      [],
+    );
+    const defenses = await ctx.db.query<{ id: string; internship_id: string; student_id: string; created_at: string; company: string }>(
+      `SELECT f.id::text AS id, f.internship_id::text AS internship_id, i.student_id, f.created_at::text AS created_at, i.company
+         FROM internships__defense f JOIN internships__internship i ON i.id = f.internship_id
+        WHERE f.kind = 'mid_term' AND f.status = 'requested' AND i.status NOT IN ('closed','cancelled')
+        ORDER BY f.created_at, f.id
+        LIMIT 200`,
+      [],
+    );
+    const pvs = await ctx.db.query<{ internship_id: string; student_id: string; members: number; updated_at: string }>(
+      `SELECT p.internship_id::text AS internship_id, i.student_id, count(j.id)::int AS members, max(j.submitted_at)::text AS updated_at
+         FROM internships__pv p
+         JOIN internships__internship i ON i.id = p.internship_id
+         JOIN internships__pv_jury j ON j.pv_id = p.id
+        WHERE p.status = 'open' AND i.status NOT IN ('closed','cancelled')
+        GROUP BY p.id, p.internship_id, i.student_id
+       HAVING count(j.id) >= $1 AND bool_and(j.submitted_at IS NOT NULL)
+        ORDER BY max(j.submitted_at)
+        LIMIT 200`,
+      [settings.pv.minJurors],
+    );
+    const sn = await studentNames(ctx, [...docs, ...defenses, ...pvs].map((r) => String(r.student_id)));
+    const name = (id: string) => sn.get(String(id)) ?? null;
+    return {
+      documents: docs.map((r) => ({
+        documentId: r.id, internshipId: r.internship_id, studentName: name(r.student_id), kind: r.kind, filename: r.filename,
+        createdAt: r.created_at, resubmitted: r.resubmitted, typeLabel: r.type_label,
+      })),
+      midTermRequests: defenses.map((r) => ({ defenseId: r.id, internshipId: r.internship_id, studentName: name(r.student_id), company: r.company, createdAt: r.created_at })),
+      pvsReady: pvs.map((r) => ({ internshipId: r.internship_id, studentName: name(r.student_id), members: r.members, submittedAt: r.updated_at })),
+    };
   });
 
   /** Set the PV's jury inside a transaction (shared by the jury route and the final-defense scheduling). */

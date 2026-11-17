@@ -32,7 +32,7 @@ test.describe('internships', () => {
     await teacherPage.goto('/dashboard/internships');
     // Teachers hold `internships` (view + write) by default so they can supervise the stages
     // they are ASSIGNED to; the API never returns, or lets them change, any other.
-    await expect(teacherPage.getByRole('heading', { name: 'Internship supervision', level: 1 })).toBeVisible();
+    await expect(teacherPage.getByRole('heading', { name: 'My supervisions', level: 1 })).toBeVisible();
   });
 
   test('a Student sees their own internships page with the declare button', async ({ studentPage }) => {
