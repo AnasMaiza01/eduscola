@@ -4,7 +4,7 @@ import { Overlay } from './ui/Modal';
 import { apiCreateStudent, Program } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { nationalityOptions } from '../utils/nationalities';
+import { nationalityOptions, nationalityWithFlag } from '../utils/nationalities';
 
 /**
  * "Ajouter un étudiant" (feedback #404): the whole enrolment record in one
@@ -327,7 +327,7 @@ export function AddStudentModal({
                         <select className="field" value={form[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
                           <option value="">—</option>
                           {f.options === 'nationalities'
-                            ? nationalityOptions().map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))
+                            ? nationalityOptions().map((o) => (<option key={o.value} value={o.value}>{nationalityWithFlag(o.value)}</option>))
                             : f.options.map((o) => (<option key={o.value} value={o.value}>{t(o.label)}</option>))}
                         </select>
                       ) : (

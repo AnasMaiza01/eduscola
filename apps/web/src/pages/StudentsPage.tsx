@@ -18,7 +18,7 @@ import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { TeacherStudentsView } from '../components/TeacherStudentsView';
 import { useI18n } from '../i18n';
-import { nationalityLabel } from '../utils/nationalities';
+import { nationalityWithFlag } from '../utils/nationalities';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
@@ -407,7 +407,7 @@ function StaffStudentsPage() {
                 >
                   <option value="">{t('All nationalities')}</option>
                   {nationalities.map((n) => (
-                    <option key={n} value={n}>{nationalityLabel(n)}</option>
+                    <option key={n} value={n}>{nationalityWithFlag(n)}</option>
                   ))}
                 </select>
                 {(classFilter || nationalityFilter) && (

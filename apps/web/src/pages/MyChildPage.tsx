@@ -5,7 +5,7 @@ import { useChild, ChildSelector } from '../child-context';
 import { useI18n } from '../i18n';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { STUDENT_STATUS_LABEL } from '../components/StudentStatusBadge';
-import { nationalityLabel } from '../utils/nationalities';
+import { nationalityWithFlag } from '../utils/nationalities';
 import { apiGetStudentPhoto } from '../api';
 
 /**
@@ -86,7 +86,7 @@ export function MyChildPage() {
             <div>
               <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Nationality')}</p>
               <p className="mt-0.5 flex items-center gap-1.5 font-medium">
-                <Globe2 size={14} className="text-surface-400" /> {child.nationality ? nationalityLabel(child.nationality) : '—'}
+                <Globe2 size={14} className="text-surface-400" /> {child.nationality ? nationalityWithFlag(child.nationality) : '—'}
               </p>
             </div>
             <div>

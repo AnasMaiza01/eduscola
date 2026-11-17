@@ -15,7 +15,7 @@ import {
 } from '../api';
 import { downloadCsv } from '../utils/exportCsv';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { nationalityLabel } from '../utils/nationalities';
+import { nationalityWithFlag } from '../utils/nationalities';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
@@ -471,7 +471,7 @@ function StudentsTab({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
           </select>
           <select className="field w-full" value={nationalityFilter} onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }} aria-label={t('Nationality')}>
             <option value="">{t('All nationalities')}</option>
-            {nationalities.map((n) => (<option key={n} value={n}>{nationalityLabel(n)}</option>))}
+            {nationalities.map((n) => (<option key={n} value={n}>{nationalityWithFlag(n)}</option>))}
           </select>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-100 pt-3 text-sm dark:border-surface-800">

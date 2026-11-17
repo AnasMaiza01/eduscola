@@ -498,7 +498,9 @@ const NATIONALITY_COUNTRY: Record<string, string> = {
  * a list entry. Browsers on Windows draw these as the two letters instead of a flag.
  */
 export function nationalityFlag(value: string | null | undefined): string {
-  const code = value ? NATIONALITY_COUNTRY[value] : undefined;
+  // A stored spelling ("TCHADIENNE", "Tunisie") gets the flag of the entry it means.
+  const entry = canonicalNationality(value);
+  const code = entry ? NATIONALITY_COUNTRY[entry] : undefined;
   if (!code) return '';
   return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 }

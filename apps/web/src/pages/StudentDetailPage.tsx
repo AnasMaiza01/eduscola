@@ -28,7 +28,7 @@ import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { ImpersonateButton } from '../components/ImpersonateButton';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { NATIONALITIES, canonicalNationality, nationalityLabel, nationalityWithFlag } from '../utils/nationalities';
+import { NATIONALITIES, canonicalNationality, nationalityWithFlag } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { formatDateFr, money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
@@ -688,7 +688,7 @@ export function StudentDetailPage() {
           {/* Not a balance: total_due/total_paid on the record are frozen import
               figures the payments ledger never updates, so a header "balance"
               would contradict the Paiements tab. */}
-          <HeaderFact raw icon={Globe} label={t('Nationality')} value={student.nationality ? nationalityLabel(canonicalNationality(student.nationality) ?? student.nationality) : ''} />
+          <HeaderFact raw icon={Globe} label={t('Nationality')} value={student.nationality ? nationalityWithFlag(canonicalNationality(student.nationality) ?? student.nationality) : ''} />
           </>
         }
       />
