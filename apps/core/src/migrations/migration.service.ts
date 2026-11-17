@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { Umzug, UmzugStorage } from 'umzug';
-import { PluginManifest, PluginMigration } from '@eduscola/contracts';
+import { ALL_YEARS, PluginManifest, PluginMigration } from '@eduscola/contracts';
 import { LoggerService } from '@eduscola/bus';
 import { Database } from '../database/database.service';
 import { quoteSqlIdentifier } from '../database/sql-identifiers';
@@ -145,7 +145,15 @@ export class MigrationService {
 
   // --- tenant × plugin -----------------------------------------------------------
 
-  /** Apply a plugin's pending migrations to ONE tenant schema (transactional). */
+  /**
+   * Apply a plugin's pending migrations to ONE tenant schema (transactional).
+   *
+   * Every tenant migration runs against the tenant's BASE schema alone (ALL_YEARS):
+   * the base is the template the year schemas are derived from (YearSchemaService),
+   * never a year schema. Without the pin, a tenant split into per-year schemas got
+   * `search_path = "<active year>", "<base>"`, so unqualified DDL targeted the year
+   * schema — "permission denied for schema t_<tenant>_y<id>" on activation (feedback #610).
+   */
   async up(tenantId: string, manifest: PluginManifest): Promise<number> {
     return this.db.withTenantTxForTenant(tenantId, async (tx) => {
       const umzug = this.buildUmzug(
@@ -157,7 +165,7 @@ export class MigrationService {
         this.log.info('plugin migration applied', { tenantId, plugin: manifest.id, migration: m.name });
       }
       return applied.length;
-    });
+    }, ALL_YEARS);
   }
 
   /** EMERGENCY rollback of the most recent applied migration (requires down SQL). */
@@ -172,7 +180,7 @@ export class MigrationService {
         this.log.warn('plugin migration ROLLED BACK', { tenantId, plugin: manifest.id, migration: m.name });
       }
       return reverted.map((m) => m.name);
-    });
+    }, ALL_YEARS);
   }
 
   /** Migration ids of `manifest` not yet applied to this tenant. */
@@ -183,7 +191,7 @@ export class MigrationService {
         (sql, params = []) => tx.query(sql, params),
       );
       return (await umzug.pending()).map((m) => m.name);
-    });
+    }, ALL_YEARS);
   }
 
   /** Migration ids of `manifest` already applied to this tenant. */
@@ -194,6 +202,6 @@ export class MigrationService {
         (sql, params = []) => tx.query(sql, params),
       );
       return (await umzug.executed()).map((m) => m.name);
-    });
+    }, ALL_YEARS);
   }
 }

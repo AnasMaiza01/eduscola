@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PluginManifest } from '@eduscola/contracts';
+import { LoggerService } from '@eduscola/bus';
 import { MigrationService } from './migration.service';
+import { YearSchemaService } from '../tenancy/year-schema.service';
 
 /**
  * The migration runner — the answer to schema-per-tenant's hardest operational
@@ -15,7 +17,11 @@ import { MigrationService } from './migration.service';
  */
 @Injectable()
 export class MigrationRunner {
-  constructor(private readonly migrations: MigrationService) {}
+  constructor(
+    private readonly migrations: MigrationService,
+    @Optional() private readonly yearSchemas?: YearSchemaService,
+    @Optional() private readonly logger?: LoggerService,
+  ) {}
 
   /** Bootstrap the control-plane schema + its tables. Safe to run repeatedly. */
   async runControlPlane(): Promise<void> {
@@ -27,6 +33,22 @@ export class MigrationRunner {
    * enabled for a tenant, and on upgrade. Idempotent per (tenant, plugin, id).
    */
   async runPluginMigrations(tenantId: string, manifest: PluginManifest): Promise<number> {
-    return this.migrations.up(tenantId, manifest);
+    const applied = await this.migrations.up(tenantId, manifest);
+    // Migrations run on the base schema (the template). A tenant split into per-year
+    // schemas then needs its years brought up to it, or a newly created per-year table
+    // would exist in the base only. Additive and a no-op for an unsplit tenant. Best-effort:
+    // the migration itself is committed and reads still resolve through the base (the year
+    // tables are INHERITS children), so a failed sync is logged, never turned into a failed
+    // activation; the next boot sync (main.ts) retries it.
+    if (applied > 0 && this.yearSchemas) {
+      try {
+        await this.yearSchemas.syncAll(tenantId);
+      } catch (err) {
+        this.logger?.forComponent('migrations').warn('year schema sync after plugin migration failed', {
+          tenantId, plugin: manifest.id, error: (err as Error).message,
+        });
+      }
+    }
+    return applied;
   }
 }

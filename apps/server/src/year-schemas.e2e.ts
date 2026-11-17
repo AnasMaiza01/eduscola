@@ -103,9 +103,10 @@ async function main(): Promise<void> {
     await prov.provisionTenant(TENANT, 'Year Schema Lab');
     const runtime = app.get(PluginRuntime);
     for (const p of LOADED_PLUGINS) await runtime.register(p);
+    // Internships is enabled only AFTER the split (see "A plugin enabled after the split").
     for (const p of LOADED_PLUGINS) {
       await repo.grantEntitlement(TENANT, p.manifest.entitlement);
-      await runtime.enableForTenant(TENANT, p.manifest.id);
+      if (p.manifest.id !== 'internships') await runtime.enableForTenant(TENANT, p.manifest.id);
     }
     const baseTables = await tablesIn(BASE);
     console.log(`base schema has ${baseTables.length} tables`);
@@ -120,7 +121,7 @@ async function main(): Promise<void> {
     check('no shared table was copied into a year schema', y1.every((t) => tablePlacement(t) === 'year'));
     // import__* belongs to the import plugin, which no tenant loads at runtime (Prisma template only).
     const notInBase = YEAR_TABLES.filter((t) => !baseTables.includes(t));
-    check(`the only per-year tables absent from a real tenant are the unwired import__* ones (${notInBase.length})`, notInBase.every((t) => t.startsWith('import__')));
+    check(`the only per-year tables absent from a real tenant are the unwired import__* ones and internships (enabled later) (${notInBase.length})`, notInBase.every((t) => t.startsWith('import__') || t.startsWith('internships__')));
     const unplaced = baseTables.filter((t) => t.includes('__') && !tablePlacement(t));
     check(`every base table has a placement${unplaced.length ? ` (missing: ${unplaced.join(', ')})` : ''}`, unplaced.length === 0);
     check('years are registered in tenant_year_schemas', (await ys.list(TENANT)).map((y) => y.yearId).join() === '1,2');
@@ -201,6 +202,24 @@ async function main(): Promise<void> {
     let msg = '';
     try { await db.tenantQueryForTenant(TENANT, 'SELECT 1', [], '99'); } catch (e) { msg = (e as Error).message; }
     check('a year that does not exist is refused (no schema is conjured)', /does not exist/.test(msg) && (await tablesIn('t_yslab_y99')).length === 0);
+
+    banner('A plugin enabled after the split (feedback #610)');
+    // Migrations must run on the BASE (the template), not on the active year schema the
+    // search_path would otherwise put first; the years then get the per-year tables by sync.
+    let enableErr = '';
+    try { await runtime.enableForTenant(TENANT, 'internships'); } catch (e) { enableErr = (e as Error).message; }
+    check(`enabling a plugin on a split tenant succeeds${enableErr ? ` (${enableErr})` : ''}`, enableErr === '');
+    const baseAfter = await tablesIn(BASE);
+    check('its tables are created in the base schema', ['internships__internship', 'internships__settings', 'internships__logbook_entry'].every((t) => baseAfter.includes(t)));
+    const inYears = await q(`SELECT table_schema AS s FROM information_schema.tables WHERE table_name = 'internships__internship' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
+    check('its per-year tables reach every year schema (synced)', inYears.length === 3);
+    const sharedInYear = await q(`SELECT 1 FROM information_schema.tables WHERE table_name = 'internships__settings' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
+    check('its shared tables stay in the base only', sharedInYear.length === 0);
+    const yearParent = await q(
+      `SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_class p ON p.oid = i.inhparent JOIN pg_namespace pn ON pn.oid = p.relnamespace
+       WHERE n.nspname = $1 AND c.relname = 'internships__internship' AND pn.nspname = $2`, [Y2, BASE]);
+    check('the active year’s copy is a child of the base table, not a stray table', yearParent.length === 1);
 
     banner('Erasure');
     await prov.deprovisionTenant(TENANT);
