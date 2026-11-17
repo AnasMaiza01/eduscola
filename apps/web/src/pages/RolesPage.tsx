@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { ShieldCheck, Plus, Loader2, Pencil, Trash2, Search, X, Users, Lock } from 'lucide-react';
-import { apiListRoles, apiCreateRole, apiUpdateRole, apiDeleteRole, MANAGEABLE_FEATURES, Role, RoleInput } from '../api';
+import { ShieldCheck, Plus, Loader2, Pencil, Trash2, Search, X, Users, Lock, AlertTriangle } from 'lucide-react';
+import { apiListRoles, apiCreateRole, apiUpdateRole, apiDeleteRole, MANAGEABLE_FEATURES, FEATURE_NEEDS, Role, RoleInput } from '../api';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
 import { useI18n, msg, renderRich, type TranslationKey } from '../i18n';
@@ -247,6 +247,16 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
     setWrite(new Set());
   };
 
+  // A ticked module whose screens read another module this role cannot view
+  // (Student payments → Students, Classes, Programs): its pickers and lists would
+  // come back empty, so name what is missing and offer to add View on it.
+  const featureLabel = useMemo(() => new Map(MANAGEABLE_FEATURES.map((f) => [f.key, f.label])), []);
+  const missingFor = (key: string): string[] =>
+    view.has(key) ? (FEATURE_NEEDS[key] ?? []).filter((need) => !view.has(need)) : [];
+  const allMissing = [...new Set([...view].flatMap(missingFor))];
+  const labelList = (keys: string[]) => keys.map((k) => { const l = featureLabel.get(k); return l ? t(l) : k; }).join(', ');
+  const grantMissing = () => setView((v) => new Set([...v, ...allMissing]));
+
   // Every role but Admin exposes the feature-access editor, at creation too.
   const showAccess = !isAdmin;
 
@@ -317,6 +327,23 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                     <button type="button" className="rounded-md bg-surface-100 px-2 py-1 font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300" onClick={clearAll}>{t('Clear')}</button>
                     <span className="ml-auto text-surface-400">{t('{view} view · {write} write', { view: view.size, write: write.size })}</span>
                   </div>
+                  {allMissing.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                      <div className="flex-1 space-y-1.5">
+                        <p>
+                          {t('Some selected modules also need View access to: {features}. Without it, their lists and pickers stay empty.', { features: labelList(allMissing) })}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={grantMissing}
+                          className="rounded-md bg-amber-100 px-2 py-1 font-medium text-amber-900 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30"
+                        >
+                          {t('Add View access to these modules')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {/* Column headers for the view/write matrix */}
                   {/* Pinned: the matrix scrolls, and two bare checkbox columns are unreadable (feedback #489). */}
                   <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-surface-100 bg-white pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-surface-400 dark:border-surface-800 dark:bg-surface-900">
@@ -328,8 +355,11 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                     <div key={g}>
                       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-surface-400">{t(g)}</p>
                       <div className="space-y-0.5">
-                        {MANAGEABLE_FEATURES.filter((f) => f.group === g).map((f) => (
-                          <div key={f.key} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-surface-800/60">
+                        {MANAGEABLE_FEATURES.filter((f) => f.group === g).map((f) => {
+                          const missing = missingFor(f.key);
+                          return (
+                          <div key={f.key} className="rounded-md px-2 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-surface-800/60">
+                          <div className="flex items-center gap-3">
                             <span className="flex-1 truncate">{t(f.label)}</span>
                             {/* Edit implies View (feedback #489): while Edit is ticked, View is locked on —
                                 a role may never edit what it cannot read. */}
@@ -349,7 +379,14 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                               <input type="checkbox" className="rounded border-surface-300" checked={write.has(f.key)} onChange={() => toggleWrite(f.key)} />
                             </label>
                           </div>
-                        ))}
+                          {missing.length > 0 && (
+                            <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+                              <AlertTriangle size={11} className="shrink-0" /> {t('Also needs View on: {features}', { features: labelList(missing) })}
+                            </p>
+                          )}
+                          </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

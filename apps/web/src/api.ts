@@ -2985,6 +2985,32 @@ export const MANAGEABLE_FEATURES: { key: string; label: TranslationKey; group: T
   ),
 ];
 
+/**
+ * Modules a module's screens READ from: its pickers, filters and name columns call
+ * those modules' list endpoints (`GET /students`, `/teachers`, `/classes`, …), each
+ * behind its own feature. A role granted `student-payments` without `students` view
+ * gets 403s there and an empty student picker, so the Roles editor warns and offers
+ * to add the View grants. Derived from the apiList* calls of the pages a non-staff
+ * role reaches (2026-11-17); UX only, the server enforces each endpoint on its own.
+ */
+export const FEATURE_NEEDS: Readonly<Record<string, readonly string[]>> = {
+  'student-payments': ['students', 'classes', 'programs'],
+  cash: ['students'],
+  'teacher-payments': ['teachers'],
+  grades: ['students', 'classes', 'teachers'],
+  exams: ['classes', 'teachers'],
+  attendance: ['classes', 'teachers'],
+  timetabling: ['classes'],
+  transcripts: ['students'],
+  competency: ['students', 'courses'],
+  documents: ['students'],
+  admissions: ['programs'],
+  internships: ['students', 'teachers', 'programs'],
+  courses: ['teachers', 'classes', 'modules', 'programs'],
+  modules: ['programs'],
+  teachers: ['courses', 'modules'],
+};
+
 
 /** GET /auth/my-features — the caller's role view/write grants (null = unrestricted). */
 export async function apiMyFeatures(): Promise<RolePermissions | null> {
