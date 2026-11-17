@@ -190,7 +190,6 @@ const students = {
   'nationality::Iranian': 'Iranienne',
   'nationality::Irish': 'Irlandaise',
   'nationality::Icelandic': 'Islandaise',
-  'nationality::Israeli': 'Israélienne',
   'nationality::Italian': 'Italienne',
   'nationality::Ivorian': 'Ivoirienne',
   'nationality::Jamaican': 'Jamaïcaine',
