@@ -37,7 +37,11 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // First so flag emoji draw as flags on Windows, which has no flag glyphs
+        // and shows "TN" instead of 🇹🇳 (feedback #487). The face is limited to the
+        // regional-indicator codepoints (index.css), so every other character
+        // falls through to Inter as before.
+        sans: ['Twemoji Country Flags', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         card: '0 1px 2px 0 rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.12)',
