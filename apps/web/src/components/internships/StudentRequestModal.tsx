@@ -12,6 +12,7 @@ import { Modal } from '../ui/Modal';
 import { TagInput } from '../ui/TagInput';
 import { useI18n } from '../../i18n';
 import { explainInternshipError } from './labels';
+import { checkPeriod } from './period';
 
 /**
  * A student's own internship request.
@@ -59,7 +60,15 @@ export function StudentRequestModal({
   const weeks = form.startDate && form.endDate && form.endDate >= form.startDate
     ? (Math.round((Date.parse(form.endDate) - Date.parse(form.startDate)) / 86400000) + 1) / 7
     : null;
+  const periodIssue = type?.periodMonths ? checkPeriod(form.startDate, form.endDate, type.periodMonths) : null;
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm disabled:bg-surface-50 disabled:text-surface-500 dark:border-surface-700 dark:bg-surface-800 dark:disabled:bg-surface-900';
+
+  function periodMessage(): string {
+    const b = type!.periodMonths!;
+    return periodIssue === 'too_short'
+      ? t('The internship period must last at least {min} months.', { min: b.min })
+      : t('The internship period must last at most {max} months.', { max: b.max });
+  }
 
   async function save(submit: boolean) {
     setError(null);
@@ -67,6 +76,7 @@ export function StudentRequestModal({
       if (types.length > 0 && !form.typeId) return setError(t('Choose an internship type.'));
       if (!form.company.trim() || !form.subject.trim() || !form.startDate || !form.endDate) return setError(t('Fill in the company, the subject and the dates.'));
       if (form.endDate < form.startDate) return setError(t('The end date must be on or after the start date.'));
+      if (periodIssue) return setError(periodMessage());
     }
     setSaving(submit ? 'submit' : 'save');
     try {
@@ -172,6 +182,7 @@ export function StudentRequestModal({
               <label className="text-sm font-medium">{t('Start date')}<input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className={input} /></label>
               <label className="text-sm font-medium">{t('End date')}<input type="date" value={form.endDate} min={form.startDate || undefined} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required className={input} /></label>
             </div>
+            {periodIssue && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{periodMessage()}</p>}
             {type?.minWeeks && weeks !== null && (
               <p className={'text-xs ' + (weeks >= type.minWeeks ? 'text-emerald-600' : 'text-amber-700 dark:text-amber-300')}>
                 {weeks >= type.minWeeks

@@ -489,6 +489,8 @@ const communication = {
   'Supervision note': 'Note de suivi',
   'Choose the written report file (PDF or DOCX)': 'Choisissez le fichier du rapport (PDF ou DOCX)',
   'Internship type': 'Type de stage',
+  'The internship period must last at least {min} months.': 'La période de stage doit durer au moins {min} mois.',
+  'The internship period must last at most {max} months.': 'La période de stage doit durer au plus {max} mois.',
   'No type (no requirements)': 'Aucun type (aucune exigence)',
   'inactive': 'inactif',
   'This type decides which documents and conditions the internship needs.': 'Ce type détermine les documents et les conditions dont le stage a besoin.',

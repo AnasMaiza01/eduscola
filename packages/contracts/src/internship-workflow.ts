@@ -150,6 +150,8 @@ export interface InternshipTypeResponse {
   pfeWorkflow: boolean;
   minMonths: number | null;
   maxMonths: number | null;
+  /** PFE-workflow types only: the bounds actually enforced (own bounds, else the school's setting) so the form can warn before saving. */
+  periodMonths?: { min: number; max: number } | null;
   legalReference: string | null;
   programId: string | null;
   isActive: boolean;

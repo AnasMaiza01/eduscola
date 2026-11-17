@@ -6552,8 +6552,9 @@ export interface InternshipType {
   pfeWorkflow?: boolean;
   minMonths?: number | null;
   maxMonths?: number | null;
+  periodMonths?: { min: number; max: number } | null;
 }
-export type InternshipTypeInput = Omit<InternshipType, 'id' | 'internshipCount' | 'createdAt' | 'updatedAt'>;
+export type InternshipTypeInput = Omit<InternshipType, 'id' | 'internshipCount' | 'createdAt' | 'updatedAt' | 'periodMonths'>;
 
 export async function apiListInternshipTypes(activeOnly = false): Promise<InternshipType[]> {
   const res = await fetch(`${BASE}/internships/types${activeOnly ? '?activeOnly=true' : ''}`, { headers: authHeader() });

@@ -53,6 +53,7 @@ import {
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
+import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
@@ -1062,7 +1063,13 @@ const internships: PluginModule = {
           ORDER BY sort_order, label`,
         [activeOnly, programId],
       );
-      return { types: rows.map((r) => mapType(r, r.cnt)) };
+      const settings = rows.some((r) => r.pfe_workflow) ? await loadSettings(ctx.db) : null;
+      return {
+        types: rows.map((r) => ({
+          ...mapType(r, r.cnt),
+          periodMonths: settings && r.pfe_workflow ? effectiveDuration({ minMonths: r.min_months, maxMonths: r.max_months }, settings.durationMonths) : null,
+        })),
+      };
     });
 
     reg.onRequest('types.create', 1, async (payload, ctx) => {
