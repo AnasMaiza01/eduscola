@@ -28,7 +28,7 @@ import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { ImpersonateButton } from '../components/ImpersonateButton';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { NATIONALITIES, canonicalNationality, nationalityLabel } from '../utils/nationalities';
+import { NATIONALITIES, canonicalNationality, nationalityLabel, nationalityWithFlag } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { formatDateFr, money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
@@ -513,7 +513,7 @@ export function StudentDetailPage() {
       const g = normalizeGender(v);
       return g === 'M' ? t('Male') : g === 'F' ? t('Female') : String(v);
     }
-    if (f.kind === 'nationality') return nationalityLabel(canonicalNationality(String(v)) ?? String(v));
+    if (f.kind === 'nationality') return nationalityWithFlag(canonicalNationality(String(v)) ?? String(v));
     if (f.kind === 'languageLevel') {
       const level = LANGUAGE_LEVELS.find((l) => l.value === v);
       return level ? t(level.label) : String(v);
@@ -1842,7 +1842,7 @@ function FieldInput({
         <option value="">—</option>
         {!canonical && value !== '' && <option value={value} translate="no">{value}</option>}
         {NATIONALITIES.map((n) => (
-          <option key={n} value={n}>{nationalityLabel(n)}</option>
+          <option key={n} value={n}>{nationalityWithFlag(n)}</option>
         ))}
       </select>
     );
