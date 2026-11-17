@@ -553,7 +553,6 @@ const communication = {
   'This request was approved as it stands. You can still complete your company supervisor’s details.': 'Cette demande a été approuvée en l’état. Vous pouvez encore compléter les coordonnées de votre encadrant en entreprise.',
   'Choose…': 'Choisir…',
   'No type': 'Aucun type',
-  'Compensation, TND (optional)': 'Gratification, en TND (facultatif)',
   'Planned length: {planned} weeks — meets the {required} weeks asked for this type.': 'Durée prévue : {planned} semaines — respecte les {required} semaines demandées pour ce type.',
   'Planned length: {planned} weeks — this type asks for at least {required}.': 'Durée prévue : {planned} semaines — ce type demande au moins {required} semaines.',
   'Internship supervision': 'Encadrement des stages',

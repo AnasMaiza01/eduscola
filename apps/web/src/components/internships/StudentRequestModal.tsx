@@ -44,7 +44,6 @@ export function StudentRequestModal({
     skills: internship?.skills ?? [],
     startDate: internship?.startDate ?? '',
     endDate: internship?.endDate ?? '',
-    compensation: internship?.compensation != null ? String(internship.compensation) : '',
     supName: internship?.professionalSupervisorName ?? '',
     supEmail: internship?.professionalSupervisorEmail ?? '',
     supPhone: internship?.professionalSupervisorPhone ?? '',
@@ -85,7 +84,6 @@ export function StudentRequestModal({
           skills: form.skills,
           startDate: form.startDate,
           endDate: form.endDate,
-          compensation: form.compensation === '' ? undefined : Number(form.compensation),
           ...sup,
           submit,
         });
@@ -101,7 +99,6 @@ export function StudentRequestModal({
           skills: form.skills,
           startDate: form.startDate,
           endDate: form.endDate,
-          compensation: form.compensation === '' ? undefined : Number(form.compensation),
         } : {}),
         // Blank means "clear it": the API takes null for that.
         professionalSupervisorName: form.supName.trim() || null,
@@ -161,10 +158,9 @@ export function StudentRequestModal({
             <label className="block text-sm font-medium">{t('Description')}<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className={input} /></label>
             <TagInput label={t('Target skills')} value={form.skills} onChange={(skills) => setForm({ ...form, skills })} placeholder={t('E.g. Java, React, SQL…')} />
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-medium">{t('Start date')}<input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className={input} /></label>
               <label className="text-sm font-medium">{t('End date')}<input type="date" value={form.endDate} min={form.startDate || undefined} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required className={input} /></label>
-              <label className="text-sm font-medium">{t('Compensation, TND (optional)')}<input type="number" min={0} step="0.01" value={form.compensation} onChange={(e) => setForm({ ...form, compensation: e.target.value })} className={input} /></label>
             </div>
             {type?.minWeeks && weeks !== null && (
               <p className={'text-xs ' + (weeks >= type.minWeeks ? 'text-emerald-600' : 'text-amber-700 dark:text-amber-300')}>
