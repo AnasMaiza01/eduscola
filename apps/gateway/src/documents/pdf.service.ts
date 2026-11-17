@@ -749,7 +749,9 @@ export class PdfService {
    */
   async internshipAssignmentLetter(header: PdfSchoolHeader, d: InternshipLetterData): Promise<Buffer> {
     const { doc, done } = this.start(header, 'LETTRE D’AFFECTATION / ASSIGNMENT LETTER');
-    doc.font('Helvetica').fontSize(10).fillColor('#444444').text(`Réf. : STG-${d.reference}`, { align: 'right' });
+    doc.font('Helvetica').fontSize(10).fillColor('#444444')
+      .text(`Réf. : STG-${d.reference}${d.version && d.version > 1 ? ` (version ${d.version})` : ''}`, { align: 'right' });
+    if (d.issuedOn) doc.text(`Le ${PdfService.frDate(d.issuedOn)}`, { align: 'right' });
     doc.fillColor('#000000').moveDown(0.8).fontSize(11);
     doc.text(`À l’attention de : ${d.company}${d.companySupervisorName ? ` — ${d.companySupervisorName}${d.companySupervisorPosition ? `, ${d.companySupervisorPosition}` : ''}` : ''}`);
     doc.moveDown(0.8);
@@ -770,6 +772,7 @@ export class PdfService {
     }
     doc.moveDown(0.4);
     doc.text('Nous vous remercions de l’accueil réservé à notre étudiant(e) et vous prions d’agréer, Madame, Monsieur, l’expression de nos salutations distinguées.');
+    this.signatureColumns(doc, [{ title: d.signatoryTitle || 'La Direction', role: d.signatoryName || header.schoolName }]);
     this.footer(doc);
     doc.end();
     return done;
@@ -790,12 +793,14 @@ export class PdfService {
     doc.font('Helvetica-Bold').text('Composition du jury et notes');
     doc.moveDown(0.3);
     for (const r of d.rows) {
-      doc.font('Helvetica-Bold').fontSize(10.5).text(`${roleLabel[r.role] ?? r.role} — ${r.name ?? '…'} : ${r.grade === null ? '—' : `${r.grade.toFixed(2)} / 20`}`);
+      const tech = r.technicalGrade != null ? ` (note technique ${r.technicalGrade.toFixed(2)} / 20)` : '';
+      doc.font('Helvetica-Bold').fontSize(10.5).text(`${roleLabel[r.role] ?? r.role} — ${r.name ?? '…'} : ${r.grade === null ? '—' : `${r.grade.toFixed(2)} / 20`}${tech}`);
       if (r.comment) doc.font('Helvetica').fontSize(10).fillColor('#333333').text(r.comment, { indent: 14 });
       doc.fillColor('#000000').moveDown(0.3);
     }
     doc.moveDown(0.6);
-    doc.font('Helvetica-Bold').fontSize(12).text(`Note finale : ${d.finalGrade === null ? '—' : `${d.finalGrade.toFixed(2)} / 20`}`);
+    if (d.technicalGrade != null) doc.font('Helvetica-Bold').fontSize(11).text(`Note technique (moyenne du jury) : ${d.technicalGrade.toFixed(2)} / 20`);
+    doc.font('Helvetica-Bold').fontSize(12).text(`Note finale${d.gradeMode === 'median' ? ' (médiane des notes du jury)' : ' (moyenne des notes du jury)'} : ${d.finalGrade === null ? '—' : `${d.finalGrade.toFixed(2)} / 20`}`);
     doc.font('Helvetica').fontSize(9.5).fillColor('#444444').moveDown(0.4);
     doc.text(d.lockedAt ? `Procès-verbal validé et verrouillé le ${PdfService.frDate(d.lockedAt.slice(0, 10))}.` : 'PROJET — procès-verbal non encore validé par l’administration.');
     doc.fillColor('#000000');
@@ -1898,6 +1903,13 @@ export interface InternshipLetterData {
   subject: string;
   startDate: string;
   endDate: string;
+  /** Date printed on the letter (YYYY-MM-DD). */
+  issuedOn?: string | null;
+  /** Signatory from the school's settings; empty = "La Direction". */
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
+  /** > 1 when the letter was regenerated after a document was replaced. */
+  version?: number | null;
 }
 
 export interface InternshipPvData {
@@ -1908,8 +1920,10 @@ export interface InternshipPvData {
   subject: string;
   defenseDate?: string | null;
   defenseLocation?: string | null;
-  rows: Array<{ role: string; name: string | null; grade: number | null; comment: string | null }>;
+  rows: Array<{ role: string; name: string | null; grade: number | null; comment: string | null; technicalGrade?: number | null }>;
   finalGrade: number | null;
+  technicalGrade?: number | null;
+  gradeMode?: string | null;
   lockedAt?: string | null;
 }
 

@@ -80,15 +80,22 @@ export const INTERNSHIP_DOCUMENT_REVIEW_TRANSITIONS: Record<InternshipDocumentRe
   rejected: [],
 };
 
-export const SUPERVISION_REQUEST_STATUSES = ['pending', 'validated', 'rejected', 'withdrawn'] as const;
+export const SUPERVISION_REQUEST_STATUSES = ['pending', 'validated', 'rejected', 'withdrawn', 'replaced'] as const;
 export type SupervisionRequestStatus = (typeof SUPERVISION_REQUEST_STATUSES)[number];
+/**
+ * `replaced`: a validated supervision another validated proposal took over. A
+ * change of supervisor is ALWAYS a new proposal validated by the administration,
+ * so at most one request per stage is `validated` (partial unique index).
+ */
 export const SUPERVISION_REQUEST_TRANSITIONS: Record<SupervisionRequestStatus, readonly SupervisionRequestStatus[]> = {
   pending: ['validated', 'rejected', 'withdrawn'],
-  validated: [],
+  validated: ['replaced'],
   rejected: [],
   withdrawn: [],
+  replaced: [],
 };
-export const SUPERVISION_INITIATORS = ['student', 'teacher'] as const;
+/** `staff`: a proposal filed by the administration itself (still validated explicitly). */
+export const SUPERVISION_INITIATORS = ['student', 'teacher', 'staff'] as const;
 export type SupervisionInitiator = (typeof SUPERVISION_INITIATORS)[number];
 
 export const INTERNSHIP_DEFENSE_KINDS = ['mid_term', 'final'] as const;
@@ -106,6 +113,11 @@ export const INTERNSHIP_DEFENSE_TRANSITIONS: Record<InternshipDefenseStatus, rea
 
 export const INTERNSHIP_PV_STATUSES = ['open', 'locked'] as const;
 export type InternshipPvStatus = (typeof INTERNSHIP_PV_STATUSES)[number];
+/** open → locked (validation) → open again only through an explicit, audited reopening. */
+export const INTERNSHIP_PV_TRANSITIONS: Record<InternshipPvStatus, readonly InternshipPvStatus[]> = {
+  open: ['locked'],
+  locked: ['open'],
+};
 export const PV_JURY_ROLES = ['president', 'rapporteur', 'member'] as const;
 export type PvJuryRole = (typeof PV_JURY_ROLES)[number];
 
@@ -120,6 +132,8 @@ export const INTERNSHIP_MAIL_EVENTS = [
   'assignment_letter',
   'supervision_decided',
   'defense_decided',
+  'defense_scheduled',
+  'document_reviewed',
   'pv_locked',
 ] as const;
 export type InternshipMailEvent = (typeof INTERNSHIP_MAIL_EVENTS)[number];
@@ -149,43 +163,111 @@ const PhasesSchema = z.object({
   pv: z.boolean(),
 });
 
-export const InternshipSettingsSchema = z.object({
-  /** Allowed length of a PFE-workflow stage, in calendar months, unless its type says otherwise. */
-  durationMonths: z
-    .object({ min: z.number().int().min(0).max(36), max: z.number().int().min(1).max(36) })
-    .refine((d) => d.min <= d.max, { message: 'durationMonths.min must not exceed durationMonths.max' }),
-  /** The mid-term defense needs progress STRICTLY above this. */
-  midTermThresholdPct: z.number().min(0).max(100),
-  /** Students one teacher may supervise at once (a per-teacher override wins). */
-  defaultTeacherQuota: z.number().int().min(0).max(500),
-  phases: PhasesSchema,
-  matching: z.object({ studentToTeacher: z.boolean(), teacherToStudent: z.boolean() }),
-  journal: z.object({
-    defaultDailyHours: z.number().min(0).max(24),
-    /** The company supervisor may validate journal entries too (otherwise only the academic supervisor / staff). */
-    companyMayValidate: z.boolean(),
-  }),
-  pv: z.object({
-    /** Roles that must be on the jury before it is complete. */
-    requiredRoles: z.array(z.enum(PV_JURY_ROLES)).max(3),
-    /** How the final grade is derived from the jury's grades. */
-    gradeMode: z.enum(['mean']),
-  }),
-  uploads: z.object({ defaultMaxMb: z.number().int().min(1).max(25) }),
-  /** Lifetime of the set-password link sent to a new company supervisor. */
-  accountSetupLinkHours: z.number().int().min(1).max(336),
-  mail: z.object({
-    defaultLang: z.enum(INTERNSHIP_MAIL_LANGS),
-    /** Per-event, per-language overrides of the built-in templates. */
-    templates: z.record(z.enum(INTERNSHIP_MAIL_EVENTS), z.record(z.enum(INTERNSHIP_MAIL_LANGS), MailTemplateSchema)),
-  }),
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One criterion of the PV grading grid. Exactly one criterion carries the technical grade. */
+export const PvGridCriterionSchema = z.object({
+  code: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'criterion code must be a-z, 0-9 or -'),
+  label: z.string().trim().min(1).max(120),
+  labelEn: z.string().trim().max(120).nullable().optional(),
+  /** The criterion is scored out of this. */
+  max: z.number().min(1).max(100),
+  /** Relative weight in the member's grade (> 0). */
+  weight: z.number().min(0.01).max(100),
+  /** This criterion IS the technical grade (reported on /20). */
+  technical: z.boolean().default(false),
 });
+export type PvGridCriterion = z.infer<typeof PvGridCriterionSchema>;
+
+export const PV_GRADE_MODES = ['mean', 'median'] as const;
+export type PvGradeMode = (typeof PV_GRADE_MODES)[number];
+
+export const InternshipSettingsSchema = z
+  .object({
+    /** Allowed length of a PFE-workflow stage, in calendar months, unless its type says otherwise. */
+    durationMonths: z
+      .object({ min: z.number().int().min(0).max(36), max: z.number().int().min(1).max(36) })
+      .refine((d) => d.min <= d.max, { message: 'durationMonths.min must not exceed durationMonths.max' }),
+    /** The mid-term defense needs progress AT LEAST this. */
+    midTermThresholdPct: z.number().min(0).max(100),
+    /** Students one teacher may supervise at once (a per-teacher override wins). */
+    defaultTeacherQuota: z.number().int().min(0).max(500),
+    phases: PhasesSchema,
+    matching: z.object({ studentToTeacher: z.boolean(), teacherToStudent: z.boolean() }),
+    /** Progress = tasks rate × tasksPct + journal rate × journalPct (the two must total 100). */
+    progress: z
+      .object({ tasksPct: z.number().min(0).max(100), journalPct: z.number().min(0).max(100) })
+      .refine((w) => Math.abs(w.tasksPct + w.journalPct - 100) < 1e-9, { message: 'progress weights must total 100' }),
+    journal: z.object({
+      defaultDailyHours: z.number().min(0).max(24),
+      /** The company supervisor may validate journal entries too (otherwise only the academic supervisor / staff). */
+      companyMayValidate: z.boolean(),
+      /** The student may change an entry for this long after writing it; then it locks (an Admin may unlock it). */
+      editWindowHours: z.number().int().min(0).max(24 * 30),
+      /** A daily notification when yesterday's (working-day) entry is missing. */
+      dailyReminder: z.boolean(),
+      /** Working days, ISO numbering (1 = Monday … 7 = Sunday): one entry per working day. */
+      workingDays: z.array(z.number().int().min(1).max(7)).min(1).max(7)
+        .refine((d) => new Set(d).size === d.length, { message: 'journal.workingDays must not repeat a day' }),
+    }),
+    /** Tasks from the specifications: entered by the student, validated by the company supervisor. */
+    tasks: z.object({
+      /** The academic supervisor may validate tasks as well (staff always can). */
+      academicMayValidate: z.boolean(),
+    }),
+    /** What the company's authorization gates. */
+    companyAuthorization: z.object({ requiredForMidTerm: z.boolean(), requiredForReport: z.boolean() }),
+    /** The signed evaluation sheet is accepted only in the last N days of the stage (0 = any time). */
+    evaluationSheet: z.object({
+      documentCode: z.string().trim().min(2).max(40),
+      windowDays: z.number().int().min(0).max(365),
+    }),
+    pv: z.object({
+      /** Roles that must be on the jury before it is complete. */
+      requiredRoles: z.array(z.enum(PV_JURY_ROLES)).max(3),
+      /** Fewest jury members a final defense may have. */
+      minJurors: z.number().int().min(1).max(7),
+      /** How the final grade is derived from the jury's grades. */
+      gradeMode: z.enum(PV_GRADE_MODES),
+      /** The grading grid each member fills in; exactly one criterion is the technical grade. */
+      grid: z.array(PvGridCriterionSchema).min(1).max(10)
+        .refine((g) => new Set(g.map((c) => c.code)).size === g.length, { message: 'pv.grid codes must be unique' })
+        .refine((g) => g.filter((c) => c.technical).length === 1, { message: 'pv.grid needs exactly one technical criterion' }),
+    }),
+    uploads: z.object({
+      defaultMaxMb: z.number().int().min(1).max(25),
+      /** Formats accepted on a PFE dossier, whatever a document type allows (content-checked). */
+      allowedFormats: z.array(z.enum(INTERNSHIP_UPLOAD_FORMATS)).min(1).max(5),
+    }),
+    /** What the assignment letter prints as its signatory (empty = "La Direction"). */
+    letter: z.object({
+      signatoryName: z.string().trim().max(120),
+      signatoryTitle: z.string().trim().max(120),
+    }),
+    /** Lifetime of the set-password link sent to a new company supervisor. */
+    accountSetupLinkHours: z.number().int().min(1).max(336),
+    mail: z.object({
+      defaultLang: z.enum(INTERNSHIP_MAIL_LANGS),
+      /** IANA time zone in which the e-mails print dates and times (each school has its own). */
+      timeZone: z.string().trim().min(1).max(64).refine(isTimeZone, { message: 'mail.timeZone must be an IANA time zone (e.g. Europe/Paris)' }),
+      /** Per-event, per-language overrides of the built-in templates. */
+      templates: z.record(z.enum(INTERNSHIP_MAIL_EVENTS), z.record(z.enum(INTERNSHIP_MAIL_LANGS), MailTemplateSchema)),
+    }),
+  })
+  .refine((s) => s.pv.minJurors >= s.pv.requiredRoles.length, { message: 'pv.minJurors must cover the required roles', path: ['pv', 'minJurors'] });
 export type InternshipSettings = z.infer<typeof InternshipSettingsSchema>;
 
 export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
   durationMonths: { min: 4, max: 6 },
   midTermThresholdPct: 60,
-  defaultTeacherQuota: 8,
+  defaultTeacherQuota: 5,
   phases: {
     documentReview: true,
     assignmentLetter: true,
@@ -196,11 +278,21 @@ export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
     pv: true,
   },
   matching: { studentToTeacher: true, teacherToStudent: true },
-  journal: { defaultDailyHours: 8, companyMayValidate: false },
-  pv: { requiredRoles: ['president', 'rapporteur'], gradeMode: 'mean' },
-  uploads: { defaultMaxMb: 5 },
+  progress: { tasksPct: 50, journalPct: 50 },
+  journal: { defaultDailyHours: 8, companyMayValidate: false, editWindowHours: 48, dailyReminder: true, workingDays: [1, 2, 3, 4, 5] },
+  tasks: { academicMayValidate: false },
+  companyAuthorization: { requiredForMidTerm: true, requiredForReport: true },
+  evaluationSheet: { documentCode: 'fiche-eval-scan', windowDays: 15 },
+  pv: {
+    requiredRoles: ['president', 'rapporteur'],
+    minJurors: 2,
+    gradeMode: 'mean',
+    grid: [{ code: 'technical', label: 'Note technique', labelEn: 'Technical grade', max: 20, weight: 1, technical: true }],
+  },
+  uploads: { defaultMaxMb: 10, allowedFormats: ['pdf', 'jpg', 'png'] },
+  letter: { signatoryName: '', signatoryTitle: '' },
   accountSetupLinkHours: 72,
-  mail: { defaultLang: 'fr', templates: {} },
+  mail: { defaultLang: 'fr', timeZone: 'UTC', templates: {} },
 };
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -215,7 +307,22 @@ export function mergeInternshipSettings(base: unknown, patch: unknown): Record<s
   return out;
 }
 
-/** Stored value ⊕ defaults. An unreadable stored value yields the defaults rather than breaking the module. */
+/** Drop every `null` (recursively): in a settings patch, null means "back to the platform default". */
+export function pruneInternshipSettingsNulls(v: unknown): Record<string, unknown> {
+  if (!isPlainObject(v)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (x === null) continue;
+    out[k] = isPlainObject(x) ? pruneInternshipSettingsNulls(x) : x;
+  }
+  return out;
+}
+
+/**
+ * Stored value ⊕ defaults. An unreadable stored value yields the defaults rather
+ * than breaking the module. Platform default ⊕ tenant override: only what a school CHANGED is stored, so
+ * a new platform default reaches every school that never touched that knob.
+ */
 export function resolveInternshipSettings(stored: unknown): InternshipSettings {
   const parsed = InternshipSettingsSchema.safeParse(mergeInternshipSettings(DEFAULT_INTERNSHIP_SETTINGS, stored));
   return parsed.success ? parsed.data : DEFAULT_INTERNSHIP_SETTINGS;
@@ -298,6 +405,30 @@ export const DEFAULT_INTERNSHIP_MAIL_TEMPLATES: Record<InternshipMailEvent, Reco
       body: 'Hello {{studentName}},\n\nYour {{kind}} defense request was {{decision}}.\n{{reason}}\n\n{{appUrl}}',
     },
   },
+  defense_scheduled: {
+    fr: {
+      subject: '{{school}} — soutenance {{kind}} planifiée',
+      body:
+        'Bonjour {{recipientName}},\n\n' +
+        'La soutenance {{kind}} de {{studentName}} (« {{subject}} ») est planifiée le {{date}}.\nLieu ou lien : {{location}}\n\n{{appUrl}}',
+    },
+    en: {
+      subject: '{{school}} — {{kind}} defense scheduled',
+      body:
+        'Hello {{recipientName}},\n\n' +
+        'The {{kind}} defense of {{studentName}} ("{{subject}}") is scheduled on {{date}}.\nPlace or link: {{location}}\n\n{{appUrl}}',
+    },
+  },
+  document_reviewed: {
+    fr: {
+      subject: '{{school}} — document de stage {{decision}}',
+      body: 'Bonjour {{studentName}},\n\nVotre document « {{documentName}} » a été {{decision}}.\n{{reason}}\n\n{{appUrl}}',
+    },
+    en: {
+      subject: '{{school}} — internship document {{decision}}',
+      body: 'Hello {{studentName}},\n\nYour document "{{documentName}}" was {{decision}}.\n{{reason}}\n\n{{appUrl}}',
+    },
+  },
   pv_locked: {
     fr: {
       subject: '{{school}} — procès-verbal de soutenance finalisé',
@@ -317,9 +448,12 @@ export const DEFAULT_INTERNSHIP_MAIL_TEMPLATES: Record<InternshipMailEvent, Reco
 /** The values a template may reference. */
 export type InternshipMailVars = Partial<Record<
   'school' | 'recipientName' | 'studentName' | 'teacherName' | 'company' | 'subject' | 'email' | 'link' | 'linkHours'
-  | 'appUrl' | 'decision' | 'reason' | 'kind' | 'grade',
+  | 'appUrl' | 'decision' | 'reason' | 'kind' | 'grade' | 'date' | 'location' | 'documentName',
   string
 >>;
+
+/** The school's look in a mail: its name and brand colour (a #rrggbb value, anything else is ignored). */
+export interface InternshipMailBrand { schoolName?: string | null; color?: string | null }
 
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -329,18 +463,27 @@ export function pickInternshipMailTemplate(settings: InternshipSettings, event: 
   return settings.mail.templates[event]?.[l] ?? DEFAULT_INTERNSHIP_MAIL_TEMPLATES[event][l];
 }
 
-export function renderInternshipMail(tpl: InternshipMailTemplate, vars: InternshipMailVars): { subject: string; text: string; html: string } {
+export function renderInternshipMail(
+  tpl: InternshipMailTemplate,
+  vars: InternshipMailVars,
+  brand: InternshipMailBrand = {},
+): { subject: string; text: string; html: string } {
   const fill = (s: string, esc: boolean) =>
     s.replace(/\{\{\s*([a-zA-Z]+)\s*\}\}/g, (_m, k: string) => {
       const v = (vars as Record<string, string | undefined>)[k] ?? '';
       return esc ? escapeHtml(v) : v;
     });
   const text = fill(tpl.body, false);
+  // The colour is interpolated into a style attribute, so only a strict hex value is ever used.
+  const color = brand.color && /^#[0-9a-fA-F]{6}$/.test(brand.color) ? brand.color : '#1f2937';
+  const head = brand.schoolName
+    ? `<div style="border-bottom:3px solid ${color};padding:12px 0;margin-bottom:12px;font-weight:700;color:${color}">${escapeHtml(brand.schoolName)}</div>`
+    : '';
   const html =
-    `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">` +
+    `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">` + head +
     fill(tpl.body, true)
       .split(/\n{2,}/)
-      .map((p) => `<p>${p.replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`)
+      .map((p) => `<p>${p.replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+)/g, `<a href="$1" style="color:${color}">$1</a>`)}</p>`)
       .join('') +
     `</div>`;
   return { subject: fill(tpl.subject, false).replace(/[\r\n]+/g, ' '), text, html };
@@ -375,6 +518,11 @@ export const PfeFormSchema = z.object({
 export type PfeFormDto = z.infer<typeof PfeFormSchema>;
 
 export const ProposeSupervisionSchema = z.object({ teacherId: z.string().trim().min(1).optional() });
+/** Validate or un-validate one task of the specifications (company supervisor; staff). */
+export const ValidateTaskSchema = z.object({ validated: z.boolean(), reason: z.string().trim().max(500).optional() });
+export const JournalCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
+/** Unlocking a journal entry, reopening a PV, regenerating a letter: always with a written reason. */
+export const ReasonSchema = z.object({ reason: z.string().trim().min(5, 'a reason of at least 5 characters is required').max(500) });
 export const DecideSchema = z.object({
   decision: z.enum(['validated', 'rejected']),
   reason: z.string().trim().max(500).optional(),
@@ -409,21 +557,40 @@ export const CompanyAuthorizationSchema = z.object({
 });
 
 export const RequestDefenseSchema = z.object({ kind: z.enum(INTERNSHIP_DEFENSE_KINDS) });
+const JuryMembersSchema = z
+  .array(z.object({ teacherId: z.string().trim().min(1), role: z.enum(PV_JURY_ROLES) }))
+  .min(1)
+  .max(7);
 export const ScheduleDefenseSchema = z.object({
   scheduledAt: z.string().min(10),
-  location: z.string().trim().max(200).nullable().optional(),
+  /** A room, or a video-call link. */
+  location: z.string().trim().max(300).nullable().optional(),
+  /** Final defense: the jury (also becomes the PV's jury). Mid-term: who sits. */
+  jury: JuryMembersSchema.optional(),
+});
+/** Accept (with date, place/link and jury) or reject (with a reason) a mid-term defense request. */
+export const DecideDefenseSchema = z.object({
+  decision: z.enum(['validated', 'rejected']),
+  reason: z.string().trim().max(500).optional(),
+  scheduledAt: z.string().min(10).optional(),
+  location: z.string().trim().max(300).nullable().optional(),
+  jury: JuryMembersSchema.optional(),
 });
 
-export const SetPvJurySchema = z.object({
-  members: z
-    .array(z.object({ teacherId: z.string().trim().min(1), role: z.enum(PV_JURY_ROLES) }))
-    .min(1)
-    .max(7),
-});
-export const PvRowSchema = z.object({
-  grade: z.number().min(0).max(20),
-  comment: z.string().trim().max(2000).optional(),
-});
+export const SetPvJurySchema = z.object({ members: JuryMembersSchema });
+/**
+ * A jury member's own line: one score per grid criterion (or, for a one-criterion
+ * grid, a plain `grade` on 20). `submit` hands the line in: until then it is a
+ * draft only its author sees, afterwards it is frozen.
+ */
+export const PvRowSchema = z
+  .object({
+    scores: z.record(z.string(), z.number().min(0).max(100)).optional(),
+    grade: z.number().min(0).max(20).optional(),
+    comment: z.string().trim().max(2000).optional(),
+    submit: z.boolean().default(false),
+  })
+  .refine((r) => r.scores !== undefined || r.grade !== undefined, { message: 'scores (or a grade) are required' });
 
 // --- responses -----------------------------------------------------------------------
 
@@ -465,6 +632,7 @@ export interface UnassignedInternshipResponse {
   requestedByMe: boolean;
 }
 
+/** A task of the specifications (cahier des charges): entered by the student, validated by the company supervisor. */
 export interface MilestoneResponse {
   id: string;
   internshipId: string;
@@ -472,18 +640,43 @@ export interface MilestoneResponse {
   weight: number;
   dueDate: string | null;
   sortOrder: number;
+  /** Validated by the company supervisor (or staff): it counts in the tasks rate. */
   reached: boolean;
   reachedOn: string | null;
+  validatedBy: string | null;
+  /** The student reported it as done in a journal entry (informative; it is the validation that counts). */
+  reportedOn: string | null;
 }
 
+export type JournalDayStatus = 'filled' | 'missing' | 'upcoming';
+
 export interface ProgressResponse {
-  /** Null when there are no milestones to measure against. */
+  /** (tasks rate × tasks weight) + (journal rate × journal weight), 0–100, 2 decimals. */
   pct: number | null;
+  /** Validated task weight ÷ total task weight, 0–100 (0 when no task is planned). */
+  tasksPct: number;
+  /** Working days with an entry ÷ working days of the whole period, 0–100. */
+  journalPct: number;
+  weights: { tasksPct: number; journalPct: number };
+  thresholdPct: number;
   totalWeight: number;
   reachedWeight: number;
-  /** Cumulative progress by date of the validated journal entries. */
+  filledDays: number;
+  expectedDays: number;
+  /** Progress by date (each day something counted), for the history chart. */
   series: Array<{ date: string; pct: number }>;
+  /** Every working day of the period: filled / missing (past) / upcoming. */
+  calendar: Array<{ date: string; status: JournalDayStatus }>;
   milestones: MilestoneResponse[];
+}
+
+export interface JournalCommentResponse {
+  id: string;
+  entryId: string;
+  authorRole: 'academic' | 'company' | 'staff';
+  authorName: string | null;
+  body: string;
+  createdAt: string;
 }
 
 export interface DefenseResponse {
@@ -498,15 +691,23 @@ export interface DefenseResponse {
   decidedBy: string | null;
   decidedAt: string | null;
   createdAt: string;
+  /** Who sits (mid-term: set on acceptance; final: the PV's jury). */
+  jury: Array<{ teacherId: string; role: PvJuryRole }>;
 }
 
 export interface PvJuryRowResponse {
   teacherId: string;
   teacherName: string | null;
   role: PvJuryRole;
+  /** The member's grade on 20 (from the grid). Null while hidden or not entered. */
   grade: number | null;
+  technicalGrade: number | null;
+  scores: Record<string, number> | null;
   comment: string | null;
   submittedAt: string | null;
+  submitted: boolean;
+  /** Another member's line, hidden from a jury member until they submit their own. */
+  hidden: boolean;
 }
 
 export interface PvResponse {
@@ -514,7 +715,14 @@ export interface PvResponse {
   internshipId: string;
   status: InternshipPvStatus;
   rows: PvJuryRowResponse[];
+  /** Every member has SUBMITTED their line. */
   allGraded: boolean;
+  minJurors: number;
+  grid: PvGridCriterion[];
+  gradeMode: PvGradeMode;
+  /** Mean of the members' technical grades on 20. */
+  technicalGrade: number | null;
+  reopenCount: number;
   /** Required roles not yet on the jury. */
   missingRoles: PvJuryRole[];
   /** Computed while open, frozen at lock. */
@@ -528,7 +736,7 @@ export interface PvResponse {
 /** Codes, never prose — the SPA words them. */
 export const PFE_BLOCKER_CODES = [
   'documents_pending', 'letter_missing', 'pfe_form_incomplete', 'supervisor_missing',
-  'progress_below_threshold', 'company_authorization', 'pv_incomplete',
+  'progress_below_threshold', 'company_authorization', 'pv_incomplete', 'not_in_progress', 'already_requested',
 ] as const;
 export type PfeBlockerCode = (typeof PFE_BLOCKER_CODES)[number];
 
@@ -546,6 +754,12 @@ export interface PfeOverviewResponse {
   midTerm: { enabled: boolean; eligible: boolean; missing: PfeBlockerCode[]; thresholdPct: number };
   finalReportAllowed: boolean;
   letterDocumentId: string | null;
+  /** A validated document was replaced after the letter was issued: a new letter is owed. */
+  letterNeedsRegeneration: boolean;
+  letterVersions: number;
+  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean };
+  /** The signed evaluation sheet: its document code and the first day it is accepted (null = any time). */
+  evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };
   supervisionRequests: SupervisionRequestResponse[];
   defenses: DefenseResponse[];

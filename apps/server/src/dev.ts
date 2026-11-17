@@ -7,6 +7,8 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
+  InternshipReminderJob,
+  EventBus,
 } from '@eduscola/core';
 import { HttpAdapterHost } from '@nestjs/core';
 import { initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
@@ -116,6 +118,10 @@ async function bootstrap(): Promise<void> {
   // Branding uploads carry base64 image data URIs, which blow past Express's
   // default 100 kB JSON limit — raise it (the payloads are still bounded by the
   // per-asset size checks in the branding contract).
+  // Internship paperwork travels as base64 JSON and a school may allow files up to
+  // 10 MB (settings.uploads.defaultMaxMb), i.e. ~13.4 MB of base64: these routes get a
+  // larger ceiling; the per-document-type limit is then enforced by the plugin.
+  app.use('/internships', json({ limit: '15mb' }));
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 
@@ -154,6 +160,10 @@ async function bootstrap(): Promise<void> {
   const outbox = app.get(OutboxService);
   await outbox.relayPending();
   setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
+
+  // Internships: the daily journal reminder (one bus request per tenant that has the
+  // module enabled; idempotent per stage per day). INTERNSHIP_REMINDER_INTERVAL_MS=0 turns it off.
+  new InternshipReminderJob(app.get(EventBus), repo).start();
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
   await app.listen(port, process.env.GATEWAY_HOST ?? "127.0.0.1");

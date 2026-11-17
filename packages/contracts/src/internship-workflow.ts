@@ -201,6 +201,8 @@ export const INTERNSHIP_EVENT_KINDS = [
   'document_reviewed', 'letter_issued', 'pfe_form_saved', 'company_account', 'supervision_requested',
   'supervision_decided', 'quota_refused', 'company_authorization', 'milestone_changed', 'journal_entry',
   'defense_requested', 'defense_decided', 'pv_jury_set', 'pv_row_saved', 'pv_locked',
+  // Specification rules (0013): task validation, journal lock/unlock + comments, letter versions, PV reopening.
+  'task_validated', 'journal_unlocked', 'journal_comment', 'letter_regeneration', 'pv_row_submitted', 'pv_reopened',
 ] as const;
 export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
 

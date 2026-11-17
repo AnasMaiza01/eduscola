@@ -52,6 +52,10 @@ async function bootstrap(): Promise<void> {
   });
   // Raise the JSON limit above Express's 100 kB default so base64 branding
   // uploads fit (still bounded by the branding contract's per-asset size caps).
+  // Internship paperwork travels as base64 JSON and a school may allow files up to
+  // 10 MB (settings.uploads.defaultMaxMb), i.e. ~13.4 MB of base64: these routes get a
+  // larger ceiling; the per-document-type limit is then enforced by the plugin.
+  app.use('/internships', json({ limit: '15mb' }));
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 

@@ -1,6 +1,9 @@
 import {
   INTERNSHIP_DEFENSE_TRANSITIONS,
   INTERNSHIP_DOCUMENT_REVIEW_TRANSITIONS,
+  INTERNSHIP_PV_TRANSITIONS,
+  PvGradeMode,
+  PvGridCriterion,
   InternshipDefenseStatus,
   InternshipDocumentReviewStatus,
   PfeBlockerCode,
@@ -73,12 +76,18 @@ export const canMoveSupervisionRequest = (from: SupervisionRequestStatus, to: Su
   SUPERVISION_REQUEST_TRANSITIONS[from].includes(to);
 export const canMoveDefense = (from: InternshipDefenseStatus, to: InternshipDefenseStatus) =>
   INTERNSHIP_DEFENSE_TRANSITIONS[from].includes(to);
+export const canMovePv = (from: InternshipPvStatus, to: InternshipPvStatus) => INTERNSHIP_PV_TRANSITIONS[from].includes(to);
 
 // --- documents -------------------------------------------------------------------
 
 export interface ReviewableDoc { kind: string; reviewStatus: InternshipDocumentReviewStatus }
 
-/** Per required kind: validated if ANY version is validated, else pending if one waits, else rejected / missing. */
+/**
+ * Per required kind, from the CURRENT versions only (the plugin leaves out every
+ * superseded version): validated if one is validated, else pending if one waits,
+ * else rejected / missing. Replacing a validated document therefore un-validates
+ * its kind until the new version is reviewed.
+ */
 export function documentReviewState(required: string[], docs: ReviewableDoc[]) {
   const validated: string[] = [];
   const pending: string[] = [];
@@ -94,87 +103,140 @@ export function documentReviewState(required: string[], docs: ReviewableDoc[]) {
   return { validated, pending, rejected, missing, allValidated: required.length > 0 && validated.length === required.length };
 }
 
-// --- progress ----------------------------------------------------------------------
-
-export interface ProgressMilestone { id: string; weight: number }
-export interface ProgressEntry { date: string; status: string; milestoneIds: string[] }
-
-/**
- * Progress = Σ weight of milestones reached ÷ Σ weight of all milestones. A
- * milestone is reached the first time a VALIDATED journal entry reports it; an
- * entry still waiting or sent back counts for nothing. No milestones → null
- * (there is nothing to measure against, so nothing that depends on progress opens).
- */
-export function computeProgress(milestones: ProgressMilestone[], entries: ProgressEntry[]) {
-  const total = milestones.reduce((s, m) => s + m.weight, 0);
-  const weightOf = new Map(milestones.map((m) => [m.id, m.weight]));
-  const reachedOn = new Map<string, string>();
-  const series: Array<{ date: string; pct: number }> = [];
-  let reachedWeight = 0;
-  for (const e of [...entries].filter((x) => x.status === 'approved').sort((a, b) => a.date.localeCompare(b.date))) {
-    for (const id of e.milestoneIds) {
-      if (!weightOf.has(id) || reachedOn.has(id)) continue;
-      reachedOn.set(id, e.date);
-      reachedWeight += weightOf.get(id)!;
-    }
-    if (total > 0) {
-      const pct = round2((100 * reachedWeight) / total);
-      if (series.length && series[series.length - 1].date === e.date) series[series.length - 1].pct = pct;
-      else series.push({ date: e.date, pct });
-    }
-  }
-  return { pct: total > 0 ? round2((100 * reachedWeight) / total) : null, totalWeight: total, reachedWeight, reachedOn, series };
-}
-
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 // --- gates ----------------------------------------------------------------------------
 
-/** The optional mid-term defense: progress STRICTLY above the threshold AND the company's authorization. */
-export function midTermGate(progressPct: number | null, thresholdPct: number, companyAuthorized: boolean): PfeBlockerCode[] {
+/**
+ * The optional mid-term defense: progress AT LEAST the threshold and, when the
+ * school requires it, the company's authorization.
+ */
+export function midTermGate(progressPct: number | null, thresholdPct: number, companyAuthorized: boolean, authorizationRequired = true): PfeBlockerCode[] {
   const missing: PfeBlockerCode[] = [];
-  if (progressPct === null || !(progressPct > thresholdPct)) missing.push('progress_below_threshold');
-  if (!companyAuthorized) missing.push('company_authorization');
+  if (progressPct === null || progressPct < thresholdPct) missing.push('progress_below_threshold');
+  if (authorizationRequired && !companyAuthorized) missing.push('company_authorization');
   return missing;
 }
 
-/** The final report cannot be filed before the company has authorized it. */
-export function finalReportAllowed(companyAuthorized: boolean): boolean {
-  return companyAuthorized;
+/** The final report cannot be filed before the company has authorized it (when the school requires it). */
+export function finalReportAllowed(companyAuthorized: boolean, authorizationRequired = true): boolean {
+  return !authorizationRequired || companyAuthorized;
+}
+
+// --- assignment letter ---------------------------------------------------------------
+
+/**
+ * What the assignment letter needs now: `issue` the first one, `regenerate` a
+ * new version (a validated document was replaced since), or nothing. Only ever
+ * once every required document's CURRENT version is validated.
+ */
+export function letterAction(f: {
+  enabled: boolean;
+  status: string;
+  requiredCount: number;
+  allValidated: boolean;
+  hasLetter: boolean;
+  needsRegeneration: boolean;
+}): 'issue' | 'regenerate' | 'none' {
+  if (!f.enabled || f.requiredCount === 0 || !f.allValidated) return 'none';
+  if (['draft', 'rejected', 'cancelled'].includes(f.status)) return 'none';
+  if (!f.hasLetter) return 'issue';
+  return f.needsRegeneration ? 'regenerate' : 'none';
 }
 
 // --- jury PV ----------------------------------------------------------------------------
 
-export interface PvRow { teacherId: string; role: PvJuryRole; grade: number | null }
+export interface PvRow { teacherId: string; role: PvJuryRole; grade: number | null; submitted?: boolean }
 
-/** A jury member edits ONLY their own row, and nobody edits anything once the PV is locked. */
+/** A jury member edits ONLY their own row, never after handing it in, and nobody edits anything once the PV is locked. */
 export function pvRowEditable(status: InternshipPvStatus, rows: PvRow[], actorTeacherId: string | null): boolean {
   if (status === 'locked' || !actorTeacherId) return false;
-  return rows.some((r) => r.teacherId === actorTeacherId);
+  const mine = rows.find((r) => r.teacherId === actorTeacherId);
+  return !!mine && !mine.submitted;
 }
 
 export function pvMissingRoles(rows: PvRow[], required: PvJuryRole[]): PvJuryRole[] {
   return required.filter((role) => !rows.some((r) => r.role === role));
 }
 
+/** Every member has SUBMITTED a grade (a draft does not count). */
 export function pvAllGraded(rows: PvRow[]): boolean {
-  return rows.length > 0 && rows.every((r) => r.grade !== null);
+  return rows.length > 0 && rows.every((r) => r.grade !== null && r.submitted !== false);
 }
 
-/** The final grade: the mean of the jury's grades, two decimals. Null until every member has graded. */
-export function pvFinalGrade(rows: PvRow[], mode: 'mean'): number | null {
+/**
+ * A member's grade from the grid: each criterion normalised to its max, weighted,
+ * brought back to 20. The technical grade is the technical criterion on 20.
+ * Throws on a missing / unknown / out-of-range score so a half-filled line is never saved.
+ */
+export function pvRowGrade(grid: PvGridCriterion[], scores: Record<string, number>): { grade: number; technicalGrade: number } {
+  const known = new Set(grid.map((c) => c.code));
+  for (const k of Object.keys(scores)) if (!known.has(k)) throw new Error(`unknown grid criterion: ${k}`);
+  let sum = 0;
+  let weights = 0;
+  let technical = 0;
+  for (const c of grid) {
+    const v = scores[c.code];
+    if (typeof v !== 'number' || Number.isNaN(v)) throw new Error(`a score is required for: ${c.code}`);
+    if (v < 0 || v > c.max) throw new Error(`the score for ${c.code} must be between 0 and ${c.max}`);
+    sum += (v / c.max) * c.weight;
+    weights += c.weight;
+    if (c.technical) technical = (20 * v) / c.max;
+  }
+  return { grade: round2((20 * sum) / weights), technicalGrade: round2(technical) };
+}
+
+/** A one-criterion grid may still take a plain grade on 20 (older clients): spread onto that criterion. */
+export function scoresFromGrade(grid: PvGridCriterion[], grade: number): Record<string, number> {
+  if (grid.length !== 1) throw new Error('this grid has several criteria: a score is required for each');
+  return { [grid[0].code]: round2((grade * grid[0].max) / 20) };
+}
+
+export function aggregateGrades(values: number[], mode: PvGradeMode): number | null {
+  if (!values.length) return null;
+  if (mode === 'median') {
+    const v = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(v.length / 2);
+    return round2(v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2);
+  }
+  return round2(values.reduce((s, x) => s + x, 0) / values.length);
+}
+
+/** The final grade, by the school's method. Null until every member has submitted. */
+export function pvFinalGrade(rows: PvRow[], mode: PvGradeMode): number | null {
   if (!pvAllGraded(rows)) return null;
-  if (mode === 'mean') return round2(rows.reduce((s, r) => s + (r.grade as number), 0) / rows.length);
-  return null;
+  return aggregateGrades(rows.map((r) => r.grade as number), mode);
 }
 
-/** May an Admin lock the PV now? Returns the reason it may not, or null. */
-export function pvLockBlocker(status: InternshipPvStatus, rows: PvRow[], required: PvJuryRole[]): string | null {
+/** May an Admin validate (lock) the PV now? Returns the reason it may not, or null. */
+export function pvLockBlocker(status: InternshipPvStatus, rows: PvRow[], required: PvJuryRole[], minJurors = 1): string | null {
   if (status === 'locked') return 'the PV is already locked';
+  if (rows.length < minJurors) return `the jury is incomplete: at least ${minJurors} members are required`;
   const missing = pvMissingRoles(rows, required);
   if (missing.length) return `the jury is incomplete: missing ${missing.join(', ')}`;
-  if (!pvAllGraded(rows)) return 'every jury member must enter a grade before the PV can be locked';
+  if (!pvAllGraded(rows)) return 'every jury member must submit a grade before the PV can be validated';
   return null;
+}
+
+/**
+ * What one viewer may see of the jury's lines. Staff see everything. A jury
+ * member sees their own line, and the others only once they submitted theirs (so
+ * nobody grades to match a colleague). The student and the company see grades
+ * only once the PV is locked.
+ */
+export function pvRowVisible(
+  viewer: { kind: 'staff' | 'jury' | 'other'; teacherId?: string | null },
+  status: InternshipPvStatus,
+  row: { teacherId: string },
+  rows: PvRow[],
+): boolean {
+  if (viewer.kind === 'staff') return true;
+  if (viewer.kind === 'jury') {
+    if (row.teacherId === viewer.teacherId) return true;
+    if (status === 'locked') return true;
+    return !!rows.find((r) => r.teacherId === viewer.teacherId)?.submitted;
+  }
+  return status === 'locked';
 }
 
 // --- phase ------------------------------------------------------------------------------

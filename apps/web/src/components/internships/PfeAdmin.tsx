@@ -66,7 +66,7 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <span className="flex-1">
                   <span className="font-medium">{r.studentName ?? '—'}</span> → {r.teacherName ?? '—'}
-                  <span className="block text-xs text-surface-500">{r.initiator === 'student' ? t('proposed by the student') : t('selected by the teacher')} · {formatDate(r.createdAt.slice(0, 10))}</span>
+                  <span className="block text-xs text-surface-500">{r.initiator === 'student' ? t('proposed by the student') : r.initiator === 'staff' ? t('proposed by the administration') : t('selected by the teacher')} · {formatDate(r.createdAt.slice(0, 10))}</span>
                 </span>
                 <button type="button" className="btn-primary px-2 py-1 text-xs" onClick={() => void decide(r, 'validated')}>{t('Validate')}</button>
                 <button type="button" className="btn-danger px-2 py-1 text-xs" onClick={() => setRejecting(r)}>{t('Reject')}</button>
@@ -108,6 +108,19 @@ function QuotaInput({ value, placeholder, onSave }: { value: number | null; plac
   );
 }
 
+// Module-level on purpose: a component defined inside render remounts its inputs on every keystroke.
+function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}</label>;
+}
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="grid gap-3 border-t border-surface-100 pt-3 sm:col-span-2 sm:grid-cols-2 dark:border-surface-800">
+      <legend className="pr-2 text-sm font-semibold">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
 /** Admin: the tenant's PFE settings and its document types. Everything an institution may want different lives here. */
 export function PfeSettingsAdmin() {
   const { t } = useI18n();
@@ -143,13 +156,25 @@ export function PfeSettingsAdmin() {
     );
   }
   if (!s) return <LoadingState />;
+  // Same rules as the server (InternshipSettingsSchema), checked before sending.
+  const problems: string[] = [];
+  if (s.durationMonths.min > s.durationMonths.max) problems.push(t('The minimum length cannot exceed the maximum length.'));
+  if (s.midTermThresholdPct < 0 || s.midTermThresholdPct > 100) problems.push(t('The threshold must be between 0 and 100 %.'));
+  if (Math.abs(s.progress.tasksPct + s.progress.journalPct - 100) > 1e-9) problems.push(t('The two progress weights must total 100 %.'));
+  if (s.pv.grid.filter((c) => c.technical).length !== 1) problems.push(t('Exactly one grid criterion must be the technical grade.'));
+  if (new Set(s.pv.grid.map((c) => c.code)).size !== s.pv.grid.length || s.pv.grid.some((c) => !/^[a-z0-9][a-z0-9-]{0,39}$/.test(c.code))) problems.push(t('Each grid criterion needs a distinct code (a-z, 0-9, -).'));
+  if (s.pv.minJurors < s.pv.requiredRoles.length) problems.push(t('The minimum number of jurors must cover the required roles.'));
+  if (!s.journal.workingDays.length) problems.push(t('Choose at least one working day.'));
+  if (!s.uploads.allowedFormats.length) problems.push(t('Choose at least one accepted format.'));
   const save = async () => {
+    if (problems.length) return;
     setSaving(true);
     try {
       setS(await apiUpdateInternshipSettings({
         durationMonths: s.durationMonths, midTermThresholdPct: s.midTermThresholdPct, defaultTeacherQuota: s.defaultTeacherQuota,
-        phases: s.phases, matching: s.matching, journal: s.journal, uploads: s.uploads, accountSetupLinkHours: s.accountSetupLinkHours,
-        mail: { defaultLang: s.mail.defaultLang },
+        phases: s.phases, matching: s.matching, progress: s.progress, journal: s.journal, tasks: s.tasks,
+        companyAuthorization: s.companyAuthorization, evaluationSheet: s.evaluationSheet, pv: s.pv, uploads: s.uploads,
+        letter: s.letter, accountSetupLinkHours: s.accountSetupLinkHours, mail: { defaultLang: s.mail.defaultLang, timeZone: s.mail.timeZone },
       }));
       toast(t('Settings saved'), 'success');
     } catch (e) {
@@ -165,39 +190,122 @@ export function PfeSettingsAdmin() {
     ['companyAccounts', t('Create the company supervisor’s account')],
     ['matching', t('Student / teacher supervision matching')],
     ['journal', t('Daily journal and progress')],
-    ['midTermDefense', t('Optional mid-term defense')],
+    ['midTermDefense', t('Optional follow-up defense')],
     ['pv', t('Jury report (PV)')],
   ];
+  const DAYS: Array<[number, string]> = [[1, t('Mon')], [2, t('Tue')], [3, t('Wed')], [4, t('Thu')], [5, t('Fri')], [6, t('Sat')], [7, t('Sun')]];
+  const FORMATS = ['pdf', 'jpg', 'png', 'docx', 'xlsx'] as const;
+  const toggle = <T,>(arr: T[], v: T, on: boolean) => (on ? [...new Set([...arr, v])] : arr.filter((x) => x !== v));
 
   return (
     <div className="flex flex-col gap-6">
-      <form className="grid gap-4 rounded-xl border border-surface-200 bg-white p-4 sm:grid-cols-2 dark:border-surface-800 dark:bg-surface-900" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <p className="text-sm text-surface-500 sm:col-span-2">{t('These rules apply to internship types that follow the PFE workflow (set on each type).')}</p>
-        <label className="label">{t('Minimum length (months)')}<input className="field mt-1" type="number" min={0} max={36} value={s.durationMonths.min} onChange={(e) => setS({ ...s, durationMonths: { ...s.durationMonths, min: num(e.target.value) } })} /></label>
-        <label className="label">{t('Maximum length (months)')}<input className="field mt-1" type="number" min={1} max={36} value={s.durationMonths.max} onChange={(e) => setS({ ...s, durationMonths: { ...s.durationMonths, max: num(e.target.value) } })} /></label>
-        <label className="label">{t('Mid-term defense: progress above (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
-        <label className="label">{t('Students per teacher (default quota)')}<input className="field mt-1" type="number" min={0} max={500} value={s.defaultTeacherQuota} onChange={(e) => setS({ ...s, defaultTeacherQuota: num(e.target.value) })} /></label>
-        <label className="label">{t('Default upload limit (MB)')}<input className="field mt-1" type="number" min={1} max={25} value={s.uploads.defaultMaxMb} onChange={(e) => setS({ ...s, uploads: { defaultMaxMb: num(e.target.value) } })} /></label>
-        <label className="label">{t('Set-password link valid for (hours)')}<input className="field mt-1" type="number" min={1} max={336} value={s.accountSetupLinkHours} onChange={(e) => setS({ ...s, accountSetupLinkHours: num(e.target.value) })} /></label>
-        <fieldset className="sm:col-span-2">
-          <legend className="label">{t('Phases')}</legend>
+      <form className="grid gap-4 rounded-xl border border-surface-200 bg-white p-4 sm:grid-cols-2 dark:border-surface-800 dark:bg-surface-900" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate>
+        <div className="sm:col-span-2">
+          <h2 className="text-base font-semibold">{t('Internship configuration')}</h2>
+          <p className="text-sm text-surface-600 dark:text-surface-300">{t('These rules apply to internship types that follow the PFE workflow (set on each type). Every value is this school’s own.')}</p>
+        </div>
+
+        <Section title={t('Duration and supervision')}>
+          <label className="label">{t('Minimum length (months)')}<input className="field mt-1" type="number" min={0} max={36} value={s.durationMonths.min} onChange={(e) => setS({ ...s, durationMonths: { ...s.durationMonths, min: num(e.target.value) } })} /></label>
+          <label className="label">{t('Maximum length (months)')}<input className="field mt-1" type="number" min={1} max={36} value={s.durationMonths.max} onChange={(e) => setS({ ...s, durationMonths: { ...s.durationMonths, max: num(e.target.value) } })} /></label>
+          <label className="label">{t('Students per teacher (default quota)')}<input className="field mt-1" type="number" min={0} max={500} value={s.defaultTeacherQuota} onChange={(e) => setS({ ...s, defaultTeacherQuota: num(e.target.value) })} /><span className="text-xs font-normal text-surface-500">{t('Exceptions per teacher: Supervision tab.')}</span></label>
+          <div className="grid gap-1">
+            <Check checked={s.matching.studentToTeacher} onChange={(v) => setS({ ...s, matching: { ...s.matching, studentToTeacher: v } })}>{t('Students may propose a supervisor')}</Check>
+            <Check checked={s.matching.teacherToStudent} onChange={(v) => setS({ ...s, matching: { ...s.matching, teacherToStudent: v } })}>{t('Teachers may select students')}</Check>
+          </div>
+        </Section>
+
+        <Section title={t('Progress and follow-up defense')}>
+          <label className="label">{t('Weight of the tasks (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.tasksPct} onChange={(e) => setS({ ...s, progress: { tasksPct: num(e.target.value), journalPct: 100 - num(e.target.value) } })} /></label>
+          <label className="label">{t('Weight of the journal (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.journalPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, journalPct: num(e.target.value) } })} /></label>
+          <label className="label">{t('Follow-up defense: progress of at least (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
+          <div className="grid gap-1">
+            <Check checked={s.companyAuthorization.requiredForMidTerm} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForMidTerm: v } })}>{t('The company’s authorization is required for the follow-up defense')}</Check>
+            <Check checked={s.companyAuthorization.requiredForReport} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForReport: v } })}>{t('The company’s authorization is required for the report')}</Check>
+            <Check checked={s.tasks.academicMayValidate} onChange={(v) => setS({ ...s, tasks: { academicMayValidate: v } })}>{t('The academic supervisor may validate tasks too')}</Check>
+          </div>
+        </Section>
+
+        <Section title={t('Daily journal')}>
+          <label className="label">{t('An entry can be changed for (hours)')}<input className="field mt-1" type="number" min={0} max={720} value={s.journal.editWindowHours} onChange={(e) => setS({ ...s, journal: { ...s.journal, editWindowHours: num(e.target.value) } })} /></label>
+          <label className="label">{t('Default hours per day')}<input className="field mt-1" type="number" min={0} max={24} value={s.journal.defaultDailyHours} onChange={(e) => setS({ ...s, journal: { ...s.journal, defaultDailyHours: num(e.target.value) } })} /></label>
+          <fieldset className="sm:col-span-2"><legend className="label">{t('Working days')}</legend>
+            <div className="flex flex-wrap gap-3">{DAYS.map(([d, label]) => <Check key={d} checked={s.journal.workingDays.includes(d)} onChange={(v) => setS({ ...s, journal: { ...s.journal, workingDays: toggle(s.journal.workingDays, d, v).sort() } })}>{label}</Check>)}</div>
+          </fieldset>
+          <Check checked={s.journal.dailyReminder} onChange={(v) => setS({ ...s, journal: { ...s.journal, dailyReminder: v } })}>{t('Daily reminder when an entry is missing')}</Check>
+          <Check checked={s.journal.companyMayValidate} onChange={(v) => setS({ ...s, journal: { ...s.journal, companyMayValidate: v } })}>{t('The company supervisor may validate journal entries')}</Check>
+        </Section>
+
+        <Section title={t('Files')}>
+          <label className="label">{t('Default upload limit (MB)')}<input className="field mt-1" type="number" min={1} max={25} value={s.uploads.defaultMaxMb} onChange={(e) => setS({ ...s, uploads: { ...s.uploads, defaultMaxMb: num(e.target.value) } })} /></label>
+          <fieldset><legend className="label">{t('Accepted formats')}</legend>
+            <div className="flex flex-wrap gap-3">{FORMATS.map((f) => <Check key={f} checked={s.uploads.allowedFormats.includes(f)} onChange={(v) => setS({ ...s, uploads: { ...s.uploads, allowedFormats: toggle(s.uploads.allowedFormats, f, v) } })}><span translate="no">{f.toUpperCase()}</span></Check>)}</div>
+          </fieldset>
+          <label className="label">{t('Signed evaluation sheet: accepted in the last (days)')}<input className="field mt-1" type="number" min={0} max={365} value={s.evaluationSheet.windowDays} onChange={(e) => setS({ ...s, evaluationSheet: { ...s.evaluationSheet, windowDays: num(e.target.value) } })} /><span className="text-xs font-normal text-surface-500">{t('0 = at any time')}</span></label>
+          <label className="label">{t('Evaluation sheet document')}
+            <select className="field mt-1" value={s.evaluationSheet.documentCode} onChange={(e) => setS({ ...s, evaluationSheet: { ...s.evaluationSheet, documentCode: e.target.value } })}>
+              {types.filter((d) => !d.generated && d.isActive).map((d) => <option key={d.code} value={d.code}>{d.builtIn ? documentKindText(t, d.code) : d.label}</option>)}
+            </select>
+          </label>
+        </Section>
+
+        <Section title={t('Defense and jury report')}>
+          <label className="label">{t('Minimum number of jurors')}<input className="field mt-1" type="number" min={1} max={7} value={s.pv.minJurors} onChange={(e) => setS({ ...s, pv: { ...s.pv, minJurors: num(e.target.value) } })} /></label>
+          <label className="label">{t('Final grade')}
+            <select className="field mt-1" value={s.pv.gradeMode} onChange={(e) => setS({ ...s, pv: { ...s.pv, gradeMode: e.target.value as 'mean' | 'median' } })}>
+              <option value="mean">{t('Mean of the jurors’ grades')}</option>
+              <option value="median">{t('Median of the jurors’ grades')}</option>
+            </select>
+          </label>
+          <div className="sm:col-span-2">
+            <p className="label">{t('Grading grid')}</p>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs uppercase text-surface-500"><th>{t('Code')}</th><th>{t('Label')}</th><th>{t('Out of')}</th><th>{t('Weight')}</th><th>{t('Technical grade')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
+              <tbody>
+                {s.pv.grid.map((c, i) => {
+                  const upd = (patch: Partial<typeof c>) => setS({ ...s, pv: { ...s.pv, grid: s.pv.grid.map((x, j) => (j === i ? { ...x, ...patch } : patch.technical ? { ...x, technical: false } : x)) } });
+                  return (
+                    <tr key={i}>
+                      <td><input className="field w-28 py-1" value={c.code} aria-label={t('Code')} onChange={(e) => upd({ code: e.target.value.toLowerCase() })} /></td>
+                      <td><input className="field py-1" value={c.label} aria-label={t('Label')} onChange={(e) => upd({ label: e.target.value })} maxLength={120} /></td>
+                      <td><input className="field w-20 py-1" type="number" min={1} max={100} value={c.max} aria-label={t('Out of')} onChange={(e) => upd({ max: num(e.target.value) })} /></td>
+                      <td><input className="field w-20 py-1" type="number" min={0.01} max={100} step={0.5} value={c.weight} aria-label={t('Weight')} onChange={(e) => upd({ weight: num(e.target.value) })} /></td>
+                      <td><input type="radio" name="pv-technical" checked={c.technical} aria-label={t('Technical grade')} onChange={() => upd({ technical: true })} /></td>
+                      <td>{s.pv.grid.length > 1 && <button type="button" className="text-xs text-surface-600 hover:text-red-700" onClick={() => setS({ ...s, pv: { ...s.pv, grid: s.pv.grid.filter((_, j) => j !== i) } })}>{t('Remove')}</button>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {s.pv.grid.length < 10 && <button type="button" className="mt-1 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={() => setS({ ...s, pv: { ...s.pv, grid: [...s.pv.grid, { code: `critere-${s.pv.grid.length + 1}`, label: '', max: 20, weight: 1, technical: false }] } })}>{t('Add a criterion')}</button>}
+          </div>
+        </Section>
+
+        <Section title={t('Assignment letter and e-mails')}>
+          <label className="label">{t('Signatory name')}<input className="field mt-1" value={s.letter.signatoryName} onChange={(e) => setS({ ...s, letter: { ...s.letter, signatoryName: e.target.value } })} maxLength={120} placeholder={t('e.g. the head of internships')} /></label>
+          <label className="label">{t('Signatory title')}<input className="field mt-1" value={s.letter.signatoryTitle} onChange={(e) => setS({ ...s, letter: { ...s.letter, signatoryTitle: e.target.value } })} maxLength={120} placeholder={t('The Management')} /></label>
+          <label className="label">{t('E-mail language')}
+            <select className="field mt-1" value={s.mail.defaultLang} onChange={(e) => setS({ ...s, mail: { ...s.mail, defaultLang: e.target.value as 'fr' | 'en' } })}>
+              <option value="fr" translate="no">Français</option>
+              <option value="en" translate="no">English</option>
+            </select>
+          </label>
+          <label className="label">{t('Time zone of the e-mails')}<input className="field mt-1" value={s.mail.timeZone} onChange={(e) => setS({ ...s, mail: { ...s.mail, timeZone: e.target.value } })} maxLength={64} placeholder="Region/City" translate="no" /></label>
+          <label className="label">{t('Set-password link valid for (hours)')}<input className="field mt-1" type="number" min={1} max={336} value={s.accountSetupLinkHours} onChange={(e) => setS({ ...s, accountSetupLinkHours: num(e.target.value) })} /></label>
+        </Section>
+
+        <fieldset className="border-t border-surface-100 pt-3 sm:col-span-2 dark:border-surface-800">
+          <legend className="pr-2 text-sm font-semibold">{t('Phases')}</legend>
           <div className="grid gap-1 sm:grid-cols-2">
-            {phaseLabels.map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.phases[k]} onChange={(e) => setS({ ...s, phases: { ...s.phases, [k]: e.target.checked } })} /> {label}</label>
-            ))}
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.matching.studentToTeacher} onChange={(e) => setS({ ...s, matching: { ...s.matching, studentToTeacher: e.target.checked } })} /> {t('Students may propose a supervisor')}</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.matching.teacherToStudent} onChange={(e) => setS({ ...s, matching: { ...s.matching, teacherToStudent: e.target.checked } })} /> {t('Teachers may select students')}</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.journal.companyMayValidate} onChange={(e) => setS({ ...s, journal: { ...s.journal, companyMayValidate: e.target.checked } })} /> {t('The company supervisor may validate journal entries')}</label>
+            {phaseLabels.map(([k, label]) => <Check key={k} checked={s.phases[k]} onChange={(v) => setS({ ...s, phases: { ...s.phases, [k]: v } })}>{label}</Check>)}
           </div>
         </fieldset>
-        <label className="label">{t('E-mail language')}
-          <select className="field mt-1" value={s.mail.defaultLang} onChange={(e) => setS({ ...s, mail: { ...s.mail, defaultLang: e.target.value as 'fr' | 'en' } })}>
-            <option value="fr" translate="no">Français</option>
-            <option value="en" translate="no">English</option>
-          </select>
-        </label>
+
+        {problems.length > 0 && (
+          <ul className="list-disc pl-5 text-sm text-red-700 sm:col-span-2 dark:text-red-300" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+        )}
         <div className="flex items-end justify-end sm:col-span-2">
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={14} className="animate-spin" /> : t('Save')}</button>
+          <button type="submit" className="btn-primary" disabled={saving || problems.length > 0}>{saving ? <Loader2 size={14} className="animate-spin" aria-label={t('Saving…')} /> : t('Save')}</button>
         </div>
       </form>
 
@@ -220,7 +328,7 @@ export function PfeSettingsAdmin() {
         </table>
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
-          apiCreateInternshipDocType({ code: newType.code.trim(), label: newType.label.trim(), formats: ['pdf', 'png', 'jpg', 'docx'], maxMb: newType.maxMb ? Number(newType.maxMb) : null })
+          apiCreateInternshipDocType({ code: newType.code.trim(), label: newType.label.trim(), formats: s.uploads.allowedFormats, maxMb: newType.maxMb ? Number(newType.maxMb) : null })
             .then(() => { setNewType({ code: '', label: '', maxMb: '' }); void load(); })
             .catch((err) => toast(explainInternshipError(t, (err as Error).message), 'error'));
         }}>

@@ -21,6 +21,10 @@ export const NOTIFICATION_KINDS = [
   'teacher-payment.due',
   'attendance.warning',
   'announcement',
+  // Internships (the plugin's own events use the first two; the gateway notifies staff with the third).
+  'internship.status',
+  'internship.reminder',
+  'internship.update',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

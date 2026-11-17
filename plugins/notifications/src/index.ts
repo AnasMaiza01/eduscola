@@ -118,6 +118,15 @@ const notifications: PluginModule = {
       'attendance.record.updated.v1',
       'internships.internship.status-changed.v1',
       'internships.internship.reminder.v1',
+      'internships.document.reviewed.v1',
+      'internships.letter.issued.v1',
+      'internships.supervision.decided.v1',
+      'internships.defense.decided.v1',
+      'internships.defense.scheduled.v1',
+      'internships.pv.locked.v1',
+      'internships.task.validated.v1',
+      'internships.journal.reminder.v1',
+      'internships.journal.commented.v1',
     ],
     rpc: [
       { operation: 'create', version: 1 },
@@ -381,6 +390,55 @@ const notifications: PluginModule = {
         });
       });
     });
+
+    // Internships — PFE workflow: tell the student about every decision on their dossier.
+    // Stored in English like every other notification (the platform does not localise bodies);
+    // the SPA words the kind. Nothing here carries a grade or a document's content.
+    const internshipNote = (
+      type: string,
+      kind: 'internship.status' | 'internship.reminder',
+      text: (p: Record<string, unknown>) => { title: string; message: string } | null,
+    ) =>
+      reg.onEvent(type, 1, async (payload, ctx) => {
+        const p = (payload ?? {}) as Record<string, unknown>;
+        const note = text(p);
+        if (!note) return;
+        const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
+        if (!email) return;
+        await ctx.tx(async (t) => {
+          await insertNotification(t, { userEmail: email, kind, title: note.title, message: note.message, link: '/dashboard/internships' });
+        });
+      });
+    internshipNote('internships.document.reviewed', 'internship.status', (p) =>
+      p.decision === 'validated'
+        ? { title: 'Internship document validated', message: 'One of your internship documents was validated.' }
+        : { title: 'Internship document rejected', message: 'One of your internship documents was rejected: see the reason and upload a new version.' });
+    internshipNote('internships.letter.issued', 'internship.status', (p) =>
+      Number(p.version ?? 1) > 1
+        ? { title: 'New assignment letter', message: 'A new version of your assignment letter is available.' }
+        : { title: 'Assignment letter available', message: 'Your assignment letter is available for download.' });
+    internshipNote('internships.supervision.decided', 'internship.status', (p) =>
+      p.decision === 'validated'
+        ? { title: 'Academic supervisor validated', message: 'Your academic supervisor has been validated.' }
+        : { title: 'Supervision request declined', message: 'A supervision request for your internship was declined.' });
+    internshipNote('internships.defense.decided', 'internship.status', (p) =>
+      p.decision === 'accepted'
+        ? { title: 'Defense request accepted', message: 'Your defense request was accepted.' }
+        : p.decision === 'rejected'
+          ? { title: 'Defense request declined', message: 'Your defense request was declined: see the reason in your internship.' }
+          : null);
+    internshipNote('internships.defense.scheduled', 'internship.status', (p) => ({
+      title: p.kind === 'final' ? 'Final defense scheduled' : 'Follow-up defense scheduled',
+      message: `Your defense is scheduled${p.scheduledAt ? ` on ${String(p.scheduledAt).slice(0, 16).replace('T', ' ')} (UTC)` : ''}.`,
+    }));
+    internshipNote('internships.pv.locked', 'internship.status', () => ({ title: 'Defense report validated', message: 'The jury report of your defense was validated: your final grade is available.' }));
+    internshipNote('internships.task.validated', 'internship.status', (p) =>
+      p.validated === true ? { title: 'Task validated', message: 'Your company supervisor validated a task of your specifications.' } : null);
+    internshipNote('internships.journal.commented', 'internship.status', () => ({ title: 'New comment on your journal', message: 'A supervisor commented one of your journal entries.' }));
+    internshipNote('internships.journal.reminder', 'internship.reminder', (p) => ({
+      title: 'Internship journal missing',
+      message: `You have not written your internship journal for ${String(p.day ?? '').slice(0, 10) || 'the last working day'}.`,
+    }));
 
     // A student's attendance record flips to absent/late → warn the student.
     reg.onEvent('attendance.record.updated', 1, async (payload, ctx) => {

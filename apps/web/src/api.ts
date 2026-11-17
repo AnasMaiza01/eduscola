@@ -6929,7 +6929,11 @@ export interface InternshipDocument {
   signedAt: string | null;
   reviewStatus?: 'pending' | 'validated' | 'rejected';
   reviewReason?: string | null;
+  reviewedAt?: string | null;
   locked?: boolean;
+  supersedesId?: string | null;
+  /** A newer version replaced this one: kept, no longer counts. */
+  supersededAt?: string | null;
   createdAt: string;
 }
 
@@ -8357,7 +8361,7 @@ export async function apiHydrateInternshipConvention(internshipId: string): Prom
 export const PFE_PHASES = [1, 2, 3, 4, 5] as const;
 export type PfeBlocker =
   | 'documents_pending' | 'letter_missing' | 'pfe_form_incomplete' | 'supervisor_missing'
-  | 'progress_below_threshold' | 'company_authorization' | 'pv_incomplete';
+  | 'progress_below_threshold' | 'company_authorization' | 'pv_incomplete' | 'not_in_progress' | 'already_requested';
 export type PvJuryRole = 'president' | 'rapporteur' | 'member';
 export const PV_JURY_ROLES: readonly PvJuryRole[] = ['president', 'rapporteur', 'member'];
 
@@ -8367,35 +8371,60 @@ export interface InternshipPfeSettings {
   defaultTeacherQuota: number;
   phases: { documentReview: boolean; assignmentLetter: boolean; companyAccounts: boolean; matching: boolean; journal: boolean; midTermDefense: boolean; pv: boolean };
   matching: { studentToTeacher: boolean; teacherToStudent: boolean };
-  journal: { defaultDailyHours: number; companyMayValidate: boolean };
-  pv: { requiredRoles: PvJuryRole[]; gradeMode: 'mean' };
-  uploads: { defaultMaxMb: number };
+  progress: { tasksPct: number; journalPct: number };
+  journal: { defaultDailyHours: number; companyMayValidate: boolean; editWindowHours: number; dailyReminder: boolean; workingDays: number[] };
+  tasks: { academicMayValidate: boolean };
+  companyAuthorization: { requiredForMidTerm: boolean; requiredForReport: boolean };
+  evaluationSheet: { documentCode: string; windowDays: number };
+  pv: { requiredRoles: PvJuryRole[]; minJurors: number; gradeMode: 'mean' | 'median'; grid: PvGridCriterion[] };
+  uploads: { defaultMaxMb: number; allowedFormats: Array<'pdf' | 'png' | 'jpg' | 'docx' | 'xlsx'> };
+  letter: { signatoryName: string; signatoryTitle: string };
   accountSetupLinkHours: number;
-  mail: { defaultLang: 'fr' | 'en'; templates: Record<string, Record<string, { subject: string; body: string }>> };
+  mail: { defaultLang: 'fr' | 'en'; timeZone: string; templates: Record<string, Record<string, { subject: string; body: string }>> };
 }
+export interface PvGridCriterion { code: string; label: string; labelEn?: string | null; max: number; weight: number; technical: boolean }
 export interface InternshipDocType {
   code: string; label: string; labelEn: string | null; formats: string[]; maxMb: number | null; phase: number | null;
   builtIn: boolean; generated: boolean; isActive: boolean; sortOrder: number;
 }
 export interface SupervisionRequest {
   id: string; internshipId: string; teacherId: string; teacherName: string | null; studentId: string; studentName: string | null;
-  initiator: 'student' | 'teacher'; status: 'pending' | 'validated' | 'rejected' | 'withdrawn'; reason: string | null; createdAt: string;
+  initiator: 'student' | 'teacher' | 'staff'; status: 'pending' | 'validated' | 'rejected' | 'withdrawn' | 'replaced'; reason: string | null; createdAt: string;
 }
 export interface TeacherCapacity { teacherId: string; teacherName: string | null; quota?: number; overridden?: boolean; active?: number; remaining: number }
 export interface UnassignedInternship {
   internshipId: string; studentName: string | null; speciality: string | null; company: string; subject: string;
   startDate: string; endDate: string; typeLabel: string | null; requestedByMe: boolean;
 }
-export interface PfeMilestone { id: string; title: string; weight: number; dueDate: string | null; sortOrder: number; reached: boolean; reachedOn: string | null }
-export interface PfeProgress { pct: number | null; totalWeight: number; reachedWeight: number; series: Array<{ date: string; pct: number }>; milestones: PfeMilestone[] }
+/** A task of the specifications: entered by the student, validated by the company supervisor. */
+export interface PfeMilestone {
+  id: string; title: string; weight: number; dueDate: string | null; sortOrder: number;
+  reached: boolean; reachedOn: string | null; validatedBy: string | null; reportedOn: string | null;
+}
+export type JournalDayStatus = 'filled' | 'missing' | 'upcoming';
+export interface PfeProgress {
+  pct: number | null; tasksPct: number; journalPct: number; weights: { tasksPct: number; journalPct: number }; thresholdPct: number;
+  totalWeight: number; reachedWeight: number; filledDays: number; expectedDays: number;
+  series: Array<{ date: string; pct: number }>; calendar: Array<{ date: string; status: JournalDayStatus }>; milestones: PfeMilestone[];
+}
 export interface PfeDefense {
   id: string; kind: 'mid_term' | 'final'; status: 'requested' | 'accepted' | 'rejected' | 'withdrawn' | 'held' | 'cancelled';
-  scheduledAt: string | null; location: string | null; reason: string | null;
+  scheduledAt: string | null; location: string | null; reason: string | null; jury: Array<{ teacherId: string; role: PvJuryRole }>;
 }
-export interface PfePvRow { teacherId: string; teacherName: string | null; role: PvJuryRole; grade: number | null; comment: string | null; submittedAt: string | null }
+export interface PfePvRow {
+  teacherId: string; teacherName: string | null; role: PvJuryRole; grade: number | null; technicalGrade: number | null;
+  scores: Record<string, number> | null; comment: string | null; submittedAt: string | null; submitted: boolean; hidden: boolean;
+}
 export interface PfePv {
   id: string; status: 'open' | 'locked'; rows: PfePvRow[]; allGraded: boolean; missingRoles: PvJuryRole[];
+  minJurors: number; grid: PvGridCriterion[]; gradeMode: 'mean' | 'median'; technicalGrade: number | null; reopenCount: number;
   finalGrade: number | null; lockedAt: string | null; documentId: string | null;
+}
+export interface PfeJournalComment { id: string; entryId: string; authorRole: 'academic' | 'company' | 'staff'; authorName: string | null; body: string; createdAt: string }
+export interface PfeJournalEntry {
+  id: string; entryDate: string; status: string; createdAt: string; tasks: string; skills: string; difficulties: string | null;
+  workMode: 'on_site' | 'remote' | null; hours: number; milestoneIds: string[]; feedback: string | null; unlockedUntil: string | null;
+  editable: boolean; comments: PfeJournalComment[];
 }
 export interface PfeOverview {
   internshipId: string;
@@ -8410,6 +8439,10 @@ export interface PfeOverview {
   midTerm: { enabled: boolean; eligible: boolean; missing: PfeBlocker[]; thresholdPct: number };
   finalReportAllowed: boolean;
   letterDocumentId: string | null;
+  letterNeedsRegeneration: boolean;
+  letterVersions: number;
+  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean };
+  evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };
   supervisionRequests: SupervisionRequest[];
   defenses: PfeDefense[];
@@ -8454,7 +8487,31 @@ export const apiSavePfeForm = (id: string, input: PfeFormInput) =>
   pfeJson<{ internship: Internship }>(`/${id}/pfe-form`, msg('Failed to save the PFE form'), { method: 'PUT', body: input });
 export const apiReviewInternshipDocument = (id: string, docId: string, decision: 'validated' | 'rejected', reason?: string) =>
   pfeJson<{ ok: true; letterDocumentId: string | null }>(`/${id}/documents/${docId}/review`, msg('Failed to review the document'), { method: 'POST', body: { decision, reason } });
-export const apiOpenAssignmentLetter = (id: string) => apiOpenInternshipFile(`/${id}/assignment-letter`);
+export const apiOpenAssignmentLetter = (id: string) => apiOpenSignedLink(`/${id}/assignment-letter/link`);
+/**
+ * Open an internship file through a short-lived signed link (minted by the
+ * gateway after the same access checks): the session token never goes in a URL.
+ */
+export async function apiOpenSignedLink(linkPath: string, opts: { pdf?: boolean } = { pdf: true }): Promise<void> {
+  const { url } = await pfeJson<{ url: string; expiresAt: string }>(linkPath, msg('Failed to download the document'), { method: 'POST', body: {} });
+  const href = `${BASE}${url}`;
+  // A PDF opens in the dashboard's preview dialog; anything else (an image, a scan) in a new tab.
+  if (opts.pdf && showPdfPreview({ url: href, filename: 'document.pdf' })) return;
+  const a = document.createElement('a');
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+export const apiOpenInternshipDocumentLink = (doc: Pick<InternshipDocument, 'id' | 'filename'>) =>
+  apiOpenSignedLink(`/documents/${doc.id}/link`, { pdf: /\.pdf$/i.test(doc.filename) });
+export const apiOpenReportLink = (id: string) => apiOpenSignedLink(`/${id}/report/link`);
+export const apiRegenerateAssignmentLetter = (id: string, reason: string) =>
+  pfeJson<{ documentId: string | null }>(`/${id}/assignment-letter/regenerate`, msg('Failed to regenerate the letter'), { method: 'POST', body: { reason } });
+export const apiSuggestCompanies = async (q: string) =>
+  (await pfeJson<{ companies: string[] }>(`/companies/suggest?q=${encodeURIComponent(q)}`, msg('Failed to load companies'))).companies;
 export const apiOpenPvPdf = (id: string) => apiOpenInternshipFile(`/${id}/pv.pdf`);
 
 export const apiSupervisionCapacity = async () => (await pfeJson<{ teachers: TeacherCapacity[] }>('/supervision/teachers', msg('Failed to load teachers'))).teachers;
@@ -8481,18 +8538,31 @@ export const apiDeleteMilestone = (id: string, mid: string) =>
   pfeJson<{ ok: true }>(`/${id}/milestones/${mid}`, msg('Failed to delete the milestone'), { method: 'DELETE' });
 export const apiCreateJournalEntry = (id: string, input: { entryDate: string; tasks: string; difficulties?: string; skills: string; workMode: 'on_site' | 'remote'; hours?: number; milestoneIds: string[] }) =>
   pfeJson<{ entryId: string }>(`/${id}/journal`, msg('Failed to save the journal entry'), { method: 'POST', body: input });
+export const apiUpdateJournalEntry = (id: string, entryId: string, input: { tasks?: string; difficulties?: string; skills?: string; workMode?: 'on_site' | 'remote'; hours?: number; milestoneIds?: string[] }) =>
+  pfeJson<{ entryId: string }>(`/${id}/journal/${entryId}`, msg('Failed to save the journal entry'), { method: 'PATCH', body: input });
+export const apiListJournal = async (id: string) =>
+  pfeJson<{ entries: PfeJournalEntry[]; editWindowHours: number }>(`/${id}/journal`, msg('Failed to load the journal'));
+export const apiCommentJournal = (id: string, entryId: string, body: string) =>
+  pfeJson<{ commentId: string }>(`/${id}/journal/${entryId}/comments`, msg('Failed to save the comment'), { method: 'POST', body: { body } });
+export const apiUnlockJournal = (id: string, entryId: string, reason: string) =>
+  pfeJson<{ unlockedUntil: string }>(`/${id}/journal/${entryId}/unlock`, msg('Failed to unlock the entry'), { method: 'POST', body: { reason } });
+export const apiValidateMilestone = (id: string, mid: string, validated: boolean, reason?: string) =>
+  pfeJson<{ milestone: PfeMilestone }>(`/${id}/milestones/${mid}/validate`, msg('Failed to validate the task'), { method: 'POST', body: { validated, reason } });
 export const apiSetCompanyAuthorization = (id: string, authorized: boolean, reason?: string) =>
   pfeJson<{ pfe: PfeOverview }>(`/${id}/company-authorization`, msg('Failed to save the company authorization'), { method: 'POST', body: { authorized, reason } });
 export const apiRequestMidTermDefense = (id: string) =>
   pfeJson<{ defense: PfeDefense }>(`/${id}/defenses`, msg('Failed to request the defense'), { method: 'POST', body: {} });
-export const apiScheduleFinalDefense = (id: string, scheduledAt: string, location?: string) =>
-  pfeJson<{ defense: PfeDefense }>(`/${id}/defenses/final`, msg('Failed to schedule the defense'), { method: 'POST', body: { scheduledAt, location } });
-export const apiDecideDefense = (did: string, decision: 'validated' | 'rejected', reason?: string) =>
-  pfeJson<{ defense: PfeDefense }>(`/defenses/${did}/decide`, msg('Failed to decide the defense request'), { method: 'POST', body: { decision, reason } });
+export type JuryMember = { teacherId: string; role: PvJuryRole };
+export const apiScheduleFinalDefense = (id: string, scheduledAt: string, location: string | undefined, jury: JuryMember[]) =>
+  pfeJson<{ defense: PfeDefense }>(`/${id}/defenses/final`, msg('Failed to schedule the defense'), { method: 'POST', body: { scheduledAt, location, jury } });
+export const apiDecideDefense = (did: string, decision: 'validated' | 'rejected', extra: { reason?: string; scheduledAt?: string; location?: string; jury?: JuryMember[] } = {}) =>
+  pfeJson<{ defense: PfeDefense }>(`/defenses/${did}/decide`, msg('Failed to decide the defense request'), { method: 'POST', body: { decision, ...extra } });
 export const apiSetPvJury = (id: string, members: Array<{ teacherId: string; role: PvJuryRole }>) =>
   pfeJson<{ pv: PfePv }>(`/${id}/pv/jury`, msg('Failed to save the jury'), { method: 'PUT', body: { members } });
-export const apiSavePvRow = (id: string, grade: number, comment?: string) =>
-  pfeJson<{ pv: PfePv }>(`/${id}/pv/my-row`, msg('Failed to save the grade'), { method: 'PUT', body: { grade, comment } });
+export const apiSavePvRow = (id: string, scores: Record<string, number>, comment: string | undefined, submit: boolean) =>
+  pfeJson<{ pv: PfePv }>(`/${id}/pv/my-row`, msg('Failed to save the grade'), { method: 'PUT', body: { scores, comment, submit } });
+export const apiReopenPv = (id: string, reason: string) =>
+  pfeJson<{ pv: PfePv }>(`/${id}/pv/reopen`, msg('Failed to reopen the PV'), { method: 'POST', body: { reason } });
 export const apiLockPv = (id: string, input: { override?: boolean; reason?: string } = {}) =>
   pfeJson<{ pv: PfePv }>(`/${id}/pv/lock`, msg('Failed to lock the PV'), { method: 'POST', body: input });
 

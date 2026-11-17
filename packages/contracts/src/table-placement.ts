@@ -66,6 +66,9 @@ export const YEAR_TABLES: readonly string[] = [
   'internships__defense',
   'internships__pv',
   'internships__pv_jury',
+  // 0013: journal comments and the reminder ledger hang off a per-year internship too.
+  'internships__journal_comment',
+  'internships__reminder_log',
   'iso_competency__student_competency',
   'complaints__complaint',
   'import__file',

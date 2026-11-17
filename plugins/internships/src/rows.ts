@@ -36,6 +36,7 @@ export interface InternshipRow {
   company_supervisor_user_id: string | null;
   company_authorized: boolean;
   company_authorized_at: string | null;
+  letter_needs_regeneration?: boolean;
   created_at: string;
   updated_at: string;
 }

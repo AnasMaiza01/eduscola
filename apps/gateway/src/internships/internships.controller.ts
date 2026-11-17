@@ -36,6 +36,8 @@ import { resolvePublicTenant } from '../public/public-tenant';
 import { downloadHeaders, validateUpload } from './upload-safety';
 import { InternshipsAccess } from './internships-access.service';
 import { InternshipsPfeService } from './internships-pfe.service';
+import { InternshipsEnabledGuard } from './internships-enabled.guard';
+import { assertUploadAllowed, scanUpload } from './upload-guard';
 import { randomUUID } from 'crypto';
 
 /** Formats accepted for internship paperwork / the final report. */
@@ -62,7 +64,7 @@ const STUDENT_SUPERVISOR_EDITABLE = new Set([
  * session into the status history — never read from the request body.
  */
 @Controller('internships')
-@UseGuards(AuthGuard, FeatureGuard)
+@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard)
 @Feature('internships')
 export class InternshipsController {
   constructor(
@@ -617,19 +619,23 @@ export class InternshipsController {
   }
 
   @Post(':id/documents')
-  async uploadDocument(@Param('id') id: string, @Body() body: { kind: string; filename: string; base64: string }) {
+  async uploadDocument(@Req() req: unknown, @Param('id') id: string, @Body() body: { kind: string; filename: string; base64: string }) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
     await this.access.assertMay(scope, internship, ['staff', 'student']);
+    assertUploadAllowed(req, this.context.get().tenantId, this.context.get().userId ?? null);
     const { documentType } = await this.call('pfe.docTypes.get', { code: String(body.kind ?? '').trim().toLowerCase() });
     if (!documentType || !documentType.isActive) throw new BadRequestException(`unknown document type: ${body.kind}`);
     const formats = ((documentType.formats as string[]) ?? []).filter((f) => (DOCUMENT_FORMATS as readonly string[]).includes(f)) as Array<(typeof DOCUMENT_FORMATS)[number]>;
     const upload = validateUpload(body, formats.length ? formats : DOCUMENT_FORMATS);
+    await scanUpload(upload.buffer);
     const res = await this.call('attachDocument', {
       internshipId: internship.id, kind: body.kind, filename: upload.filename, base64: upload.buffer.toString('base64'),
+      format: upload.file.ext,
       // Staff uploads are validated on arrival; a student's wait for review (PFE types).
       uploadedByStaff: !scope.scoped,
     });
+    if (res.letterNeedsRegeneration) await this.pfe.notifyStaff(String(internship.id), 'letter_stale').catch(() => undefined);
     if (!scope.scoped) await this.pfe.ensureAssignmentLetter(String(internship.id)).catch(() => null);
     return res.document;
   }
@@ -671,10 +677,12 @@ export class InternshipsController {
   }
 
   @Put(':id/report')
-  async uploadReport(@Param('id') id: string, @Body() body: { filename: string; base64: string }) {
+  async uploadReport(@Req() req: unknown, @Param('id') id: string, @Body() body: { filename: string; base64: string }) {
     const scope = await this.scope.resolve();
     await this.access.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
+    assertUploadAllowed(req, this.context.get().tenantId, this.context.get().userId ?? null);
     const upload = validateUpload(body, REPORT_FORMATS);
+    await scanUpload(upload.buffer);
     const res = await this.call('uploadReport', { id, filename: upload.filename, base64: upload.buffer.toString('base64') });
     return res.internship;
   }
@@ -682,6 +690,8 @@ export class InternshipsController {
   @Get(':id/report/file')
   async reportFile(@Param('id') id: string, @Res() res: any) {
     const internship = await this.ownedInternship(id, { jury: true });
+    // The report is confidential to the student, their supervisors, the jury and staff — not a parent.
+    if ((await this.scope.resolve()).kind === 'parent') throw new NotFoundException('report not uploaded');
     const { file, filename } = await this.call('getReportFile', { id });
     if (!file) throw new NotFoundException('report not uploaded');
     const buf = Buffer.from(file as string, 'base64');

@@ -59,7 +59,9 @@ export class InternshipsAccess {
 
   fail(msg: string): never {
     if (msg.includes('not found')) throw new NotFoundException(msg);
-    if (/^quota reached|already (pending|validated|rejected|locked|requested|scheduled)|is already/.test(msg)) throw new ConflictException(msg);
+    // The plugin is switched off for this school (PLUGIN_DISABLED): the module does not exist here.
+    if (/^internships not enabled for /.test(msg)) throw new NotFoundException('the internships module is not enabled for this school');
+    if (/^quota reached|already (pending|validated|rejected|locked|requested|scheduled|submitted)|is already/.test(msg)) throw new ConflictException(msg);
     if (msg.includes('invalid or expired') || msg.includes('already used') || msg.includes('purpose mismatch')) throw new BadRequestException(msg);
     if (msg.includes('failed') && !msg.includes('required') && !msg.includes('must be')) throw new InternalServerErrorException(msg);
     throw new BadRequestException(msg);

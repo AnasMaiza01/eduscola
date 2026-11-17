@@ -47,20 +47,89 @@ export class InternshipsPfeService {
 
   private async header() {
     const tenant = await this.core.getTenantBranding(this.tenantId()).catch(() => null);
-    return { schoolName: (tenant as any)?.name ?? this.tenantId(), logoDataUri: logoDataUriFor(tenant as any) };
+    return {
+      schoolName: (tenant as any)?.name ?? this.tenantId(),
+      logoDataUri: logoDataUriFor(tenant as any),
+      color: ((tenant as any)?.primary_color as string | null | undefined) ?? null,
+    };
   }
 
-  /** The school's template (or the default) for `event`, filled and sent. Never throws. */
+  /** The school's template (or the default) for `event`, in its language and colours, filled and sent. Never throws. */
   async mail(event: InternshipMailEvent, to: string | null | undefined, vars: InternshipMailVars): Promise<boolean> {
     if (!to) return false;
     try {
       const settings = await this.settings();
-      const { schoolName } = await this.header();
+      const { schoolName, color } = await this.header();
       const tpl = pickInternshipMailTemplate(settings, event);
-      const m = renderInternshipMail(tpl, { school: schoolName, appUrl: tenantAppUrl(this.tenantId()), ...vars });
+      const m = renderInternshipMail(tpl, { school: schoolName, appUrl: tenantAppUrl(this.tenantId()), ...vars }, { schoolName, color });
       return await this.core.sendMail({ to, subject: m.subject, text: m.text, html: m.html, schoolCode: this.tenantId(), lang: settings.mail.defaultLang });
     } catch {
       return false;
+    }
+  }
+
+  /** Words for the mail placeholders, in the school's mail language (the templates are per language). */
+  async words(): Promise<Record<'validated' | 'rejected' | 'accepted' | 'midTerm' | 'final', string>> {
+    const fr = (await this.settings().catch(() => null))?.mail.defaultLang !== 'en';
+    return fr
+      ? { validated: 'validé', rejected: 'refusé', accepted: 'acceptée', midTerm: 'de suivi', final: 'finale' }
+      : { validated: 'validated', rejected: 'rejected', accepted: 'accepted', midTerm: 'follow-up', final: 'final' };
+  }
+
+  /**
+   * An in-app notification to the school's Admins and Managers (letter to
+   * regenerate, a document to review…). Best-effort; never throws.
+   */
+  async notifyStaff(internshipId: string, what: 'letter_stale'): Promise<void> {
+    const users = await this.core.listUsers(this.tenantId()).catch(() => []);
+    const emails = [...new Set(users.filter((u) => u.role === 'Admin' || u.role === 'Manager').map((u) => u.email).filter((e) => /@/.test(e)))];
+    if (!emails.length) return;
+    const text = {
+      letter_stale: {
+        title: 'Assignment letter to regenerate',
+        message: `A validated document of internship #${internshipId} was replaced: review the new version, the assignment letter will then be regenerated.`,
+      },
+    }[what];
+    await this.access.cross('notifications', 'notifyMany', {
+      entries: emails.slice(0, 500).map((userEmail) => ({ userEmail, kind: 'internship.update', title: text.title, message: text.message, link: '/dashboard/internships' })),
+    });
+  }
+
+  /** The student is told each decision on a document, in the school's mail language. */
+  async mailDocumentReviewed(studentId: string, kind: string, decision: string, reason: string): Promise<void> {
+    const settings = await this.settings();
+    const en = settings.mail.defaultLang === 'en';
+    const { documentType } = await this.access.call('pfe.docTypes.get', { code: kind }).catch(() => ({ documentType: null }));
+    const documentName = (en ? documentType?.labelEn : null) || documentType?.label || kind;
+    const w = await this.words();
+    const student = await this.studentContact(studentId);
+    await this.mail('document_reviewed', student.email, {
+      studentName: student.name ?? '', documentName, decision: decision === 'validated' ? w.validated : w.rejected, reason,
+    });
+  }
+
+  /** The student and every jury member hear of a scheduled defense: date, room or link. */
+  async mailDefenseScheduled(internship: any, defense: any): Promise<void> {
+    if (!defense?.scheduledAt) return;
+    const settings = await this.settings();
+    const en = settings.mail.defaultLang === 'en';
+    const tz = settings.mail.timeZone || 'UTC';
+    let date: string;
+    try {
+      date = `${new Intl.DateTimeFormat(en ? 'en-GB' : 'fr-FR', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(new Date(defense.scheduledAt))} (${tz})`;
+    } catch {
+      date = String(defense.scheduledAt);
+    }
+    const w = await this.words();
+    const student = await this.studentContact(internship.studentId);
+    const vars: InternshipMailVars = {
+      studentName: student.name ?? internship.studentName ?? '', subject: internship.subject, date,
+      location: defense.location ?? '—', kind: defense.kind === 'mid_term' ? w.midTerm : w.final,
+    };
+    await this.mail('defense_scheduled', student.email, { ...vars, recipientName: vars.studentName });
+    for (const m of (defense.jury as Array<{ teacherId: string }> | undefined) ?? []) {
+      const t = await this.teacherContact(m.teacherId);
+      await this.mail('defense_scheduled', t.email, { ...vars, recipientName: t.name ?? '' });
     }
   }
 
@@ -142,8 +211,8 @@ export class InternshipsPfeService {
   /** Phase 1: issue the assignment letter if it is owed (idempotent; the plugin refuses a second one). */
   async ensureAssignmentLetter(internshipId: string): Promise<string | null> {
     const state = await this.access.call('pfe.letter.state', { internshipId });
-    if (state.documentId) return String(state.documentId);
-    if (!state.due) return null;
+    if (state.action === 'none') return state.documentId ? String(state.documentId) : null;
+    const settings = await this.settings();
     const { internship } = await this.access.call('getById', { id: internshipId });
     const student = await this.studentContact(internship.studentId);
     const programName = student.programId ? ((await this.access.cross('programs', 'getById', { id: student.programId })).program?.name ?? null) : null;
@@ -160,6 +229,10 @@ export class InternshipsPfeService {
       subject: internship.subject,
       startDate: internship.startDate,
       endDate: internship.endDate,
+      issuedOn: new Date().toISOString().slice(0, 10),
+      signatoryName: settings.letter.signatoryName || null,
+      signatoryTitle: settings.letter.signatoryTitle || null,
+      version: Number(state.versions ?? 0) + 1,
     };
     const header = await this.header();
     const generated = await this.generatedTemplates.render('internship-lettre-affectation', data, header.logoDataUri);
@@ -184,8 +257,10 @@ export class InternshipsPfeService {
       subject: internship.subject,
       defenseDate: internship.defenseDate,
       defenseLocation: internship.defenseLocation,
-      rows: (pv.rows as any[]).map((r) => ({ role: r.role, name: r.teacherName, grade: r.grade, comment: r.comment })),
+      rows: (pv.rows as any[]).map((r) => ({ role: r.role, name: r.teacherName, grade: r.grade, comment: r.comment, technicalGrade: r.technicalGrade ?? null })),
       finalGrade: pv.finalGrade,
+      technicalGrade: pv.technicalGrade ?? null,
+      gradeMode: pv.gradeMode ?? 'mean',
       lockedAt: pv.lockedAt ? String(pv.lockedAt) : null,
     };
     const header = await this.header();

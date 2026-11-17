@@ -29,3 +29,4 @@ export * from './mail/password-reset.rpc';
 export * from './teams/teams-provisioning.service';
 export * from './plugins/plugin-runtime.service';
 export * from './database/year-schema.registry';
+export * from './jobs/internship-reminders.job';

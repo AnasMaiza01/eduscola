@@ -51,8 +51,9 @@ import {
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
+import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import {
-  PFE_EVENTS, PFE_MIGRATION, PFE_RPC, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
+  PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
   readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -153,6 +154,7 @@ interface InternshipDocRow {
   locked: boolean;
   sha256: string | null;
   supersedes_id: string | null;
+  superseded_at: string | null;
   uploaded_by: string | null;
   created_at: string;
 }
@@ -200,7 +202,7 @@ const COLUMNS = `id, student_id, supervisor_teacher_id,
   report_uploaded_at::text AS report_uploaded_at,
   evaluation_grade::float8 AS evaluation_grade, validated,
   speciality, company_supervisor_first_name, company_supervisor_last_name, company_contact_position,
-  company_supervisor_user_id, company_authorized, company_authorized_at::text AS company_authorized_at,
+  company_supervisor_user_id, company_authorized, company_authorized_at::text AS company_authorized_at, letter_needs_regeneration,
   created_at, updated_at`;
 
 function parseSkills(text: string | null): string[] {
@@ -621,6 +623,7 @@ const internships: PluginModule = {
           DROP TABLE IF EXISTS internships__type;`,
       },
       PFE_MIGRATION,
+      PFE_CDC_MIGRATION,
     ],
   },
 
@@ -804,7 +807,7 @@ const internships: PluginModule = {
       const reviewOnly = isPfeType(typeRow) && (await loadSettings(db)).phases.documentReview;
       const docs = await db.query<{ kind: string }>(
         `SELECT DISTINCT kind FROM internships__document
-          WHERE internship_id = $1 AND ${REAL_DOCUMENT_FILTER}
+          WHERE internship_id = $1 AND ${REAL_DOCUMENT_FILTER} AND superseded_at IS NULL
             AND review_status <> 'rejected' AND ($2::boolean = false OR review_status = 'validated')`,
         [row.id, reviewOnly],
       );
@@ -1433,6 +1436,12 @@ const internships: PluginModule = {
         if (effStart !== cur.start_date || effEnd !== cur.end_date || p.typeId !== undefined) {
           assertPfePeriod(effType, await loadSettings(t), effStart, effEnd);
         }
+        // On a PFE dossier with matching, the academic supervisor is set ONLY by a validated
+        // supervision proposal: that is where the quota is enforced and the change audited.
+        if (p.supervisorTeacherId !== undefined && String(p.supervisorTeacherId ?? '') !== String(cur.supervisor_teacher_id ?? '')
+          && isPfeType(effType) && (await loadSettings(t)).phases.matching) {
+          throw new Error('on a PFE internship the academic supervisor changes only through a supervision proposal validated by the administration');
+        }
 
         const reason = p.reason?.trim() || null;
         const datesChanged = effStart !== cur.start_date || effEnd !== cur.end_date;
@@ -1535,7 +1544,7 @@ const internships: PluginModule = {
 
     /** PFE workflow: the final report waits for the company's authorization (hard rule, every path). */
     const assertReportAllowed = async (db: Queryable, row: InternshipRow): Promise<void> => {
-      if (isPfeType(await loadTypeRow(db, row.type_id)) && !row.company_authorized) {
+      if (isPfeType(await loadTypeRow(db, row.type_id)) && !row.company_authorized && (await loadSettings(db)).companyAuthorization.requiredForReport) {
         throw new Error('the final report can only be filed once the company has given its authorization');
       }
     };
@@ -1580,7 +1589,7 @@ const internships: PluginModule = {
     // --- documents ---
     const DOC_COLUMNS = `id, internship_id, kind, filename, file_size, signed_by, signed_at::text AS signed_at,
       review_status, review_reason, reviewed_by, reviewed_at::text AS reviewed_at, locked, sha256,
-      supersedes_id::text AS supersedes_id, uploaded_by, created_at`;
+      supersedes_id::text AS supersedes_id, superseded_at::text AS superseded_at, uploaded_by, created_at`;
     const fetchDoc = async (ctx: PluginExecutionContext, id: string): Promise<InternshipDocRow | null> => {
       const safe = parseId(id);
       if (!safe) return null;
@@ -1590,7 +1599,7 @@ const internships: PluginModule = {
       id: r.id, internshipId: r.internship_id, kind: r.kind as InternshipDocumentKind, filename: r.filename,
       fileSize: r.file_size, signedBy: r.signed_by, signedAt: r.signed_at,
       reviewStatus: r.review_status, reviewReason: r.review_reason, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at,
-      locked: r.locked, sha256: r.sha256, supersedesId: r.supersedes_id, uploadedBy: r.uploaded_by, createdAt: r.created_at,
+      locked: r.locked, sha256: r.sha256, supersedesId: r.supersedes_id, supersededAt: r.superseded_at, uploadedBy: r.uploaded_by, createdAt: r.created_at,
     });
 
     reg.onRequest('attachDocument', 1, async (payload, ctx) => {
@@ -1611,22 +1620,54 @@ const internships: PluginModule = {
       const bytes = Buffer.from(p.base64, 'base64');
       if (bytes.length > maxMb * 1024 * 1024) throw new Error(`file is too large (max ${maxMb} MB)`);
       const typeRow = await loadTypeRow(ctx.db, target.type_id);
+      const pfe = isPfeType(typeRow);
+      // The school's format allow-list for PFE dossiers. `format` is what the gateway SNIFFED from the bytes.
+      const format = String((payload as { format?: unknown }).format ?? '');
+      if (pfe && format && !(settings.uploads.allowedFormats as readonly string[]).includes(format)) {
+        throw new Error(`unsupported file type — allowed: ${settings.uploads.allowedFormats.map((f) => f.toUpperCase()).join(', ')}`);
+      }
+      // The signed evaluation sheet belongs to the end of the stage: only in its last N days.
+      if (pfe && p.kind === settings.evaluationSheet.documentCode) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (!evaluationSheetOpen(today, target.end_date, settings.evaluationSheet.windowDays)) {
+          throw new Error(`the evaluation sheet can be filed from ${evaluationSheetOpensOn(target.end_date, settings.evaluationSheet.windowDays)} (the last ${settings.evaluationSheet.windowDays} days of the internship)`);
+        }
+      }
       // Staff uploads are validated on arrival (the upload IS the check); a student's wait for review.
-      const reviewed = !(isPfeType(typeRow) && settings.phases.documentReview && (payload as { uploadedByStaff?: unknown }).uploadedByStaff !== true);
-      const id = await ctx.tx(async (t) => {
-        const prev = (await t.query<{ id: string }>(
-          `SELECT id::text AS id FROM internships__document WHERE internship_id = $1 AND kind = $2 AND review_status = 'rejected' ORDER BY id DESC LIMIT 1`,
+      const reviewed = !(pfe && settings.phases.documentReview && (payload as { uploadedByStaff?: unknown }).uploadedByStaff !== true);
+      const out = await ctx.tx(async (t) => {
+        // The current version of this kind is replaced, never edited: kept, marked superseded.
+        const prev = (await t.query<{ id: string; review_status: string }>(
+          `SELECT id::text AS id, review_status FROM internships__document
+            WHERE internship_id = $1 AND kind = $2 AND superseded_at IS NULL AND NOT locked ORDER BY id DESC LIMIT 1 FOR UPDATE`,
           [p.internshipId, p.kind],
         ))[0];
+        // "Other document" is a bag of attachments, not one versioned piece of paperwork.
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload, review_status, sha256, supersedes_id, uploaded_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
           [p.internshipId, p.kind, p.filename, bytes.length, bytes, reviewed ? 'validated' : 'pending',
             createHash('sha256').update(bytes).digest('hex'), prev?.id ?? null, actor.id ?? actor.name],
         );
-        await recordEvent(t, p.internshipId, 'document_added', { actor, details: { kind: p.kind, filename: p.filename, reviewStatus: reviewed ? 'validated' : 'pending' } });
+        let letterStale = false;
+        if (prev && pfe && p.kind !== 'autre') {
+          await t.query(`UPDATE internships__document SET superseded_at = now(), superseded_by = $2, updated_at = now() WHERE id = $1`, [prev.id, rows[0].id]);
+          // A VALIDATED required document replaced after the letter was issued: the letter no longer
+          // attests the current paperwork — flag it (old letter kept) and tell the administration.
+          const required = (typeRow!.required_documents ?? []).includes(p.kind);
+          const hasLetter = (await t.query(`SELECT 1 FROM internships__document WHERE internship_id = $1 AND kind = 'lettre-affectation' AND superseded_at IS NULL`, [p.internshipId])).length > 0;
+          if (prev.review_status === 'validated' && required && hasLetter) {
+            await t.query(`UPDATE internships__internship SET letter_needs_regeneration = true, updated_at = now() WHERE id = $1`, [p.internshipId]);
+            await recordEvent(t, p.internshipId, 'letter_regeneration', { actor, details: { cause: 'document_replaced', kind: p.kind, replacedDocumentId: prev.id } });
+            t.emit('internships.letter.stale', 1, { id: p.internshipId, kind: p.kind, studentId: target.student_id });
+            letterStale = true;
+          }
+        }
+        await recordEvent(t, p.internshipId, 'document_added', {
+          actor, details: { kind: p.kind, filename: p.filename, reviewStatus: reviewed ? 'validated' : 'pending', replaces: prev?.id ?? null },
+        });
         t.emit('internships.document.attached', 1, { id: rows[0].id, internshipId: p.internshipId, kind: p.kind });
-        if (reviewed && p.kind === 'autorisation-entreprise' && isPfeType(typeRow) && !target.company_authorized) {
+        if (reviewed && p.kind === 'autorisation-entreprise' && pfe && !target.company_authorized) {
           await t.query(
             `UPDATE internships__internship SET company_authorized = true, company_authorized_at = now(), company_authorized_by = $2, updated_at = now() WHERE id = $1`,
             [p.internshipId, actor.id ?? actor.name],
@@ -1634,10 +1675,11 @@ const internships: PluginModule = {
           await recordEvent(t, p.internshipId, 'company_authorization', { actor, details: { from: false, to: true, source: 'document' } });
         }
         await autoAdvanceIn(ctx, t, p.internshipId);
-        return rows[0].id;
+        return { id: rows[0].id, letterStale };
       });
+      const id = out.id;
       ctx.logger.info('internship document attached', { id, internshipId: p.internshipId, kind: p.kind, size: bytes.length });
-      return { document: mapDoc((await fetchDoc(ctx, id))!) };
+      return { document: mapDoc((await fetchDoc(ctx, id))!), letterNeedsRegeneration: out.letterStale };
     });
 
     reg.onRequest('listDocuments', 1, async (payload, ctx) => {

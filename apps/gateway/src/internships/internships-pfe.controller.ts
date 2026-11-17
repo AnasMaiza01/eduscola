@@ -11,17 +11,23 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { INTERNSHIP_PRESTART_STATUSES } from '@eduscola/contracts';
+import { EventBus, RequestContextService } from '@eduscola/bus';
+import { randomUUID } from 'crypto';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { Public } from '../auth/public.decorator';
+import { CallerScope } from '../scope/scope.service';
 import { InternshipsAccess } from './internships-access.service';
 import { InternshipsPfeService } from './internships-pfe.service';
+import { InternshipsEnabledGuard } from './internships-enabled.guard';
+import { FileLinkKind, signFileLink, verifyFileLink } from './file-links';
 import { downloadHeaders } from './upload-safety';
 
 /**
@@ -33,13 +39,90 @@ import { downloadHeaders } from './upload-safety';
  * rules themselves (period, quota, gates, PV own-row/lock) live in the plugin.
  */
 @Controller('internships')
-@UseGuards(AuthGuard, FeatureGuard)
+@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard)
 @Feature('internships')
 export class InternshipsPfeController {
   constructor(
     private readonly access: InternshipsAccess,
     private readonly pfe: InternshipsPfeService,
+    private readonly bus: EventBus,
+    private readonly context: RequestContextService,
   ) {}
+
+  /** What the caller may see of a PV: staff all, a jury member per the hide-until-submitted rule, others after the lock. */
+  private async pvViewer(scope: CallerScope, internshipId: string): Promise<{ kind: 'staff' | 'jury' | 'other'; teacherId: string | null }> {
+    if (!scope.scoped) return { kind: 'staff', teacherId: null };
+    if (scope.kind === 'teacher' && (await this.access.isJury(scope, internshipId))) return { kind: 'jury', teacherId: scope.teacherId ?? null };
+    return { kind: 'other', teacherId: null };
+  }
+
+  // --- signed, short-lived file links ------------------------------------------------------
+  /**
+   * A link to ONE file the caller may read right now (same checks as the direct
+   * download), valid a few minutes, bound to this tenant and this user. Opened in a
+   * new tab without exposing the session token.
+   */
+  @Post('documents/:docId/link')
+  async documentLink(@Param('docId') docId: string) {
+    const { internshipId } = await this.access.call('getDocumentInternship', { id: docId });
+    if (!internshipId) throw new NotFoundException('document not found');
+    await this.access.owned(String(internshipId), { jury: true });
+    return this.link('document', docId);
+  }
+  @Post(':id/report/link')
+  async reportLink(@Param('id') id: string) {
+    await this.access.owned(id, { jury: true });
+    if ((await this.access.resolveScope()).kind === 'parent') throw new NotFoundException('report not uploaded');
+    return this.link('report', id);
+  }
+  /** The current assignment letter (issued on the fly if it is owed). */
+  @Post(':id/assignment-letter/link')
+  async letterLink(@Param('id') id: string) {
+    await this.access.owned(id);
+    const docId = await this.pfe.ensureAssignmentLetter(id);
+    if (!docId) throw new NotFoundException('the assignment letter is not issued yet');
+    return this.link('document', docId);
+  }
+  private link(kind: FileLinkKind, id: string) {
+    const c = this.context.get();
+    const { token, expiresAt } = signFileLink({ t: c.tenantId, k: kind, i: String(id), u: c.userId ?? null });
+    return { url: `/internships/files/${token}`, expiresAt };
+  }
+
+  @Public()
+  @Get('files/:token')
+  async signedFile(@Param('token') token: string, @Req() req: any, @Res() res: any) {
+    const claims = verifyFileLink(token);
+    if (!claims) throw new NotFoundException('this link is invalid or has expired');
+    // On a tenant host, a link minted for another school is not found here.
+    if (typeof req?.tenantCode === 'string' && req.tenantCode && req.tenantCode !== claims.t) throw new NotFoundException('this link is invalid or has expired');
+    const r = await this.bus.request({
+      targetPlugin: 'internships', operation: claims.k === 'report' ? 'getReportFile' : 'getDocumentFile', version: 1,
+      tenantId: claims.t, source: 'gateway', correlationId: randomUUID(), payload: { id: claims.i },
+    });
+    const p = r.ok ? (r.payload as { file?: string | null; filename?: string | null }) : null;
+    if (!p?.file) throw new NotFoundException('file not found');
+    const buf = Buffer.from(p.file, 'base64');
+    for (const [k, v] of Object.entries(downloadHeaders(buf, p.filename ?? (claims.k === 'report' ? `report-${claims.i}.pdf` : 'document')))) res.setHeader(k, v);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.end(buf);
+  }
+
+  // --- daily journal reminders (also run by core's scheduler) ------------------------------
+  /** Run today's journal reminders for THIS school now (idempotent: one per stage per day). */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('journal/reminders/run')
+  runReminders(@Body() body: Record<string, unknown>) {
+    return this.access.call('pfe.journal.remind', { tenantId: this.context.get().tenantId, today: body?.today });
+  }
+
+  /** Company names this school already knows (directory + past stages), for the PFE form. */
+  @Get('companies/suggest')
+  suggestCompanies(@Query('q') q?: string) {
+    return this.access.call('pfe.companies.suggest', { q: String(q ?? '').slice(0, 100) });
+  }
 
   // --- configuration ---------------------------------------------------------------
   @UseGuards(RolesGuard)
@@ -125,9 +208,10 @@ export class InternshipsPfeController {
     const { internship } = await this.access.call('getById', { id: request.internshipId });
     const student = await this.pfe.studentContact(request.studentId);
     const teacher = await this.pfe.teacherContact(request.teacherId);
+    const w = await this.pfe.words();
     const vars = {
       studentName: student.name ?? '', teacherName: teacher.name ?? '', subject: internship.subject,
-      decision: request.status === 'validated' ? 'validée' : 'refusée', reason: request.reason ?? '',
+      decision: request.status === 'validated' ? w.validated : w.rejected, reason: request.reason ?? '',
     };
     await this.pfe.mail('supervision_decided', student.email, { ...vars, recipientName: student.name ?? '' });
     await this.pfe.mail('supervision_decided', teacher.email, { ...vars, recipientName: teacher.name ?? '' });
@@ -167,19 +251,26 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     const { internship } = await this.defenseInternship(did);
     await this.access.assertMay(scope, internship, ['staff']);
-    const { defense } = await this.access.call('pfe.defenses.decide', { id: did, decision: body.decision, reason: body.reason });
-    const student = await this.pfe.studentContact(internship.studentId);
-    await this.pfe.mail('defense_decided', student.email, {
-      studentName: student.name ?? '', kind: defense.kind === 'mid_term' ? 'de mi-parcours' : 'finale',
-      decision: defense.status === 'accepted' ? 'acceptée' : 'refusée', reason: defense.reason ?? '',
+    const { defense } = await this.access.call('pfe.defenses.decide', {
+      id: did, decision: body.decision, reason: body.reason, scheduledAt: body.scheduledAt, location: body.location, jury: body.jury,
     });
+    const student = await this.pfe.studentContact(internship.studentId);
+    const w = await this.pfe.words();
+    const kind = defense.kind === 'mid_term' ? w.midTerm : w.final;
+    await this.pfe.mail('defense_decided', student.email, {
+      studentName: student.name ?? '', kind, decision: defense.status === 'accepted' ? w.accepted : w.rejected, reason: defense.reason ?? '',
+    });
+    if (defense.status === 'accepted') await this.pfe.mailDefenseScheduled(internship, defense).catch(() => undefined);
     return { defense };
   }
   @Post('defenses/:did/schedule')
   async scheduleDefense(@Param('did') did: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, (await this.defenseInternship(did)).internship, ['staff']);
-    return this.access.call('pfe.defenses.schedule', { id: did, scheduledAt: body.scheduledAt, location: body.location });
+    const { internship } = await this.defenseInternship(did);
+    await this.access.assertMay(scope, internship, ['staff']);
+    const res = await this.access.call('pfe.defenses.schedule', { id: did, scheduledAt: body.scheduledAt, location: body.location });
+    await this.pfe.mailDefenseScheduled(internship, res.defense).catch(() => undefined);
+    return res;
   }
   @Post('defenses/:did/held')
   async heldDefense(@Param('did') did: string) {
@@ -199,7 +290,7 @@ export class InternshipsPfeController {
   async overview(@Param('id') id: string) {
     await this.access.owned(id, { jury: true });
     const scope = await this.access.resolveScope();
-    const { pfe } = await this.access.call('pfe.overview', { internshipId: id });
+    const { pfe } = await this.access.call('pfe.overview', { internshipId: id, viewer: await this.pvViewer(scope, id) });
     // Lets the screen find the caller's own PV line; the write route never trusts it.
     return { pfe: { ...pfe, viewerTeacherId: scope.kind === 'teacher' ? scope.teacherId : null } };
   }
@@ -222,8 +313,9 @@ export class InternshipsPfeController {
     const { internshipId: owner } = await this.access.call('getDocumentInternship', { id: docId });
     if (!owner || String(owner) !== String(id)) throw new NotFoundException('document not found');
     const res = await this.access.call('pfe.documents.review', { documentId: docId, decision: body.decision, reason: body.reason });
+    await this.pfe.mailDocumentReviewed(String(res.studentId), String(res.kind), String(body.decision), (body.reason as string) ?? '').catch(() => undefined);
     const letterDocumentId = res.letterDue ? await this.pfe.ensureAssignmentLetter(id) : null;
-    return { ok: true, letterDocumentId };
+    return { ok: true, letterDocumentId, letterAction: res.letterAction };
   }
 
   @Get(':id/assignment-letter')
@@ -237,7 +329,21 @@ export class InternshipsPfeController {
     res.end(buf);
   }
 
-  /** Flow A (student proposes a teacher) or flow B (a teacher selects this student). */
+  /** Staff ask for a new version of the letter (the previous one is kept); issued at once if the paperwork is complete. */
+  @Post(':id/assignment-letter/regenerate')
+  async regenerateLetter(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    await this.access.call('pfe.letter.markStale', { internshipId: id, reason: body.reason });
+    const documentId = await this.pfe.ensureAssignmentLetter(id);
+    return { documentId, state: await this.access.call('pfe.letter.state', { internshipId: id }) };
+  }
+
+  /**
+   * Flow A (student proposes a teacher), flow B (a teacher selects this student),
+   * or the administration files a proposal itself. A CHANGE of supervisor is a
+   * proposal like any other: it takes effect only once validated.
+   */
   @Post(':id/supervision-requests')
   async requestSupervision(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
@@ -251,7 +357,12 @@ export class InternshipsPfeController {
     if (scope.kind === 'teacher' && scope.teacherId) {
       return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: scope.teacherId, initiator: 'teacher' });
     }
-    throw new ForbiddenException('only a student or a teacher can request a supervision — staff assign the supervisor directly');
+    if (!scope.scoped) {
+      await this.access.owned(id);
+      if (!body.teacherId) throw new BadRequestException('teacherId is required');
+      return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: body.teacherId, initiator: 'staff' });
+    }
+    throw new ForbiddenException('only a student, a teacher or the administration can propose a supervision');
   }
 
   // --- phase 4 ------------------------------------------------------------------------------
@@ -267,14 +378,20 @@ export class InternshipsPfeController {
     return this.access.call('pfe.milestones.list', { internshipId: id });
   }
 
-  /** The student plans milestones until the stage starts; afterwards only the academic supervisor or staff change them. */
+  /** The student enters the tasks of the specifications; the academic supervisor and staff may too. */
   private async assertMayPlan(id: string): Promise<void> {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id);
     await this.access.assertMay(scope, internship, ['staff', 'supervisor', 'student']);
-    if (scope.kind === 'student' && !(INTERNSHIP_PRESTART_STATUSES as readonly string[]).includes(internship.status)) {
-      throw new ForbiddenException('milestones are fixed once the internship has started — ask your academic supervisor');
-    }
+  }
+  /** The company supervisor validates a task (staff too; the academic supervisor when the school allows it). */
+  @Post(':id/milestones/:mid/validate')
+  async validateMilestone(@Param('id') id: string, @Param('mid') mid: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    const internship = await this.access.owned(id);
+    const academic = (await this.pfe.settings()).tasks.academicMayValidate;
+    await this.access.assertMay(scope, internship, academic ? ['staff', 'company', 'supervisor'] : ['staff', 'company']);
+    return this.access.call('pfe.milestones.validate', { internshipId: id, milestoneId: mid, validated: body.validated !== false, reason: body.reason });
   }
   @Post(':id/milestones')
   async createMilestone(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -309,6 +426,29 @@ export class InternshipsPfeController {
     return this.access.call('pfe.journal.update', { ...body, internshipId: id, entryId, studentId: String(internship.studentId) });
   }
 
+  /** The daily journal (entries, what is still editable, the supervisors' comments). */
+  @Get(':id/journal')
+  async listJournal(@Param('id') id: string) {
+    await this.access.owned(id, { jury: true });
+    return this.access.call('pfe.journal.list', { internshipId: id });
+  }
+  /** Both supervisors (academic, company) and staff comment an entry; the author's role is the session's. */
+  @Post(':id/journal/:entryId/comments')
+  async commentJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'supervisor', 'company']);
+    const authorRole = !scope.scoped ? 'staff' : scope.kind === 'company' ? 'company' : 'academic';
+    return this.access.call('pfe.journal.comment', { internshipId: id, entryId, body: body.body, authorRole });
+  }
+  /** Unlocking a locked entry is the administration's, with a reason. */
+  @Post(':id/journal/:entryId/unlock')
+  async unlockJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    this.access.assertAdminOrManager();
+    return this.access.call('pfe.journal.unlock', { internshipId: id, entryId, reason: body.reason });
+  }
+
   /** The company supervisor gives (or withdraws, with a reason) the company's authorization; staff may record it. */
   @Post(':id/company-authorization')
   async companyAuthorization(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -335,15 +475,18 @@ export class InternshipsPfeController {
   @Post(':id/defenses/final')
   async scheduleFinal(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
-    return this.access.call('pfe.defenses.create', { internshipId: id, scheduledAt: body.scheduledAt, location: body.location });
+    const internship = await this.access.owned(id);
+    await this.access.assertMay(scope, internship, ['staff']);
+    const res = await this.access.call('pfe.defenses.create', { internshipId: id, scheduledAt: body.scheduledAt, location: body.location, jury: body.jury });
+    await this.pfe.mailDefenseScheduled(internship, res.defense).catch(() => undefined);
+    return res;
   }
 
   // --- phase 5: PV --------------------------------------------------------------------------
   @Get(':id/pv')
   async getPv(@Param('id') id: string) {
     await this.access.owned(id, { jury: true });
-    return this.access.call('pfe.pv.get', { internshipId: id });
+    return this.access.call('pfe.pv.get', { internshipId: id, viewer: await this.pvViewer(await this.access.resolveScope(), id) });
   }
   @Put(':id/pv/jury')
   async setJury(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -357,7 +500,9 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id, { jury: true });
     await this.access.assertMay(scope, internship, ['jury']);
-    return this.access.call('pfe.pv.saveRow', { internshipId: id, teacherId: scope.teacherId, grade: body.grade, comment: body.comment });
+    return this.access.call('pfe.pv.saveRow', {
+      internshipId: id, teacherId: scope.teacherId, scores: body.scores, grade: body.grade, comment: body.comment, submit: body.submit === true,
+    });
   }
   @Post(':id/pv/lock')
   async lockPv(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -366,18 +511,30 @@ export class InternshipsPfeController {
     this.access.assertAdminOrManager();
     const res = await this.access.call('pfe.pv.lock', { internshipId: id, override: body.override === true, reason: body.reason });
     await this.pfe.afterPvLocked(id, res.pv).catch(() => undefined);
-    return this.access.call('pfe.pv.get', { internshipId: id });
+    return this.access.call('pfe.pv.get', { internshipId: id, viewer: { kind: 'staff' } });
+  }
+  /** Reopening a validated PV: Admin/Manager, a written reason, audited; the jury submits again. */
+  @Post(':id/pv/reopen')
+  async reopenPv(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    this.access.assertAdminOrManager();
+    return this.access.call('pfe.pv.reopen', { internshipId: id, reason: body.reason });
   }
   @Get(':id/pv.pdf')
   async pvPdf(@Param('id') id: string, @Res() res: any) {
     await this.access.owned(id, { jury: true });
-    const { pv } = await this.access.call('pfe.pv.get', { internshipId: id });
+    const scope = await this.access.resolveScope();
+    const viewer = await this.pvViewer(scope, id);
+    const { pv } = await this.access.call('pfe.pv.get', { internshipId: id, viewer });
     if (!pv) throw new NotFoundException('PV not found');
+    // A draft PV is for the administration and the jury only.
+    if (pv.status !== 'locked' && viewer.kind === 'other') throw new NotFoundException('PV not found');
     let buf: Buffer;
     let filename = `pv-soutenance-${id}.pdf`;
     if (pv.status === 'locked') {
       if (!pv.documentId) await this.pfe.afterPvLocked(id, pv);
-      const fresh = (await this.access.call('pfe.pv.get', { internshipId: id })).pv;
+      const fresh = (await this.access.call('pfe.pv.get', { internshipId: id, viewer: { kind: 'staff' } })).pv;
       const file = await this.access.call('getDocumentFile', { id: fresh.documentId });
       buf = Buffer.from(file.file as string, 'base64');
       filename = file.filename ?? filename;

@@ -2,7 +2,13 @@ import { createHash } from 'crypto';
 import {
   CompanyAuthorizationSchema,
   CreateInternshipDocumentTypeSchema,
+  DecideDefenseSchema,
   DecideSchema,
+  JournalCommentResponse,
+  JournalCommentSchema,
+  PvGridCriterion,
+  ReasonSchema,
+  ValidateTaskSchema,
   DefenseResponse,
   INTERNSHIP_ALL_DOCUMENT_KINDS,
   INTERNSHIP_GENERATED_DOCUMENT_KINDS,
@@ -39,29 +45,44 @@ import {
   UpdateInternshipDocumentTypeSchema,
   UpdateMilestoneSchema,
   InternshipSettingsSchema,
+  DEFAULT_INTERNSHIP_SETTINGS,
   mergeInternshipSettings,
+  pruneInternshipSettingsNulls,
   resolveInternshipSettings,
 } from '@eduscola/contracts';
 import {
   PERIOD_MESSAGES,
+  aggregateGrades,
   canMoveDefense,
+  canMovePv,
   canMoveSupervisionRequest,
   canReviewDocument,
   checkPeriod,
   computePfePhase,
-  computeProgress,
   documentReviewState,
   effectiveDuration,
   effectiveQuota,
   finalReportAllowed,
+  letterAction,
   midTermGate,
   pvAllGraded,
   pvFinalGrade,
   pvLockBlocker,
   pvMissingRoles,
   pvRowEditable,
+  pvRowGrade,
+  pvRowVisible,
   quotaAllows,
+  scoresFromGrade,
 } from './services/pfe-rules';
+import {
+  computeProgress,
+  evaluationSheetOpen,
+  evaluationSheetOpensOn,
+  isWorkingDay,
+  journalEntryEditable,
+  previousWorkingDay,
+} from './services/progress';
 import type { InternshipRow, TypeRow } from './rows';
 
 /**
@@ -297,6 +318,71 @@ export const PFE_MIGRATION = {
           DROP TABLE IF EXISTS internships__settings;`,
 };
 
+/**
+ * 0013: the specification's remaining rules — tasks validated by the company,
+ * journal edit window / unlock / comments, document versions + a letter that
+ * must be regenerated after a replacement, the PV grid, reopening, defense juries,
+ * and the reminder ledger that makes the daily job idempotent.
+ */
+export const PFE_CDC_MIGRATION = {
+  id: '0013_pfe_cdc_rules',
+  up: `
+          ALTER TABLE internships__milestone
+            ADD COLUMN IF NOT EXISTS validated_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS validated_by TEXT;
+          ALTER TABLE internships__logbook_entry
+            ADD COLUMN IF NOT EXISTS unlocked_until TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS unlocked_by    TEXT;
+          ALTER TABLE internships__document
+            ADD COLUMN IF NOT EXISTS superseded_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS superseded_by BIGINT;
+          CREATE INDEX IF NOT EXISTS idx_internships__document_internship_kind ON internships__document (internship_id, kind);
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS letter_needs_regeneration BOOLEAN NOT NULL DEFAULT false;
+          ALTER TABLE internships__pv
+            ADD COLUMN IF NOT EXISTS technical_grade NUMERIC(5,2),
+            ADD COLUMN IF NOT EXISTS reopen_count    INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE internships__pv_jury
+            ADD COLUMN IF NOT EXISTS scores          JSONB,
+            ADD COLUMN IF NOT EXISTS technical_grade NUMERIC(5,2);
+          ALTER TABLE internships__defense
+            ADD COLUMN IF NOT EXISTS jury JSONB NOT NULL DEFAULT '[]'::jsonb;
+          CREATE TABLE IF NOT EXISTS internships__journal_comment (
+            id            BIGSERIAL PRIMARY KEY,
+            internship_id BIGINT NOT NULL REFERENCES internships__internship(id) ON DELETE CASCADE,
+            entry_id      UUID NOT NULL REFERENCES internships__logbook_entry(id) ON DELETE CASCADE,
+            author_id     TEXT,
+            author_name   TEXT,
+            author_role   TEXT NOT NULL,
+            body          TEXT NOT NULL,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__journal_comment_entry ON internships__journal_comment (entry_id, created_at);
+          CREATE TABLE IF NOT EXISTS internships__reminder_log (
+            internship_id BIGINT NOT NULL REFERENCES internships__internship(id) ON DELETE CASCADE,
+            kind          TEXT NOT NULL,
+            day           DATE NOT NULL,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (internship_id, kind, day)
+          );
+          -- One VALIDATED academic supervision per stage: a change goes through a new
+          -- proposal, and validating it moves the previous one to 'replaced'.
+          CREATE UNIQUE INDEX IF NOT EXISTS uq_internships__supervision_request_validated
+            ON internships__supervision_request (internship_id) WHERE status = 'validated';`,
+  down: `
+          DROP INDEX IF EXISTS uq_internships__supervision_request_validated;
+          DROP TABLE IF EXISTS internships__reminder_log;
+          DROP TABLE IF EXISTS internships__journal_comment;
+          ALTER TABLE internships__defense DROP COLUMN IF EXISTS jury;
+          ALTER TABLE internships__pv_jury DROP COLUMN IF EXISTS scores, DROP COLUMN IF EXISTS technical_grade;
+          ALTER TABLE internships__pv DROP COLUMN IF EXISTS technical_grade, DROP COLUMN IF EXISTS reopen_count;
+          ALTER TABLE internships__internship DROP COLUMN IF EXISTS letter_needs_regeneration;
+          DROP INDEX IF EXISTS idx_internships__document_internship_kind;
+          ALTER TABLE internships__document DROP COLUMN IF EXISTS superseded_at, DROP COLUMN IF EXISTS superseded_by;
+          ALTER TABLE internships__logbook_entry DROP COLUMN IF EXISTS unlocked_until, DROP COLUMN IF EXISTS unlocked_by;
+          ALTER TABLE internships__milestone DROP COLUMN IF EXISTS validated_at, DROP COLUMN IF EXISTS validated_by;`,
+};
+
 export const PFE_RPC = [
   'pfe.settings.get', 'pfe.settings.update',
   'pfe.docTypes.list', 'pfe.docTypes.get', 'pfe.docTypes.create', 'pfe.docTypes.update', 'pfe.docTypes.delete',
@@ -310,6 +396,9 @@ export const PFE_RPC = [
   'pfe.defenses.schedule', 'pfe.defenses.withdraw', 'pfe.defenses.held',
   'pfe.pv.get', 'pfe.pv.setJury', 'pfe.pv.saveRow', 'pfe.pv.lock', 'pfe.pv.storePdf', 'pfe.jury.internships',
   'pfe.overview',
+  // 0013: tasks, journal lock / comments / reminders, letter versions, PV reopening, company suggestions.
+  'pfe.milestones.validate', 'pfe.journal.list', 'pfe.journal.unlock', 'pfe.journal.comment', 'pfe.journal.comments',
+  'pfe.journal.remind', 'pfe.letter.markStale', 'pfe.pv.reopen', 'pfe.companies.suggest',
 ] as const;
 
 export const PFE_EVENTS = [
@@ -321,7 +410,13 @@ export const PFE_EVENTS = [
   'internships.company.authorization-changed',
   'internships.defense.requested',
   'internships.defense.decided',
+  'internships.defense.scheduled',
   'internships.pv.locked',
+  'internships.pv.reopened',
+  'internships.letter.stale',
+  'internships.task.validated',
+  'internships.journal.reminder',
+  'internships.journal.commented',
 ] as const;
 
 // --- shared helpers (also used by index.ts) -----------------------------------------
@@ -427,13 +522,16 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const actor = d.actorOf(payload);
     const patch = (payload as { patch?: unknown }).patch;
     const stored = (await ctx.db.query<{ value: unknown }>(`SELECT value FROM internships__settings WHERE key = 'default'`))[0]?.value ?? {};
-    const next = mergeInternshipSettings(stored, patch);
-    const parsed = InternshipSettingsSchema.safeParse(mergeInternshipSettings(await loadSettings(ctx.db), next));
+    // A null in the patch resets that knob to the platform default.
+    const next = pruneInternshipSettingsNulls(mergeInternshipSettings(stored, patch));
+    // Validate the EFFECTIVE result, but store only the school's own overrides, so a
+    // later platform default still reaches every knob the school never changed.
+    const parsed = InternshipSettingsSchema.safeParse(mergeInternshipSettings(DEFAULT_INTERNSHIP_SETTINGS, next));
     if (!parsed.success) throw new Error(`invalid settings: ${firstIssue(parsed.error)}`);
     await ctx.db.query(
       `INSERT INTO internships__settings (key, value, updated_by, updated_at) VALUES ('default', $1::jsonb, $2, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [JSON.stringify(parsed.data), actor.id],
+      [JSON.stringify(next), actor.id],
     );
     ctx.logger.info('internship settings updated', { by: actor.id });
     return { settings: parsed.data };
@@ -500,25 +598,31 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   });
 
   // --- phase 1: document review + assignment letter ---------------------------------------
+  /** The CURRENT version of every document (a replaced version no longer counts). */
   const reviewDocs = (db: Queryable, internshipId: string) =>
     db.query<{ id: string; kind: string; review_status: 'pending' | 'validated' | 'rejected' }>(
       `SELECT id::text AS id, kind, review_status FROM internships__document
-        WHERE internship_id = $1 AND NOT (filename LIKE 'convention-hydrated-%' AND signed_by IS NULL)`,
+        WHERE internship_id = $1 AND superseded_at IS NULL AND NOT (filename LIKE 'convention-hydrated-%' AND signed_by IS NULL)`,
       [internshipId],
     );
+  /** The current assignment letter (older versions are kept, superseded). */
   const letterId = async (db: Queryable, internshipId: string): Promise<string | null> =>
     (await db.query<{ id: string }>(
-      `SELECT id::text AS id FROM internships__document WHERE internship_id = $1 AND kind = 'lettre-affectation' ORDER BY id LIMIT 1`,
+      `SELECT id::text AS id FROM internships__document WHERE internship_id = $1 AND kind = 'lettre-affectation' AND superseded_at IS NULL ORDER BY id DESC LIMIT 1`,
       [internshipId],
     ))[0]?.id ?? null;
+  const letterVersions = async (db: Queryable, internshipId: string): Promise<number> =>
+    (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__document WHERE internship_id = $1 AND kind = 'lettre-affectation'`, [internshipId]))[0].n;
 
-  /** Is the assignment letter owed now (every required document validated, none issued yet)? */
-  const letterDue = async (db: Queryable, row: InternshipRow, type: TypeRow, settings: InternshipSettings): Promise<boolean> => {
-    if (!settings.phases.assignmentLetter) return false;
-    if (['draft', 'rejected', 'cancelled'].includes(row.status)) return false;
-    if (await letterId(db, row.id)) return false;
+  /** What the letter needs now: issue the first one, a new version after a replacement, or nothing. */
+  const letterNeed = async (db: Queryable, row: InternshipRow, type: TypeRow, settings: InternshipSettings) => {
     const docs = (await reviewDocs(db, row.id)).map((x) => ({ kind: x.kind, reviewStatus: x.review_status }));
-    return documentReviewState(type.required_documents ?? [], docs).allValidated;
+    const required = type.required_documents ?? [];
+    return letterAction({
+      enabled: settings.phases.assignmentLetter, status: row.status, requiredCount: required.length,
+      allValidated: documentReviewState(required, docs).allValidated, hasLetter: !!(await letterId(db, row.id)),
+      needsRegeneration: !!row.letter_needs_regeneration,
+    });
   };
 
   reg.onRequest('pfe.documents.review', 1, async (payload, ctx) => {
@@ -530,12 +634,14 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const { decision, reason } = parsed.data;
     if (decision === 'rejected' && !reason) throw new Error('a reason is required to reject a document');
     const result = await ctx.tx(async (t) => {
-      const doc = (await t.query<{ internship_id: string; kind: string; review_status: 'pending' | 'validated' | 'rejected'; locked: boolean }>(
-        `SELECT internship_id::text AS internship_id, kind, review_status, locked FROM internships__document WHERE id = $1 FOR UPDATE`,
+      const doc = (await t.query<{ internship_id: string; kind: string; review_status: 'pending' | 'validated' | 'rejected'; locked: boolean; superseded: boolean }>(
+        `SELECT internship_id::text AS internship_id, kind, review_status, locked, superseded_at IS NOT NULL AS superseded
+           FROM internships__document WHERE id = $1 FOR UPDATE`,
         [docId],
       ))[0];
       if (!doc) throw new Error('document not found');
       if (doc.locked) throw new Error('a generated document is not reviewed');
+      if (doc.superseded) throw new Error('this version was replaced by a newer one: review the current version');
       if (!canReviewDocument(doc.review_status, decision)) throw new Error(`this document is already ${doc.review_status}`);
       const row = (await d.fetchRowDb(t, doc.internship_id))!;
       if (READ_ONLY.includes(row.status)) throw new Error(`cannot review documents of an internship that is ${row.status}`);
@@ -552,22 +658,46 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       }
       await d.autoAdvanceIn(ctx, t, doc.internship_id);
       const type = await d.loadTypeRow(t, row.type_id);
-      const due = isPfeType(type) ? await letterDue(t, row, type!, await loadSettings(t)) : false;
-      return { internshipId: doc.internship_id, letterDue: due };
+      const fresh = (await d.fetchRowDb(t, doc.internship_id))!;
+      const need = isPfeType(type) ? await letterNeed(t, fresh, type!, await loadSettings(t)) : 'none';
+      return { internshipId: doc.internship_id, kind: doc.kind, studentId: row.student_id, letterDue: need !== 'none', letterAction: need };
     });
     return result;
   });
 
   reg.onRequest('pfe.letter.state', 1, async (payload, ctx) => {
     const { row, type } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    return { documentId: await letterId(ctx.db, row.id), due: await letterDue(ctx.db, row, type, await loadSettings(ctx.db)) };
+    const need = await letterNeed(ctx.db, row, type, await loadSettings(ctx.db));
+    return {
+      documentId: await letterId(ctx.db, row.id), due: need !== 'none', action: need,
+      needsRegeneration: !!row.letter_needs_regeneration, versions: await letterVersions(ctx.db, row.id),
+    };
+  });
+
+  /** Staff ask for a new letter (e.g. the school changed its template or a detail of the dossier). */
+  reg.onRequest('pfe.letter.markStale', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const parsed = ReasonSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('a reason of at least 5 characters is required to regenerate the letter');
+    const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
+    if (!id) throw new Error('internship not found');
+    await ctx.tx(async (t) => {
+      await lockRow(t, id);
+      const { row } = await pfeRow(t, id);
+      if (!(await letterId(t, id))) throw new Error('no assignment letter was issued yet');
+      if (READ_ONLY.includes(row.status)) throw new Error(`cannot change an internship that is ${row.status}`);
+      await t.query(`UPDATE internships__internship SET letter_needs_regeneration = true, updated_at = now() WHERE id = $1`, [id]);
+      await d.recordEvent(t, id, 'letter_regeneration', { actor, reason: parsed.data.reason, details: { cause: 'staff' } });
+    });
+    return { ok: true };
   });
 
   /**
-   * Store the rendered letter — once. Idempotent under concurrency: the row lock
-   * serialises two reviewers finishing at the same moment, and an existing letter
-   * is returned untouched (it is never regenerated, so what the student holds is
-   * what the school issued).
+   * Store the rendered letter. Idempotent under concurrency: the row lock
+   * serialises two reviewers finishing at the same moment. The first letter is
+   * issued once; a NEW version is stored only when one is owed (a validated
+   * document was replaced) — the previous version is kept, superseded, so what a
+   * student once held is never rewritten.
    */
   reg.onRequest('pfe.letter.store', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
@@ -579,16 +709,24 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await lockRow(t, id);
       const { row, type } = await pfeRow(t, id);
       const existing = await letterId(t, id);
-      if (existing) return { documentId: existing, created: false };
-      if (!(await letterDue(t, row, type, await loadSettings(t)))) throw new Error('the assignment letter is not due: every required document must be validated first');
+      const need = await letterNeed(t, row, type, await loadSettings(t));
+      if (need === 'none') {
+        if (existing) return { documentId: existing, created: false };
+        throw new Error('the assignment letter is not due: every required document must be validated first');
+      }
+      const version = (await letterVersions(t, id)) + 1;
       const ins = await t.query<{ id: string }>(
-        `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload, review_status, locked, sha256, uploaded_by)
-         VALUES ($1,'lettre-affectation',$2,$3,$4,'validated',true,$5,$6) RETURNING id::text AS id`,
-        [id, `lettre-affectation-${id}.pdf`, bytes.length, bytes, sha256(bytes), 'system'],
+        `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload, review_status, locked, sha256, uploaded_by, supersedes_id)
+         VALUES ($1,'lettre-affectation',$2,$3,$4,'validated',true,$5,$6,$7) RETURNING id::text AS id`,
+        [id, version > 1 ? `lettre-affectation-${id}-v${version}.pdf` : `lettre-affectation-${id}.pdf`, bytes.length, bytes, sha256(bytes), 'system', existing],
       );
-      await d.recordEvent(t, id, 'letter_issued', { actor, details: { documentId: ins[0].id, sha256: sha256(bytes) } });
-      t.emit('internships.letter.issued', 1, { id, documentId: ins[0].id, studentId: row.student_id });
-      return { documentId: ins[0].id, created: true };
+      if (existing) {
+        await t.query(`UPDATE internships__document SET superseded_at = now(), superseded_by = $2, updated_at = now() WHERE id = $1`, [existing, ins[0].id]);
+      }
+      await t.query(`UPDATE internships__internship SET letter_needs_regeneration = false, updated_at = now() WHERE id = $1`, [id]);
+      await d.recordEvent(t, id, 'letter_issued', { actor, details: { documentId: ins[0].id, sha256: sha256(bytes), version, replaces: existing } });
+      t.emit('internships.letter.issued', 1, { id, documentId: ins[0].id, studentId: row.student_id, version });
+      return { documentId: ins[0].id, created: true, version };
     });
   });
 
@@ -671,10 +809,27 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const email = str(payload, 'email').toLowerCase();
     if (!email) return { internships: [] };
     const rows = await ctx.db.query<{ id: string; student_id: string }>(
-      `SELECT id::text AS id, student_id FROM internships__internship WHERE lower(professional_supervisor_email) = $1`,
+      // Only once the school approved the stage: a request still in review is not the company's to see.
+      `SELECT id::text AS id, student_id FROM internships__internship
+        WHERE lower(professional_supervisor_email) = $1 AND status NOT IN ('draft','submitted','under_review','rejected')`,
       [email],
     );
     return { internships: rows.map((r) => ({ id: r.id, studentId: r.student_id })) };
+  });
+
+  /** Company names already known to THIS school (its directory + its past stages), for the form's suggestions. */
+  reg.onRequest('pfe.companies.suggest', 1, async (payload, ctx) => {
+    const q = str(payload, 'q').slice(0, 100);
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await ctx.db.query<{ name: string }>(
+      `SELECT name FROM (
+         SELECT name FROM internships__company WHERE name ILIKE $1
+         UNION
+         SELECT DISTINCT company AS name FROM internships__internship WHERE company ILIKE $1 AND company <> ''
+       ) n ORDER BY lower(name) LIMIT 10`,
+      [like],
+    );
+    return { companies: rows.map((r) => r.name) };
   });
 
   // --- phase 3: matching + quota --------------------------------------------------------------
@@ -801,7 +956,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   reg.onRequest('pfe.supervision.request', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const initiator = str(payload, 'initiator') as SupervisionInitiator;
-    if (initiator !== 'student' && initiator !== 'teacher') throw new Error('initiator must be student or teacher');
+    if (!['student', 'teacher', 'staff'].includes(initiator)) throw new Error('initiator must be student, teacher or staff');
     const teacherId = str(payload, 'teacherId');
     if (!teacherId) throw new Error('teacherId is required');
     const settings = await loadSettings(ctx.db);
@@ -816,7 +971,10 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await lockTeacher(t, teacherId);
       await lockRow(t, iid);
       const { row } = await pfeRow(t, iid);
-      if (row.supervisor_teacher_id) throw new Error('this internship already has an academic supervisor');
+      // A teacher selects only UNASSIGNED students; a change of supervisor is proposed by the
+      // student or the administration and, like any proposal, validated explicitly.
+      if (row.supervisor_teacher_id && initiator === 'teacher') throw new Error('this internship already has an academic supervisor');
+      if (row.supervisor_teacher_id && String(row.supervisor_teacher_id) === teacherId) throw new Error('this teacher is already the academic supervisor');
       if (['draft', 'closed', 'cancelled', 'rejected'].includes(row.status)) throw new Error(`cannot request a supervisor for an internship that is ${row.status}`);
       const pending = await t.query<{ teacher_id: string; initiator: string }>(
         `SELECT teacher_id, initiator FROM internships__supervision_request WHERE internship_id = $1 AND status = 'pending'`,
@@ -830,7 +988,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         `INSERT INTO internships__supervision_request (internship_id, teacher_id, initiator, requested_by) VALUES ($1,$2,$3,$4) RETURNING id::text AS id`,
         [iid, teacherId, initiator, actor.id],
       );
-      await d.recordEvent(t, iid, 'supervision_requested', { actor, details: { requestId: ins[0].id, teacherId, initiator } });
+      await d.recordEvent(t, iid, 'supervision_requested', {
+        actor, details: { requestId: ins[0].id, teacherId, initiator, change: !!row.supervisor_teacher_id, currentTeacherId: row.supervisor_teacher_id },
+      });
       t.emit('internships.supervision.requested', 1, { id: ins[0].id, internshipId: iid, teacherId, initiator });
       return ins[0].id;
     });
@@ -859,16 +1019,23 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       if (!canMoveSupervisionRequest(r.status, decision)) throw new Error(`this request is already ${r.status}`);
       const row = (await d.fetchRowDb(t, r.internship_id))!;
       if (decision === 'validated') {
-        if (row.supervisor_teacher_id) throw new Error('this internship already has an academic supervisor');
+        if (r.initiator === 'teacher' && row.supervisor_teacher_id) throw new Error('this internship already has an academic supervisor');
+        if (String(row.supervisor_teacher_id ?? '') === String(r.teacher_id)) throw new Error('this teacher is already the academic supervisor');
         if (['closed', 'cancelled', 'rejected'].includes(row.status)) throw new Error(`cannot assign a supervisor to an internship that is ${row.status}`);
         const { quota } = await quotaOf(t, r.teacher_id, settings);
         const active = await activeCount(t, r.teacher_id);
         if (!quotaAllows(active, quota)) throw new Error(`quota reached: this teacher already supervises ${active} of ${quota} students`);
+        // A change: the previously validated supervision is REPLACED (kept, audited) — never two at once.
+        await t.query(
+          `UPDATE internships__supervision_request SET status = 'replaced', decided_by = $2, decided_at = now(), updated_at = now()
+            WHERE internship_id = $1 AND status = 'validated'`,
+          [r.internship_id, actor.id],
+        );
         await t.query(
           `UPDATE internships__internship SET supervisor_teacher_id = $2, supervisors_validated = false, updated_at = now() WHERE id = $1`,
           [r.internship_id, r.teacher_id],
         );
-        await d.recordEvent(t, r.internship_id, 'supervisor_changed', { actor, details: { from: null, to: r.teacher_id, via: 'supervision_request' } });
+        await d.recordEvent(t, r.internship_id, 'supervisor_changed', { actor, details: { from: row.supervisor_teacher_id, to: r.teacher_id, via: 'supervision_request' } });
         // The other open proposals for this dossier are moot.
         await t.query(
           `UPDATE internships__supervision_request SET status = 'withdrawn', reason = 'another supervisor was validated', decided_by = $2, decided_at = now(), updated_at = now()
@@ -903,44 +1070,61 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { ok: true };
   });
 
-  // --- phase 4: milestones, journal, progress, company authorization, mid-term ---------------
-  interface MsRow { id: string; internship_id: string; title: string; weight: number; due_date: string | null; sort_order: number }
-  const MS_COLUMNS = `id::text AS id, internship_id::text AS internship_id, title, weight, due_date::text AS due_date, sort_order`;
+  // --- phase 4: tasks, journal, progress, company authorization, mid-term ---------------
+  interface MsRow {
+    id: string; internship_id: string; title: string; weight: number; due_date: string | null; sort_order: number;
+    validated_at: string | null; validated_by: string | null;
+  }
+  const MS_COLUMNS = `id::text AS id, internship_id::text AS internship_id, title, weight, due_date::text AS due_date, sort_order,
+    validated_at::text AS validated_at, validated_by`;
   interface EntryRow { id: string; date: string; status: string; milestone_ids: string[] | null }
+  const today = (): string => new Date().toISOString().slice(0, 10);
 
-  const progressOf = async (db: Queryable, internshipId: string): Promise<ProgressResponse> => {
-    const ms = await db.query<MsRow>(`SELECT ${MS_COLUMNS} FROM internships__milestone WHERE internship_id = $1 ORDER BY sort_order, id`, [internshipId]);
+  const progressOf = async (db: Queryable, row: InternshipRow, settingsIn?: InternshipSettings): Promise<ProgressResponse> => {
+    const settings = settingsIn ?? (await loadSettings(db));
+    const ms = await db.query<MsRow>(`SELECT ${MS_COLUMNS} FROM internships__milestone WHERE internship_id = $1 ORDER BY sort_order, id`, [row.id]);
     const entries = await db.query<EntryRow>(
       `SELECT id::text AS id, COALESCE(entry_date, end_date)::text AS date, status, milestone_ids FROM internships__logbook_entry WHERE internship_id = $1`,
-      [internshipId],
+      [row.id],
     );
-    const p = computeProgress(
-      ms.map((m) => ({ id: m.id, weight: m.weight })),
-      entries.map((e) => ({ date: e.date, status: e.status, milestoneIds: (e.milestone_ids ?? []).map(String) })),
-    );
+    const p = computeProgress({
+      tasks: ms.map((m) => ({ id: m.id, weight: m.weight, validatedOn: m.validated_at ? m.validated_at.slice(0, 10) : null })),
+      // A daily entry counts as a filled day; the older weekly logbook rows have no entry_date and do not.
+      entryDates: entries.filter((e) => e.date).map((e) => e.date),
+      start: row.start_date, end: row.end_date, today: today(), weights: settings.progress, workingDays: settings.journal.workingDays,
+    });
+    const reportedOn = new Map<string, string>();
+    for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) {
+      for (const id of (e.milestone_ids ?? []).map(String)) if (!reportedOn.has(id)) reportedOn.set(id, e.date);
+    }
     const milestones: MilestoneResponse[] = ms.map((m) => ({
       id: m.id, internshipId: m.internship_id, title: m.title, weight: m.weight, dueDate: m.due_date, sortOrder: m.sort_order,
-      reached: p.reachedOn.has(m.id), reachedOn: p.reachedOn.get(m.id) ?? null,
+      reached: !!m.validated_at, reachedOn: m.validated_at ? m.validated_at.slice(0, 10) : null, validatedBy: m.validated_by,
+      reportedOn: reportedOn.get(m.id) ?? null,
     }));
-    return { pct: p.pct, totalWeight: p.totalWeight, reachedWeight: p.reachedWeight, series: p.series, milestones };
+    return {
+      pct: p.pct, tasksPct: p.tasksPct, journalPct: p.journalPct, weights: settings.progress, thresholdPct: settings.midTermThresholdPct,
+      totalWeight: p.totalWeight, reachedWeight: p.reachedWeight, filledDays: p.filledDays, expectedDays: p.expectedDays,
+      series: p.series, calendar: p.calendar, milestones,
+    };
   };
 
   reg.onRequest('pfe.progress.get', 1, async (payload, ctx) => {
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    return { progress: await progressOf(ctx.db, row.id) };
+    return { progress: await progressOf(ctx.db, row) };
   });
   reg.onRequest('pfe.milestones.list', 1, async (payload, ctx) => {
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    return { milestones: (await progressOf(ctx.db, row.id)).milestones };
+    return { milestones: (await progressOf(ctx.db, row)).milestones };
   });
 
   reg.onRequest('pfe.milestones.create', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const parsed = MilestoneSchema.safeParse(payload);
-    if (!parsed.success) throw new Error(`invalid milestone: ${firstIssue(parsed.error)}`);
+    if (!parsed.success) throw new Error(`invalid task: ${firstIssue(parsed.error)}`);
     const p = parsed.data;
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change milestones of an internship that is ${row.status}`);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
     const id = await ctx.tx(async (t) => {
       const ins = await t.query<{ id: string }>(
         `INSERT INTO internships__milestone (internship_id, title, weight, due_date, sort_order, created_by) VALUES ($1,$2,$3,$4::date,$5,$6) RETURNING id::text AS id`,
@@ -949,24 +1133,25 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await d.recordEvent(t, row.id, 'milestone_changed', { actor, details: { milestoneId: ins[0].id, action: 'created', title: p.title, weight: p.weight } });
       return ins[0].id;
     });
-    return { milestone: (await progressOf(ctx.db, row.id)).milestones.find((m) => m.id === id) };
+    return { milestone: (await progressOf(ctx.db, row)).milestones.find((m) => m.id === id) };
   });
 
   const loadMilestone = async (db: Queryable, internshipId: string, id: unknown) => {
     const safe = d.parseId(id);
     const m = safe ? (await db.query<MsRow>(`SELECT ${MS_COLUMNS} FROM internships__milestone WHERE id = $1 AND internship_id = $2`, [safe, internshipId]))[0] : null;
-    if (!m) throw new Error('milestone not found');
+    if (!m) throw new Error('task not found');
     return m;
   };
 
   reg.onRequest('pfe.milestones.update', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const parsed = UpdateMilestoneSchema.safeParse(payload);
-    if (!parsed.success) throw new Error(`invalid milestone: ${firstIssue(parsed.error)}`);
+    if (!parsed.success) throw new Error(`invalid task: ${firstIssue(parsed.error)}`);
     const p = parsed.data;
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change milestones of an internship that is ${row.status}`);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
     const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
+    if (m.validated_at) throw new Error('a task validated by the company can no longer be changed');
     await ctx.tx(async (t) => {
       await t.query(
         `UPDATE internships__milestone SET title = $2, weight = $3, due_date = $4::date, sort_order = $5, updated_at = now() WHERE id = $1`,
@@ -974,17 +1159,15 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       );
       await d.recordEvent(t, row.id, 'milestone_changed', { actor, details: { milestoneId: m.id, action: 'updated', before: { title: m.title, weight: m.weight } } });
     });
-    return { milestone: (await progressOf(ctx.db, row.id)).milestones.find((x) => x.id === m.id) };
+    return { milestone: (await progressOf(ctx.db, row)).milestones.find((x) => x.id === m.id) };
   });
 
   reg.onRequest('pfe.milestones.delete', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change milestones of an internship that is ${row.status}`);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
     const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
-    if ((await progressOf(ctx.db, row.id)).milestones.find((x) => x.id === m.id)?.reached) {
-      throw new Error('a milestone already reached in a validated journal entry cannot be deleted');
-    }
+    if (m.validated_at) throw new Error('a task validated by the company can no longer be deleted');
     await ctx.tx(async (t) => {
       await t.query(`DELETE FROM internships__milestone WHERE id = $1`, [m.id]);
       await d.recordEvent(t, row.id, 'milestone_changed', { actor, details: { milestoneId: m.id, action: 'deleted', title: m.title } });
@@ -992,11 +1175,36 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { ok: true };
   });
 
+  /** The company supervisor (or staff) validates a task of the specifications — or withdraws that, with a reason. */
+  reg.onRequest('pfe.milestones.validate', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const parsed = ValidateTaskSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('validated (true/false) is required');
+    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
+    if (!['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(row.status)) {
+      throw new Error('tasks are validated once the internship has started');
+    }
+    const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
+    const { validated, reason } = parsed.data;
+    if (validated === !!m.validated_at) throw new Error(validated ? 'this task is already validated' : 'this task is not validated');
+    if (!validated && !reason) throw new Error('a reason is required to withdraw a task validation');
+    await ctx.tx(async (t) => {
+      await t.query(
+        `UPDATE internships__milestone SET validated_at = CASE WHEN $2 THEN now() ELSE NULL END, validated_by = CASE WHEN $2 THEN $3 ELSE NULL END, updated_at = now() WHERE id = $1`,
+        [m.id, validated, actor.id ?? actor.name],
+      );
+      await d.recordEvent(t, row.id, 'task_validated', { actor, reason: reason ?? null, details: { milestoneId: m.id, title: m.title, from: !!m.validated_at, to: validated } });
+      t.emit('internships.task.validated', 1, { id: row.id, milestoneId: m.id, validated, studentId: row.student_id });
+    });
+    return { milestone: (await progressOf(ctx.db, row)).milestones.find((x) => x.id === m.id) };
+  });
+
   const JOURNAL_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress'];
   const assertMilestonesOf = async (db: Queryable, internshipId: string, ids: string[]) => {
     if (!ids.length) return;
     const n = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__milestone WHERE internship_id = $1 AND id = ANY($2::bigint[])`, [internshipId, ids]))[0].n;
-    if (n !== new Set(ids).size) throw new Error('a milestone does not belong to this internship');
+    if (n !== new Set(ids).size) throw new Error('a task does not belong to this internship');
   };
 
   reg.onRequest('pfe.journal.create', 1, async (payload, ctx) => {
@@ -1010,7 +1218,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (String(row.student_id) !== str(payload, 'studentId')) throw new Error('student does not own this internship');
     if (!JOURNAL_STATUSES.includes(row.status)) throw new Error(`cannot add journal entries to an internship that is ${row.status}`);
     if (p.entryDate < row.start_date || p.entryDate > row.end_date) throw new Error('the entry date must fall within the internship period');
-    if (p.entryDate > new Date().toISOString().slice(0, 10)) throw new Error('a journal entry cannot be dated in the future');
+    if (p.entryDate > today()) throw new Error('a journal entry cannot be dated in the future');
+    if (!isWorkingDay(p.entryDate, settings.journal.workingDays)) throw new Error('a journal entry is written for a working day');
     await assertMilestonesOf(ctx.db, row.id, p.milestoneIds);
     const week = Math.floor((Date.parse(p.entryDate) - Date.parse(row.start_date)) / (7 * 86_400_000)) + 1;
     const id = await ctx.tx(async (t) => {
@@ -1031,6 +1240,51 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { entryId: id };
   });
 
+  interface JournalRow {
+    id: string; internship_id: string; entry_date: string | null; status: string; created_at: string; unlocked_until: string | null;
+    tasks_summary: string; skills_used: string; difficulties: string | null; work_mode: string | null; hours_logged: number;
+    milestone_ids: string[] | null; supervisor_feedback: string | null;
+  }
+  const JOURNAL_COLUMNS = `id::text AS id, internship_id::text AS internship_id, entry_date::text AS entry_date, status, created_at,
+    unlocked_until, tasks_summary, skills_used, difficulties, work_mode, hours_logged::float8 AS hours_logged, milestone_ids, supervisor_feedback`;
+  const editable = (e: JournalRow, settings: InternshipSettings) =>
+    journalEntryEditable({ createdAt: e.created_at, now: new Date(), windowHours: settings.journal.editWindowHours, unlockedUntil: e.unlocked_until, status: e.status });
+
+  /** The daily journal with what the caller may do on each entry, and its comments. */
+  reg.onRequest('pfe.journal.list', 1, async (payload, ctx) => {
+    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const settings = await loadSettings(ctx.db);
+    const rows = await ctx.db.query<JournalRow>(
+      `SELECT ${JOURNAL_COLUMNS} FROM internships__logbook_entry WHERE internship_id = $1 AND entry_date IS NOT NULL ORDER BY entry_date DESC`,
+      [row.id],
+    );
+    const comments = await ctx.db.query<{ id: string; entry_id: string; author_role: JournalCommentResponse['authorRole']; author_name: string | null; body: string; created_at: string }>(
+      `SELECT id::text AS id, entry_id::text AS entry_id, author_role, author_name, body, created_at FROM internships__journal_comment
+        WHERE internship_id = $1 ORDER BY created_at`,
+      [row.id],
+    );
+    return {
+      entries: rows.map((e) => ({
+        id: e.id, entryDate: e.entry_date, status: e.status, createdAt: e.created_at, tasks: e.tasks_summary, skills: e.skills_used,
+        difficulties: e.difficulties, workMode: e.work_mode, hours: e.hours_logged, milestoneIds: (e.milestone_ids ?? []).map(String),
+        feedback: e.supervisor_feedback, unlockedUntil: e.unlocked_until, editable: editable(e, settings),
+        comments: comments.filter((c) => c.entry_id === e.id).map((c): JournalCommentResponse => ({
+          id: c.id, entryId: c.entry_id, authorRole: c.author_role, authorName: c.author_name, body: c.body, createdAt: c.created_at,
+        })),
+      })),
+      editWindowHours: settings.journal.editWindowHours,
+    };
+  });
+
+  const loadEntry = async (db: Queryable, internshipId: string, entryId: string, forUpdate = false): Promise<JournalRow> => {
+    const e = (await db.query<JournalRow>(
+      `SELECT ${JOURNAL_COLUMNS} FROM internships__logbook_entry WHERE id::text = $1 AND internship_id = $2 ${forUpdate ? 'FOR UPDATE' : ''}`,
+      [entryId, internshipId],
+    ))[0];
+    if (!e || !e.entry_date) throw new Error('journal entry not found');
+    return e;
+  };
+
   reg.onRequest('pfe.journal.update', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const parsed = JournalEntrySchema.partial().safeParse(payload);
@@ -1038,15 +1292,17 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const p = parsed.data;
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (String(row.student_id) !== str(payload, 'studentId')) throw new Error('student does not own this internship');
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
     const entryId = str(payload, 'entryId');
-    const cur = (await ctx.db.query<{ id: string; status: string; entry_date: string | null }>(
-      `SELECT id::text AS id, status, entry_date::text AS entry_date FROM internships__logbook_entry WHERE id::text = $1 AND internship_id = $2`,
-      [entryId, row.id],
-    ))[0];
-    if (!cur || !cur.entry_date) throw new Error('journal entry not found');
-    if (cur.status !== 'needs_revision') throw new Error('only an entry sent back for revision can be edited');
+    const settings = await loadSettings(ctx.db);
     if (p.milestoneIds) await assertMilestonesOf(ctx.db, row.id, p.milestoneIds);
     await ctx.tx(async (t) => {
+      const cur = await loadEntry(t, row.id, entryId, true);
+      if (!editable(cur, settings)) {
+        throw new Error(cur.status === 'approved'
+          ? 'a validated journal entry is locked'
+          : `this journal entry is locked: it can be changed for ${settings.journal.editWindowHours} hours after it was written — ask the administration to unlock it`);
+      }
       await t.query(
         `UPDATE internships__logbook_entry SET
             tasks_summary = COALESCE($2, tasks_summary), skills_used = COALESCE($3, skills_used), difficulties = COALESCE($4, difficulties),
@@ -1055,9 +1311,103 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
           WHERE id::text = $1`,
         [entryId, p.tasks ?? null, p.skills ?? null, p.difficulties ?? null, p.workMode ?? null, p.hours ?? null, p.milestoneIds ? JSON.stringify(p.milestoneIds) : null],
       );
-      await d.recordEvent(t, row.id, 'journal_entry', { actor, details: { entryId, action: 'resubmitted' } });
+      await d.recordEvent(t, row.id, 'journal_entry', { actor, details: { entryId, date: cur.entry_date, action: cur.status === 'needs_revision' ? 'resubmitted' : 'edited' } });
     });
     return { entryId };
+  });
+
+  /** The administration reopens a locked entry for one more edit window, with a reason (audited). */
+  reg.onRequest('pfe.journal.unlock', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const parsed = ReasonSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('a reason of at least 5 characters is required to unlock a journal entry');
+    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
+    const settings = await loadSettings(ctx.db);
+    const hours = Math.max(24, settings.journal.editWindowHours);
+    const entryId = str(payload, 'entryId');
+    const until = await ctx.tx(async (t) => {
+      const cur = await loadEntry(t, row.id, entryId, true);
+      if (cur.status === 'approved') throw new Error('a validated journal entry is final: send it back for revision instead');
+      if (editable(cur, settings)) throw new Error('this journal entry is not locked');
+      const r = await t.query<{ until: string }>(
+        `UPDATE internships__logbook_entry SET unlocked_until = now() + make_interval(hours => $2::int), unlocked_by = $3, updated_at = now()
+          WHERE id::text = $1 RETURNING unlocked_until::text AS until`,
+        [entryId, hours, actor.id ?? actor.name],
+      );
+      await d.recordEvent(t, row.id, 'journal_unlocked', { actor, reason: parsed.data.reason, details: { entryId, date: cur.entry_date, until: r[0].until } });
+      return r[0].until;
+    });
+    return { entryId, unlockedUntil: until };
+  });
+
+  /** A supervisor (academic or company) or staff comments one entry. The role is the gateway's, from the session. */
+  reg.onRequest('pfe.journal.comment', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const parsed = JournalCommentSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('a comment of 1 to 2000 characters is required');
+    const role = str(payload, 'authorRole');
+    if (!['academic', 'company', 'staff'].includes(role)) throw new Error('authorRole must be academic, company or staff');
+    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot comment the journal of an internship that is ${row.status}`);
+    const entryId = str(payload, 'entryId');
+    const id = await ctx.tx(async (t) => {
+      const cur = await loadEntry(t, row.id, entryId);
+      const ins = await t.query<{ id: string }>(
+        `INSERT INTO internships__journal_comment (internship_id, entry_id, author_id, author_name, author_role, body) VALUES ($1,$2::uuid,$3,$4,$5,$6) RETURNING id::text AS id`,
+        [row.id, entryId, actor.id, str(payload, 'authorName') || actor.name, role, parsed.data.body],
+      );
+      // The history records THAT a comment was made, not what it says.
+      await d.recordEvent(t, row.id, 'journal_comment', { actor, details: { entryId, date: cur.entry_date, commentId: ins[0].id, authorRole: role } });
+      t.emit('internships.journal.commented', 1, { id: row.id, entryId, authorRole: role, studentId: row.student_id });
+      return ins[0].id;
+    });
+    return { commentId: id };
+  });
+  reg.onRequest('pfe.journal.comments', 1, async (payload, ctx) => {
+    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const rows = await ctx.db.query<{ id: string; entry_id: string; author_role: JournalCommentResponse['authorRole']; author_name: string | null; body: string; created_at: string }>(
+      `SELECT id::text AS id, entry_id::text AS entry_id, author_role, author_name, body, created_at FROM internships__journal_comment
+        WHERE internship_id = $1 AND ($2 = '' OR entry_id::text = $2) ORDER BY created_at`,
+      [row.id, str(payload, 'entryId')],
+    );
+    return { comments: rows.map((c): JournalCommentResponse => ({ id: c.id, entryId: c.entry_id, authorRole: c.author_role, authorName: c.author_name, body: c.body, createdAt: c.created_at })) };
+  });
+
+  /**
+   * The daily reminder job, for ONE tenant: every PFE stage in progress whose
+   * student wrote nothing for the last working day gets one notification. The
+   * job carries its tenant and is refused anywhere else; the ledger makes a
+   * second run the same day a no-op.
+   */
+  reg.onRequest('pfe.journal.remind', 1, async (payload, ctx) => {
+    const target = str(payload, 'tenantId');
+    if (!target || target !== ctx.tenantId) throw new Error('reminder job refused: it was issued for another tenant');
+    const settings = await loadSettings(ctx.db);
+    if (!settings.phases.journal || !settings.journal.dailyReminder) return { day: null, reminded: 0, skipped: 'disabled' };
+    const ref = /^\d{4}-\d{2}-\d{2}$/.test(str(payload, 'today')) ? str(payload, 'today') : today();
+    const day = previousWorkingDay(ref, settings.journal.workingDays);
+    if (!day) return { day: null, reminded: 0 };
+    const due = await ctx.db.query<{ id: string; student_id: string }>(
+      `SELECT i.id::text AS id, i.student_id FROM internships__internship i JOIN internships__type ty ON ty.id = i.type_id
+        WHERE ty.pfe_workflow AND i.status = 'in-progress' AND i.start_date <= $1::date AND i.end_date >= $1::date
+          AND NOT EXISTS (SELECT 1 FROM internships__logbook_entry e WHERE e.internship_id = i.id AND e.entry_date = $1::date)`,
+      [day],
+    );
+    let reminded = 0;
+    for (const r of due) {
+      await ctx.tx(async (t) => {
+        const ins = await t.query(
+          `INSERT INTO internships__reminder_log (internship_id, kind, day) VALUES ($1, 'journal', $2::date) ON CONFLICT DO NOTHING RETURNING internship_id`,
+          [r.id, day],
+        );
+        if (!ins.length) return;
+        reminded++;
+        t.emit('internships.journal.reminder', 1, { id: r.id, studentId: r.student_id, day });
+      });
+    }
+    ctx.logger.info('journal reminders', { day, reminded });
+    return { day, reminded };
   });
 
   const setCompanyAuthorizationIn = async (
@@ -1095,13 +1445,26 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   interface DefRow {
     id: string; internship_id: string; kind: InternshipDefenseKind; status: InternshipDefenseStatus; scheduled_at: string | null;
     location: string | null; reason: string | null; requested_by: string | null; decided_by: string | null; decided_at: string | null; created_at: string;
+    jury: Array<{ teacherId: string; role: PvJuryRole }> | null;
   }
   const DEF_COLUMNS = `id::text AS id, internship_id::text AS internship_id, kind, status,
-    to_char(scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS scheduled_at, location, reason, requested_by, decided_by, decided_at, created_at`;
+    to_char(scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS scheduled_at, location, reason, requested_by, decided_by, decided_at, created_at, jury`;
   const mapDef = (r: DefRow): DefenseResponse => ({
     id: r.id, internshipId: r.internship_id, kind: r.kind, status: r.status, scheduledAt: r.scheduled_at, location: r.location,
     reason: r.reason, requestedBy: r.requested_by, decidedBy: r.decided_by, decidedAt: r.decided_at, createdAt: r.created_at,
+    jury: r.jury ?? [],
   });
+  type JuryMember = { teacherId: string; role: PvJuryRole };
+  /** A jury: distinct teachers of this school, one president at most, at least `min` members. */
+  const assertJury = async (ctx: PluginExecutionContext, members: JuryMember[], min: number) => {
+    if (members.length < min) throw new Error(`the jury needs at least ${min} members`);
+    if (new Set(members.map((m) => m.teacherId)).size !== members.length) throw new Error('a teacher can only sit once on a jury');
+    if (members.filter((m) => m.role === 'president').length > 1) throw new Error('a jury has one president');
+    for (const m of members) {
+      const r = await ctx.request('teachers', 'getById', 1, { id: m.teacherId });
+      if (!r.ok || !(r.payload as { teacher?: unknown }).teacher) throw new Error(`teacher not found: ${m.teacherId}`);
+    }
+  };
   const listDefs = (db: Queryable, internshipId: string) =>
     db.query<DefRow>(`SELECT ${DEF_COLUMNS} FROM internships__defense WHERE internship_id = $1 ORDER BY created_at`, [internshipId]);
   const fetchDef = async (db: Queryable, id: unknown, forUpdate = false) => {
@@ -1112,8 +1475,11 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
 
   /** The mid-term gate, read from the database. */
   const midTermState = async (db: Queryable, row: InternshipRow, settings: InternshipSettings) => {
-    const progress = await progressOf(db, row.id);
-    return { progress, missing: midTermGate(progress.pct, settings.midTermThresholdPct, row.company_authorized) };
+    const progress = await progressOf(db, row, settings);
+    return {
+      progress,
+      missing: midTermGate(progress.pct, settings.midTermThresholdPct, row.company_authorized, settings.companyAuthorization.requiredForMidTerm),
+    };
   };
 
   reg.onRequest('pfe.defenses.list', 1, async (payload, ctx) => {
@@ -1154,13 +1520,19 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { defense: mapDef((await fetchDef(ctx.db, defId))!) };
   });
 
-  /** Staff schedule the FINAL (technical) defense; it starts accepted. */
+  /**
+   * Staff schedule the FINAL defense: date, room or link, and a jury of at least
+   * the configured size (sent here, or already set on the PV). It starts accepted;
+   * the jury also becomes the PV's.
+   */
   reg.onRequest('pfe.defenses.create', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const sched = ScheduleDefenseSchema.safeParse(payload);
     if (!sched.success || Number.isNaN(Date.parse(sched.data.scheduledAt))) throw new Error('scheduledAt must be a valid date');
     const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
     if (!id) throw new Error('internship not found');
+    const settings = await loadSettings(ctx.db);
+    if (sched.data.jury) await assertJury(ctx, sched.data.jury, settings.pv.minJurors);
     const defId = await ctx.tx(async (t) => {
       await lockRow(t, id);
       const { row } = await pfeRow(t, id);
@@ -1170,14 +1542,24 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       if ((await listDefs(t, id)).some((x) => x.kind === 'final' && (ACTIVE_DEFENSE.includes(x.status) || x.status === 'held'))) {
         throw new Error('the final defense is already scheduled');
       }
+      let jury: JuryMember[] = sched.data.jury ?? [];
+      if (settings.phases.pv) {
+        if (jury.length) await setJuryIn(t, row, jury, settings, actor);
+        else {
+          const pv = await fetchPv(t, id);
+          jury = pv ? (await juryRows(t, pv.id)).map((r) => ({ teacherId: r.teacher_id, role: r.jury_role })) : [];
+          if (jury.length < settings.pv.minJurors) throw new Error(`the jury needs at least ${settings.pv.minJurors} members`);
+        }
+      }
       const ins = await t.query<{ id: string }>(
-        `INSERT INTO internships__defense (internship_id, kind, status, scheduled_at, location, requested_by, decided_by, decided_at)
-         VALUES ($1,'final','accepted',$2::timestamptz,$3,$4,$4,now()) RETURNING id::text AS id`,
-        [id, sched.data.scheduledAt, sched.data.location ?? null, actor.id],
+        `INSERT INTO internships__defense (internship_id, kind, status, scheduled_at, location, requested_by, decided_by, decided_at, jury)
+         VALUES ($1,'final','accepted',$2::timestamptz,$3,$4,$4,now(),$5::jsonb) RETURNING id::text AS id`,
+        [id, sched.data.scheduledAt, sched.data.location ?? null, actor.id, JSON.stringify(jury)],
       );
       // Mirror onto the internship so the v2 `defense_held` requirement sees it.
       await t.query(`UPDATE internships__internship SET defense_date = $2::timestamptz, defense_location = $3, updated_at = now() WHERE id = $1`, [id, sched.data.scheduledAt, sched.data.location ?? null]);
-      await d.recordEvent(t, id, 'defense_scheduled', { actor, details: { defenseId: ins[0].id, kind: 'final', scheduledAt: sched.data.scheduledAt, location: sched.data.location ?? null } });
+      await d.recordEvent(t, id, 'defense_scheduled', { actor, details: { defenseId: ins[0].id, kind: 'final', scheduledAt: sched.data.scheduledAt, location: sched.data.location ?? null, jury } });
+      t.emit('internships.defense.scheduled', 1, { id: ins[0].id, internshipId: id, kind: 'final', scheduledAt: sched.data.scheduledAt, studentId: row.student_id });
       return ins[0].id;
     });
     return { defense: mapDef((await fetchDef(ctx.db, defId))!) };
@@ -1211,12 +1593,38 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { defense: mapDef((await fetchDef(ctx.db, pre.id))!) };
   };
 
+  /**
+   * Accept a mid-term request WITH its date, place or link and jury, or reject it
+   * with a reason. Optional and never blocking: a rejection changes nothing else.
+   */
   reg.onRequest('pfe.defenses.decide', 1, async (payload, ctx) => {
-    const parsed = DecideSchema.safeParse(payload);
+    const parsed = DecideDefenseSchema.safeParse(payload);
     if (!parsed.success) throw new Error('decision must be validated or rejected');
-    return moveDefense(ctx, payload, parsed.data.decision === 'validated' ? 'accepted' : 'rejected', {
-      reasonRequired: parsed.data.decision === 'rejected', kind: 'defense_decided', emit: true,
+    const p = parsed.data;
+    if (p.decision === 'validated') {
+      if (!p.scheduledAt || Number.isNaN(Date.parse(p.scheduledAt))) throw new Error('scheduledAt must be a valid date to accept a defense');
+      if (!p.jury?.length) throw new Error('the jury is required to accept a defense');
+      await assertJury(ctx, p.jury, 1);
+    }
+    const res = await moveDefense(ctx, payload, p.decision === 'validated' ? 'accepted' : 'rejected', {
+      reasonRequired: p.decision === 'rejected', kind: 'defense_decided', emit: true,
     });
+    if (p.decision === 'validated') {
+      const actor = d.actorOf(payload);
+      await ctx.tx(async (t) => {
+        await t.query(
+          `UPDATE internships__defense SET scheduled_at = $2::timestamptz, location = $3, jury = $4::jsonb, updated_at = now() WHERE id = $1`,
+          [res.defense.id, p.scheduledAt, p.location ?? null, JSON.stringify(p.jury)],
+        );
+        await d.recordEvent(t, res.defense.internshipId, 'defense_scheduled', {
+          actor, details: { defenseId: res.defense.id, kind: res.defense.kind, scheduledAt: p.scheduledAt, location: p.location ?? null, jury: p.jury },
+        });
+        const owner = await d.fetchRowDb(t, res.defense.internshipId);
+        t.emit('internships.defense.scheduled', 1, { id: res.defense.id, internshipId: res.defense.internshipId, kind: res.defense.kind, scheduledAt: p.scheduledAt, studentId: owner?.student_id ?? null });
+      });
+      return { defense: mapDef((await fetchDef(ctx.db, res.defense.id))!) };
+    }
+    return res;
   });
   reg.onRequest('pfe.defenses.withdraw', 1, (payload, ctx) => moveDefense(ctx, payload, 'withdrawn', { kind: 'defense_decided' }));
   reg.onRequest('pfe.defenses.held', 1, (payload, ctx) => moveDefense(ctx, payload, 'held', { kind: 'defense_decided' }));
@@ -1234,32 +1642,64 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         await t.query(`UPDATE internships__internship SET defense_date = $2::timestamptz, defense_location = $3, updated_at = now() WHERE id = $1`, [pre.internship_id, sched.data.scheduledAt, sched.data.location ?? null]);
       }
       await d.recordEvent(t, pre.internship_id, 'defense_scheduled', { actor, details: { defenseId: pre.id, kind: pre.kind, scheduledAt: sched.data.scheduledAt, location: sched.data.location ?? null } });
+      const owner = await d.fetchRowDb(t, pre.internship_id);
+      t.emit('internships.defense.scheduled', 1, { id: pre.id, internshipId: pre.internship_id, kind: pre.kind, scheduledAt: sched.data.scheduledAt, studentId: owner?.student_id ?? null });
     });
     return { defense: mapDef((await fetchDef(ctx.db, pre.id))!) };
   });
 
   // --- phase 5: jury PV ---------------------------------------------------------------------
-  interface PvRowDb { id: string; internship_id: string; status: InternshipPvStatus; final_grade: number | null; locked_by: string | null; locked_at: string | null; document_id: string | null }
-  interface JuryRowDb { teacher_id: string; jury_role: PvJuryRole; grade: number | null; comment: string | null; submitted_at: string | null }
-  const PV_COLUMNS = `id::text AS id, internship_id::text AS internship_id, status, final_grade::float8 AS final_grade, locked_by, locked_at, document_id::text AS document_id`;
+  interface PvRowDb {
+    id: string; internship_id: string; status: InternshipPvStatus; final_grade: number | null; technical_grade: number | null;
+    reopen_count: number; locked_by: string | null; locked_at: string | null; document_id: string | null;
+  }
+  interface JuryRowDb {
+    teacher_id: string; jury_role: PvJuryRole; grade: number | null; technical_grade: number | null; scores: Record<string, number> | null;
+    comment: string | null; submitted_at: string | null;
+  }
+  const PV_COLUMNS = `id::text AS id, internship_id::text AS internship_id, status, final_grade::float8 AS final_grade,
+    technical_grade::float8 AS technical_grade, reopen_count, locked_by, locked_at, document_id::text AS document_id`;
   const fetchPv = async (db: Queryable, internshipId: string, forUpdate = false) =>
     (await db.query<PvRowDb>(`SELECT ${PV_COLUMNS} FROM internships__pv WHERE internship_id = $1 ${forUpdate ? 'FOR UPDATE' : ''}`, [internshipId]))[0] ?? null;
   const juryRows = (db: Queryable, pvId: string) =>
     db.query<JuryRowDb>(
-      `SELECT teacher_id, jury_role, grade::float8 AS grade, comment, submitted_at FROM internships__pv_jury WHERE pv_id = $1
+      `SELECT teacher_id, jury_role, grade::float8 AS grade, technical_grade::float8 AS technical_grade, scores, comment, submitted_at
+         FROM internships__pv_jury WHERE pv_id = $1
         ORDER BY CASE jury_role WHEN 'president' THEN 0 WHEN 'rapporteur' THEN 1 ELSE 2 END, id`,
       [pvId],
     );
-  const pvResponse = async (ctx: PluginExecutionContext, db: Queryable, pv: PvRowDb, settings: InternshipSettings): Promise<PvResponse> => {
+  const ruleRows = (rows: JuryRowDb[]) => rows.map((r) => ({ teacherId: r.teacher_id, role: r.jury_role, grade: r.grade, submitted: !!r.submitted_at }));
+  type PvViewer = { kind: 'staff' | 'jury' | 'other'; teacherId?: string | null };
+  const viewerOf = (payload: unknown): PvViewer => {
+    const v = (payload as { viewer?: { kind?: unknown; teacherId?: unknown } }).viewer;
+    const kind = v?.kind === 'staff' || v?.kind === 'jury' ? v.kind : 'other';
+    return { kind, teacherId: v?.teacherId != null ? String(v.teacherId) : null };
+  };
+  const pvResponse = async (ctx: PluginExecutionContext, db: Queryable, pv: PvRowDb, settings: InternshipSettings, viewer: PvViewer): Promise<PvResponse> => {
     const rows = await juryRows(db, pv.id);
     const names = await teacherNames(ctx, rows.map((r) => r.teacher_id));
-    const rules = rows.map((r) => ({ teacherId: r.teacher_id, role: r.jury_role, grade: r.grade }));
+    const rules = ruleRows(rows);
+    const seeAll = viewer.kind === 'staff' || pv.status === 'locked';
     return {
       id: pv.id, internshipId: pv.internship_id, status: pv.status,
-      rows: rows.map((r) => ({ teacherId: r.teacher_id, teacherName: names.get(r.teacher_id) ?? null, role: r.jury_role, grade: r.grade, comment: r.comment, submittedAt: r.submitted_at })),
+      rows: rows.map((r) => {
+        const visible = pvRowVisible(viewer, pv.status, { teacherId: r.teacher_id }, rules);
+        return {
+          teacherId: r.teacher_id, teacherName: names.get(r.teacher_id) ?? null, role: r.jury_role,
+          grade: visible ? r.grade : null, technicalGrade: visible ? r.technical_grade : null, scores: visible ? r.scores : null,
+          comment: visible ? r.comment : null, submittedAt: r.submitted_at, submitted: !!r.submitted_at, hidden: !visible,
+        };
+      }),
       allGraded: pvAllGraded(rules),
+      minJurors: settings.pv.minJurors,
+      grid: settings.pv.grid,
+      gradeMode: settings.pv.gradeMode,
       missingRoles: pvMissingRoles(rules, settings.pv.requiredRoles),
-      finalGrade: pv.status === 'locked' ? pv.final_grade : pvFinalGrade(rules, settings.pv.gradeMode),
+      // The aggregate reveals the others' grades: only staff (or anyone once locked) see it.
+      finalGrade: pv.status === 'locked' ? pv.final_grade : seeAll ? pvFinalGrade(rules, settings.pv.gradeMode) : null,
+      technicalGrade: pv.status === 'locked' ? pv.technical_grade
+        : seeAll && pvAllGraded(rules) ? aggregateGrades(rows.map((r) => r.technical_grade ?? 0), 'mean') : null,
+      reopenCount: pv.reopen_count,
       lockedBy: pv.locked_by, lockedAt: pv.locked_at, documentId: pv.document_id,
     };
   };
@@ -1267,7 +1707,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   reg.onRequest('pfe.pv.get', 1, async (payload, ctx) => {
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     const pv = await fetchPv(ctx.db, row.id);
-    return { pv: pv ? await pvResponse(ctx, ctx.db, pv, await loadSettings(ctx.db)) : null };
+    return { pv: pv ? await pvResponse(ctx, ctx.db, pv, await loadSettings(ctx.db), viewerOf(payload)) : null };
   });
 
   reg.onRequest('pfe.jury.internships', 1, async (payload, ctx) => {
@@ -1278,52 +1718,60 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { internshipIds: rows.map((r) => r.internship_id) };
   });
 
+  /** Set the PV's jury inside a transaction (shared by the jury route and the final-defense scheduling). */
+  const setJuryIn = async (t: Queryable, row: InternshipRow, members: JuryMember[], settings: InternshipSettings, actor: InternshipActor) => {
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot set the jury of an internship that is ${row.status}`);
+    let pv = await fetchPv(t, row.id, true);
+    if (!pv) {
+      await t.query(`INSERT INTO internships__pv (internship_id) VALUES ($1)`, [row.id]);
+      pv = (await fetchPv(t, row.id, true))!;
+    }
+    if (pv.status === 'locked') throw new Error('the PV is locked');
+    if (members.length < settings.pv.minJurors) throw new Error(`the jury needs at least ${settings.pv.minJurors} members`);
+    // Members who stay keep what they already entered; removed members' rows go.
+    await t.query(`DELETE FROM internships__pv_jury WHERE pv_id = $1 AND NOT (teacher_id = ANY($2::text[]))`, [pv.id, members.map((m) => m.teacherId)]);
+    for (const m of members) {
+      await t.query(
+        `INSERT INTO internships__pv_jury (pv_id, teacher_id, jury_role) VALUES ($1,$2,$3)
+         ON CONFLICT (pv_id, teacher_id) DO UPDATE SET jury_role = EXCLUDED.jury_role, updated_at = now()`,
+        [pv.id, m.teacherId, m.role],
+      );
+    }
+    await d.recordEvent(t, row.id, 'pv_jury_set', { actor, details: { members } });
+    // Keep the v2 free-text field readable for the existing screens / PDFs.
+    await t.query(`UPDATE internships__internship SET defense_jury = $2, updated_at = now() WHERE id = $1`, [row.id, members.map((m) => `${m.role}:${m.teacherId}`).join(', ')]);
+  };
+
   reg.onRequest('pfe.pv.setJury', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const parsed = SetPvJurySchema.safeParse(payload);
     if (!parsed.success) throw new Error(`invalid jury: ${firstIssue(parsed.error)}`);
-    const members = parsed.data.members;
-    if (new Set(members.map((m) => m.teacherId)).size !== members.length) throw new Error('a teacher can only sit once on a jury');
-    if (members.filter((m) => m.role === 'president').length > 1) throw new Error('a jury has one president');
-    for (const m of members) {
-      const r = await ctx.request('teachers', 'getById', 1, { id: m.teacherId });
-      if (!r.ok || !(r.payload as { teacher?: unknown }).teacher) throw new Error(`teacher not found: ${m.teacherId}`);
-    }
     const settings = await loadSettings(ctx.db);
     if (!settings.phases.pv) throw new Error('the jury PV is turned off in this school');
+    await assertJury(ctx, parsed.data.members, 1);
     const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
     if (!id) throw new Error('internship not found');
     await ctx.tx(async (t) => {
       await lockRow(t, id);
       const { row } = await pfeRow(t, id);
-      if (READ_ONLY.includes(row.status)) throw new Error(`cannot set the jury of an internship that is ${row.status}`);
-      let pv = await fetchPv(t, id, true);
-      if (!pv) {
-        await t.query(`INSERT INTO internships__pv (internship_id) VALUES ($1)`, [id]);
-        pv = (await fetchPv(t, id, true))!;
-      }
-      if (pv.status === 'locked') throw new Error('the PV is locked');
-      // Members who stay keep what they already entered; removed members' rows go.
-      await t.query(`DELETE FROM internships__pv_jury WHERE pv_id = $1 AND NOT (teacher_id = ANY($2::text[]))`, [pv.id, members.map((m) => m.teacherId)]);
-      for (const m of members) {
-        await t.query(
-          `INSERT INTO internships__pv_jury (pv_id, teacher_id, jury_role) VALUES ($1,$2,$3)
-           ON CONFLICT (pv_id, teacher_id) DO UPDATE SET jury_role = EXCLUDED.jury_role, updated_at = now()`,
-          [pv.id, m.teacherId, m.role],
-        );
-      }
-      await d.recordEvent(t, id, 'pv_jury_set', { actor, details: { members } });
-      // Keep the v2 free-text field readable for the existing screens / PDFs.
-      await t.query(`UPDATE internships__internship SET defense_jury = $2, updated_at = now() WHERE id = $1`, [id, members.map((m) => `${m.role}:${m.teacherId}`).join(', ')]);
+      await setJuryIn(t, row, parsed.data.members, settings, actor);
     });
-    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings) };
+    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings, { kind: 'staff' }) };
   });
 
-  /** A jury member enters THEIR OWN grade + comment. The teacher id comes from the gateway's verified scope. */
+  /**
+   * A jury member enters THEIR OWN scores + comment (the teacher id comes from the
+   * gateway's verified scope). Saved as a draft until `submit`; a submitted line
+   * is frozen. Grades are never written to the logs or the history.
+   */
   reg.onRequest('pfe.pv.saveRow', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
     const parsed = PvRowSchema.safeParse(payload);
-    if (!parsed.success) throw new Error('grade must be between 0 and 20');
+    if (!parsed.success) throw new Error(`invalid grade: ${firstIssue(parsed.error)}`);
+    const settings = await loadSettings(ctx.db);
+    const grid: PvGridCriterion[] = settings.pv.grid;
+    const scores = parsed.data.scores ?? scoresFromGrade(grid, parsed.data.grade as number);
+    const { grade, technicalGrade } = pvRowGrade(grid, scores);
     const teacherId = str(payload, 'teacherId');
     const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
     if (!id) throw new Error('internship not found');
@@ -1331,22 +1779,26 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       const pv = await fetchPv(t, id, true);
       if (!pv) throw new Error('PV not found');
       const rows = await juryRows(t, pv.id);
-      if (!pvRowEditable(pv.status, rows.map((r) => ({ teacherId: r.teacher_id, role: r.jury_role, grade: r.grade })), teacherId)) {
-        throw new Error(pv.status === 'locked' ? 'the PV is locked' : 'you can only edit your own line of the PV');
+      if (!pvRowEditable(pv.status, ruleRows(rows), teacherId)) {
+        throw new Error(pv.status === 'locked'
+          ? 'the PV is locked'
+          : rows.some((r) => r.teacher_id === teacherId) ? 'your line is already submitted' : 'you can only edit your own line of the PV');
       }
       await t.query(
-        `UPDATE internships__pv_jury SET grade = $3, comment = $4, submitted_at = now(), updated_at = now() WHERE pv_id = $1 AND teacher_id = $2`,
-        [pv.id, teacherId, parsed.data.grade, parsed.data.comment ?? null],
+        `UPDATE internships__pv_jury SET grade = $3, technical_grade = $4, scores = $5::jsonb, comment = $6,
+                submitted_at = CASE WHEN $7 THEN now() ELSE NULL END, updated_at = now()
+          WHERE pv_id = $1 AND teacher_id = $2`,
+        [pv.id, teacherId, grade, technicalGrade, JSON.stringify(scores), parsed.data.comment ?? null, parsed.data.submit],
       );
-      await d.recordEvent(t, id, 'pv_row_saved', { actor, details: { teacherId, grade: parsed.data.grade } });
+      await d.recordEvent(t, id, parsed.data.submit ? 'pv_row_submitted' : 'pv_row_saved', { actor, details: { teacherId } });
     });
-    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, await loadSettings(ctx.db)) };
+    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings, { kind: 'jury', teacherId }) };
   });
 
   /**
-   * Admin verification: freeze the PV (no jury edit afterwards) and record the
-   * final grade through the v2 evaluation engine, so the type's completion
-   * conditions still apply. The PDF is stored separately (pfe.pv.storePdf).
+   * Admin validation: only once every member SUBMITTED. Freezes the PV, records
+   * the final grade (school's method) through the v2 evaluation engine so the
+   * type's completion conditions still apply. The PDF is stored separately (pfe.pv.storePdf).
    */
   reg.onRequest('pfe.pv.lock', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
@@ -1358,18 +1810,57 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       const { row } = await pfeRow(t, id);
       const pv = await fetchPv(t, id, true);
       if (!pv) throw new Error('PV not found');
-      const rows = (await juryRows(t, pv.id)).map((r) => ({ teacherId: r.teacher_id, role: r.jury_role, grade: r.grade }));
-      const blocker = pvLockBlocker(pv.status, rows, settings.pv.requiredRoles);
+      const jr = await juryRows(t, pv.id);
+      const rows = ruleRows(jr);
+      const blocker = pvLockBlocker(pv.status, rows, settings.pv.requiredRoles, settings.pv.minJurors);
       if (blocker) throw new Error(blocker);
+      if (!canMovePv(pv.status, 'locked')) throw new Error('the PV is already locked');
       if (row.status !== 'completed' && row.status !== 'evaluated') throw new Error('mark the internship as completed before locking the PV');
       const final = pvFinalGrade(rows, settings.pv.gradeMode)!;
-      await t.query(`UPDATE internships__pv SET status = 'locked', final_grade = $2, locked_by = $3, locked_at = now(), updated_at = now() WHERE id = $1`, [pv.id, final, actor.id]);
+      const technical = aggregateGrades(jr.map((r) => r.technical_grade ?? 0), 'mean');
+      await t.query(
+        `UPDATE internships__pv SET status = 'locked', final_grade = $2, technical_grade = $3, locked_by = $4, locked_at = now(), document_id = NULL, updated_at = now() WHERE id = $1`,
+        [pv.id, final, technical, actor.id],
+      );
       await d.evaluateIn(t, id, final, true, { actor, override: (payload as { override?: unknown }).override === true, reason: str(payload, 'reason') || null });
-      await d.recordEvent(t, id, 'pv_locked', { actor, details: { pvId: pv.id, finalGrade: final, jury: rows } });
-      t.emit('internships.pv.locked', 1, { id, pvId: pv.id, finalGrade: final, studentId: row.student_id });
+      await d.recordEvent(t, id, 'pv_locked', { actor, details: { pvId: pv.id, finalGrade: final, technicalGrade: technical, members: rows.length, mode: settings.pv.gradeMode } });
+      t.emit('internships.pv.locked', 1, { id, pvId: pv.id, studentId: row.student_id });
       return final;
     });
-    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings), finalGrade: grade };
+    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings, { kind: 'staff' }), finalGrade: grade };
+  });
+
+  /**
+   * Reopening a validated PV is explicit and audited: a written reason, the
+   * previous PDF kept (superseded), every line back to draft so the jury can
+   * correct and submit again. Refused once the dossier is closed.
+   */
+  reg.onRequest('pfe.pv.reopen', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const parsed = ReasonSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('a reason of at least 5 characters is required to reopen the PV');
+    const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
+    if (!id) throw new Error('internship not found');
+    const settings = await loadSettings(ctx.db);
+    await ctx.tx(async (t) => {
+      await lockRow(t, id);
+      const { row } = await pfeRow(t, id);
+      if (READ_ONLY.includes(row.status)) throw new Error(`cannot reopen the PV of an internship that is ${row.status}`);
+      const pv = await fetchPv(t, id, true);
+      if (!pv) throw new Error('PV not found');
+      if (!canMovePv(pv.status, 'open')) throw new Error('the PV is not locked');
+      if (pv.document_id) {
+        await t.query(`UPDATE internships__document SET superseded_at = now(), updated_at = now() WHERE id = $1`, [pv.document_id]);
+      }
+      await t.query(
+        `UPDATE internships__pv SET status = 'open', reopen_count = reopen_count + 1, document_id = NULL, updated_at = now() WHERE id = $1`,
+        [pv.id],
+      );
+      await t.query(`UPDATE internships__pv_jury SET submitted_at = NULL, updated_at = now() WHERE pv_id = $1`, [pv.id]);
+      await d.recordEvent(t, id, 'pv_reopened', { actor, reason: parsed.data.reason, details: { pvId: pv.id, previousDocumentId: pv.document_id, reopenCount: pv.reopen_count + 1 } });
+      t.emit('internships.pv.reopened', 1, { id, pvId: pv.id, studentId: row.student_id });
+    });
+    return { pv: await pvResponse(ctx, ctx.db, (await fetchPv(ctx.db, id))!, settings, { kind: 'staff' }) };
   });
 
   reg.onRequest('pfe.pv.storePdf', 1, async (payload, ctx) => {
@@ -1381,10 +1872,11 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       const pv = await fetchPv(t, id, true);
       if (!pv || pv.status !== 'locked') throw new Error('the PV PDF is generated only once the PV is locked');
       if (pv.document_id) return { documentId: pv.document_id, created: false };
+      const version = pv.reopen_count + 1;
       const ins = await t.query<{ id: string }>(
         `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload, review_status, locked, sha256, uploaded_by)
          VALUES ($1,'pv-jury',$2,$3,$4,'validated',true,$5,'system') RETURNING id::text AS id`,
-        [id, `pv-soutenance-${id}.pdf`, bytes.length, bytes, sha256(bytes)],
+        [id, version > 1 ? `pv-soutenance-${id}-v${version}.pdf` : `pv-soutenance-${id}.pdf`, bytes.length, bytes, sha256(bytes)],
       );
       await t.query(`UPDATE internships__pv SET document_id = $2, updated_at = now() WHERE id = $1`, [pv.id, ins[0].id]);
       return { documentId: ins[0].id, created: true };
@@ -1397,8 +1889,12 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!row) throw new Error('internship not found');
     const type = await d.loadTypeRow(ctx.db, row.type_id);
     const settings = await loadSettings(ctx.db);
-    const empty: ProgressResponse = { pct: null, totalWeight: 0, reachedWeight: 0, series: [], milestones: [] };
+    const empty: ProgressResponse = {
+      pct: null, tasksPct: 0, journalPct: 0, weights: settings.progress, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
+      reachedWeight: 0, filledDays: 0, expectedDays: 0, series: [], calendar: [], milestones: [],
+    };
     const bounds = type ? effectiveDuration({ minMonths: type.min_months, maxMonths: type.max_months }, settings.durationMonths) : settings.durationMonths;
+    const opensOn = evaluationSheetOpensOn(row.end_date, settings.evaluationSheet.windowDays);
     const base: PfeOverviewResponse = {
       internshipId: row.id, enabled: false, phase: 1, speciality: row.speciality,
       companySupervisor: {
@@ -1407,7 +1903,10 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       },
       durationMonths: bounds, companyAuthorized: row.company_authorized, companyAuthorizedAt: row.company_authorized_at,
       progress: empty, midTerm: { enabled: settings.phases.midTermDefense, eligible: false, missing: [], thresholdPct: settings.midTermThresholdPct },
-      finalReportAllowed: finalReportAllowed(row.company_authorized), letterDocumentId: null,
+      finalReportAllowed: finalReportAllowed(row.company_authorized, settings.companyAuthorization.requiredForReport), letterDocumentId: null,
+      letterNeedsRegeneration: false, letterVersions: 0,
+      journal: { editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder },
+      evaluationSheet: { documentCode: settings.evaluationSheet.documentCode, opensOn, open: evaluationSheetOpen(today(), row.end_date, settings.evaluationSheet.windowDays) },
       documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests: [], defenses: [], pv: null,
       phases: settings.phases, matching: settings.matching,
     };
@@ -1421,6 +1920,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const reqs = await ctx.db.query<ReqRow>(`SELECT ${REQ_COLUMNS} FROM ${REQ_FROM} WHERE r.internship_id = $1 ORDER BY r.created_at DESC`, [row.id]);
     const pv = await fetchPv(ctx.db, row.id);
     const blockers: PfeBlockerCode[] = [...missing];
+    if (row.status !== 'in-progress') blockers.push('not_in_progress');
+    if (alreadyMidTerm) blockers.push('already_requested');
     const pfe: PfeOverviewResponse = {
       ...base,
       enabled: true,
@@ -1432,15 +1933,17 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       progress,
       midTerm: {
         enabled: settings.phases.midTermDefense,
-        eligible: settings.phases.midTermDefense && row.status === 'in-progress' && blockers.length === 0 && !alreadyMidTerm,
+        eligible: settings.phases.midTermDefense && blockers.length === 0,
         missing: blockers,
         thresholdPct: settings.midTermThresholdPct,
       },
       letterDocumentId: letter,
+      letterNeedsRegeneration: !!row.letter_needs_regeneration,
+      letterVersions: await letterVersions(ctx.db, row.id),
       documents: { required: type!.required_documents ?? [], validated: state.validated, pending: state.pending, rejected: state.rejected, missing: state.missing },
       supervisionRequests: await mapRequests(ctx, reqs),
       defenses,
-      pv: pv ? await pvResponse(ctx, ctx.db, pv, settings) : null,
+      pv: pv ? await pvResponse(ctx, ctx.db, pv, settings, viewerOf(payload)) : null,
     };
     return { pfe };
   });

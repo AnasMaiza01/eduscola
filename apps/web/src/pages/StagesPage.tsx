@@ -94,7 +94,7 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
   { key: 'dashboard', label: msg('Dashboard'), icon: <BarChart3 size={16} /> },
   // Configuration: the school's own rules per kind of internship. Admin only (the API enforces it too).
   { key: 'types', label: msg('Internship types'), icon: <Settings2 size={16} /> },
-  { key: 'pfe-settings', label: msg('PFE settings'), icon: <SlidersHorizontal size={16} /> },
+  { key: 'pfe-settings', label: msg('Internship configuration'), icon: <SlidersHorizontal size={16} /> },
 ];
 
 export function StagesPage() {

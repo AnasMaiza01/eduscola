@@ -106,6 +106,8 @@ export interface InternshipDocumentResponse {
   sha256: string | null;
   /** The earlier version this upload replaces (a rejected document is never edited). */
   supersedesId: string | null;
+  /** Set when a newer version replaced this one (it is kept, but no longer counts). */
+  supersededAt: string | null;
   uploadedBy: string | null;
   createdAt: string;
 }

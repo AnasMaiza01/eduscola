@@ -11,12 +11,15 @@ import {
   PluginRuntime,
   Database,
   MailService,
+  EventBus,
 } from '@eduscola/core';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import internshipsPlugin from '@eduscola/plugin-internships';
 import documentsPlugin from '@eduscola/plugin-documents';
+import notificationsPlugin from '@eduscola/plugin-notifications';
 import * as jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
 /* eslint-disable no-console */
@@ -52,9 +55,10 @@ const endAfterMonths = (start: string, n: number): string => {
 const pdf = (label: string): string => Buffer.from(`%PDF-1.4\n% ${label}\n%%EOF`).toString('base64');
 
 const PFE_TABLES = [
-  'internships__pv_jury', 'internships__pv', 'internships__defense', 'internships__milestone', 'internships__supervision_request',
+  'internships__journal_comment', 'internships__reminder_log', 'internships__pv_jury', 'internships__pv', 'internships__defense', 'internships__milestone', 'internships__supervision_request',
   'internships__event', 'internships__external_token', 'internships__logbook_entry', 'internships__document', 'internships__application',
   'internships__internship', 'internships__teacher_quota', 'internships__settings', 'students__student', 'teachers__teacher',
+  'notifications__notification',
 ];
 
 async function main(): Promise<void> {
@@ -66,6 +70,7 @@ async function main(): Promise<void> {
 
   const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
   // As the real gateway (main.ts) — the default 100 kB parser would answer the size probe instead of the plugin.
+  app.use('/internships', json({ limit: '15mb' }));
   app.use(json({ limit: '5mb' }));
   const migrations = app.get(MigrationRunner);
   const repo = app.get(ControlPlaneRepo);
@@ -78,7 +83,7 @@ async function main(): Promise<void> {
   for (const [id, name] of [['acme', 'Acme Institute'], ['globex', 'Globex Academy']] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, documentsPlugin];
+  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, documentsPlugin, notificationsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -134,11 +139,27 @@ async function main(): Promise<void> {
     banner('1. Tenant settings');
     const s0 = await send('GET', '/internships/settings', adminT);
     check('defaults: 4–6 months, threshold 60, phases on', s0.ok && s0.body.settings?.durationMonths?.min === 4 && s0.body.settings?.durationMonths?.max === 6 && s0.body.settings?.midTermThresholdPct === 60 && s0.body.settings?.phases?.pv === true);
+    const d0 = s0.body.settings ?? {};
+    check('defaults of the brief: quota 5, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG, 2 jurors, mean, technical /20, 15 days',
+      d0.defaultTeacherQuota === 5 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === 48
+      && d0.journal?.dailyReminder === true && d0.uploads?.defaultMaxMb === 10 && JSON.stringify(d0.uploads?.allowedFormats) === '["pdf","jpg","png"]'
+      && d0.pv?.minJurors === 2 && d0.pv?.gradeMode === 'mean' && d0.pv?.grid?.[0]?.max === 20 && d0.pv?.grid?.[0]?.technical === true
+      && d0.evaluationSheet?.windowDays === 15 && d0.companyAuthorization?.requiredForMidTerm === true && d0.companyAuthorization?.requiredForReport === true);
     check('min > max is refused → 400', (await send('PUT', '/internships/settings', adminT, { durationMonths: { min: 7, max: 6 } })).status === 400);
+    check('weights not totalling 100 % → 400', (await send('PUT', '/internships/settings', adminT, { progress: { tasksPct: 60, journalPct: 30 } })).status === 400);
+    check('a threshold above 100 → 400', (await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: 120 })).status === 400);
+    check('fewer jurors than the required roles → 400', (await send('PUT', '/internships/settings', adminT, { pv: { minJurors: 1 } })).status === 400);
     check('a Manager cannot change settings → 403', (await send('PUT', '/internships/settings', managerT, { midTermThresholdPct: 10 })).status === 403);
     check('a Teacher cannot read settings → 403', (await send('GET', '/internships/settings', mentorT)).status === 403);
     const s1 = await send('PUT', '/internships/settings', adminT, { defaultTeacherQuota: 1, journal: { defaultDailyHours: 7 } });
     check('Admin patches settings (deep merge keeps siblings)', s1.ok && s1.body.settings?.defaultTeacherQuota === 1 && s1.body.settings?.journal?.defaultDailyHours === 7 && s1.body.settings?.journal?.companyMayValidate === false);
+    const stored = (await db.tenantQueryForTenant<{ value: any }>('acme', `SELECT value FROM internships__settings WHERE key = 'default'`))[0]?.value ?? {};
+    check('only the school’s overrides are stored (platform defaults stay live)', stored.defaultTeacherQuota === 1 && stored.pv === undefined && stored.uploads === undefined);
+    const realAdminEmail = `pfe-admin-${run}@acme.test`;
+    const realAdminId = randomUUID();
+    await repo.insertUser(realAdminId, realAdminEmail, 'x', 'acme');
+    await repo.assignRoleByName('acme', realAdminId, 'Admin');
+    createdUsers.push(realAdminId);
 
     // ========================================================================
     banner('2. Document types (configuration)');
@@ -182,6 +203,10 @@ async function main(): Promise<void> {
     check('PFE form saved; speciality COPIED from the record, the body value ignored',
       form.ok && form.body.internship?.speciality === 'Génie logiciel' && form.body.internship?.companySupervisorFirstName === 'Sam');
     check('another student cannot fill this form → 404', (await send('PUT', `/internships/${sid}/pfe-form`, bobT, { company: 'x', subject: 'x', startDate: start, endDate: endAfterMonths(start, 5), companySupervisor: supervisor })).status === 404);
+    await db.tenantQueryForTenant('acme', `INSERT INTO internships__company (name) VALUES ($1)`, [`Sofrecom ${run}`]).catch(() => undefined);
+    const sugg = await send('GET', `/internships/companies/suggest?q=${encodeURIComponent('sofre')}`, adaT);
+    check('company suggestions come from this school’s own companies', sugg.ok && (sugg.body.companies as string[]).includes(`Sofrecom ${run}`));
+    check('…never another school’s', !(((await send('GET', `/internships/companies/suggest?q=${encodeURIComponent('sofre')}`, globexAdminT)).body.companies as string[]) ?? []).includes(`Sofrecom ${run}`));
     await send('POST', `/internships/${sid}/transition`, adaT, { status: 'submitted' });
     check('the form is frozen once submitted → 400',
       (await send('PUT', `/internships/${sid}/pfe-form`, adaT, { company: 'Other', subject: 'x', startDate: start, endDate: endAfterMonths(start, 5), companySupervisor: supervisor })).status === 400);
@@ -221,6 +246,38 @@ async function main(): Promise<void> {
     check('the letter cannot be deleted → 400', (await send('DELETE', `/internships/documents/${letterDoc?.id}`, adminT)).status === 400);
     check('a reviewed-and-validated document cannot be deleted → 400', (await send('DELETE', `/internships/documents/${docs.convention.id}`, adaT)).status === 400);
     check('the student was mailed about the letter', mail.sentLog.slice(mailsBefore).some((m) => m.to === 'ada@acme.test' && /lettre d’affectation/i.test(m.subject)));
+    check('…and about each document decision', mail.sentLog.some((m) => m.to === 'ada@acme.test' && /document de stage refusé/i.test(m.subject)));
+    check('the mail carries the school’s name as its header', /Acme Institute/.test(mail.sentLog.slice(mailsBefore).find((m) => m.to === 'ada@acme.test')?.html ?? ''));
+
+    // Replacing a VALIDATED document after the letter: letter "to regenerate", staff notified, old versions kept.
+    const conv2 = await up(adaT, 'convention');
+    const ov1 = (await send('GET', `/internships/${sid}/pfe`, adminT)).body.pfe;
+    check('replacing a validated document flags the letter to regenerate', conv2.ok && ov1?.letterNeedsRegeneration === true && ov1?.documents?.pending?.includes('convention'));
+    const staffNote = await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = $1 AND kind = 'internship.update'`, [realAdminEmail]);
+    check('the administration is notified in-app', staffNote[0]?.n === 1);
+    check('the student still holds the old letter meanwhile', (await fetchFile(`/internships/${sid}/assignment-letter`, adaT)).buf.equals(letter.buf));
+    check('the replaced version cannot be reviewed any more → 400', (await rev(docs.convention.id, adminT, { decision: 'rejected', reason: 'old' })).status === 400);
+    const regen = await rev(conv2.body.id, adminT, { decision: 'validated' });
+    check('validating the new version regenerates the letter (v2)', regen.ok && regen.body.letterAction === 'regenerate' && !!regen.body.letterDocumentId && regen.body.letterDocumentId !== letterDoc?.id);
+    const docList2 = ((await send('GET', `/internships/${sid}/documents`, adminT)).body.documents as any[]) ?? [];
+    check('both letter versions are kept; one is current', docList2.filter((d) => d.kind === 'lettre-affectation').length === 2 && docList2.filter((d) => d.kind === 'lettre-affectation' && !d.supersededAt).length === 1);
+    check('…and every convention version too', docList2.filter((d) => d.kind === 'convention').length === 2 && !!docList2.find((d) => String(d.id) === String(docs.convention.id))?.supersededAt);
+    check('the new letter is served now', !(await fetchFile(`/internships/${sid}/assignment-letter`, adaT)).buf.equals(letter.buf));
+
+    // Formats, size, signed links.
+    const docx = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 1)]).toString('base64');
+    const docxUp = await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'note.docx', base64: docx });
+    check('a DOCX is refused on a PFE dossier by default (PDF, JPG, PNG) → 400', docxUp.status === 400 && /PDF, JPG, PNG/.test(JSON.stringify(docxUp.body)));
+    const big = (mb: number) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(Math.floor(mb * 1024 * 1024), 0x20)]).toString('base64');
+    check('a 6 MB file is accepted (10 MB default)', (await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'annexe.pdf', base64: big(6) })).ok);
+    check('an 11 MB file is refused → 400', (await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'trop.pdf', base64: big(11) })).status === 400);
+    const lk = await send('POST', `/internships/documents/${letterDoc?.id}/link`, adaT, {});
+    check('a short-lived signed link is minted for a file the caller may read', lk.ok && /^\/internships\/files\//.test(lk.body.url) && Date.parse(lk.body.expiresAt) > Date.now());
+    const viaLink = await fetch(`${B}${lk.body.url}`);
+    check('the link opens the file without a session', viaLink.status === 200 && Buffer.from(await viaLink.arrayBuffer()).subarray(0, 5).toString() === '%PDF-');
+    check('a tampered link → 404', (await fetch(`${B}${String(lk.body.url).replace(/.$/, (c: string) => (c === 'A' ? 'B' : 'A'))}`)).status === 404);
+    check('the link is refused on another school’s host → 404', (await fetch(`${B}${lk.body.url}`, { headers: { 'X-Tenant-Code': 'globex' } })).status === 404);
+    check('another student cannot mint a link to it → 404', (await send('POST', `/internships/documents/${letterDoc?.id}/link`, bobT, {})).status === 404);
 
     // ========================================================================
     banner('5. Phase 2: approval provisions the company supervisor');
@@ -276,96 +333,219 @@ async function main(): Promise<void> {
       send('POST', `/internships/supervision-requests/${raceReq.body.request?.id}/decide`, managerT, { decision: 'validated' }),
     ]);
     check('concurrent validations for the last seat: exactly one wins, one 409', race.filter((r) => r.ok).length === 1 && race.filter((r) => r.status === 409).length === 1);
+    // A change of supervisor is a NEW proposal validated by the administration; never a direct edit.
+    check('a direct PATCH of the supervisor on a PFE stage is refused → 400', (await send('PATCH', `/internships/${sid}`, adminT, { supervisorTeacherId: other.id })).status === 400);
+    const third = (await send('GET', '/internships/supervision/teachers', adminT)).body.teachers.find((t: any) => t.teacherName === 'Third Teacher');
+    const chg = await send('POST', `/internships/${sid}/supervision-requests`, adaT, { teacherId: third.teacherId });
+    check('the student proposes a change of supervisor (pending)', chg.ok && chg.body.request?.status === 'pending');
+    check('the current supervisor stays until it is validated', String((await send('GET', `/internships/${sid}`, adminT)).body.internship?.supervisorTeacherId) === String(mentor.id));
+    await send('POST', `/internships/supervision-requests/${chg.body.request.id}/decide`, adminT, { decision: 'validated' });
+    const afterChg = (await send('GET', `/internships/supervision-requests?internshipId=${sid}`, adminT)).body.requests as any[];
+    check('validated: new supervisor, the previous supervision kept as replaced — one validated at a time',
+      String((await send('GET', `/internships/${sid}`, adminT)).body.internship?.supervisorTeacherId) === String(third.teacherId)
+      && afterChg.filter((r) => r.status === 'validated').length === 1 && afterChg.some((r) => r.status === 'replaced'));
+    const back = await send('POST', `/internships/${sid}/supervision-requests`, adminT, { teacherId: mentor.id });
+    check('staff may file a proposal too', back.ok && back.body.request?.initiator === 'staff');
+    await send('POST', `/internships/supervision-requests/${back.body.request.id}/decide`, adminT, { decision: 'validated' });
     await send('PUT', '/internships/settings', adminT, { matching: { teacherToStudent: false } });
     check('flow B can be switched off per tenant → 400', (await send('POST', `/internships/${extra.id}/supervision-requests`, thirdT, {})).status === 400);
     await send('PUT', '/internships/settings', adminT, { matching: { teacherToStudent: true } });
 
     // ========================================================================
-    banner('7. Phase 4: milestones, journal, progress, authorization, mid-term');
+    banner('7. Phase 4: tasks, journal, progress, authorization, mid-term');
     const st = await send('GET', `/internships/${sid}`, adminT);
     check('supervisor + validated paperwork → the stage is ready', st.body.internship?.status === 'ready' && String(st.body.internship?.supervisorTeacherId) === String(mentor.id));
     const msA = await send('POST', `/internships/${sid}/milestones`, adaT, { title: 'Analyse', weight: 3 });
     const msB = await send('POST', `/internships/${sid}/milestones`, adaT, { title: 'Déploiement', weight: 1 });
-    check('the student plans milestones before the start', msA.ok && msB.ok);
+    check('the student enters the tasks of the specifications', msA.ok && msB.ok && msA.body.milestone?.reached === false);
     await send('POST', `/internships/${sid}/transition`, adminT, { status: 'in-progress' });
-    check('…but not once the stage has started → 403', (await send('POST', `/internships/${sid}/milestones`, adaT, { title: 'Late', weight: 9 })).status === 403);
-    check('the academic supervisor still can', (await send('PATCH', `/internships/${sid}/milestones/${msB.body.milestone.id}`, mentorT, { title: 'Déploiement final' })).ok);
-    const j1 = await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: iso(-10), tasks: 'Spécifications', skills: 'UML', workMode: 'on_site', milestoneIds: [msA.body.milestone.id] });
-    check('daily journal entry created', j1.ok && !!j1.body.entryId);
-    check('one entry per day → 409', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: iso(-10), tasks: 'again', workMode: 'remote' })).status === 409);
+    const late = await send('POST', `/internships/${sid}/milestones`, adaT, { title: 'Recette', weight: 1 });
+    check('…and may still add one once the stage has started', late.ok);
+    await send('DELETE', `/internships/${sid}/milestones/${late.body.milestone?.id}`, adaT);
+    check('the academic supervisor may edit an unvalidated task', (await send('PATCH', `/internships/${sid}/milestones/${msB.body.milestone.id}`, mentorT, { title: 'Déploiement final' })).ok);
+    check('the student cannot validate their own task → 403', (await send('POST', `/internships/${sid}/milestones/${msA.body.milestone.id}/validate`, adaT, {})).status === 403);
+    check('nor the academic supervisor by default → 403', (await send('POST', `/internships/${sid}/milestones/${msA.body.milestone.id}/validate`, mentorT, {})).status === 403);
+    const v1 = await send('POST', `/internships/${sid}/milestones/${msA.body.milestone.id}/validate`, companyT, {});
+    check('the company supervisor validates a task', v1.ok && v1.body.milestone?.reached === true);
+    check('a validated task can no longer be edited or deleted → 400',
+      (await send('PATCH', `/internships/${sid}/milestones/${msA.body.milestone.id}`, adaT, { title: 'x' })).status === 400
+      && (await send('DELETE', `/internships/${sid}/milestones/${msA.body.milestone.id}`, adaT)).status === 400);
+    check('withdrawing a validation needs a reason → 400', (await send('POST', `/internships/${sid}/milestones/${msA.body.milestone.id}/validate`, companyT, { validated: false })).status === 400);
+
+    // Journal: one entry per WORKING day, within the period, never in the future.
+    const workDays: string[] = [];
+    for (let k = 1; workDays.length < 6 && k < 30; k++) { const d = iso(-k); const wd = new Date(`${d}T00:00:00Z`).getUTCDay(); if (wd !== 0 && wd !== 6) workDays.push(d); }
+    let weekend = '';
+    for (let k = 1; !weekend && k < 10; k++) { const d = iso(-k); const wd = new Date(`${d}T00:00:00Z`).getUTCDay(); if (wd === 0 || wd === 6) weekend = d; }
+    const j1 = await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: workDays[0], tasks: 'Spécifications', skills: 'UML', workMode: 'on_site', milestoneIds: [msB.body.milestone.id] });
+    check('daily journal entry created on a working day', j1.ok && !!j1.body.entryId);
+    check('a weekend day → 400', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: weekend, tasks: 'x', workMode: 'remote' })).status === 400);
+    check('one entry per day → 409', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: workDays[0], tasks: 'again', workMode: 'remote' })).status === 409);
     check('a future date → 400', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: iso(2), tasks: 'x', workMode: 'remote' })).status === 400);
     check('a date outside the period → 400', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: iso(-60), tasks: 'x', workMode: 'remote' })).status === 400);
-    check('a teacher cannot write the journal → 403', (await send('POST', `/internships/${sid}/journal`, mentorT, { entryDate: iso(-9), tasks: 'x', workMode: 'remote' })).status === 403);
+    check('a teacher cannot write the journal → 403', (await send('POST', `/internships/${sid}/journal`, mentorT, { entryDate: workDays[1], tasks: 'x', workMode: 'remote' })).status === 403);
+    for (const d of workDays.slice(1, 4)) await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: d, tasks: `Travail ${d}`, workMode: 'remote' });
+    check('the student edits an entry within the edit window', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications détaillées' })).ok);
+    await db.tenantQueryForTenant('acme', `UPDATE internships__logbook_entry SET created_at = now() - interval '49 hours' WHERE id::text = $1`, [j1.body.entryId]);
+    const lockedEdit = await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'trop tard' });
+    check('after 48 h the entry is locked → 400', lockedEdit.status === 400 && /locked/.test(JSON.stringify(lockedEdit.body)));
+    check('a teacher cannot unlock it → 403', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, mentorT, { reason: 'please' })).status === 403);
+    check('unlocking needs a reason → 400', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, adminT, {})).status === 400);
+    const unl = await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, adminT, { reason: 'Erreur de saisie signalée' });
+    check('the Admin unlocks it (with a reason)', unl.ok && !!unl.body.unlockedUntil);
+    check('…and the student can correct it again', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications corrigées' })).ok);
+    check('the academic supervisor comments an entry', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/comments`, mentorT, { body: 'Bien détaillé' })).ok);
+    check('the company supervisor comments it too', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/comments`, companyT, { body: 'Conforme' })).ok);
+    check('the student cannot comment as a supervisor → 403', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/comments`, adaT, { body: 'moi' })).status === 403);
+    const jl = await send('GET', `/internships/${sid}/journal`, adaT);
+    const e1 = ((jl.body.entries as any[]) ?? []).find((e) => e.id === j1.body.entryId);
+    check('the journal lists both supervisors’ comments, by role', e1?.comments?.length === 2 && e1.comments.some((c: any) => c.authorRole === 'academic') && e1.comments.some((c: any) => c.authorRole === 'company'));
+
     const p0 = await send('GET', `/internships/${sid}/progress`, adaT);
-    check('an entry not yet validated counts for nothing (0 %)', p0.body.progress?.pct === 0);
-    check('mid-term blocked: progress AND company authorization missing', /progress_below_threshold.*company_authorization/.test(JSON.stringify((await send('POST', `/internships/${sid}/defenses`, adaT, {})).body)));
-    const lb = ((await send('GET', `/internships/${sid}/logbook`, mentorT)).body.entries as any[]) ?? [];
-    check('the company supervisor cannot validate entries by default → 403', (await send('PATCH', `/internships/${sid}/logbook/${lb[0]?.id}/review`, companyT, { status: 'approved' })).status === 403);
-    await send('PATCH', `/internships/${sid}/logbook/${lb[0]?.id}/review`, mentorT, { status: 'approved' });
-    const p1 = await send('GET', `/internships/${sid}/progress`, companyT);
-    check('validated entry → 75 % (3 of 4), visible to the company supervisor', p1.ok && p1.body.progress?.pct === 75 && p1.body.progress?.series?.length === 1);
-    const midNoAuth = await send('POST', `/internships/${sid}/defenses`, adaT, {});
-    check('mid-term still blocked without company authorization', midNoAuth.status === 400 && /company_authorization/.test(JSON.stringify(midNoAuth.body)) && !/progress_below/.test(JSON.stringify(midNoAuth.body)));
-    check('final report blocked without company authorization → 400', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).status === 400);
+    const pr = p0.body.progress ?? {};
+    const expectPct = Math.round(((75 * 50 + (100 * 4 / pr.expectedDays) * 50) / 100) * 100) / 100;
+    check('progress = tasks 75 % × 50 + journal (4 days) × 50', pr.tasksPct === 75 && pr.filledDays === 4 && Math.abs(pr.pct - expectPct) < 0.011);
+    check('the calendar marks filled and missing working days', (pr.calendar as any[]).filter((d) => d.status === 'filled').length === 4 && (pr.calendar as any[]).some((d) => d.status === 'missing'));
+    check('the history series ends at the current value', (pr.series as any[]).length >= 1 && (pr.series as any[])[(pr.series as any[]).length - 1].pct === pr.pct);
+    const reported = (pr.milestones as any[]).find((m) => m.id === msB.body.milestone.id);
+    check('a task reported in the journal is not counted until validated', reported?.reportedOn === workDays[0] && reported?.reached === false);
+
     check('the student cannot authorize on the company’s behalf → 403', (await send('POST', `/internships/${sid}/company-authorization`, adaT, { authorized: true })).status === 403);
+    check('final report blocked without company authorization → 400', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).status === 400);
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.floor(pr.pct) });
+    const midNoAuth = await send('POST', `/internships/${sid}/defenses`, adaT, {});
+    check('progress enough but no company authorization → mid-term refused', midNoAuth.status === 400 && /company_authorization/.test(JSON.stringify(midNoAuth.body)) && !/progress_below/.test(JSON.stringify(midNoAuth.body)));
     check('the company supervisor authorizes', (await send('POST', `/internships/${sid}/company-authorization`, companyT, { authorized: true })).body.pfe?.companyAuthorized === true);
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: 75 });
-    check('progress must be STRICTLY above the threshold (75 is not > 75) → 400', (await send('POST', `/internships/${sid}/defenses`, adaT, {})).status === 400);
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: 60 });
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct + 0.01) * 100) / 100 });
+    const under = await send('POST', `/internships/${sid}/defenses`, adaT, {});
+    check('progress JUST UNDER the threshold → 400', under.status === 400 && /progress_below_threshold/.test(JSON.stringify(under.body)));
+    const ovUnder = (await send('GET', `/internships/${sid}/pfe`, adaT)).body.pfe;
+    check('…and the overview explains why the action is disabled', ovUnder?.midTerm?.eligible === false && ovUnder?.midTerm?.missing?.includes('progress_below_threshold'));
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: pr.pct });
     const mid = await send('POST', `/internships/${sid}/defenses`, adaT, {});
-    check('both conditions met → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
+    check('progress EXACTLY at the threshold → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
     check('a second request → 409', (await send('POST', `/internships/${sid}/defenses`, adaT, {})).status === 409);
+    check('accepting without date and jury → 400', (await send('POST', `/internships/defenses/${mid.body.defense.id}/decide`, adminT, { decision: 'validated' })).status === 400);
     const m1 = mail.sentLog.length;
-    const midOk = await send('POST', `/internships/defenses/${mid.body.defense.id}/decide`, adminT, { decision: 'validated' });
-    check('staff accept it; the student is mailed', midOk.body.defense?.status === 'accepted' && mail.sentLog.slice(m1).some((m) => m.to === 'ada@acme.test'));
+    const midOk = await send('POST', `/internships/defenses/${mid.body.defense.id}/decide`, adminT, {
+      decision: 'validated', scheduledAt: `${iso(5)}T10:00:00Z`, location: 'https://visio.example.test/suivi', jury: [{ teacherId: mentor.id, role: 'president' }],
+    });
+    check('staff accept it with date, link and jury; the student is mailed', midOk.body.defense?.status === 'accepted' && midOk.body.defense?.location === 'https://visio.example.test/suivi' && midOk.body.defense?.jury?.length === 1 && mail.sentLog.slice(m1).some((m) => m.to === 'ada@acme.test'));
     check('the final report can now be filed', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).ok);
     check('authorization cannot be withdrawn after the report → 400', (await send('POST', `/internships/${sid}/company-authorization`, companyT, { authorized: false, reason: 'changed mind' })).status === 400);
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: 60 });
+
+    // Daily reminder job: only tenants/stages that need it, once per day, and only for its own tenant.
+    const remind = await send('POST', '/internships/journal/reminders/run', adminT, {});
+    const remind2 = await send('POST', '/internships/journal/reminders/run', adminT, {});
+    check('the reminder job runs for this school and is idempotent the same day', remind.ok && typeof remind.body.reminded === 'number' && remind2.body.reminded === 0);
+    const cross = await (app.get(EventBus) as EventBus).request({
+      targetPlugin: 'internships', operation: 'pfe.journal.remind', version: 1, tenantId: 'acme', source: 'e2e', correlationId: `x-${run}`, payload: { tenantId: 'globex' },
+    });
+    check('a job issued for another tenant is refused', !cross.ok && /another tenant/.test(cross.error?.message ?? ''));
 
     // ========================================================================
     banner('8. Phase 5: evaluation sheet, final defense, jury PV');
+    const sheetEarly = await up(adaT, 'fiche-eval-scan');
+    check('the signed evaluation sheet is refused before the last 15 days → 400', sheetEarly.status === 400 && /last 15 days/.test(JSON.stringify(sheetEarly.body)));
+    await send('PUT', '/internships/settings', adminT, { evaluationSheet: { windowDays: 200 } });
     const sheet = (await up(adaT, 'fiche-eval-scan')).body;
+    check('inside the window it is accepted (pending review)', sheet?.reviewStatus === 'pending');
     check('completion blocked while the signed sheet awaits review → 400', (await send('POST', `/internships/${sid}/transition`, adminT, { status: 'completed' })).status === 400);
     await rev(sheet.id, adminT, { decision: 'validated' });
     check('sheet validated → completed', (await send('POST', `/internships/${sid}/transition`, adminT, { status: 'completed' })).ok);
-    check('the final defense is scheduled by staff', (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle B12' })).body.defense?.status === 'accepted');
-    check('a student cannot set the jury → 403', (await send('PUT', `/internships/${sid}/pv/jury`, adaT, { members: [{ teacherId: mentor.id, role: 'president' }] })).status === 403);
+    check('a final defense with a one-member jury is refused (minimum 2) → 400',
+      (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle B12', jury: [{ teacherId: mentor.id, role: 'president' }] })).status === 400);
+    check('a final defense without any jury is refused → 400', (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z` })).status === 400);
+    const m15 = mail.sentLog.length;
+    const fin = await send('POST', `/internships/${sid}/defenses/final`, adminT, {
+      scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle B12', jury: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'rapporteur' }],
+    });
+    check('the final defense is scheduled with its jury; student and jury are mailed', fin.body.defense?.status === 'accepted' && ['ada@acme.test', 'mentor@acme.test', 'other@acme.test'].every((to) => mail.sentLog.slice(m15).some((m) => m.to === to)));
+    check('a student cannot set the jury → 403', (await send('PUT', `/internships/${sid}/pv/jury`, adaT, { members: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'member' }] })).status === 403);
     check('two presidents → 400', (await send('PUT', `/internships/${sid}/pv/jury`, adminT, { members: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'president' }] })).status === 400);
-    const jury = await send('PUT', `/internships/${sid}/pv/jury`, adminT, { members: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'rapporteur' }] });
-    check('jury set; PV open', jury.ok && jury.body.pv?.status === 'open' && jury.body.pv?.missingRoles?.length === 0);
+    const jury = await send('GET', `/internships/${sid}/pv`, adminT);
+    check('the defense jury became the PV’s; PV open', jury.ok && jury.body.pv?.status === 'open' && jury.body.pv?.rows?.length === 2 && jury.body.pv?.missingRoles?.length === 0);
     check('a jury member who is not the supervisor can read the PV', (await send('GET', `/internships/${sid}/pv`, otherT)).ok);
     check('…and the final report', (await fetchFile(`/internships/${sid}/report/file`, otherT)).status === 200);
     check('a teacher off the jury cannot → 404', (await send('GET', `/internships/${sid}/pv`, thirdT)).status === 404);
-    const row = await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { grade: 14, comment: 'Bon travail', teacherId: mentor.id });
-    const rowsAfter = (row.body.pv?.rows as any[]) ?? [];
-    check('own row only: a body teacherId is ignored', row.ok && rowsAfter.find((r) => r.teacherId === String(other.id))?.grade === 14 && rowsAfter.find((r) => r.teacherId === String(mentor.id))?.grade === null);
-    check('a non-jury teacher cannot write a row → 404', (await send('PUT', `/internships/${sid}/pv/my-row`, thirdT, { grade: 20 })).status === 404);
-    check('lock refused until every member graded → 400', (await send('POST', `/internships/${sid}/pv/lock`, adminT, {})).status === 400);
-    await send('PUT', `/internships/${sid}/pv/my-row`, mentorT, { grade: 17 });
+    // A two-criterion grid: the technical grade is one rubric of the PV.
+    await send('PUT', '/internships/settings', adminT, { pv: { grid: [
+      { code: 'technical', label: 'Note technique', max: 20, weight: 2, technical: true },
+      { code: 'oral', label: 'Présentation', max: 10, weight: 1, technical: false },
+    ] } });
+    check('a line with a criterion missing is refused → 400', (await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { scores: { technical: 14 } })).status === 400);
+    const draft = await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { scores: { technical: 14, oral: 8 }, comment: 'Bon travail', teacherId: mentor.id });
+    const rowsAfter = (draft.body.pv?.rows as any[]) ?? [];
+    check('own row only (a body teacherId is ignored); saved as a draft', draft.ok && rowsAfter.find((r) => r.teacherId === String(other.id))?.submitted === false && rowsAfter.find((r) => r.teacherId === String(mentor.id))?.grade === null);
+    check('a non-jury teacher cannot write a row → 404', (await send('PUT', `/internships/${sid}/pv/my-row`, thirdT, { scores: { technical: 20, oral: 10 } })).status === 404);
+    const sub1 = await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { scores: { technical: 14, oral: 8 }, comment: 'Bon travail', submit: true });
+    const r1 = (sub1.body.pv?.rows as any[])?.find((r) => r.teacherId === String(other.id));
+    check('submitted: weighted grid grade on 20 (14/20×2 + 8/10×1 → 14.67), technical grade on 20', sub1.ok && r1?.submitted === true && r1?.grade === 14.67 && r1?.technicalGrade === 14);
+    check('a submitted line is frozen → 409', (await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { scores: { technical: 20, oral: 10 } })).status === 409);
+    const mentorView = await send('GET', `/internships/${sid}/pv`, mentorT);
+    const hiddenRow = (mentorView.body.pv?.rows as any[])?.find((r) => r.teacherId === String(other.id));
+    check('another member’s grade stays hidden until you submit yours', hiddenRow?.hidden === true && hiddenRow?.grade === null && mentorView.body.pv?.finalGrade === null);
+    check('the student sees no grade before the validation', ((await send('GET', `/internships/${sid}/pv`, adaT)).body.pv?.rows as any[])?.every((r) => r.grade === null));
+    check('the student cannot preview the draft PV → 404', (await fetchFile(`/internships/${sid}/pv.pdf`, adaT)).status === 404);
+    const draftOnly = await send('PUT', `/internships/${sid}/pv/my-row`, mentorT, { scores: { technical: 17, oral: 9 } });
+    check('…a draft does not reveal it either', ((draftOnly.body.pv?.rows as any[]) ?? []).find((r) => r.teacherId === String(other.id))?.hidden === true);
+    check('validation refused while a member has not submitted → 400', (await send('POST', `/internships/${sid}/pv/lock`, adminT, {})).status === 400);
+    const sub2 = await send('PUT', `/internships/${sid}/pv/my-row`, mentorT, { scores: { technical: 17, oral: 9 }, submit: true });
+    const g2 = (sub2.body.pv?.rows as any[])?.find((r) => r.teacherId === String(mentor.id))?.grade;
+    check('once submitted, the member sees the others', ((sub2.body.pv?.rows as any[]) ?? []).every((r) => r.hidden === false));
     const draftPdf = await fetchFile(`/internships/${sid}/pv.pdf`, otherT);
-    check('a draft PV PDF can be previewed before the lock', draftPdf.status === 200 && draftPdf.buf.subarray(0, 5).toString() === '%PDF-');
-    check('a Teacher cannot lock → 403', (await send('POST', `/internships/${sid}/pv/lock`, mentorT, {})).status === 403);
+    check('a draft PV PDF can be previewed by the jury before the lock', draftPdf.status === 200 && draftPdf.buf.subarray(0, 5).toString() === '%PDF-');
+    check('a Teacher cannot validate → 403', (await send('POST', `/internships/${sid}/pv/lock`, mentorT, {})).status === 403);
     const m2 = mail.sentLog.length;
     const locked = await send('POST', `/internships/${sid}/pv/lock`, adminT, {});
-    check('Admin locks: final grade = mean (15.50)', locked.ok && locked.body.pv?.status === 'locked' && locked.body.pv?.finalGrade === 15.5 && !!locked.body.pv?.documentId);
-    check('the internship is evaluated with that grade', (await send('GET', `/internships/${sid}`, adminT)).body.internship?.evaluationGrade === 15.5);
-    check('after the lock no jury member can edit → 400', (await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { grade: 20 })).status === 400);
-    check('the jury cannot be changed after the lock → 400', (await send('PUT', `/internships/${sid}/pv/jury`, adminT, { members: [{ teacherId: mentor.id, role: 'president' }] })).status === 400);
+    const expectedFinal = Math.round(((r1.grade + g2) / 2) * 100) / 100;
+    check('Admin validates: final grade = mean of the jury, technical grade kept', locked.ok && locked.body.pv?.status === 'locked' && locked.body.pv?.finalGrade === expectedFinal && locked.body.pv?.technicalGrade === 15.5 && !!locked.body.pv?.documentId);
+    check('the internship is evaluated with that grade', (await send('GET', `/internships/${sid}`, adminT)).body.internship?.evaluationGrade === expectedFinal);
+    check('after the lock no jury member can edit → 400', (await send('PUT', `/internships/${sid}/pv/my-row`, otherT, { scores: { technical: 20, oral: 10 } })).status === 400);
+    check('the jury cannot be changed after the lock → 400', (await send('PUT', `/internships/${sid}/pv/jury`, adminT, { members: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'rapporteur' }] })).status === 400);
     const pv1 = await fetchFile(`/internships/${sid}/pv.pdf`, adaT);
     const pv2 = await fetchFile(`/internships/${sid}/pv.pdf`, otherT);
     check('the locked PV PDF is stored once and served unchanged', pv1.status === 200 && pv1.buf.equals(pv2.buf));
     check('the student and both jury members were mailed', ['ada@acme.test', 'mentor@acme.test', 'other@acme.test'].every((to) => mail.sentLog.slice(m2).some((m) => m.to === to)));
+    check('reopening needs a reason → 400', (await send('POST', `/internships/${sid}/pv/reopen`, adminT, {})).status === 400);
+    check('a Teacher cannot reopen → 403', (await send('POST', `/internships/${sid}/pv/reopen`, mentorT, { reason: 'erreur de note' })).status === 403);
+    const reo = await send('POST', `/internships/${sid}/pv/reopen`, adminT, { reason: 'Erreur de report de note' });
+    check('the Admin reopens explicitly: open again, every line back to draft', reo.ok && reo.body.pv?.status === 'open' && reo.body.pv?.reopenCount === 1 && (reo.body.pv?.rows as any[]).every((r) => r.submitted === false));
+    for (const t of [otherT, mentorT]) await send('PUT', `/internships/${sid}/pv/my-row`, t, { scores: { technical: 16, oral: 8 }, submit: true });
+    const relock = await send('POST', `/internships/${sid}/pv/lock`, adminT, {});
+    check('re-validated: a NEW PV PDF (the old one kept, superseded)', relock.ok && relock.body.pv?.documentId && relock.body.pv.documentId !== locked.body.pv.documentId);
+    const allDocs = ((await send('GET', `/internships/${sid}/documents`, adminT)).body.documents as any[]) ?? [];
+    check('…both PV versions exist, exactly one is current', allDocs.filter((d) => d.kind === 'pv-jury').length === 2 && allDocs.filter((d) => d.kind === 'pv-jury' && !d.supersededAt).length === 1);
+    await send('PUT', '/internships/settings', adminT, { pv: { grid: null }, evaluationSheet: { windowDays: 15 } });
 
     // ========================================================================
     banner('9. Audit trail + isolation');
     const events = ((await send('GET', `/internships/${sid}/events`, adminT)).body.events as any[]) ?? [];
     const kinds = new Set(events.map((e) => e.kind));
     check('every sub-workflow move is in the history',
-      ['document_reviewed', 'letter_issued', 'company_account', 'supervision_requested', 'supervision_decided', 'company_authorization', 'journal_entry', 'defense_requested', 'defense_decided', 'pv_jury_set', 'pv_row_saved', 'pv_locked'].every((k) => kinds.has(k)));
+      ['document_reviewed', 'letter_issued', 'company_account', 'supervision_requested', 'supervision_decided', 'company_authorization', 'journal_entry',
+        'journal_unlocked', 'journal_comment', 'task_validated', 'defense_requested', 'defense_decided', 'defense_scheduled', 'pv_jury_set', 'pv_row_saved',
+        'pv_row_submitted', 'pv_locked', 'pv_reopened'].every((k) => kinds.has(k)));
     const reviewEv = events.find((e) => e.kind === 'document_reviewed' && e.details?.to === 'rejected');
     check('…with who, from→to and the reason', reviewEv?.actorRole === 'Admin' && reviewEv?.details?.from === 'pending' && reviewEv?.reason === 'Signature manquante');
+    check('the reopening is audited with its author and reason', events.some((e) => e.kind === 'pv_reopened' && e.reason === 'Erreur de report de note' && e.actorRole === 'Admin'));
+    check('no grade is written into the history of a PV line', events.filter((e) => e.kind === 'pv_row_saved' || e.kind === 'pv_row_submitted').every((e) => e.details?.grade === undefined));
     const studentView = ((await send('GET', `/internships/${sid}/events`, adaT)).body.events as any[]) ?? [];
     check('the student does not see who acted', studentView.length > 0 && studentView.every((e) => e.actorId === null && e.actorName === null));
     check('another tenant cannot reach the dossier → 404', (await send('GET', `/internships/${sid}/pfe`, globexAdminT)).status === 404);
+
+    banner('10. Upload protections');
+    const cookieOnly = await fetch(`${B}/internships/${sid}/documents`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `token=${adaT}` }, body: JSON.stringify({ kind: 'autre', filename: 'c.pdf', base64: pdf('c') }),
+    });
+    check('an upload authenticated by cookie only is refused (CSRF) → 401/403', [401, 403].includes(cookieOnly.status));
+    process.env.INTERNSHIP_UPLOAD_RATE = '2';
+    const cydT = tok('pfe-cyd', 'cyd@acme.test', 'acme', 'Student');
+    const burst: number[] = [];
+    for (let i = 0; i < 3; i++) burst.push((await send('POST', `/internships/${cydStage.id}/documents`, cydT, { kind: 'autre', filename: `r${i}.pdf`, base64: pdf(`r${i}`) })).status);
+    delete process.env.INTERNSHIP_UPLOAD_RATE;
+    check('uploads are rate-limited per user → 429', burst[0] < 300 && burst[2] === 429);
   } finally {
     for (const id of createdUsers) {
       await db.controlQuery(`DELETE FROM user_tenants WHERE user_id = $1`, [id]).catch(() => undefined);

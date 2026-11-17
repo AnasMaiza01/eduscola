@@ -12,29 +12,41 @@ Every institution-specific value of the five-phase PFE workflow is configuration
 
 ## 1. Tenant settings
 
+Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` resets a knob to the platform default). A knob the school never touched follows the platform default, so a new default reaches it.
+
 | Key | Default | Meaning |
 |---|---|---|
-| `durationMonths.min` | `4` | Shortest allowed PFE, in calendar months. A stage of N months runs from its start date to start + N months − 1 day, both days included (1 Feb → 31 May = 4 months). |
-| `durationMonths.max` | `6` | Longest allowed PFE. Must be ≥ `min`. |
-| `midTermThresholdPct` | `60` | The mid-term defense needs progress **strictly above** this value. |
-| `defaultTeacherQuota` | `8` | Maximum number of live PFE dossiers one teacher may supervise in an academic year, unless that teacher has an override. `0` = nobody. |
-| `phases.documentReview` | `true` | Staff validate or reject each document a student uploads. A staff upload is validated on arrival. When off, every upload counts as soon as it is filed. |
-| `phases.assignmentLetter` | `true` | Issue the assignment letter (*lettre d’affectation*) once every required document is validated. |
+| `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. |
+| `defaultTeacherQuota` | `5` | Live PFE dossiers one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab). `0` = nobody. |
+| `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **at least** this value (0–100). |
+| `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
+| `phases.documentReview` | `true` | Staff validate or reject each document a student uploads (a staff upload is validated on arrival). |
+| `phases.assignmentLetter` | `true` | Issue the assignment letter once every required document's current version is validated. |
 | `phases.companyAccounts` | `true` | Create the company supervisor's account when the request is approved. |
-| `phases.matching` | `true` | Student↔teacher matching. When off, staff assign the supervisor directly, as before. |
-| `matching.studentToTeacher` | `true` | Flow A: a student proposes a teacher. |
-| `matching.teacherToStudent` | `true` | Flow B: a teacher selects an unassigned student. |
-| `phases.journal` | `true` | Daily journal, milestones and progress. |
-| `journal.defaultDailyHours` | `8` | Hours recorded for a journal day when the student gives none. These hours feed the v2 `min_hours` requirement. |
-| `journal.companyMayValidate` | `false` | The company supervisor may also validate journal entries. Otherwise only the academic supervisor and staff can. |
-| `phases.midTermDefense` | `true` | Offer the optional mid-term defense (*SUIVI_MI_PARCOURS*). |
-| `phases.pv` | `true` | Jury PV. When off, a single evaluation grade is used, as before. |
-| `pv.requiredRoles` | `["president","rapporteur"]` | Roles that must be on the jury before the PV can be locked. Possible values: `president`, `rapporteur`, `member`. |
-| `pv.gradeMode` | `"mean"` | How the final grade is derived: the mean of the jury's grades, 2 decimals. |
-| `uploads.defaultMaxMb` | `5` | Size limit for a document type that has no `maxMb` of its own. |
-| `accountSetupLinkHours` | `72` | Lifetime of the single-use set-password link mailed to a new company supervisor (1–336). |
-| `mail.defaultLang` | `"fr"` | Language of the PFE e-mails (`fr` or `en`). |
-| `mail.templates` | `{}` | Overrides per event and per language: `{ "<event>": { "fr": { "subject": "…", "body": "…" } } }`. Anything not overridden uses the built-in template (`DEFAULT_INTERNSHIP_MAIL_TEMPLATES`). |
+| `phases.matching` | `true` | Student↔teacher proposals. Off = staff assign the supervisor directly. On = the supervisor of a PFE stage changes **only** through a validated proposal. |
+| `matching.studentToTeacher` / `.teacherToStudent` | `true` / `true` | Flow A (a student proposes a teacher) / flow B (a teacher selects an unassigned student). |
+| `phases.journal` | `true` | Daily journal, tasks and progress. |
+| `journal.workingDays` | `[1,2,3,4,5]` | ISO weekdays (1 = Monday … 7 = Sunday). One entry per working day. |
+| `journal.editWindowHours` | `48` | The student may change an entry this long after writing it; it then locks. An Admin/Manager can unlock it (reason required, audited). An entry sent back for revision stays editable; a validated one is final. |
+| `journal.dailyReminder` | `true` | A notification when the last working day has no entry (core job, once per stage per day). |
+| `journal.defaultDailyHours` | `8` | Hours recorded when the student gives none (feeds the v2 `min_hours` requirement). |
+| `journal.companyMayValidate` | `false` | The company supervisor may also validate journal entries. |
+| `tasks.academicMayValidate` | `false` | Tasks of the specifications are validated by the company supervisor (and staff); also by the academic supervisor when on. |
+| `companyAuthorization.requiredForMidTerm` / `.requiredForReport` | `true` / `true` | What the company's authorization gates. |
+| `evaluationSheet.documentCode` / `.windowDays` | `fiche-eval-scan` / `15` | The signed evaluation sheet is accepted only from the last N days of the stage (0 = any time). |
+| `phases.midTermDefense` | `true` | Offer the optional follow-up defense. It never blocks anything else. |
+| `phases.pv` | `true` | Jury PV. Off = a single evaluation grade, as before. |
+| `pv.minJurors` | `2` | Fewest jury members of a final defense (must cover `requiredRoles`). |
+| `pv.requiredRoles` | `["president","rapporteur"]` | Roles that must be on the jury. |
+| `pv.gradeMode` | `"mean"` | `mean` or `median` of the members' grades, 2 decimals. |
+| `pv.grid` | one criterion `technical` /20, weight 1 | The grading grid every member fills in: `{ code, label, labelEn?, max, weight, technical }`, exactly one `technical` criterion (the technical grade on 20). A member's grade = Σ(score/max × weight) / Σweight × 20. |
+| `uploads.defaultMaxMb` | `10` | Size limit for a document type without its own `maxMb`. |
+| `uploads.allowedFormats` | `["pdf","jpg","png"]` | Formats accepted on a PFE dossier, whatever a document type allows. Content is checked by magic bytes. |
+| `letter.signatoryName` / `.signatoryTitle` | `""` | Printed on the assignment letter (empty title = "La Direction"). |
+| `accountSetupLinkHours` | `72` | Lifetime of the single-use set-password link of a new company supervisor (1–336). |
+| `mail.defaultLang` | `"fr"` | Language of the module's e-mails (`fr` or `en`). |
+| `mail.timeZone` | `"UTC"` | IANA time zone in which e-mails print dates. |
+| `mail.templates` | `{}` | Overrides per event and language. |
 
 ### E-mail templates
 
@@ -44,10 +56,13 @@ Every institution-specific value of the five-phase PFE workflow is configuration
 | `company_supervisor_added` | existing account | Request approved, e-mail already known; no password is sent |
 | `assignment_letter` | student | Letter issued |
 | `supervision_decided` | student and teacher | Supervision request validated or rejected |
-| `defense_decided` | student | Mid-term request accepted or rejected |
-| `pv_locked` | student and every jury member | PV locked |
+| `defense_decided` | student | Follow-up defense request accepted or rejected |
+| `defense_scheduled` | student and every jury member | A defense is scheduled (date, room or link) |
+| `document_reviewed` | student | A document is validated or rejected (with the reason) |
+| `pv_locked` | student and every jury member | PV validated |
 
-- **Placeholders** (`{{name}}`): `school`, `recipientName`, `studentName`, `teacherName`, `company`, `subject`, `email`, `link`, `linkHours`, `appUrl`, `decision`, `reason`, `kind`, `grade`. An unknown placeholder renders empty.
+- **Placeholders** (`{{name}}`): `school`, `recipientName`, `studentName`, `teacherName`, `company`, `subject`, `email`, `link`, `linkHours`, `appUrl`, `decision`, `reason`, `kind`, `grade`, `date`, `location`, `documentName`. An unknown placeholder renders empty.
+- **Look**: the HTML part carries the school's name and brand colour (its `primary_color`, strict `#rrggbb` only).
 - **Escaping**: every value is HTML-escaped in the HTML part, so a company name or a rejection reason cannot inject markup.
 - **No editor yet**: templates are changed through `PUT /internships/settings`. The screen only sets the language.
 
@@ -77,16 +92,16 @@ Stored in `internships__document_type`. The built-in kinds are seeded as editabl
 | `isActive` | An inactive type cannot be uploaded or referenced. A built-in type, or a type in use, can be deactivated but not deleted. |
 | `generated` | `lettre-affectation`, `pv-jury`: produced by the platform once, stored locked, never uploaded. |
 
-**Effective size ceiling:** uploads travel as base64 inside a JSON body, and the gateway's body limit is 5 MB (`apps/gateway/src/main.ts`). A file above about 3.7 MB is therefore refused before any `maxMb` applies.
+**Size ceiling:** uploads travel as base64 inside a JSON body. The gateway accepts up to 15 MB on `/internships` (`apps/gateway/src/main.ts`, `apps/server/src/dev.ts`), enough for a 10 MB file; the reverse proxy must allow it too (`client_max_body_size 16m`, see `deploy/nginx.conf`). Above that, the per-type `maxMb` / `uploads.defaultMaxMb` applies in the plugin.
 
 ## 4. PDF templates
 
 - The assignment letter and the jury PV render through the Documents module's template system, kinds `internship-lettre-affectation` and `internship-pv-jury`. A school that uploads a template for either kind gets its own layout.
 - Without a template, the built-in `PdfService` layout is used. The `X-Document-Source` header shows which path ran.
-- Either way the PDF is rendered **once**: when the last required document is validated (letter) or when the PV is locked (PV). It is stored locked with its SHA-256 and served unchanged afterwards.
+- Either way the PDF is stored locked with its SHA-256 and served unchanged. A **new version** is made only when one is owed: the letter after a validated required document was replaced (the letter is flagged "to regenerate", staff are notified, the new one is issued when the replacement is validated) or when staff ask for it with a reason; the PV after an explicit, audited reopening. Every earlier version is kept (`superseded_at`).
 
 ## What is deliberately NOT configurable
 
 - **The company-supervisor role name** (`Company supervisor`). Row-level scoping keys on it, so a renamed role would escape scoping. The interface translates it for display.
 - **The sub-workflow graphs** (document review, supervision request, defense, PV) and the v2 lifecycle graph.
-- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, the mid-term gate (progress > threshold **and** company authorization), the final-report gate (company authorization), and the PV rules (own line only, frozen after the lock). The *values* they use are settings; whether they apply is not.
+- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, one validated supervisor per stage, the follow-up gate (progress ≥ threshold, plus the authorization when required), the report gate, one journal entry per working day, and the PV rules (own line only, others hidden until you submit, validation only once everyone submitted, frozen after validation, reopening only with a reason). The *values* they use are settings; whether they apply is not.

@@ -60,6 +60,7 @@ apps/web/tests/.artifacts/
 data/
 templates/
 .tmp-doc-render/
+.tmp-upload-scan/
 
 # Output of scripts/test-template-generation.mjs (downloaded PDFs, extracted text, reports)
 test-output/
