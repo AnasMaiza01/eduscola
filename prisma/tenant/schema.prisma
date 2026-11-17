@@ -2024,6 +2024,17 @@ model InternshipsSettings {
   @@map("internships__settings")
 }
 
+/// Stages module: role → stages.* permissions per school (installation default persisted once per role).
+model InternshipsRoleGrant {
+  role_id     String   @id
+  permissions String[] @default([])
+  is_default  Boolean  @default(true)
+  updated_by  String?
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__role_grant")
+}
+
 /// Configurable document types (built-ins seeded, schools add their own).
 model InternshipsDocumentType {
   code       String   @id

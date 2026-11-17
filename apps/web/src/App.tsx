@@ -8,6 +8,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { I18nProvider, msg } from './i18n';
 import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
+import { StagesAccessProvider, useStagesAccess } from './components/internships/stages-access';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
 import { CookieBanner } from './components/CookieBanner';
@@ -23,7 +24,6 @@ const MistralChat = import.meta.env.DEV ? lazy(() => import('./dev/MistralChat')
 import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
 import { BUNDLES_FOR, requireBundles } from './i18n/runtime';
 import { getTenantCode } from './api';
-import { COMPANY_SUPERVISOR_ROLE } from './utils/moduleLabels';
 
 /**
  * Route map. Two bundles, split via React.lazy():
@@ -125,7 +125,6 @@ const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m
 const AnnouncementsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.AnnouncementsPage })));
 const MyChildPage = lazy(() => import('./pages/MyChildPage').then((m) => ({ default: m.MyChildPage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
-const StagesPage = lazy(() => import('./pages/StagesPage').then((m) => ({ default: m.StagesPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const TeacherSessionsPage = lazy(() => import('./pages/TeacherSessionsPage').then((m) => ({ default: m.TeacherSessionsPage })));
 const EvaluationsPage = lazy(() => import('./pages/EvaluationsPage').then((m) => ({ default: m.EvaluationsPage })));
@@ -213,21 +212,20 @@ function EvaluationsAccess({ children }: { children: ReactNode }) {
 }
 
 /**
- * /dashboard/internships content, branched by role instead of by route:
- * Admin/Manager get the merged Stages surface (its own StaffOnly-equivalent
- * check is this ternary itself); everyone else gets their own scoped
- * internship list, unchanged.
+ * The dashboard home has nothing for someone whose only capacity is following an
+ * intern (company supervisor): their whole space is the internships module.
+ * Decided by stages permissions, not by the role's name.
  */
-/** The dashboard home has nothing for a company supervisor: their whole space is the internships module. */
 function DashboardIndex() {
-  const { user } = useAuth();
-  return user?.role === COMPANY_SUPERVISOR_ROLE ? <Navigate to="/dashboard/internships" replace /> : <DashboardPage />;
+  const { loading, has, management } = useStagesAccess();
+  if (loading) return null;
+  const onlyIntern = has('stages.stagiaire.view') && !management && !has(['stages.dossier.own', 'stages.encadrement.manage']);
+  return onlyIntern ? <Navigate to="/dashboard/internships/company" replace /> : <DashboardPage />;
 }
 
 function InternshipsRoute() {
-  const { user } = useAuth();
-  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
-  return isStaff ? <StagesPage /> : <InternshipsPage />;
+  // Which screen opens is decided by the viewer's stages permissions (InternshipsPage), not by a role name.
+  return <InternshipsPage />;
 }
 
 /**
@@ -380,7 +378,7 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/admin/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/student/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
-              <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
+              <Route path="/dashboard" element={<SubscriptionProvider><StagesAccessProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></StagesAccessProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardIndex />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
@@ -530,6 +528,7 @@ export default function App() {
                     two sidebar entries for staff — now there's one URL, one
                     sidebar entry per audience (AppShell.tsx). */}
                 <Route path="internships" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
+                <Route path="internships/:view" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
                 {/* /dashboard/stages existed briefly under the old two-route
                     split and may already be bookmarked/linked — redirect
                     rather than 404. */}

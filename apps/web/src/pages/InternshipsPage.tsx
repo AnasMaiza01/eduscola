@@ -1,29 +1,38 @@
-import { loadUser } from '../api';
+import { Navigate, useParams } from 'react-router-dom';
 import { StudentHome } from '../components/internships/StudentHome';
 import { SupervisorHome } from '../components/internships/SupervisorHome';
-import { StaffManager } from '../components/internships/StaffManager';
 import { CompanySupervisorHome } from '../components/internships/CompanySupervisorHome';
-import { COMPANY_SUPERVISOR_ROLE } from '../utils/moduleLabels';
+import { useStagesAccess } from '../components/internships/stages-access';
+import { StagesPage } from './StagesPage';
 
 /**
- * Internships (/dashboard/internships) for everyone who is not Admin/Manager —
- * App.tsx's `InternshipsRoute` sends Admin/Manager to StagesPage (which carries the
- * same manager plus offers, documents, dashboard and the type configuration).
+ * Internships (/dashboard/internships/:view). The VIEW is a capacity declared in
+ * the plugin manifest and opened by a permission — never a role name:
  *
- *   Student  → their internships with the next step, and the offers they can apply to
- *   Parent   → the same, read-only, for their children
- *   Teacher  → the students they supervise: logbooks to review, evaluations to give
- *   Company supervisor → the interns whose internship names their e-mail
- *   others   → the manager (an unscoped custom role)
+ *   manage      → a management permission (validations, planning, configuration)
+ *   student     → stages.dossier.own: my file, my journal, my defenses
+ *   supervision → stages.encadrement.manage: the students I supervise, my juries
+ *   company     → stages.stagiaire.view: the interns whose file names my e-mail
  *
- * The role only chooses WHICH screen to open. What each one may read or change is
- * decided by the API (ScopeService + the per-route checks), never here.
+ * A viewer with several capacities gets one menu entry per capacity (AppShell).
+ * /dashboard/internships alone lands on the viewer's first declared home; a
+ * viewer with no permission (e.g. a parent) gets the read-only file list. What
+ * each screen may read or change is decided by the API, never here.
  */
 export function InternshipsPage() {
-  const role = loadUser()?.role ?? null;
-  if (role === 'Student') return <StudentHome />;
-  if (role === 'Parent') return <StudentHome readOnly />;
-  if (role === 'Teacher') return <SupervisorHome />;
-  if (role === COMPANY_SUPERVISOR_ROLE) return <CompanySupervisorHome />;
-  return <div className="mx-auto max-w-6xl"><StaffManager /></div>;
+  const { view } = useParams<{ view?: string }>();
+  const { loading, has, management, home } = useStagesAccess();
+  if (loading) return null;
+  const open: Record<string, boolean> = {
+    manage: management,
+    student: has('stages.dossier.own'),
+    supervision: has('stages.encadrement.manage'),
+    company: has('stages.stagiaire.view'),
+  };
+  if (!view) return home ? <Navigate to={home} replace /> : <StudentHome readOnly />;
+  if (!open[view]) return <Navigate to="/dashboard/internships" replace />;
+  if (view === 'manage') return <StagesPage />;
+  if (view === 'supervision') return <SupervisorHome />;
+  if (view === 'company') return <CompanySupervisorHome />;
+  return <StudentHome />;
 }

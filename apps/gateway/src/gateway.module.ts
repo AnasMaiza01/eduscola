@@ -66,6 +66,7 @@ import { AudienceService } from './messages/audience.service';
 import { InternshipsController } from './internships/internships.controller';
 import { InternshipsPfeController } from './internships/internships-pfe.controller';
 import { InternshipsAccess } from './internships/internships-access.service';
+import { StagesPermissionGuard, StagesPolicy } from './internships/stages-policy.service';
 import { InternshipsPfeService } from './internships/internships-pfe.service';
 import { DocumentsController } from './documents/documents.controller';
 import { PdfService } from './documents/pdf.service';
@@ -217,6 +218,8 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     TemplateRenderer,
     GeneratedDocumentTemplateService,
     InternshipsAccess,
+    StagesPolicy,
+    StagesPermissionGuard,
     InternshipsPfeService,
     AntiSpamService,
     AdminCapabilityGuard,

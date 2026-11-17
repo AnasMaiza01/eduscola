@@ -8,9 +8,10 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { CallerScope, ScopeService } from '../scope/scope.service';
+import { StagesPolicy } from './stages-policy.service';
+import { decideCapacity, type CapacityPermissions, type InternshipCapacity } from './stages-capacity';
 
-/** A capacity in which a caller may act on an internship. */
-export type InternshipCapacity = 'staff' | 'student' | 'supervisor' | 'company' | 'jury';
+export type { InternshipCapacity, CapacityPermissions } from './stages-capacity';
 
 /**
  * Shared by the internships controllers: the bus call, the error mapping, the
@@ -24,6 +25,7 @@ export class InternshipsAccess {
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
     private readonly scope: ScopeService,
+    readonly policy: StagesPolicy,
   ) {}
 
   /** Who is acting — from the verified session, so a body can never claim to be someone else. */
@@ -71,15 +73,6 @@ export class InternshipsAccess {
     return this.scope.resolve();
   }
 
-  /** Admin / Manager by NAME (override, locking and configuration are theirs; a custom unscoped role is not). */
-  isAdminOrManager(): boolean {
-    const role = (this.context.get().role || '').toLowerCase();
-    return role === 'admin' || role === 'manager';
-  }
-  assertAdminOrManager(): void {
-    if (!this.isAdminOrManager()) throw new ForbiddenException('only an Admin or a Manager may do this');
-  }
-
   /** Is the caller (a teacher) sitting on this internship's jury? */
   async isJury(scope: CallerScope, internshipId: string): Promise<boolean> {
     if (scope.kind !== 'teacher' || !scope.teacherId) return false;
@@ -88,25 +81,21 @@ export class InternshipsAccess {
   }
 
   /**
-   * May the caller act on this stage, in one of these capacities? `staff` = any
-   * unscoped role; `student` = the owner; `supervisor` = the assigned teacher;
-   * `company` = the company supervisor named on it; `jury` = a teacher on its PV.
-   * Every other combination fails closed; a stage the caller cannot see is a 404.
+   * May the caller act on this stage, in one of these capacities? Each capacity
+   * is a PERMISSION (the route may name a more specific one) plus a RELATION:
+   * `staff` = a management permission on a stage the caller can see; `student` =
+   * the owner; `supervisor` = the assigned teacher; `company` = the company
+   * supervisor named on it; `jury` = a teacher on its PV. Everything else fails
+   * closed; a stage the caller cannot see is a 404.
    */
-  async assertMay(scope: CallerScope, internship: any, who: InternshipCapacity[]): Promise<void> {
-    if (!scope.scoped) {
-      if (who.includes('staff')) return;
-    } else if (scope.kind === 'student' && who.includes('student')) {
-      if (this.scope.ownsInternship(scope, internship)) return;
-    } else if (scope.kind === 'teacher' && who.includes('supervisor') && this.scope.ownsInternship(scope, internship)) {
-      return;
-    } else if (scope.kind === 'company' && who.includes('company')) {
-      if (this.scope.ownsInternship(scope, internship)) return;
-    }
-    if (scope.kind === 'teacher' && who.includes('jury') && (await this.isJury(scope, internship.id))) return;
-    if (scope.scoped && !this.scope.ownsInternship(scope, internship) && !(await this.isJury(scope, internship.id))) {
-      throw new NotFoundException('internship not found');
-    }
+  async assertMay(scope: CallerScope, internship: any, who: InternshipCapacity[], perms: CapacityPermissions = {}): Promise<void> {
+    const owns = this.scope.ownsInternship(scope, internship);
+    // Juror lookup only when it can matter: a jury route, or to tell 404 from 403.
+    const jury = scope.kind === 'teacher' && (who.includes('jury') || !owns) ? await this.isJury(scope, internship.id) : false;
+    const kind = scope.kind === 'teacher' || scope.kind === 'student' || scope.kind === 'parent' || scope.kind === 'company' ? scope.kind : null;
+    const verdict = decideCapacity({ kind, scoped: scope.scoped, owns, jury, held: await this.policy.permissionsFor(), who, perms });
+    if (verdict === 'ok') return;
+    if (verdict === 'not_found') throw new NotFoundException('internship not found');
     throw new ForbiddenException('your role may not perform this action on this internship');
   }
 

@@ -29,7 +29,7 @@
     "test:ui:debug": "playwright test --debug",
     "test:ui:report": "playwright show-report",
     "test:template-generation": "node scripts/test-template-generation.mjs",
-    "test:internships-rules": "ts-node -r tsconfig-paths/register plugins/internships/src/services/pfe-rules.test.ts && ts-node -r tsconfig-paths/register plugins/internships/src/services/progress.test.ts",
+    "test:internships-rules": "ts-node -r tsconfig-paths/register plugins/internships/src/services/pfe-rules.test.ts && ts-node -r tsconfig-paths/register plugins/internships/src/services/progress.test.ts && ts-node -r tsconfig-paths/register apps/gateway/src/internships/stages-policy.test.ts",
     "test:health-availability": "ts-node -r tsconfig-paths/register plugins/health-internships/src/stages-sante/availability.test.ts",
     "test:deploy-preflight": "node --test scripts/check-deploy-config.test.mjs scripts/check-node-runtime.test.mjs",
     "test:prisma-align": "node --test scripts/prisma-align-preserve-drops.test.mjs",

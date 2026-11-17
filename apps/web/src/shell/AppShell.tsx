@@ -21,6 +21,7 @@ import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { ImpersonationBanner } from '../components/ImpersonationBanner';
 import { PdfPreviewHost } from '../components/PdfPreviewHost';
+import { useStagesAccess } from '../components/internships/stages-access';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse, tenantSlugFromCode } from '../api';
 import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
@@ -29,6 +30,15 @@ import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cooki
  * in the middle via <Outlet/>. In Step 4 the sidebar is hardcoded; later it will
  * be built from the tenant's enabled plugins.
  */
+/** Icons / labels of the Stages menu entries the plugin manifest declares (labels are msg() keys, never raw API text). */
+const STAGES_NAV_ICONS: Record<string, typeof LayoutDashboard> = { 'folder-kanban': FolderKanban, briefcase: Briefcase, users: Users };
+const STAGES_NAV_LABELS: Record<string, TranslationKey> = {
+  Internships: msg('Internships'),
+  'My internship': msg('My internship'),
+  'My supervisions': msg('My supervisions'),
+  'My intern': msg('My intern'),
+};
+
 export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
@@ -132,6 +142,8 @@ export function AppShell() {
   // system-level ones (users/roles, subscription, tenant settings) — mirrors the
   // gateway's @Roles('Admin', 'Manager') split, which is what actually enforces it.
   const isStaffAdmin = isAdmin || role === 'Manager';
+  const stages = useStagesAccess();
+  const stagesOn = hasFeature('internships') && isPluginEnabled('internships');
   // Matrix modules the caller may see, resolved against the tenant's live
   // role permissions (not a hardcoded table) — see hooks/useModuleLabel.ts.
   const visibleModuleIds = new Set(useVisibleModules().map((m) => m.id));
@@ -265,20 +277,15 @@ export function AppShell() {
           // already reach it there; the sidebar no longer needs a second entry).
           // Parents management moved into Scolarité → Parents the same way.
           { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },
-          // ONE route (/dashboard/internships) for everyone now, branched
-          // internally by role (see InternshipsRoute in App.tsx) — so this is
-          // ONE sidebar entry too, not two. For staff it lands on the merged
-          // Stages surface (Overview + documents/encadrement/offers/
-          // dashboard tabs); for Teacher/Student/Parent, their own scoped
-          // list, unchanged. Translated like every other entry (« Stages »);
-          // it used to be pinned to English for staff only because the old
-          // machine translator mangled it (see StagesPage.tsx).
-          {
-            to: '/dashboard/internships',
-            icon: isStaffAdmin ? FolderKanban : Briefcase,
-            label: msg('Internships'),
-            show: hasFeature('internships') && isPluginEnabled('internships'),
-          },
+          // Stages: one entry per capacity the viewer holds (management, my
+          // internship, my supervisions, my intern), as DECLARED by the plugin
+          // manifest and filtered on `can` by the gateway (GET /internships/ui) —
+          // a teacher who is also a juror, or a multi-capacity staff member, gets
+          // a merged menu without any role name here. A viewer with no stages
+          // permission (a parent) keeps one read-only entry.
+          ...(stagesOn && stages.nav.length
+            ? stages.nav.map((e) => ({ to: e.to, icon: STAGES_NAV_ICONS[e.icon ?? ''] ?? Briefcase, label: STAGES_NAV_LABELS[e.label] ?? msg('Internships') }))
+            : [{ to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading }]),
           { to: '/dashboard/health-plugin/hospitals', icon: Hospital, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the

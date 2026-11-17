@@ -1,4 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useStagesAccess } from '../components/internships/stages-access';
+import { StagesPermissionsAdmin } from '../components/internships/StagesPermissionsAdmin';
 import {
   Award,
   FileText,
@@ -6,6 +8,7 @@ import {
   BarChart3,
   Settings2,
   SlidersHorizontal,
+  KeyRound,
   Users,
   Loader2,
   Plus,
@@ -52,7 +55,6 @@ import {
   ApplicationStatus,
   InternshipDashboard,
   InternshipStatus,
-  loadUser,
 } from '../api';
 import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
@@ -82,7 +84,7 @@ import { translate } from '../i18n/runtime';
  * dashboard tying it all together.
  */
 
-type Tab = 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings';
+type Tab = 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings' | 'permissions';
 // Tab label is "Overview" (not "Internships") — the page itself is already
 // titled "Internships" (see the h1 below), so the first tab would otherwise
 // duplicate the page name.
@@ -95,13 +97,15 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
   // Configuration: the school's own rules per kind of internship. Admin only (the API enforces it too).
   { key: 'types', label: msg('Internship types'), icon: <Settings2 size={16} /> },
   { key: 'pfe-settings', label: msg('Internship configuration'), icon: <SlidersHorizontal size={16} /> },
+  { key: 'permissions', label: msg('Permissions'), icon: <KeyRound size={16} /> },
 ];
 
 export function StagesPage() {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>('internships');
-  const isAdmin = loadUser()?.role === 'Admin';
-  const tabs = TABS.filter((tb) => (tb.key !== 'types' && tb.key !== 'pfe-settings') || isAdmin);
+  const { has } = useStagesAccess();
+  const isAdmin = has('stages.config.manage');
+  const tabs = TABS.filter((tb) => (tb.key !== 'types' && tb.key !== 'pfe-settings' && tb.key !== 'permissions') || isAdmin);
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -113,8 +117,9 @@ export function StagesPage() {
       <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={tabs.map((tb) => ({ ...tb, label: t(tb.label) }))}>
         {tab === 'internships' && <StaffManager />}
         {tab === 'types' && isAdmin && <TypesAdmin />}
-        {tab === 'supervision' && <SupervisionDesk isAdmin={isAdmin} />}
+        {tab === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
         {tab === 'pfe-settings' && isAdmin && <PfeSettingsAdmin />}
+        {tab === 'permissions' && isAdmin && <StagesPermissionsAdmin />}
         {tab === 'documents' && <DocumentsTab />}
         {tab === 'offers' && <OffersTab />}
         {tab === 'dashboard' && <DashboardTab />}

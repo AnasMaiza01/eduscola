@@ -4,7 +4,8 @@ Internships, offers and applications, plus the v2 lifecycle (`internship-workflo
 
 | File | What |
 |---|---|
-| `src/index.ts` | Manifest (migrations 0001–0013), v2 handlers |
+| `src/index.ts` | Manifest (migrations 0001–0014, `stages.*` permissions, UI contribution with `can`), v2 handlers |
+| `src/permissions.ts` | Role → permission mapping per school (`stages.grants.*`, migration 0014) |
 | `src/pfe.ts` | PFE handlers (`pfe.*` RPC operations), migration 0012 |
 | `src/services/workflow.ts` | v2 requirements engine (pure) |
 | `src/services/pfe-rules.ts` | PFE hard rules (pure), unit-tested in `pfe-rules.test.ts` |
@@ -14,6 +15,9 @@ Internships, offers and applications, plus the v2 lifecycle (`internship-workflo
 | `apps/gateway/src/internships/upload-guard.ts` | Bearer-only uploads, per-user rate limit, optional antivirus |
 | `apps/server/src/fixtures/internships-demo-seed.ts` | TEST-ONLY demo seed (iTeam-like school on a throwaway tenant) |
 | `apps/gateway/src/internships/internships-pfe.controller.ts` | HTTP routes and WHO may call each one |
+| `apps/gateway/src/internships/stages-policy.service.ts` | `StagesPolicy` (the caller's permissions, matrix, UI filter) + `@StagesCan` guard |
+| `apps/gateway/src/internships/stages-capacity.ts` | Pure permission + relation decision, unit-tested in `stages-policy.test.ts` |
+| `apps/web/src/components/internships/stages-access.tsx` | SPA: `StagesAccessProvider`, `useStagesAccess`, `<Can do on>` |
 | `apps/gateway/src/internships/internships-pfe.service.ts` | Company-supervisor accounts, e-mails, letter and PV PDFs |
 
 ## Enabling the PFE workflow for a new tenant
@@ -41,10 +45,12 @@ Internships, offers and applications, plus the v2 lifecycle (`internship-workflo
 
 ## API contract: PFE routes (all under `/internships`, JSON)
 
-Who may call each route is enforced by the gateway. The rules themselves are enforced by the plugin. Errors: 400 for a broken rule (the message names it), 403 for a wrong role, 404 for an internship the caller cannot see, 409 for a conflict (quota reached, already decided or requested).
+Who may call each route is enforced by the gateway. The rules themselves are enforced by the plugin. Who = a `stages.*` permission plus a relation to the file (see `settings.md` §5); the role names below are the installation defaults. Errors: 400 for a broken rule (the message names it), 403 for a missing permission, 404 for an internship the caller cannot see, 409 for a conflict (quota reached, already decided or requested).
 
 | Method + path | Who | Body → response |
 |---|---|---|
+| `GET ui` | any | → `{ permissions, navEntries, home, widgets }` (manifest contribution filtered on `can`) |
+| `GET permissions` / `PUT permissions/:roleId` | `stages.config.manage` | `{ permissions: StagesPermission[] }` → `{ roles }` / `{ role }` |
 | `GET settings` / `PUT settings` | Admin, Manager / Admin | partial `InternshipSettings` → `{ settings }` |
 | `GET document-types` | any | → `{ documentTypes }` (scoped roles see active types only) |
 | `POST document-types`, `PATCH /:code`, `DELETE /:code` | Admin | `{ code, label, labelEn?, formats, maxMb?, phase?, isActive? }` |

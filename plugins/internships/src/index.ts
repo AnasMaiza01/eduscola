@@ -47,11 +47,14 @@ import {
   INTERNSHIP_ATTENTION_FLAGS,
   internshipNextStatuses,
   isInternshipTransitionAllowed,
+  STAGES_PERMISSION_KEYS,
+  STAGES_PERMISSION_NAMESPACE,
 } from '@eduscola/contracts';
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
+import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
   PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
   readSpeciality, registerPfe,
@@ -334,8 +337,37 @@ const internships: PluginModule = {
       { operation: 'logbook.updateEntry', version: 1 },
       { operation: 'addNote', version: 1 },
       ...PFE_RPC.map((operation) => ({ operation, version: 1 })),
+      ...STAGES_PERMISSION_RPC.map((operation) => ({ operation, version: 1 })),
     ],
     entitlement: 'internships',
+    marketplace: {
+      permissionNamespace: STAGES_PERMISSION_NAMESPACE,
+      permissions: [...STAGES_PERMISSION_KEYS],
+    },
+    // Declared here, filtered by the host on `can` (see GET /internships/ui).
+    // Sections merge into one menu for a viewer with several capacities.
+    ui: {
+      routes: [],
+      navEntries: [
+        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.documents.validate', section: 'management' },
+        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.encadrement.validate', section: 'management' },
+        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.soutenance.plan', section: 'management' },
+        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.pv.validate', section: 'management' },
+        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.config.manage', section: 'management' },
+        { label: 'My internship', to: '/dashboard/internships/student', icon: 'briefcase', can: 'stages.dossier.own', section: 'student' },
+        { label: 'My supervisions', to: '/dashboard/internships/supervision', icon: 'users', can: 'stages.encadrement.manage', section: 'supervision' },
+        { label: 'My intern', to: '/dashboard/internships/company', icon: 'briefcase', can: 'stages.stagiaire.view', section: 'company' },
+      ],
+      home: [
+        { to: '/dashboard/internships/manage', can: 'stages.documents.validate' },
+        { to: '/dashboard/internships/manage', can: 'stages.config.manage' },
+        { to: '/dashboard/internships/supervision', can: 'stages.encadrement.manage' },
+        { to: '/dashboard/internships/company', can: 'stages.stagiaire.view' },
+        { to: '/dashboard/internships/student', can: 'stages.dossier.own' },
+      ],
+      widgets: [],
+      slots: [],
+    },
     migrations: [
       {
         id: '0001_internship',
@@ -624,6 +656,7 @@ const internships: PluginModule = {
       },
       PFE_MIGRATION,
       PFE_CDC_MIGRATION,
+      STAGES_PERMISSIONS_MIGRATION,
     ],
   },
 
@@ -2334,6 +2367,7 @@ const internships: PluginModule = {
     });
 
     registerPfe(reg, { parseId, fetchRowDb, loadTypeRow, recordEvent, actorOf, autoAdvanceIn, evaluateIn });
+    registerStagesPermissions(reg, internships.manifest.ui);
 
     reg.onRequest('getDashboardStats', 1, async (_payload, ctx) => {
       const ir = await statusCounts(ctx.db);

@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useStagesAccess } from './stages-access';
 import { createPortal } from 'react-dom';
 import { useAcademicYear } from '../../academic-year';
 import { modalHost } from '../ui/Modal';
@@ -42,7 +43,6 @@ import {
   ExternalTokenPurpose,
   Student,
   Teacher,
-  loadUser,
 } from '../../api';
 import { useSubscription } from '../../subscription';
 import { useI18n } from '../../i18n';
@@ -543,8 +543,7 @@ export function EvaluateModal({ internship, onClose, onSaved }: { internship: In
   // The type's report / defense conditions are unmet: an Admin/Manager may record the grade anyway, in writing.
   const [needsOverride, setNeedsOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
-  const role = loadUser()?.role ?? null;
-  const mayOverride = role === 'Admin' || role === 'Manager';
+  const mayOverride = useStagesAccess().has('stages.pv.validate');
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -613,10 +612,9 @@ export function EvaluateModal({ internship, onClose, onSaved }: { internship: In
 
 export function LogbookModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
   const { t, formatDate } = useI18n();
-  const user = loadUser();
-  const role = user?.role ?? null;
-  const isStudent = role === 'Student';
-  const canReview = role === 'Admin' || role === 'Manager' || role === 'Teacher';
+  const { has } = useStagesAccess();
+  const isStudent = has('stages.journal.write');
+  const canReview = has(['stages.journal.validate', 'stages.documents.validate']);
   const [entries, setEntries] = useState<InternshipLogbookEntry[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ weekNumber: 1, startDate: '', endDate: '', tasksSummary: '', skillsUsed: '', hoursLogged: '' });

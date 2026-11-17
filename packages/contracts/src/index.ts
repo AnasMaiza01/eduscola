@@ -46,6 +46,7 @@ export * from './message';
 export * from './internship';
 export * from './internship-workflow';
 export * from './internship-pfe';
+export * from './internship-permissions';
 export * from './health-internship';
 export * from './document';
 export * from './teacher-session';

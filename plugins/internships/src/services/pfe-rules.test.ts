@@ -61,7 +61,8 @@ test('quota: override beats default, the last seat is the quota itself', () => {
 
 test('mid-term defense: progress AT the threshold is enough, plus company authorization', () => {
   assert.deepEqual(midTermGate(61, 60, true), []);
-  assert.deepEqual(midTermGate(60, 60, true), [], 'reaching the threshold opens it');
+  assert.deepEqual(midTermGate(60, 60, true), ['progress_below_threshold'], 'exactly the threshold stays closed (strict)');
+  assert.deepEqual(midTermGate(60.01, 60, true), [], 'just above opens it');
   assert.deepEqual(midTermGate(59.99, 60, true), ['progress_below_threshold'], 'just under stays closed');
   assert.deepEqual(midTermGate(90, 60, false), ['company_authorization']);
   assert.deepEqual(midTermGate(90, 60, false, false), [], 'a school may waive the authorization');
@@ -179,7 +180,7 @@ test('phase', () => {
 test('settings: platform defaults (brief) and tenant override', () => {
   const d = DEFAULT_INTERNSHIP_SETTINGS;
   assert.deepEqual(d.durationMonths, { min: 4, max: 6 });
-  assert.equal(d.defaultTeacherQuota, 5);
+  assert.equal(d.defaultTeacherQuota, 6);
   assert.equal(d.midTermThresholdPct, 60);
   assert.equal(d.phases.midTermDefense, true);
   assert.deepEqual(d.progress, { tasksPct: 50, journalPct: 50 });
@@ -187,7 +188,7 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.equal(d.journal.dailyReminder, true);
   assert.equal(d.uploads.defaultMaxMb, 10);
   assert.deepEqual(d.uploads.allowedFormats, ['pdf', 'jpg', 'png']);
-  assert.equal(d.pv.minJurors, 2);
+  assert.equal(d.pv.minJurors, 3);
   assert.equal(d.pv.gradeMode, 'mean');
   assert.equal(d.pv.grid.find((c) => c.technical)?.max, 20);
   assert.deepEqual(d.companyAuthorization, { requiredForMidTerm: true, requiredForReport: true });
@@ -197,7 +198,7 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.equal(s.midTermThresholdPct, 70);
   assert.equal(s.phases.matching, false);
   assert.equal(s.phases.journal, true, 'untouched siblings keep their default');
-  assert.equal(s.defaultTeacherQuota, 5, 'a knob the school never touched follows the platform default');
+  assert.equal(s.defaultTeacherQuota, 6, 'a knob the school never touched follows the platform default');
   assert.deepEqual(resolveInternshipSettings({ durationMonths: { min: 9, max: 2 } }), DEFAULT_INTERNSHIP_SETTINGS);
   assert.deepEqual(resolveInternshipSettings({ progress: { tasksPct: 70, journalPct: 20 } }), DEFAULT_INTERNSHIP_SETTINGS, 'weights must total 100');
   assert.deepEqual(resolveInternshipSettings({ midTermThresholdPct: 101 }), DEFAULT_INTERNSHIP_SETTINGS, 'threshold within 0–100');

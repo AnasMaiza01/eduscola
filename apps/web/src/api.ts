@@ -8566,6 +8566,32 @@ export const apiReopenPv = (id: string, reason: string) =>
 export const apiLockPv = (id: string, input: { override?: boolean; reason?: string } = {}) =>
   pfeJson<{ pv: PfePv }>(`/${id}/pv/lock`, msg('Failed to lock the PV'), { method: 'POST', body: input });
 
+// --- Stages permissions (mirror of contracts/internship-permissions.ts) -------------------
+export const STAGES_PERMISSION_KEYS = [
+  'stages.dossier.own', 'stages.journal.write', 'stages.encadrement.propose', 'stages.encadrement.manage',
+  'stages.autorisation.give', 'stages.journal.validate', 'stages.documents.validate', 'stages.encadrement.validate',
+  'stages.soutenance.plan', 'stages.pv.note', 'stages.pv.validate', 'stages.config.manage', 'stages.stagiaire.view',
+] as const;
+export type StagesPermission = (typeof STAGES_PERMISSION_KEYS)[number];
+export const STAGES_MANAGEMENT_PERMISSIONS: StagesPermission[] = [
+  'stages.documents.validate', 'stages.encadrement.validate', 'stages.soutenance.plan', 'stages.pv.validate', 'stages.config.manage',
+];
+/** A server verdict on one action (`resource.can[permission]`); a refusal carries a reason code. */
+export interface StagesVerdict { ok: boolean; reason?: 'no_permission' | 'not_related' | 'locked' | 'status' }
+export type StagesCan = Partial<Record<StagesPermission, StagesVerdict>>;
+export interface StagesNavEntry { label: string; to: string; icon?: string; can?: StagesPermission; section?: string }
+export interface StagesUi {
+  permissions: StagesPermission[];
+  navEntries: StagesNavEntry[];
+  home: Array<{ to: string; can?: StagesPermission }>;
+  widgets: Array<{ id: string; title: string; can?: StagesPermission }>;
+}
+export interface StagesRoleGrant { roleId: string; roleName: string; unrestricted: boolean; permissions: StagesPermission[]; stored: boolean }
+export const apiStagesUi = () => pfeJson<StagesUi>('/ui', msg('Failed to load your internship permissions'));
+export const apiStagesPermissions = async () => (await pfeJson<{ roles: StagesRoleGrant[] }>('/permissions', msg('Failed to load the permissions'))).roles;
+export const apiSetStagesPermissions = async (roleId: string, permissions: StagesPermission[]) =>
+  (await pfeJson<{ role: StagesRoleGrant }>(`/permissions/${encodeURIComponent(roleId)}`, msg('Failed to save the permissions'), { method: 'PUT', body: { permissions } })).role;
+
 export const apiInternshipSettings = async () => (await pfeJson<{ settings: InternshipPfeSettings }>('/settings', msg('Failed to load the settings'))).settings;
 export const apiUpdateInternshipSettings = async (patch: Partial<Record<keyof InternshipPfeSettings, unknown>>) =>
   (await pfeJson<{ settings: InternshipPfeSettings }>('/settings', msg('Failed to save the settings'), { method: 'PUT', body: patch })).settings;

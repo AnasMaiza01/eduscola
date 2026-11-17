@@ -121,6 +121,8 @@ export const SHARED_TABLES: readonly string[] = [
   'internships__document_type',
   // A teacher's quota is per teacher, not per year (the COUNT it caps is per year).
   'internships__teacher_quota',
+  // Role → permission mapping of the Stages module (configuration, every year).
+  'internships__role_grant',
   'cash__transaction',
   'cash__expense',
   'materials__material',

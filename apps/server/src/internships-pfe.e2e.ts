@@ -140,10 +140,10 @@ async function main(): Promise<void> {
     const s0 = await send('GET', '/internships/settings', adminT);
     check('defaults: 4–6 months, threshold 60, phases on', s0.ok && s0.body.settings?.durationMonths?.min === 4 && s0.body.settings?.durationMonths?.max === 6 && s0.body.settings?.midTermThresholdPct === 60 && s0.body.settings?.phases?.pv === true);
     const d0 = s0.body.settings ?? {};
-    check('defaults of the brief: quota 5, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG, 2 jurors, mean, technical /20, 15 days',
-      d0.defaultTeacherQuota === 5 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === 48
+    check('defaults of the brief: quota 6, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG, 3 jurors, mean, technical /20, 15 days',
+      d0.defaultTeacherQuota === 6 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === 48
       && d0.journal?.dailyReminder === true && d0.uploads?.defaultMaxMb === 10 && JSON.stringify(d0.uploads?.allowedFormats) === '["pdf","jpg","png"]'
-      && d0.pv?.minJurors === 2 && d0.pv?.gradeMode === 'mean' && d0.pv?.grid?.[0]?.max === 20 && d0.pv?.grid?.[0]?.technical === true
+      && d0.pv?.minJurors === 3 && d0.pv?.gradeMode === 'mean' && d0.pv?.grid?.[0]?.max === 20 && d0.pv?.grid?.[0]?.technical === true
       && d0.evaluationSheet?.windowDays === 15 && d0.companyAuthorization?.requiredForMidTerm === true && d0.companyAuthorization?.requiredForReport === true);
     check('min > max is refused → 400', (await send('PUT', '/internships/settings', adminT, { durationMonths: { min: 7, max: 6 } })).status === 400);
     check('weights not totalling 100 % → 400', (await send('PUT', '/internships/settings', adminT, { progress: { tasksPct: 60, journalPct: 30 } })).status === 400);
@@ -412,18 +412,21 @@ async function main(): Promise<void> {
 
     check('the student cannot authorize on the company’s behalf → 403', (await send('POST', `/internships/${sid}/company-authorization`, adaT, { authorized: true })).status === 403);
     check('final report blocked without company authorization → 400', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).status === 400);
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.floor(pr.pct) });
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.max(0, Math.floor(pr.pct) - 1) });
     const midNoAuth = await send('POST', `/internships/${sid}/defenses`, adaT, {});
     check('progress enough but no company authorization → mid-term refused', midNoAuth.status === 400 && /company_authorization/.test(JSON.stringify(midNoAuth.body)) && !/progress_below/.test(JSON.stringify(midNoAuth.body)));
     check('the company supervisor authorizes', (await send('POST', `/internships/${sid}/company-authorization`, companyT, { authorized: true })).body.pfe?.companyAuthorized === true);
     await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct + 0.01) * 100) / 100 });
     const under = await send('POST', `/internships/${sid}/defenses`, adaT, {});
     check('progress JUST UNDER the threshold → 400', under.status === 400 && /progress_below_threshold/.test(JSON.stringify(under.body)));
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: pr.pct });
+    const at = await send('POST', `/internships/${sid}/defenses`, adaT, {});
+    check('progress EXACTLY at the threshold → still 400 (strictly above is required)', at.status === 400 && /progress_below_threshold/.test(JSON.stringify(at.body)));
     const ovUnder = (await send('GET', `/internships/${sid}/pfe`, adaT)).body.pfe;
     check('…and the overview explains why the action is disabled', ovUnder?.midTerm?.eligible === false && ovUnder?.midTerm?.missing?.includes('progress_below_threshold'));
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: pr.pct });
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct - 0.01) * 100) / 100 });
     const mid = await send('POST', `/internships/${sid}/defenses`, adaT, {});
-    check('progress EXACTLY at the threshold → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
+    check('progress JUST ABOVE the threshold → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
     check('a second request → 409', (await send('POST', `/internships/${sid}/defenses`, adaT, {})).status === 409);
     check('accepting without date and jury → 400', (await send('POST', `/internships/defenses/${mid.body.defense.id}/decide`, adminT, { decision: 'validated' })).status === 400);
     const m1 = mail.sentLog.length;
@@ -454,7 +457,11 @@ async function main(): Promise<void> {
     check('completion blocked while the signed sheet awaits review → 400', (await send('POST', `/internships/${sid}/transition`, adminT, { status: 'completed' })).status === 400);
     await rev(sheet.id, adminT, { decision: 'validated' });
     check('sheet validated → completed', (await send('POST', `/internships/${sid}/transition`, adminT, { status: 'completed' })).ok);
-    check('a final defense with a one-member jury is refused (minimum 2) → 400',
+    check('a final defense with a two-member jury is refused (default minimum 3) → 400',
+      (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle B12', jury: [{ teacherId: mentor.id, role: 'president' }, { teacherId: other.id, role: 'rapporteur' }] })).status === 400);
+    // A school may lower it (still covering the required roles): this one sits two-member juries.
+    check('the school lowers the jury minimum to 2', (await send('PUT', '/internships/settings', adminT, { pv: { minJurors: 2 } })).body.settings?.pv?.minJurors === 2);
+    check('a one-member jury is still refused → 400',
       (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle B12', jury: [{ teacherId: mentor.id, role: 'president' }] })).status === 400);
     check('a final defense without any jury is refused → 400', (await send('POST', `/internships/${sid}/defenses/final`, adminT, { scheduledAt: `${iso(-1)}T09:00:00Z` })).status === 400);
     const m15 = mail.sentLog.length;

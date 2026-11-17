@@ -131,13 +131,13 @@ export async function seedInternshipsDemo(opts: {
       written++;
     }
   }
-  // 5. Completed and graded: final defense, two jurors, PV validated.
+  // 5. Completed and graded: final defense, three jurors (the default minimum), PV validated.
   const done = internships.completed;
   await must('complete', send('POST', `/internships/${done}/transition`, admin, { status: 'completed' }));
   await must('final defense', send('POST', `/internships/${done}/defenses/final`, admin, {
-    scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle démo', jury: [{ teacherId: teachers[0].id, role: 'president' }, { teacherId: teachers[1].id, role: 'rapporteur' }],
+    scheduledAt: `${iso(-1)}T09:00:00Z`, location: 'Salle démo', jury: [{ teacherId: teachers[0].id, role: 'president' }, { teacherId: teachers[1].id, role: 'rapporteur' }, { teacherId: teachers[2].id, role: 'member' }],
   }));
-  for (const [i, t] of teachers.slice(0, 2).entries()) {
+  for (const [i, t] of teachers.entries()) {
     await must('pv row', send('PUT', `/internships/${done}/pv/my-row`, token(`demo-t${i}-${run}`, t.email, 'Teacher'), { scores: { technical: 14 + i * 2 }, submit: true }));
   }
   await must('lock pv', send('POST', `/internships/${done}/pv/lock`, admin, {}));

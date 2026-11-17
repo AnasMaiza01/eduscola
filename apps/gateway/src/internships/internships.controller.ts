@@ -25,8 +25,6 @@ import {
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
-import { RolesGuard } from '../auth/roles.guard';
-import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { CallerScope, ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
@@ -37,6 +35,8 @@ import { downloadHeaders, validateUpload } from './upload-safety';
 import { InternshipsAccess } from './internships-access.service';
 import { InternshipsPfeService } from './internships-pfe.service';
 import { InternshipsEnabledGuard } from './internships-enabled.guard';
+import { STAGES_MANAGEMENT_PERMISSIONS } from '@eduscola/contracts';
+import { StagesCan, StagesPermissionGuard } from './stages-policy.service';
 import { assertUploadAllowed, scanUpload } from './upload-guard';
 import { randomUUID } from 'crypto';
 
@@ -64,7 +64,7 @@ const STUDENT_SUPERVISOR_EDITABLE = new Set([
  * session into the status history — never read from the request body.
  */
 @Controller('internships')
-@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard)
+@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard, StagesPermissionGuard)
 @Feature('internships')
 export class InternshipsController {
   constructor(
@@ -121,8 +121,9 @@ export class InternshipsController {
     return res.payload as any;
   }
 
-  private isAdminOrManager(): boolean {
-    return this.access.isAdminOrManager();
+  /** Forcing a move past the engine's checks is a validation power, not a role name. */
+  private mayOverride(): Promise<boolean> {
+    return this.access.policy.has('stages.documents.validate');
   }
 
   /** The history, as the viewer may see it: staff and the supervisor see everything; the student does not see internal notes, overrides or who exactly acted. */
@@ -210,16 +211,14 @@ export class InternshipsController {
     return this.call('getStats', { studentIds: [...scope.studentIds] });
   }
 
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Get('attention')
   attention() {
     return this.call('getAttention', {});
   }
 
   /** Idempotent housekeeping pass (promote / start / remind). Triggered by staff screens: the platform has no scheduler. */
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Post('sweep')
   sweep() {
     return this.call('sweep', {});
@@ -235,16 +234,13 @@ export class InternshipsController {
       ...(programId ? { programId } : {}),
     });
   }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Post('types')
   createType(@Body() body: Record<string, unknown>) { return this.call('types.create', { ...body }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Patch('types/:id')
   updateType(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('types.update', { ...body, id }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Delete('types/:id')
   deleteType(@Param('id') id: string) { return this.call('types.delete', { id }); }
 
@@ -260,28 +256,23 @@ export class InternshipsController {
     return this.call('getByTeacher', { teacherId });
   }
 
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Get('dashboard')
   dashboard() {
     return this.call('getDashboardStats', {});
   }
 
   // Companies
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Get('companies')
   listCompanies() { return this.call('listCompanies', {}); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Post('companies')
   createCompany(@Body() body: Record<string, unknown>) { return this.call('createCompany', { ...body }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Patch('companies/:id')
   updateCompany(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('updateCompany', { ...body, id }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Delete('companies/:id')
   deleteCompany(@Param('id') id: string) { return this.call('deleteCompany', { id }); }
 
@@ -292,16 +283,13 @@ export class InternshipsController {
     const effectiveStatus = scope.scoped ? 'published' : status;
     return this.call('listOffers', effectiveStatus ? { status: effectiveStatus } : {});
   }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Post('offers')
   createOffer(@Body() body: Record<string, unknown>) { return this.call('createOffer', { ...body }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Patch('offers/:id')
   updateOffer(@Param('id') id: string, @Body() body: Record<string, unknown>) { return this.call('updateOffer', { ...body, id }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Delete('offers/:id')
   deleteOffer(@Param('id') id: string) { return this.call('deleteOffer', { id }); }
 
@@ -332,8 +320,7 @@ export class InternshipsController {
     }
     return this.call('createApplication', payload);
   }
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Patch('applications/:id/status')
   updateApplicationStatus(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('updateApplicationStatus', { ...body, id });
@@ -377,7 +364,8 @@ export class InternshipsController {
       if (!allowed.includes(status as any)) throw new ForbiddenException('you cannot make this change to your internship');
       return this.call('transition', { id, status, reason: body.reason });
     }
-    const res = await this.call('transition', { id, status, reason: body.reason, override: body.override === true && this.isAdminOrManager() });
+    await this.access.assertMay(scope, internship, ['staff']);
+    const res = await this.call('transition', { id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()) });
     // PFE phase 2: approval of the request creates the company supervisor's account (no-op otherwise).
     if (status === 'approved') {
       const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
@@ -423,7 +411,7 @@ export class InternshipsController {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
     const companyMay = scope.kind === 'company' && (await this.pfe.settings()).journal.companyMayValidate;
-    await this.access.assertMay(scope, internship, companyMay ? ['staff', 'supervisor', 'company'] : ['staff', 'supervisor']);
+    await this.access.assertMay(scope, internship, companyMay ? ['staff', 'supervisor', 'company'] : ['staff', 'supervisor'], { supervisor: 'stages.journal.validate', company: 'stages.journal.validate' });
     const { entries } = await this.call('logbook.listEntries', { internshipId: id });
     // The entry must belong to THIS internship: the id in the path is what we authorised.
     if (!(entries as any[]).some((e) => String(e.id) === entryId)) throw new NotFoundException('logbook entry not found');
@@ -542,12 +530,11 @@ export class InternshipsController {
       evaluationGrade: body.evaluationGrade,
       validated: body.validated,
       reason: body.reason,
-      override: body.override === true && this.isAdminOrManager(),
+      override: body.override === true && (await this.access.policy.has('stages.pv.validate')),
     });
   }
 
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan('stages.encadrement.validate')
   @Post(':id/validate-supervisors')
   validateSupervisors(@Param('id') id: string) { return this.call('validateSupervisors', { id }); }
 

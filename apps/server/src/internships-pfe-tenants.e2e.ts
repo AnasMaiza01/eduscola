@@ -53,7 +53,7 @@ const TABLES = [
   'internships__journal_comment', 'internships__reminder_log', 'internships__pv_jury', 'internships__pv', 'internships__defense',
   'internships__milestone', 'internships__supervision_request', 'internships__event', 'internships__external_token',
   'internships__logbook_entry', 'internships__document', 'internships__application', 'internships__internship',
-  'internships__teacher_quota', 'internships__settings', 'students__student', 'teachers__teacher', 'notifications__notification',
+  'internships__teacher_quota', 'internships__settings', 'internships__role_grant', 'students__student', 'teachers__teacher', 'notifications__notification',
 ];
 
 async function main(): Promise<void> {
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
       !!pro && !!proMail && /\/reset-password\?token=[0-9a-f]{64}/.test(proMail.text) && (await repo.getUserForTenant(pro.id, A).catch(() => null))?.role === 'Company supervisor');
     check('…one account for one professional with three interns', mail.sentLog.slice(mails0).filter((m) => m.to === seed.professional.email && /reset-password/.test(m.text)).length === 1);
     const pvA = await send('GET', `/internships/${seed.internships.completed}/pv`, adminA);
-    check('PV validated → grades locked and PDF generated (integration)', pvA.body.pv?.status === 'locked' && !!pvA.body.pv?.documentId && pvA.body.pv?.finalGrade === 15);
+    check('PV validated → grades locked and PDF generated (integration)', pvA.body.pv?.status === 'locked' && !!pvA.body.pv?.documentId && pvA.body.pv?.finalGrade === 16);
 
     // B: its own school, its own stage.
     const sB = (await send('POST', '/students', plainB, { name: 'Élève B', email: `eleve-${run}@b.test`, specialization: 'Mécanique' })).body.student;
@@ -186,7 +186,7 @@ async function main(): Promise<void> {
       mail: { templates: { assignment_letter: { fr: { subject: `A-only subject ${run}`, body: 'Lettre A {{studentName}}' } } } },
     });
     const setB = (await send('GET', '/internships/settings', adminB)).body.settings;
-    check('A’s settings change leaves B on the platform defaults', setB?.durationMonths?.min === 4 && setB?.defaultTeacherQuota === 5 && !setB?.mail?.templates?.assignment_letter);
+    check('A’s settings change leaves B on the platform defaults', setB?.durationMonths?.min === 4 && setB?.defaultTeacherQuota === 6 && !setB?.mail?.templates?.assignment_letter);
     const sA = seed.students.find((s) => s.stage === 'draft')!;
     const sAT = tok(`demo-draft-${run}`, sA.email, A, 'Student');
     const st4 = iso(30);
@@ -204,7 +204,7 @@ async function main(): Promise<void> {
     check('quota reached → proposal refused (409) (integration)', full.status === 409);
     await send('PUT', `/internships/teachers/${seed.teachers[1].id}/quota`, adminA, { maxStudents: 9 });
     const capB = (await send('GET', '/internships/supervision/teachers', adminB)).body.teachers as any[];
-    check('A’s quota and override do not reach B’s teachers', capB.length === 1 && capB[0].teacherId === String(tB.id) && capB[0].quota === 5 && capB[0].overridden === false);
+    check('A’s quota and override do not reach B’s teachers', capB.length === 1 && capB[0].teacherId === String(tB.id) && capB[0].quota === 6 && capB[0].overridden === false);
     // Templates: B's letter mail uses the default, A's the override.
     const mB = mail.sentLog.length;
     await send('POST', `/internships/${stB.id}/documents`, adminB, { kind: 'convention', filename: 'c.pdf', base64: pdf('cB') });
@@ -257,7 +257,7 @@ async function main(): Promise<void> {
     check('report without the company authorization → refused (integration)', rep.status === 400 && /authorization/.test(JSON.stringify(rep.body)));
     await send('POST', `/internships/${aId}/transition`, adminA, { status: 'completed' });
     await send('POST', `/internships/${aId}/defenses/final`, adminA, {
-      scheduledAt: `${iso(-1)}T14:00:00Z`, location: 'Salle 2', jury: [{ teacherId: seed.teachers[1].id, role: 'president' }, { teacherId: seed.teachers[2].id, role: 'rapporteur' }],
+      scheduledAt: `${iso(-1)}T14:00:00Z`, location: 'Salle 2', jury: [{ teacherId: seed.teachers[1].id, role: 'president' }, { teacherId: seed.teachers[2].id, role: 'rapporteur' }, { teacherId: seed.teachers[0].id, role: 'member' }],
     });
     await send('PUT', `/internships/${aId}/pv/my-row`, tok(`t1-${run}`, seed.teachers[1].email, A, 'Teacher'), { scores: { technical: 12 }, submit: true });
     const incomplete = await send('POST', `/internships/${aId}/pv/lock`, adminA, {});
@@ -277,6 +277,45 @@ async function main(): Promise<void> {
     check('the daily job skips the school with the module off', !offRun.some((o) => o.tenantId === B));
     await runtime.enableForTenant(B, 'internships');
     check('re-enabled: B works again', (await send('GET', `/internships/${stB.id}`, adminB)).ok);
+
+    // ========================================================================
+    banner('8. Permissions: per school, never a role name, same verdicts for API and UI');
+    const uiAdmin = (await send('GET', '/internships/ui', adminA)).body;
+    check('an unrestricted role holds all 13 permissions and opens the management entry',
+      uiAdmin?.permissions?.length === 13 && (uiAdmin.navEntries as any[]).some((e) => e.section === 'management') && (uiAdmin.navEntries as any[]).filter((e) => e.section === 'management').length === 1);
+    const stuT = tok(`demo-submitted-${run}`, seed.students.find((s) => s.stage === 'submitted')!.email, A, 'Student');
+    const uiStu = (await send('GET', '/internships/ui', stuT)).body;
+    check('a student: dossier + journal + propose, the "My internship" entry only',
+      JSON.stringify([...(uiStu?.permissions ?? [])].sort()) === JSON.stringify(['stages.dossier.own', 'stages.encadrement.propose', 'stages.journal.write'])
+      && (uiStu.navEntries as any[]).map((e) => e.section).join() === 'student' && uiStu.home?.[0]?.to === '/dashboard/internships/student');
+    const t0Tok = tok(`perm-t0-${run}`, seed.teachers[0].email, A, 'Teacher');
+    const uiT = (await send('GET', '/internships/ui', t0Tok)).body;
+    check('a teacher: supervision + juror permissions, no management', uiT?.permissions?.includes('stages.pv.note') && uiT.permissions.includes('stages.encadrement.manage') && !uiT.permissions.includes('stages.documents.validate'));
+    const matrix = (await send('GET', '/internships/permissions', adminA)).body.roles as any[];
+    const teacherRole = matrix?.find((r) => r.roleName === 'Teacher');
+    const managerRole = matrix?.find((r) => r.roleName === 'Manager');
+    check('the matrix lists the school’s roles with their installation defaults', !!teacherRole && !teacherRole.stored && !!managerRole && managerRole.permissions.includes('stages.documents.validate') && !managerRole.permissions.includes('stages.config.manage'));
+    const mgrT = tok(`perm-mgr-${run}`, `mgr-${run}@a.test`, A, 'Manager');
+    check('a Manager reads the settings (management) but not the permission matrix → 403',
+      (await send('GET', '/internships/settings', mgrT)).ok && (await send('GET', '/internships/permissions', mgrT)).status === 403);
+    check('a student cannot read the matrix → 403', (await send('GET', '/internships/permissions', stuT)).status === 403);
+    check('before: the teacher may browse unassigned students', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);
+    const revoked = await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions.filter((p: string) => p !== 'stages.encadrement.propose') });
+    check('the school revokes "propose a supervision" from Teacher', revoked.ok && revoked.body.role?.stored === true && !revoked.body.role.permissions.includes('stages.encadrement.propose'));
+    check('…the API refuses it at once → 403', (await send('GET', '/internships/supervision/unassigned', t0Tok)).status === 403);
+    check('…and the UI contribution no longer grants it', !((await send('GET', '/internships/ui', t0Tok)).body.permissions as string[]).includes('stages.encadrement.propose'));
+    const matrixB = (await send('GET', '/internships/permissions', adminB)).body.roles as any[];
+    check('B’s Teacher keeps its own default (mapping is per school)', matrixB.find((r) => r.roleName === 'Teacher')?.permissions.includes('stages.encadrement.propose'));
+    check('B cannot edit one of A’s roles → 404', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminB, { permissions: [] })).status === 404);
+    const adminRole = matrix.find((r) => r.unrestricted);
+    check('an unrestricted role cannot be narrowed → 400', (await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: [] })).status === 400);
+    check('an unknown permission is refused → 400', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: ['stages.everything'] })).status === 400);
+    await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions });
+    check('restored → allowed again', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);
+    await runtime.enableForTenant(A, 'internships');
+    await runtime.enableForTenant(A, 'internships');
+    const again = (await send('GET', '/internships/permissions', adminA)).body.roles as any[];
+    check('provisioning replayed twice: same mapping, nothing duplicated or reset', again.length === matrix.length && again.find((r) => r.roleId === teacherRole.roleId)?.stored === true);
   } finally {
     for (const email of proEmails) {
       const u = await repo.getUserByEmail(email).catch(() => null);

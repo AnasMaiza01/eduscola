@@ -20,13 +20,13 @@ import { randomUUID } from 'crypto';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
-import { RolesGuard } from '../auth/roles.guard';
-import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { CallerScope } from '../scope/scope.service';
 import { InternshipsAccess } from './internships-access.service';
 import { InternshipsPfeService } from './internships-pfe.service';
 import { InternshipsEnabledGuard } from './internships-enabled.guard';
+import { STAGES_MANAGEMENT_PERMISSIONS } from '@eduscola/contracts';
+import { StagesCan, StagesPermissionGuard } from './stages-policy.service';
 import { FileLinkKind, signFileLink, verifyFileLink } from './file-links';
 import { downloadHeaders } from './upload-safety';
 
@@ -39,7 +39,7 @@ import { downloadHeaders } from './upload-safety';
  * rules themselves (period, quota, gates, PV own-row/lock) live in the plugin.
  */
 @Controller('internships')
-@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard)
+@UseGuards(AuthGuard, FeatureGuard, InternshipsEnabledGuard, StagesPermissionGuard)
 @Feature('internships')
 export class InternshipsPfeController {
   constructor(
@@ -111,8 +111,7 @@ export class InternshipsPfeController {
 
   // --- daily journal reminders (also run by core's scheduler) ------------------------------
   /** Run today's journal reminders for THIS school now (idempotent: one per stage per day). */
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Post('journal/reminders/run')
   runReminders(@Body() body: Record<string, unknown>) {
     return this.access.call('pfe.journal.remind', { tenantId: this.context.get().tenantId, today: body?.today });
@@ -124,14 +123,28 @@ export class InternshipsPfeController {
     return this.access.call('pfe.companies.suggest', { q: String(q ?? '').slice(0, 100) });
   }
 
+  // --- permissions & UI contribution ----------------------------------------------------
+  /** The caller's `stages.*` permissions and the menu / home / widgets they open (host filters on `can`). */
+  @Get('ui')
+  ui() { return this.access.policy.ui(); }
+
+  /** The school's role → permission matrix (installation defaults included). */
+  @StagesCan('stages.config.manage')
+  @Get('permissions')
+  async permissionsMatrix() { return { roles: await this.access.policy.matrix() }; }
+
+  @StagesCan('stages.config.manage')
+  @Put('permissions/:roleId')
+  async setPermissions(@Param('roleId') roleId: string, @Body() body: Record<string, unknown>) {
+    return { role: await this.access.policy.setGrant(roleId, body.permissions) };
+  }
+
   // --- configuration ---------------------------------------------------------------
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @StagesCan(...STAGES_MANAGEMENT_PERMISSIONS)
   @Get('settings')
   getSettings() { return this.access.call('pfe.settings.get', {}); }
 
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Put('settings')
   updateSettings(@Body() body: Record<string, unknown>) { return this.access.call('pfe.settings.update', { patch: body }); }
 
@@ -141,18 +154,15 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     return this.access.call('pfe.docTypes.list', { activeOnly: scope.scoped || activeOnly === 'true' });
   }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Post('document-types')
   createDocumentType(@Body() body: Record<string, unknown>) { return this.access.call('pfe.docTypes.create', { ...body }); }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Patch('document-types/:code')
   updateDocumentType(@Param('code') code: string, @Body() body: Record<string, unknown>) {
     return this.access.call('pfe.docTypes.update', { ...body, code });
   }
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.config.manage')
   @Delete('document-types/:code')
   deleteDocumentType(@Param('code') code: string) { return this.access.call('pfe.docTypes.delete', { code }); }
 
@@ -162,6 +172,7 @@ export class InternshipsPfeController {
   async capacity() {
     const scope = await this.access.resolveScope();
     if (scope.scoped && scope.kind !== 'student') throw new ForbiddenException('your role may not list supervisor capacity');
+    await this.access.policy.assertHas(scope.scoped ? ['stages.encadrement.propose'] : STAGES_MANAGEMENT_PERMISSIONS);
     const res = await this.access.call('pfe.supervision.capacity', {});
     // A student needs who has room, not the colleagues' loads.
     if (scope.scoped) return { teachers: (res.teachers as any[]).map((t) => ({ teacherId: t.teacherId, teacherName: t.teacherName, remaining: t.remaining })) };
@@ -173,6 +184,7 @@ export class InternshipsPfeController {
   async unassigned() {
     const scope = await this.access.resolveScope();
     if (scope.scoped && (scope.kind !== 'teacher' || !scope.teacherId)) throw new ForbiddenException('only a teacher can browse unassigned students');
+    await this.access.policy.assertHas(scope.scoped ? ['stages.encadrement.propose'] : STAGES_MANAGEMENT_PERMISSIONS);
     return this.access.call('pfe.supervision.unassigned', { teacherId: scope.teacherId ?? '' });
   }
 
@@ -181,6 +193,7 @@ export class InternshipsPfeController {
   async myJuries() {
     const scope = await this.access.resolveScope();
     if (scope.kind !== 'teacher' || !scope.teacherId) throw new ForbiddenException('only a teacher sits on a jury');
+    await this.access.policy.assertHas('stages.pv.note');
     const { internshipIds } = await this.access.call('pfe.jury.internships', { teacherId: scope.teacherId });
     const internships = [];
     for (const id of (internshipIds as string[]) ?? []) internships.push((await this.access.call('getById', { id })).internship);
@@ -190,9 +203,16 @@ export class InternshipsPfeController {
   @Get('supervision-requests')
   async listRequests(@Query('status') status?: string, @Query('internshipId') internshipId?: string) {
     const scope = await this.access.resolveScope();
-    if (!scope.scoped) return this.access.call('pfe.supervision.list', { status, internshipId });
-    if (scope.kind === 'teacher' && scope.teacherId) return this.access.call('pfe.supervision.list', { status, internshipId, teacherId: scope.teacherId });
+    if (!scope.scoped) {
+      await this.access.policy.assertHas(STAGES_MANAGEMENT_PERMISSIONS);
+      return this.access.call('pfe.supervision.list', { status, internshipId });
+    }
+    if (scope.kind === 'teacher' && scope.teacherId) {
+      await this.access.policy.assertHas(['stages.encadrement.manage', 'stages.encadrement.propose']);
+      return this.access.call('pfe.supervision.list', { status, internshipId, teacherId: scope.teacherId });
+    }
     if (scope.kind === 'student' && internshipId) {
+      await this.access.policy.assertHas('stages.dossier.own');
       await this.access.owned(internshipId);
       return this.access.call('pfe.supervision.list', { status, internshipId });
     }
@@ -204,6 +224,7 @@ export class InternshipsPfeController {
   async decideRequest(@Param('rid') rid: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
     if (scope.scoped) throw new ForbiddenException('only the administration validates a supervision');
+    await this.access.policy.assertHas('stages.encadrement.validate');
     const { request } = await this.access.call('pfe.supervision.decide', { id: rid, decision: body.decision, reason: body.reason });
     const { internship } = await this.access.call('getById', { id: request.internshipId });
     const student = await this.pfe.studentContact(request.studentId);
@@ -229,12 +250,13 @@ export class InternshipsPfeController {
         (scope.kind === 'teacher' && request.initiator === 'teacher' && String(request.teacherId) === String(scope.teacherId)) ||
         (scope.kind === 'student' && request.initiator === 'student' && scope.studentIds.has(String(request.studentId)));
       if (!mine) throw new NotFoundException('supervision request not found');
+    } else {
+      await this.access.policy.assertHas('stages.encadrement.validate');
     }
     return this.access.call('pfe.supervision.withdraw', { id: rid });
   }
 
-  @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @StagesCan('stages.encadrement.validate')
   @Put('teachers/:teacherId/quota')
   setQuota(@Param('teacherId') teacherId: string, @Body() body: Record<string, unknown>) {
     return this.access.call('pfe.quota.set', { teacherId, maxStudents: body.maxStudents === undefined ? null : body.maxStudents });
@@ -250,7 +272,7 @@ export class InternshipsPfeController {
   async decideDefense(@Param('did') did: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
     const { internship } = await this.defenseInternship(did);
-    await this.access.assertMay(scope, internship, ['staff']);
+    await this.access.assertMay(scope, internship, ['staff'], { staff: 'stages.soutenance.plan' });
     const { defense } = await this.access.call('pfe.defenses.decide', {
       id: did, decision: body.decision, reason: body.reason, scheduledAt: body.scheduledAt, location: body.location, jury: body.jury,
     });
@@ -267,7 +289,7 @@ export class InternshipsPfeController {
   async scheduleDefense(@Param('did') did: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
     const { internship } = await this.defenseInternship(did);
-    await this.access.assertMay(scope, internship, ['staff']);
+    await this.access.assertMay(scope, internship, ['staff'], { staff: 'stages.soutenance.plan' });
     const res = await this.access.call('pfe.defenses.schedule', { id: did, scheduledAt: body.scheduledAt, location: body.location });
     await this.pfe.mailDefenseScheduled(internship, res.defense).catch(() => undefined);
     return res;
@@ -275,13 +297,13 @@ export class InternshipsPfeController {
   @Post('defenses/:did/held')
   async heldDefense(@Param('did') did: string) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, (await this.defenseInternship(did)).internship, ['staff']);
+    await this.access.assertMay(scope, (await this.defenseInternship(did)).internship, ['staff'], { staff: 'stages.soutenance.plan' });
     return this.access.call('pfe.defenses.held', { id: did });
   }
   @Post('defenses/:did/withdraw')
   async withdrawDefense(@Param('did') did: string) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, (await this.defenseInternship(did)).internship, ['staff', 'student']);
+    await this.access.assertMay(scope, (await this.defenseInternship(did)).internship, ['staff', 'student'], { staff: 'stages.soutenance.plan' });
     return this.access.call('pfe.defenses.withdraw', { id: did });
   }
 
@@ -299,7 +321,7 @@ export class InternshipsPfeController {
   @Put(':id/pfe-form')
   async saveForm(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'student']);
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'student'], { staff: 'stages.documents.validate' });
     const { speciality: _ignored, ...form } = body;
     await this.access.call('pfe.form.save', { ...form, internshipId: id });
     return this.access.call('getById', { id });
@@ -309,7 +331,7 @@ export class InternshipsPfeController {
   @Post(':id/documents/:docId/review')
   async reviewDocument(@Param('id') id: string, @Param('docId') docId: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.documents.validate' });
     const { internshipId: owner } = await this.access.call('getDocumentInternship', { id: docId });
     if (!owner || String(owner) !== String(id)) throw new NotFoundException('document not found');
     const res = await this.access.call('pfe.documents.review', { documentId: docId, decision: body.decision, reason: body.reason });
@@ -333,7 +355,7 @@ export class InternshipsPfeController {
   @Post(':id/assignment-letter/regenerate')
   async regenerateLetter(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.documents.validate' });
     await this.access.call('pfe.letter.markStale', { internshipId: id, reason: body.reason });
     const documentId = await this.pfe.ensureAssignmentLetter(id);
     return { documentId, state: await this.access.call('pfe.letter.state', { internshipId: id }) };
@@ -348,16 +370,18 @@ export class InternshipsPfeController {
   async requestSupervision(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
     if (scope.kind === 'student') {
-      await this.access.assertMay(scope, await this.access.owned(id), ['student']);
+      await this.access.assertMay(scope, await this.access.owned(id), ['student'], { student: 'stages.encadrement.propose' });
       if (!body.teacherId) throw new BadRequestException('teacherId is required');
       return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: body.teacherId, initiator: 'student' });
     }
     // A teacher cannot SEE an unassigned stage through the normal scope; the plugin only
     // accepts the request for an unassigned PFE dossier, and only for the caller themself.
     if (scope.kind === 'teacher' && scope.teacherId) {
+      await this.access.policy.assertHas('stages.encadrement.propose');
       return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: scope.teacherId, initiator: 'teacher' });
     }
     if (!scope.scoped) {
+      await this.access.policy.assertHas('stages.encadrement.validate');
       await this.access.owned(id);
       if (!body.teacherId) throw new BadRequestException('teacherId is required');
       return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: body.teacherId, initiator: 'staff' });
@@ -390,7 +414,7 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id);
     const academic = (await this.pfe.settings()).tasks.academicMayValidate;
-    await this.access.assertMay(scope, internship, academic ? ['staff', 'company', 'supervisor'] : ['staff', 'company']);
+    await this.access.assertMay(scope, internship, academic ? ['staff', 'company', 'supervisor'] : ['staff', 'company'], { company: 'stages.journal.validate', supervisor: 'stages.journal.validate' });
     return this.access.call('pfe.milestones.validate', { internshipId: id, milestoneId: mid, validated: body.validated !== false, reason: body.reason });
   }
   @Post(':id/milestones')
@@ -414,7 +438,7 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id);
     if (scope.kind !== 'student') throw new ForbiddenException('only the student writes the journal');
-    await this.access.assertMay(scope, internship, ['student']);
+    await this.access.assertMay(scope, internship, ['student'], { student: 'stages.journal.write' });
     return this.access.call('pfe.journal.create', { ...body, internshipId: id, studentId: String(internship.studentId) });
   }
   @Patch(':id/journal/:entryId')
@@ -422,7 +446,7 @@ export class InternshipsPfeController {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id);
     if (scope.kind !== 'student') throw new ForbiddenException('only the student writes the journal');
-    await this.access.assertMay(scope, internship, ['student']);
+    await this.access.assertMay(scope, internship, ['student'], { student: 'stages.journal.write' });
     return this.access.call('pfe.journal.update', { ...body, internshipId: id, entryId, studentId: String(internship.studentId) });
   }
 
@@ -444,8 +468,7 @@ export class InternshipsPfeController {
   @Post(':id/journal/:entryId/unlock')
   async unlockJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
-    this.access.assertAdminOrManager();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.documents.validate' });
     return this.access.call('pfe.journal.unlock', { internshipId: id, entryId, reason: body.reason });
   }
 
@@ -453,7 +476,7 @@ export class InternshipsPfeController {
   @Post(':id/company-authorization')
   async companyAuthorization(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'company']);
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'company'], { company: 'stages.autorisation.give' });
     await this.access.call('pfe.companyAuth.set', {
       internshipId: id, authorized: body.authorized, reason: body.reason, source: scope.kind === 'company' ? 'supervisor' : 'staff',
     });
@@ -476,7 +499,7 @@ export class InternshipsPfeController {
   async scheduleFinal(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
     const internship = await this.access.owned(id);
-    await this.access.assertMay(scope, internship, ['staff']);
+    await this.access.assertMay(scope, internship, ['staff'], { staff: 'stages.soutenance.plan' });
     const res = await this.access.call('pfe.defenses.create', { internshipId: id, scheduledAt: body.scheduledAt, location: body.location, jury: body.jury });
     await this.pfe.mailDefenseScheduled(internship, res.defense).catch(() => undefined);
     return res;
@@ -491,7 +514,7 @@ export class InternshipsPfeController {
   @Put(':id/pv/jury')
   async setJury(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.soutenance.plan' });
     return this.access.call('pfe.pv.setJury', { internshipId: id, members: body.members });
   }
   /** A jury member's own line; the teacher id is the caller's, never the body's. */
@@ -507,8 +530,7 @@ export class InternshipsPfeController {
   @Post(':id/pv/lock')
   async lockPv(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
-    this.access.assertAdminOrManager();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.pv.validate' });
     const res = await this.access.call('pfe.pv.lock', { internshipId: id, override: body.override === true, reason: body.reason });
     await this.pfe.afterPvLocked(id, res.pv).catch(() => undefined);
     return this.access.call('pfe.pv.get', { internshipId: id, viewer: { kind: 'staff' } });
@@ -517,8 +539,7 @@ export class InternshipsPfeController {
   @Post(':id/pv/reopen')
   async reopenPv(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
-    this.access.assertAdminOrManager();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.pv.validate' });
     return this.access.call('pfe.pv.reopen', { internshipId: id, reason: body.reason });
   }
   @Get(':id/pv.pdf')

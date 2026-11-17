@@ -3,12 +3,13 @@
 Every institution-specific value of the five-phase PFE workflow is configuration. There are four levels:
 
 1. **Tenant settings**: one JSON object per tenant (`internships__settings`, key `default`), validated by `InternshipSettingsSchema` in `packages/contracts/src/internship-pfe.ts`. When it is read, the stored value is deep-merged over the defaults below. Objects merge, while arrays and scalars replace. A stored value that fails validation falls back to the defaults, so the module never breaks.
-   - Read with `GET /internships/settings` (Admin or Manager).
-   - Change with `PUT /internships/settings` (Admin). The body is a *partial* patch; anything you leave out keeps its current value.
+   - Read with `GET /internships/settings` (any management permission).
+   - Change with `PUT /internships/settings` (`stages.config.manage`). The body is a *partial* patch; anything you leave out keeps its current value.
    - UI: *Stages → PFE settings*.
 2. **Internship type**: decides *which* stages follow the workflow (*Stages → Internship types*).
 3. **Document type**: one row per kind of document (*Stages → PFE settings → Document types*).
-4. **Per-teacher quota override**: `PUT /internships/teachers/:teacherId/quota` (*Stages → Supervision*).
+4. **Per-teacher quota override**: `PUT /internships/teachers/:teacherId/quota` (`stages.encadrement.validate`, *Stages → Supervision*).
+5. **Role → permission mapping**: which `stages.*` permission each role of the school holds (*Stages → Permissions*, see §5).
 
 ## 1. Tenant settings
 
@@ -17,8 +18,8 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | Key | Default | Meaning |
 |---|---|---|
 | `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. |
-| `defaultTeacherQuota` | `5` | Live PFE dossiers one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab). `0` = nobody. |
-| `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **at least** this value (0–100). |
+| `defaultTeacherQuota` | `6` | Live PFE dossiers one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab). `0` = nobody. |
+| `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **strictly above** this value (0–100). |
 | `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
 | `phases.documentReview` | `true` | Staff validate or reject each document a student uploads (a staff upload is validated on arrival). |
 | `phases.assignmentLetter` | `true` | Issue the assignment letter once every required document's current version is validated. |
@@ -36,7 +37,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | `evaluationSheet.documentCode` / `.windowDays` | `fiche-eval-scan` / `15` | The signed evaluation sheet is accepted only from the last N days of the stage (0 = any time). |
 | `phases.midTermDefense` | `true` | Offer the optional follow-up defense. It never blocks anything else. |
 | `phases.pv` | `true` | Jury PV. Off = a single evaluation grade, as before. |
-| `pv.minJurors` | `2` | Fewest jury members of a final defense (must cover `requiredRoles`). |
+| `pv.minJurors` | `3` | Fewest jury members of a final defense (must cover `requiredRoles`). |
 | `pv.requiredRoles` | `["president","rapporteur"]` | Roles that must be on the jury. |
 | `pv.gradeMode` | `"mean"` | `mean` or `median` of the members' grades, 2 decimals. |
 | `pv.grid` | one criterion `technical` /20, weight 1 | The grading grid every member fills in: `{ code, label, labelEn?, max, weight, technical }`, exactly one `technical` criterion (the technical grade on 20). A member's grade = Σ(score/max × weight) / Σweight × 20. |
@@ -104,4 +105,29 @@ Stored in `internships__document_type`. The built-in kinds are seeded as editabl
 
 - **The company-supervisor role name** (`Company supervisor`). Row-level scoping keys on it, so a renamed role would escape scoping. The interface translates it for display.
 - **The sub-workflow graphs** (document review, supervision request, defense, PV) and the v2 lifecycle graph.
-- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, one validated supervisor per stage, the follow-up gate (progress ≥ threshold, plus the authorization when required), the report gate, one journal entry per working day, and the PV rules (own line only, others hidden until you submit, validation only once everyone submitted, frozen after validation, reopening only with a reason). The *values* they use are settings; whether they apply is not.
+- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, one validated supervisor per stage, the follow-up gate (progress strictly above the threshold, plus the authorization when required), the report gate, one journal entry per working day, and the PV rules (own line only, others hidden until you submit, validation only once everyone submitted, frozen after validation, reopening only with a reason). The *values* they use are settings; whether they apply is not.
+
+## 5. Permissions (role → `stages.*`, per school)
+
+The module never tests a role name. Each route needs a **permission** *and* a **relation** to the file (plus the tenant and the status rules of the plugin). The catalogue lives in `packages/contracts/src/internship-permissions.ts`.
+
+| Permission | Relation required | Installation default |
+|---|---|---|
+| `stages.dossier.own` | the file's student | Student |
+| `stages.journal.write` | the file's student | Student |
+| `stages.encadrement.propose` | — (student: own file; teacher: themself) | Student, Teacher |
+| `stages.encadrement.manage` | assigned academic supervisor | Teacher |
+| `stages.autorisation.give` | academic or company supervisor of the file | Teacher, Company supervisor |
+| `stages.journal.validate` | academic or company supervisor of the file | Teacher, Company supervisor |
+| `stages.documents.validate` | any file the person can see | Manager |
+| `stages.encadrement.validate` | any file the person can see | Manager |
+| `stages.soutenance.plan` | any file the person can see | Manager |
+| `stages.pv.note` | juror of that file's defense (contextual, never a global role) | Teacher |
+| `stages.pv.validate` | any file the person can see | Manager |
+| `stages.config.manage` | — | (unrestricted roles only) |
+| `stages.stagiaire.view` | company supervisor named on the file | Company supervisor |
+
+- A role with unrestricted platform permissions (Admin, or a session with no role) always holds every permission and cannot be narrowed.
+- A role seen for the first time gets its installation default **persisted once** (`internships__role_grant.is_default = true`), so a later change to the platform default never rewrites a school's mapping. A school's own role that already wrote `internships` gets the management permissions without `stages.config.manage`; any other new role gets none.
+- API: `GET /internships/ui` (the caller's permissions and the menu / home declared in the plugin manifest, filtered on `can`), `GET /internships/permissions` and `PUT /internships/permissions/:roleId` (`stages.config.manage`).
+- The SPA reads the same verdicts (`StagesAccessProvider`, `<Can do on>`); it never decides on its own.

@@ -195,7 +195,7 @@ export const InternshipSettingsSchema = z
     durationMonths: z
       .object({ min: z.number().int().min(0).max(36), max: z.number().int().min(1).max(36) })
       .refine((d) => d.min <= d.max, { message: 'durationMonths.min must not exceed durationMonths.max' }),
-    /** The mid-term defense needs progress AT LEAST this. */
+    /** The mid-term defense needs progress STRICTLY ABOVE this. */
     midTermThresholdPct: z.number().min(0).max(100),
     /** Students one teacher may supervise at once (a per-teacher override wins). */
     defaultTeacherQuota: z.number().int().min(0).max(500),
@@ -267,7 +267,7 @@ export type InternshipSettings = z.infer<typeof InternshipSettingsSchema>;
 export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
   durationMonths: { min: 4, max: 6 },
   midTermThresholdPct: 60,
-  defaultTeacherQuota: 5,
+  defaultTeacherQuota: 6,
   phases: {
     documentReview: true,
     assignmentLetter: true,
@@ -285,7 +285,7 @@ export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
   evaluationSheet: { documentCode: 'fiche-eval-scan', windowDays: 15 },
   pv: {
     requiredRoles: ['president', 'rapporteur'],
-    minJurors: 2,
+    minJurors: 3,
     gradeMode: 'mean',
     grid: [{ code: 'technical', label: 'Note technique', labelEn: 'Technical grade', max: 20, weight: 1, technical: true }],
   },

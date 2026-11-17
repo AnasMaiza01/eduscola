@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStagesAccess } from './stages-access';
 import {
   AlertTriangle, CalendarDays, CheckCircle2, Circle, Clock, FileText, Gavel, Loader2, Lock, MessageSquare, RefreshCw, ShieldCheck,
   Target, Unlock, Upload, UserPlus, XCircle,
@@ -70,14 +71,16 @@ const RUNNING = ['planned', 'ready', 'in-progress'];
  * final defense with its jury PV. Rendered only for an internship whose type
  * follows the workflow; each block states where it stands and the next action.
  */
-export function PfePanel({ internship, viewer, isAdmin, onChanged }: {
+export function PfePanel({ internship, viewer, onChanged }: {
   internship: Internship;
   viewer: PfeViewer;
-  /** Admin / Manager: may validate / reopen the PV, unlock a journal entry. */
-  isAdmin: boolean;
+  /** Kept for callers; the PV / journal powers below come from stages permissions. */
+  isAdmin?: boolean;
   onChanged: () => void;
 }) {
   const { t, formatDate } = useI18n();
+  const { has } = useStagesAccess();
+  const mayValidatePv = has('stages.pv.validate');
   const toast = useToast();
   const [pfe, setPfe] = useState<PfeOverview | null>(null);
   const [docs, setDocs] = useState<InternshipDocument[]>([]);
@@ -253,7 +256,7 @@ export function PfePanel({ internship, viewer, isAdmin, onChanged }: {
         {mayAddTask && <button type="button" className="btn-secondary mt-2" onClick={() => setModal('milestone')}>{t('Add a task')}</button>}
 
         {pfe.phases.journal && (
-          <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={isAdmin}
+          <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')}
             onWrite={() => setModal('journal')} onChanged={() => void load()} />
         )}
 
@@ -322,10 +325,10 @@ export function PfePanel({ internship, viewer, isAdmin, onChanged }: {
             {staff && pfe.pv?.status !== 'locked' && !closed && <button type="button" className="btn-secondary" onClick={() => setModal('jury')}>{pfe.pv ? t('Change the jury') : t('Set the jury')}</button>}
             {myRow && pfe.pv?.status === 'open' && !myRow.submitted && <PvRowForm pv={pfe.pv} initial={myRow} onSave={(sc, c, submit) => act('row', () => apiSavePvRow(internship.id, sc, c, submit), submit ? t('Grade submitted') : t('Draft saved'))} />}
             {myRow?.submitted && pfe.pv?.status === 'open' && <p className="text-sm text-surface-600 dark:text-surface-300"><CheckCircle2 size={14} className="mr-1 inline text-emerald-700" aria-hidden />{t('Your grade is submitted.')}</p>}
-            {staff && isAdmin && pfe.pv?.status === 'open' && pfe.pv.allGraded && pfe.pv.missingRoles.length === 0 && (
+            {staff && mayValidatePv && pfe.pv?.status === 'open' && pfe.pv.allGraded && pfe.pv.missingRoles.length === 0 && (
               <button type="button" className="btn-primary" disabled={!!busy} onClick={() => void act('lock', () => apiLockPv(internship.id), t('PV validated'))}><Lock size={14} className="mr-1 inline" aria-hidden />{t('Validate and lock the PV')}</button>
             )}
-            {staff && isAdmin && pfe.pv?.status === 'locked' && !closed && (
+            {staff && mayValidatePv && pfe.pv?.status === 'locked' && !closed && (
               <button type="button" className="btn-secondary" onClick={() => setAsk({ title: t('Why is the PV reopened? (recorded in the history)'), run: (r) => apiReopenPv(internship.id, r) })}><Unlock size={14} className="mr-1 inline" aria-hidden />{t('Reopen the PV')}</button>
             )}
             {pfe.pv && (pfe.pv.status === 'locked' || staff || myRow) && <button type="button" className="btn-secondary" onClick={() => void act('pvpdf', () => apiOpenPvPdf(internship.id))}>{pfe.pv.status === 'locked' ? t('PV (PDF)') : t('Draft PV (PDF)')}</button>}

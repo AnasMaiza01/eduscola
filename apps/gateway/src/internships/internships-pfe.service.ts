@@ -77,12 +77,13 @@ export class InternshipsPfeService {
   }
 
   /**
-   * An in-app notification to the school's Admins and Managers (letter to
-   * regenerate, a document to review…). Best-effort; never throws.
+   * An in-app notification to the people whose role validates documents in this
+   * school (letter to regenerate, a document to review…). Best-effort; never throws.
    */
   async notifyStaff(internshipId: string, what: 'letter_stale'): Promise<void> {
     const users = await this.core.listUsers(this.tenantId()).catch(() => []);
-    const emails = [...new Set(users.filter((u) => u.role === 'Admin' || u.role === 'Manager').map((u) => u.email).filter((e) => /@/.test(e)))];
+    const holders = await this.access.policy.roleNamesHolding('stages.documents.validate').catch(() => new Set<string>());
+    const emails = [...new Set(users.filter((u) => u.role && holders.has(u.role)).map((u) => u.email).filter((e) => /@/.test(e)))];
     if (!emails.length) return;
     const text = {
       letter_stale: {

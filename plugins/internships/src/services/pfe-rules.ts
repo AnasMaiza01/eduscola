@@ -113,7 +113,8 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
  */
 export function midTermGate(progressPct: number | null, thresholdPct: number, companyAuthorized: boolean, authorizationRequired = true): PfeBlockerCode[] {
   const missing: PfeBlockerCode[] = [];
-  if (progressPct === null || progressPct < thresholdPct) missing.push('progress_below_threshold');
+  // Strictly above the threshold: at exactly the threshold the request stays closed.
+  if (progressPct === null || progressPct <= thresholdPct) missing.push('progress_below_threshold');
   if (authorizationRequired && !companyAuthorized) missing.push('company_authorization');
   return missing;
 }

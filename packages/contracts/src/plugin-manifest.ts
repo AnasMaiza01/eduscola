@@ -44,6 +44,11 @@ export const PluginMarketplaceSchema = z.object({
   compatibility: PluginCompatibilitySchema.optional(),
   capabilities: z.array(z.string().min(1)).optional(),
   permissions: z.array(z.string().regex(permissionPattern)).optional(),
+  /**
+   * Prefix of `permissions` when it is not the plugin id (e.g. the `internships`
+   * plugin declares `stages.*`). Must be a single kebab-case segment.
+   */
+  permissionNamespace: z.string().regex(idPattern).optional(),
   configurationSchema: z.record(z.unknown()).optional(),
   /** Built-in platform foundations cannot be uninstalled from a tenant. */
   required: z.boolean().optional(),
@@ -82,12 +87,24 @@ export const RpcContractSchema = z.object({
 export type RpcContract = z.infer<typeof RpcContractSchema>;
 
 /** UI contribution contract (declaration only — no page builder). */
+/**
+ * `can` on a contribution = the permission (one of the plugin's own) the viewer
+ * must hold for the host to show it; the host filters, the plugin only declares.
+ * `section` groups entries so a viewer with several capacities (e.g. supervisor
+ * AND juror) gets one merged menu, one section per capacity.
+ */
+const canSchema = z.string().regex(permissionPattern).optional();
 export const UiContributionSchema = z.object({
   routes: z
-    .array(z.object({ path: z.string(), title: z.string() }))
+    .array(z.object({ path: z.string(), title: z.string(), can: canSchema }))
     .default([]),
   navEntries: z
-    .array(z.object({ label: z.string(), to: z.string(), icon: z.string().optional() }))
+    .array(z.object({ label: z.string(), to: z.string(), icon: z.string().optional(), can: canSchema, section: z.string().optional() }))
+    .default([]),
+  /** Landing page per capacity, first match wins (most specific first). */
+  home: z.array(z.object({ to: z.string(), can: canSchema })).default([]),
+  widgets: z
+    .array(z.object({ id: z.string(), title: z.string(), can: canSchema }))
     .default([]),
   slots: z
     .array(z.object({ slot: z.string(), component: z.string() }))
@@ -195,10 +212,18 @@ export function validateManifest(raw: unknown): ManifestValidationResult {
   if (new Set(m.marketplace?.permissions ?? []).size !== (m.marketplace?.permissions ?? []).length) {
     errors.push('marketplace.permissions: duplicate permission keys are not allowed');
   }
-  for (const permission of m.marketplace?.permissions ?? []) {
-    if (!permission.startsWith(`${m.id}.`)) {
-      errors.push(`marketplace.permissions.${permission}: permission must be namespaced to "${m.id}"`);
+  const permissionNs = m.marketplace?.permissionNamespace ?? m.id;
+  const declared = new Set(m.marketplace?.permissions ?? []);
+  for (const permission of declared) {
+    if (!permission.startsWith(`${permissionNs}.`)) {
+      errors.push(`marketplace.permissions.${permission}: permission must be namespaced to "${permissionNs}"`);
     }
+  }
+  const uiCans = [
+    ...(m.ui?.routes ?? []), ...(m.ui?.navEntries ?? []), ...(m.ui?.home ?? []), ...(m.ui?.widgets ?? []),
+  ].map((c) => c.can).filter((c): c is string => !!c);
+  for (const can of uiCans) {
+    if (!declared.has(can)) errors.push(`ui: "can" ${can} is not one of marketplace.permissions`);
   }
   const configSchema = m.marketplace?.configurationSchema;
   if (configSchema) {

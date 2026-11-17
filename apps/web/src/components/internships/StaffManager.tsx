@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useStagesAccess } from './stages-access';
 import { ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, Search } from 'lucide-react';
 import {
   apiInternshipAttention,
@@ -16,7 +17,6 @@ import {
   InternshipStatus,
   InternshipType,
   Teacher,
-  loadUser,
 } from '../../api';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/States';
@@ -56,8 +56,8 @@ export function StaffManager() {
   const { t, formatDate } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
-  const role = loadUser()?.role ?? null;
-  const isAdmin = role === 'Admin' || role === 'Manager';
+  // May force a move past the engine's checks: a validation permission, not a role name.
+  const isAdmin = useStagesAccess().has('stages.documents.validate');
 
   const [rows, setRows] = useState<Internship[]>([]);
   const [stats, setStats] = useState<InternshipStats | null>(null);
