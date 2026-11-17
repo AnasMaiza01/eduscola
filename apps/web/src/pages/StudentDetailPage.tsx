@@ -914,7 +914,7 @@ export function StudentDetailPage() {
             return (
               <div key={section.title} className="card space-y-4">
                 <SectionTitle title={section.title} />
-                <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                <dl className="grid gap-y-4">
                   {filled.map((f) => (
                     <div key={String(f.key)}>
                       <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(f.label)}</dt>
