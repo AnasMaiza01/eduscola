@@ -142,7 +142,7 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
                   <span className="text-[14.5px] font-semibold">{studentLabel(r)} · {toEvaluate(r) ? t('Evaluation to give') : t('{count} to review', { count: toReview(r.id) })}</span>
                   <span className="text-[13.5px] text-surface-600 dark:text-surface-400">{r.company} · {r.subject}</span>
                 </div>
-                <button type="button" className={btn('primary', true)} onClick={() => setOpen(r.id)}>{t('Open')}</button>
+                <button type="button" className={btn('primary', true)} onClick={() => setOpen(r.id)}>{t('action::Open')}</button>
               </div>
             ))}
           </div>

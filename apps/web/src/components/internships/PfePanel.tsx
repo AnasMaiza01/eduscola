@@ -155,7 +155,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
                 <li key={k} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <span className="min-w-[10rem] flex-1 font-medium">{documentKindText(t, k)}{versions(k) > 1 && <span className="ml-1 text-xs font-normal text-surface-500">· {t('version {n}', { n: versions(k) })}</span>}</span>
                   <DocStatus status={st} />
-                  {d && <button type="button" className="text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={() => void act(`open-${d.id}`, () => apiOpenInternshipDocumentLink(d))}>{t('Open')}</button>}
+                  {d && <button type="button" className="text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={() => void act(`open-${d.id}`, () => apiOpenInternshipDocumentLink(d))}>{t('action::Open')}</button>}
                   {mayUpload && st !== 'pending' && (st !== 'validated' || viewer === 'student') && (
                     <UploadButton label={st === 'missing' ? t('Upload') : t('Replace')} busy={busy === `up-${k}`}
                       confirmText={st === 'validated' ? t('This document is already validated. Replacing it sends it back for review and the assignment letter will be regenerated.') : undefined}

@@ -149,7 +149,7 @@ export function StudentDossier({ dossier, onChanged }: { dossier: PfeDossier; on
                       right={
                         <span className="flex flex-wrap items-center gap-2">
                           <DocPill state={st} />
-                          {d && <button type="button" className={btn('ghost', true)} onClick={() => void open(d)}>{t('Open')}</button>}
+                          {d && <button type="button" className={btn('ghost', true)} onClick={() => void open(d)}>{t('action::Open')}</button>}
                           {mayUpload && <FileButton label={st === 'missing' ? t('File') : t('Replace')} primary={st === 'missing' || st === 'rejected'} busy={busy === k}
                             confirmText={st === 'validated' ? t('This document is already validated. Replacing it sends it back for review and the assignment letter will be regenerated.') : undefined}
                             onFile={(f) => void upload(k, f)} />}

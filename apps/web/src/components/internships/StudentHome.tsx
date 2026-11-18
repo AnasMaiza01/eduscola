@@ -194,7 +194,7 @@ function MyInternships({ readOnly }: { readOnly: boolean }) {
                       {i.supervisorTeacherName && <span>{t('Academic supervisor')}: {i.supervisorTeacherName}</span>}
                     </p>
                   </div>
-                  <button type="button" onClick={() => setOpen(i.id)} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">{t('Open')}</button>
+                  <button type="button" onClick={() => setOpen(i.id)} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">{t('action::Open')}</button>
                 </div>
 
                 {live && next && (

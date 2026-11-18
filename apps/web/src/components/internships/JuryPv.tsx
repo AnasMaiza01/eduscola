@@ -100,13 +100,13 @@ export function JuryPvView({ internshipId, onBack, onOpenFile }: { internshipId:
               <div>
                 <ItemRow first icon={<FileText size={19} aria-hidden />} title={t('Final report')}
                   detail={i.reportSubmitted ? `${pfe.finalReportAllowed ? t('Filing authorized') : ''}${i.reportFilename ? `${pfe.finalReportAllowed ? ' · ' : ''}${i.reportFilename}` : ''}` : t('Not filed yet')}
-                  right={i.reportSubmitted ? <button type="button" className={btn('secondary', true)} onClick={() => void open(() => apiOpenReportLink(i.id))}>{t('Open')}</button> : <Pill tone="neutral" icon={false}>{t('Missing')}</Pill>} />
+                  right={i.reportSubmitted ? <button type="button" className={btn('secondary', true)} onClick={() => void open(() => apiOpenReportLink(i.id))}>{t('action::Open')}</button> : <Pill tone="neutral" icon={false}>{t('Missing')}</Pill>} />
                 <ItemRow icon={<Upload size={19} aria-hidden />} title={documentKindText(t, pfe.evaluationSheet.documentCode)}
                   detail={sheet ? sheet.filename : t('Not filed yet')}
-                  right={sheet ? <button type="button" className={btn('secondary', true)} onClick={() => void open(() => apiOpenInternshipDocumentLink(sheet))}>{t('Open')}</button> : <Pill tone="neutral" icon={false}>{t('Missing')}</Pill>} />
+                  right={sheet ? <button type="button" className={btn('secondary', true)} onClick={() => void open(() => apiOpenInternshipDocumentLink(sheet))}>{t('action::Open')}</button> : <Pill tone="neutral" icon={false}>{t('Missing')}</Pill>} />
                 <ItemRow icon={<BookOpen size={19} aria-hidden />} title={t('Internship journal')}
                   detail={data.entries !== null ? t('{n} entries · progress {pct} %', { n: data.entries, pct: Math.round(pfe.progress.pct ?? 0) }) : t('Progress {pct} %', { pct: Math.round(pfe.progress.pct ?? 0) })}
-                  right={<button type="button" className={btn('secondary', true)} onClick={onOpenFile}>{t('Open')}</button>} />
+                  right={<button type="button" className={btn('secondary', true)} onClick={onOpenFile}>{t('action::Open')}</button>} />
               </div>
             </Card>
             <div className="flex items-start gap-3 rounded-2xl bg-brand-500/5 p-5 dark:bg-brand-500/10">
