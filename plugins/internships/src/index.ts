@@ -343,6 +343,13 @@ const internships: PluginModule = {
     ],
     entitlement: 'internships',
     marketplace: {
+      displayName: 'Internships',
+      description:
+        'Run internships end to end: school-configured internship types, companies, offers and applications, '
+        + 'a validated lifecycle with academic and company supervisors, documents and the internship journal, '
+        + 'and the PFE workflow through defense, jury and minutes, with one space per role.',
+      category: 'academic',
+      icon: 'briefcase',
       permissionNamespace: STAGES_PERMISSION_NAMESPACE,
       permissions: [...STAGES_PERMISSION_KEYS],
     },
