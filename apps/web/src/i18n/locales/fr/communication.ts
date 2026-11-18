@@ -211,6 +211,7 @@ const communication = {
   'Internship paperwork': 'Documents de stage',
   'Generate a form': 'Générer un formulaire',
   'Upload signed copy': 'Téléverser la copie signée',
+  'The internship agreement you upload must be a true copy (copie conforme) of the original document.': 'La convention de stage téléversée doit être une copie conforme du document original.',
   'A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.': 'La copie signée des documents (convention, assurance…) est archivée ici et signée électroniquement par le parent ou l’étudiant.',
   'Uploaded files': 'Fichiers téléversés',
   'No files uploaded yet.': 'Aucun fichier téléversé pour le moment.',
