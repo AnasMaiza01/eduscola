@@ -107,6 +107,28 @@ export function computeProgress(input: ProgressInput): ProgressResult {
 }
 
 /**
+ * For each milestone: the first day a journal entry mentions it (`reportedOn`) and
+ * the first day a journal entry the teacher VALIDATED (`status = 'approved'`)
+ * covers it (`coveredOn`) — the latter is what the cahier des charges' formula
+ * (`milestones_by_journal`) counts as reached. Entries without a date (old
+ * weekly logbook rows) are ignored.
+ */
+export function milestoneCoverage(
+  entries: ReadonlyArray<{ date: string | null; status: string; milestoneIds: readonly string[] | null }>,
+): { reportedOn: Map<string, string>; coveredOn: Map<string, string> } {
+  const reportedOn = new Map<string, string>();
+  const coveredOn = new Map<string, string>();
+  const dated = entries.filter((e): e is { date: string; status: string; milestoneIds: readonly string[] | null } => !!e.date);
+  for (const e of [...dated].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const id of (e.milestoneIds ?? []).map(String)) {
+      if (!reportedOn.has(id)) reportedOn.set(id, e.date.slice(0, 10));
+      if (e.status === 'approved' && !coveredOn.has(id)) coveredOn.set(id, e.date.slice(0, 10));
+    }
+  }
+  return { reportedOn, coveredOn };
+}
+
+/**
  * May the student still change this journal entry? Within `windowHours` of
  * writing it, or while an Admin's unlock runs. An entry sent back for revision
  * stays editable: the supervisor asked for the change.

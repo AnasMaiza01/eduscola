@@ -647,6 +647,11 @@ model InternshipsInternship {
   letter_needs_regeneration     Boolean                    @default(false)
   journal_comments              InternshipsJournalComment[]
   reminder_logs                 InternshipsReminderLog[]
+  /// Plugin migration 0015: the company supervisor's evaluation (score; the form locks once submitted).
+  company_evaluation_score        Decimal?                 @db.Decimal(5, 2)
+  company_evaluation_submitted_at DateTime?                @db.Timestamptz(6)
+  company_evaluation_submitted_by String?
+  authorizations                InternshipsAuthorization[]
 
   @@map("internships__internship")
 }
@@ -672,6 +677,8 @@ model InternshipsType {
   completion_documents         Json                    @default("[]")
   /// Plugin migration 0012: the type follows the five-phase PFE workflow.
   pfe_workflow                 Boolean                 @default(false)
+  /// Plugin migration 0015: mandatory | optional | pfe (contracts INTERNSHIP_NATURES).
+  nature                       String?
   min_months                   Int?
   max_months                   Int?
   legal_reference              String?
@@ -2120,9 +2127,43 @@ model InternshipsDefense {
   /// Plugin migration 0013: who sits ([{ teacherId, role }]).
   jury          Json                  @default("[]")
   internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  jury_members  InternshipsJuryMember[]
 
   @@index([internship_id], map: "idx_internships__defense_internship")
   @@map("internships__defense")
+}
+
+/// Plugin migration 0015: who sits on which defense (kept equal to `InternshipsDefense.jury` by the plugin).
+model InternshipsJuryMember {
+  id         BigInt             @id @default(autoincrement())
+  defense_id BigInt
+  teacher_id String
+  jury_role  String
+  created_at DateTime           @default(now()) @db.Timestamptz(6)
+  defense    InternshipsDefense @relation(fields: [defense_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([defense_id, teacher_id])
+  @@index([teacher_id], map: "idx_internships__jury_member_teacher")
+  @@map("internships__jury_member")
+}
+
+/// Plugin migration 0015: the academic supervisor's authorizations (mid_term_defense | final_report).
+/// One ACTIVE row per kind — a partial unique index (uq_internships__authorization_active), not declared here.
+model InternshipsAuthorization {
+  id              BigInt                @id @default(autoincrement())
+  internship_id   BigInt
+  kind            String
+  granted_by      String
+  granted_by_name String?
+  granted_at      DateTime              @default(now()) @db.Timestamptz(6)
+  revoked_at      DateTime?             @db.Timestamptz(6)
+  revoked_by      String?
+  revoke_reason   String?
+  created_at      DateTime              @default(now()) @db.Timestamptz(6)
+  internship      InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([internship_id, kind], map: "idx_internships__authorization_internship")
+  @@map("internships__authorization")
 }
 
 /// The jury PV of one internship; `document_id` is the stored locked PDF (plain id, no FK).

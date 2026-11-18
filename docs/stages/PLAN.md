@@ -88,3 +88,27 @@ Point de départ : le plugin `internships` couvre déjà l'essentiel du workflow
 
 ## Méthode par lot
 Les tests ciblés passent (`build`, `boundaries`, unitaires, e2e du lot, `web:typecheck`/`i18n:check` si l'interface est touchée), `PROGRESS.md` est mis à jour, puis un commit sur `feature/stages-pfe`. Pas de déploiement ni de redémarrage sans votre accord.
+
+
+## Spec « Stages & PFE » du 2026-11-18 — décisions
+Nouvelle spec reçue (cahier des charges, 9 phases). Décisions prises avec vous le 2026-11-18 :
+- **Base** : on étend le plugin `internships` existant (tables `internships__*`, espaces par rôle). Les routes `/stages/...` de la spec deviennent des alias des espaces `/dashboard/internships/<espace>`. Pas de nouveau plugin `stages`.
+- **Pile** : celle du dépôt, pas celle de la spec — Tailwind sans shadcn, `fetch` sans TanStack Query, catalogues `locales/fr/*.ts` (pas `fr.json`), Recharts seulement dans un module chargé à la demande, Prisma comme source du schéma + SQL paramétré, comptes = utilisateurs de la plateforme (référencés par id), jury = relation (enseignant siégeant à *cette* soutenance), règles chiffrées = réglages d'école avec les valeurs de la spec par défaut.
+- **D2 confirmé** : mot de passe temporaire + changement forcé pour l'encadrant pro (lot « auth »).
+- **D4 confirmé** : les deux autorisations (soutenance de suivi, dépôt du rapport final) sont données par l'**encadrant académique** — table `internships__authorization`.
+- **D6 remplacé** : la formule d'avancement est un **réglage de l'admin** (`progress.formula`) — `weighted` (actuelle, par défaut pour ne rien changer en silence) ou `milestones_by_journal` (celle du cahier des charges : jalons couverts par une entrée de journal validée ÷ tous les jalons, au poids).
+- **Jeu de démo** : école `acme` du stack de dev (`scripts/seed-stages-demo.mjs`).
+- Inchangé : 3 jurés au minimum (président + rapporteur + membre).
+
+### Correspondance modèle de la spec → existant
+| Spec | Existant |
+|---|---|
+| `DossierStage` / `typeStage` / `specialiteAuto` / `statut` | `internships__internship` / `internships__type.nature` (0015) / `speciality` (copiée du dossier étudiant, jamais saisie) / graphe de statuts (libellés BROUILLON…CLOTURE à l'affichage) |
+| `DocumentStage` + `TypeDocument` | `internships__document` (versions) + `internships__document_type` (`demande`, `convention`, `attestation-stage`, `cahier-charges`, `lettre-affectation`, `autorisation-entreprise`, `fiche-eval-scan`, `rapport-final` (0015)) |
+| `AffectationEncadrement` | `internships__supervision_request` (initiateur, statut, verrou de quota) + `internships__teacher_quota` |
+| `JournalQuotidien` (unique dossier × jour) | `internships__logbook_entry` (`entry_date` unique par dossier, `milestone_ids`, `difficulties`, `work_mode`, statut `approved`) |
+| `avancementPct` | calculé à la lecture (`progressOf`), jamais stocké |
+| `SoutenancePV` / `NoteJury` | `internships__defense` (+ `internships__jury_member`, 0015) / `internships__pv` + `internships__pv_jury` (une ligne par juré) |
+| autorisation | `internships__authorization` (0015) — l'ancien drapeau `company_authorized` reste en lecture seule |
+| évaluation entreprise | `company_evaluation_score` / `_submitted_at` / `_submitted_by` (0015) |
+| `quotaMax` | `internships__teacher_quota` (+ défaut d'école) |

@@ -6550,6 +6550,8 @@ export interface InternshipType {
   createdAt: string;
   updatedAt: string;
   pfeWorkflow?: boolean;
+  /** Mirrors contracts INTERNSHIP_NATURES. */
+  nature?: 'mandatory' | 'optional' | 'pfe';
   minMonths?: number | null;
   maxMonths?: number | null;
   periodMonths?: { min: number; max: number } | null;
@@ -8366,13 +8368,15 @@ export type PfeBlocker =
 export type PvJuryRole = 'president' | 'rapporteur' | 'member';
 export const PV_JURY_ROLES: readonly PvJuryRole[] = ['president', 'rapporteur', 'member'];
 
+/** Mirrors contracts INTERNSHIP_PROGRESS_FORMULAS: the school's admin picks how progress is computed. */
+export type PfeProgressFormula = 'weighted' | 'milestones_by_journal';
 export interface InternshipPfeSettings {
   durationMonths: { min: number; max: number };
   midTermThresholdPct: number;
   defaultTeacherQuota: number;
   phases: { documentReview: boolean; assignmentLetter: boolean; companyAccounts: boolean; matching: boolean; journal: boolean; midTermDefense: boolean; pv: boolean };
   matching: { studentToTeacher: boolean; teacherToStudent: boolean };
-  progress: { tasksPct: number; journalPct: number };
+  progress: { formula: PfeProgressFormula; tasksPct: number; journalPct: number };
   journal: { defaultDailyHours: number; companyMayValidate: boolean; editWindowHours: number; dailyReminder: boolean; workingDays: number[] };
   tasks: { academicMayValidate: boolean };
   companyAuthorization: { requiredForMidTerm: boolean; requiredForReport: boolean };
@@ -8404,7 +8408,7 @@ export interface PfeMilestone {
 }
 export type JournalDayStatus = 'filled' | 'missing' | 'upcoming';
 export interface PfeProgress {
-  pct: number | null; tasksPct: number; journalPct: number; weights: { tasksPct: number; journalPct: number }; thresholdPct: number;
+  pct: number | null; tasksPct: number; journalPct: number; weights: { tasksPct: number; journalPct: number }; formula: PfeProgressFormula; thresholdPct: number;
   totalWeight: number; reachedWeight: number; filledDays: number; expectedDays: number;
   series: Array<{ date: string; pct: number }>; calendar: Array<{ date: string; status: JournalDayStatus }>; milestones: PfeMilestone[];
 }

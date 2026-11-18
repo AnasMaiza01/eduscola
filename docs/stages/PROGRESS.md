@@ -70,3 +70,22 @@ Exigence « chaque rôle a sa propre interface, pas une même page avec des bout
 - **Configuration** : l'administrateur choisit les espaces de chaque rôle dans Paramètres › Permissions (ligne « Espaces visibles par ce rôle »). L'Admin (rôle non restreint) a par défaut l'espace Validations seul ; il garde toujours `stages.config.manage`.
 - **Tests** : `e2e:internships-pfe-tenants` 68/68 (espaces par rôle, relation jury, menus filtrés pour un Manager), `e2e:internships-pfe` 185/185, `e2e:internships`, `e2e:internships-workflow` 117, unitaires 14 + 6 + 9.
 - **Écart** : l'encadrant pro garde par défaut `stages.journal.validate` et `stages.autorisation.give` (D4/D5 non tranchés) ; son espace est en lecture seule dès que l'école retire ces deux permissions dans la matrice.
+
+### Spec « Stages & PFE » — Phase 1 : schéma, migrations, réglage d'avancement, jeu de démo (2026-11-18) ✅
+Décisions de la spec et correspondance avec l'existant : `PLAN.md`, section « Spec « Stages & PFE » du 2026-11-18 ».
+- **Migration plugin `0015_stages_spec_alignment`** (idempotente) + jumeau Prisma `20261118120000_stages_spec_alignment` :
+  - `internships__type.nature` (mandatory / optional / pfe), complété depuis `pfe_workflow` et le type `facultatif` ; exposé dans l'API des types (contrat `INTERNSHIP_NATURES`).
+  - `internships__authorization` : autorisations de l'encadrant **académique** (D4), une seule active par type d'autorisation (index unique partiel, non déclaré dans Prisma).
+  - `internships__jury_member` : membres du jury par soutenance (unique soutenance × enseignant), rempli depuis `defense.jury` et tenu à jour par les deux chemins d'écriture.
+  - Évaluation entreprise : `company_evaluation_score`, `_submitted_at`, `_submitted_by`.
+  - Types de documents intégrés `rapport-final` et `convocation` (généré).
+  - Placement dans `table-placement.ts` + règles `split-tenant-years.ts`.
+- **Réglage `progress.formula`** (admin, Paramètres › PFE) : `weighted` (défaut, rien ne change pour les écoles) ou `milestones_by_journal` (règle du cahier des charges). Calcul pur `milestoneCoverage` dans `services/progress.ts`, testé. Le libellé du seuil dit désormais « strictement supérieur ».
+- **Jeu de démo** `scripts/seed-stages-demo.mjs` (acme uniquement, refuse le port prod, marqueurs `[STAGES]` / `@stages-demo.example`, `--rollback`) : 3 enseignants (dont 1 juré), 3 étudiants avec spécialité, 1 encadrante pro (Vermeg), 1 admin, connexions avec `DEMO_PASSWORD`, 3 dossiers brouillon (2 PFE, 1 stage obligatoire). Appliqué en dev.
+- **Tests** : unitaires 14 + 7 + 9 ; e2e `internships-pfe` 185, `internships-pfe-tenants` 68, `internships` 63, `internships-workflow` 117, `table-placement` 5, `year-split` 20 ; `build`, `web:typecheck`, `i18n:check`, `test:i18n`. `t_acme` = template Prisma (« No difference detected ») après le chemin runtime des e2e.
+- **Appliqué** : dev seulement (17 schémas). Prod : rien.
+
+### Points pour la revue de la phase 1
+- L'encadrante pro ne voit le dossier de Sarra qu'une fois celui-ci **approuvé** par l'école (règle existante) : le jeu de démo s'arrête aux brouillons ; la phase « jeu de démo complet » le fera avancer.
+- Rapport final : la spec bloque son dépôt tant que le document `AUTORISATION_ENTREPRISE` n'est pas VALIDE ; avec D4, l'autorisation vient de l'encadrant académique. À trancher : document entreprise, autorisation académique, ou les deux ?
+- La suppression de l'ancienne colonne JSON `defense.jury` n'est pas faite (un DROP bloquerait `deploy.sh`).

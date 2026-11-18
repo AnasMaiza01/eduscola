@@ -14,6 +14,7 @@ import {
   InternshipPfeSettings,
   SupervisionRequest,
   TeacherCapacity,
+  type PfeProgressFormula,
 } from '../../api';
 import { Badge } from '../ui/Badge';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
@@ -216,9 +217,22 @@ export function PfeSettingsAdmin() {
         </Section>
 
         <Section title={t('Progress and follow-up defense')}>
-          <label className="label">{t('Weight of the tasks (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.tasksPct} onChange={(e) => setS({ ...s, progress: { tasksPct: num(e.target.value), journalPct: 100 - num(e.target.value) } })} /></label>
-          <label className="label">{t('Weight of the journal (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.journalPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, journalPct: num(e.target.value) } })} /></label>
-          <label className="label">{t('Follow-up defense: progress of at least (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
+          <label className="label sm:col-span-2">{t('How progress is computed')}
+            <select className="field mt-1" value={s.progress.formula} onChange={(e) => setS({ ...s, progress: { ...s.progress, formula: e.target.value as PfeProgressFormula } })}>
+              <option value="weighted">{t('Weighted: validated tasks and filled journal days')}</option>
+              <option value="milestones_by_journal">{t('Specifications milestones covered by validated journal entries')}</option>
+            </select>
+            <span className="text-xs font-normal text-surface-500">
+              {s.progress.formula === 'milestones_by_journal'
+                ? t('A milestone counts once the supervisor has validated a journal entry linked to it. Progress = covered milestones ÷ all milestones (by weight).')
+                : t('Progress = rate of validated tasks × their weight + rate of journal days filled × their weight.')}
+            </span>
+          </label>
+          {s.progress.formula === 'weighted' && (<>
+            <label className="label">{t('Weight of the tasks (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.tasksPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, tasksPct: num(e.target.value), journalPct: 100 - num(e.target.value) } })} /></label>
+            <label className="label">{t('Weight of the journal (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.journalPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, journalPct: num(e.target.value) } })} /></label>
+          </>)}
+          <label className="label">{t('Follow-up defense: progress strictly above (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
           <div className="grid gap-1">
             <Check checked={s.companyAuthorization.requiredForMidTerm} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForMidTerm: v } })}>{t('The company’s authorization is required for the follow-up defense')}</Check>
             <Check checked={s.companyAuthorization.requiredForReport} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForReport: v } })}>{t('The company’s authorization is required for the report')}</Check>

@@ -36,6 +36,7 @@ import {
   TransitionInternshipSchema,
   UpdateLogbookEntrySchema,
   InternshipTypeResponse,
+  InternshipNature,
   InternshipActor,
   InternshipEventKind,
   InternshipEventResponse,
@@ -58,7 +59,7 @@ import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
+  PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
   readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -227,7 +228,7 @@ function formatSkills(skills: string[] | null | undefined): string | null {
 const TYPE_COLUMNS = `id::text AS id, code, label, description, is_diploma, requires_convention,
   requires_academic_supervisor, requires_company_supervisor, requires_logbook, requires_report, requires_defense,
   min_weeks, min_hours::float8 AS min_hours, required_documents, completion_documents,
-  pfe_workflow, min_months, max_months, legal_reference,
+  pfe_workflow, nature, min_months, max_months, legal_reference,
   program_id, is_active, sort_order, created_at, updated_at`;
 const EVENT_COLUMNS = `id::text AS id, internship_id::text AS internship_id, kind, from_status, to_status,
   actor_id, actor_name, actor_role, reason, details, created_at`;
@@ -701,6 +702,7 @@ const internships: PluginModule = {
       PFE_MIGRATION,
       PFE_CDC_MIGRATION,
       STAGES_PERMISSIONS_MIGRATION,
+      STAGES_SPEC_MIGRATION,
     ],
   },
 
@@ -987,6 +989,7 @@ const internships: PluginModule = {
       requiredDocuments: r.required_documents ?? [],
       completionDocuments: r.completion_documents ?? [],
       pfeWorkflow: r.pfe_workflow,
+      nature: (r.nature as InternshipNature | null) ?? (r.pfe_workflow ? 'pfe' : 'mandatory'),
       minMonths: r.min_months,
       maxMonths: r.max_months,
       legalReference: r.legal_reference,
@@ -1128,14 +1131,15 @@ const internships: PluginModule = {
             `INSERT INTO internships__type
                (code, label, description, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
                 requires_logbook, requires_report, requires_defense, min_weeks, min_hours, required_documents, completion_documents,
-                legal_reference, program_id, is_active, sort_order, pfe_workflow, min_months, max_months)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21)
+                legal_reference, program_id, is_active, sort_order, pfe_workflow, min_months, max_months, nature)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
              RETURNING id::text AS id`,
             [
               p.code, p.label, p.description ?? null, p.isDiploma, p.requiresConvention, p.requiresAcademicSupervisor,
               p.requiresCompanySupervisor, p.requiresLogbook, p.requiresReport, p.requiresDefense, p.minWeeks ?? null, p.minHours ?? null,
               JSON.stringify(p.requiredDocuments), JSON.stringify(p.completionDocuments), p.legalReference ?? null, p.programId ?? null,
               p.isActive, p.sortOrder, p.pfeWorkflow, p.minMonths ?? null, p.maxMonths ?? null,
+              p.nature ?? (p.pfeWorkflow ? 'pfe' : 'mandatory'),
             ],
           );
           t.emit('internships.type.changed', 1, { id: rows[0].id });
@@ -1176,6 +1180,7 @@ const internships: PluginModule = {
       if (p.isActive !== undefined) set('is_active', p.isActive);
       if (p.sortOrder !== undefined) set('sort_order', p.sortOrder);
       if (p.pfeWorkflow !== undefined) set('pfe_workflow', p.pfeWorkflow);
+      if (p.nature !== undefined) set('nature', p.nature);
       if (p.minMonths !== undefined) set('min_months', p.minMonths);
       if (p.maxMonths !== undefined) set('max_months', p.maxMonths);
       await assertDocumentCodes(ctx.db, [...(p.requiredDocuments ?? []), ...(p.completionDocuments ?? [])]);

@@ -183,7 +183,7 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.equal(d.defaultTeacherQuota, 6);
   assert.equal(d.midTermThresholdPct, 60);
   assert.equal(d.phases.midTermDefense, true);
-  assert.deepEqual(d.progress, { tasksPct: 50, journalPct: 50 });
+  assert.deepEqual(d.progress, { formula: 'weighted', tasksPct: 50, journalPct: 50 }, 'weighted stays the default: no school changes silently');
   assert.equal(d.journal.editWindowHours, 48);
   assert.equal(d.journal.dailyReminder, true);
   assert.equal(d.uploads.defaultMaxMb, 10);
@@ -205,6 +205,9 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.deepEqual(resolveInternshipSettings({ pv: { minJurors: 1 } }), DEFAULT_INTERNSHIP_SETTINGS, 'min jurors must cover the required roles');
   assert.equal(resolveInternshipSettings({ progress: { tasksPct: 70, journalPct: 30 } }).progress.tasksPct, 70);
   assert.deepEqual(mergeInternshipSettings({ a: [1, 2] }, { a: [3] }), { a: [3] }, 'arrays replace');
+  assert.equal(resolveInternshipSettings({ progress: { formula: 'milestones_by_journal' } }).progress.formula, 'milestones_by_journal', 'the admin picks the formula');
+  assert.equal(resolveInternshipSettings({ progress: { formula: 'milestones_by_journal' } }).progress.tasksPct, 50, 'weights keep their defaults beside it');
+  assert.deepEqual(resolveInternshipSettings({ progress: { formula: 'by_mood' } }), DEFAULT_INTERNSHIP_SETTINGS, 'unknown formula rejected');
 });
 
 test('mail: override per event/lang, html escapes values', () => {

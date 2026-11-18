@@ -58,6 +58,7 @@ export interface TypeRow {
   required_documents: string[] | null;
   completion_documents: string[] | null;
   pfe_workflow: boolean;
+  nature: string | null;
   min_months: number | null;
   max_months: number | null;
   legal_reference: string | null;

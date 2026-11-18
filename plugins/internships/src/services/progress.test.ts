@@ -6,6 +6,7 @@ import {
   evaluationSheetOpensOn,
   isoWeekday,
   journalEntryEditable,
+  milestoneCoverage,
   previousWorkingDay,
   workingDaysBetween,
 } from './progress';
@@ -75,4 +76,32 @@ test('evaluation sheet: only in the last N days of the stage', () => {
   assert.equal(evaluationSheetOpen('2026-07-05', '2026-06-30', 15), true, 'still accepted after the end (closing)');
   assert.equal(evaluationSheetOpensOn('2026-06-30', 0), null, '0 = any time');
   assert.equal(evaluationSheetOpen('2026-01-01', '2026-06-30', 0), true);
+});
+
+test('cahier des charges formula: a milestone counts once a VALIDATED journal entry covers it', () => {
+  const { reportedOn, coveredOn } = milestoneCoverage([
+    { date: '2026-11-05', status: 'submitted', milestoneIds: ['m1'] },
+    { date: '2026-11-03', status: 'approved', milestoneIds: ['m2'] },
+    { date: '2026-11-09', status: 'approved', milestoneIds: ['m1', 'm2'] },
+    { date: '2026-11-10', status: 'needs_revision', milestoneIds: ['m3'] },
+    { date: null, status: 'approved', milestoneIds: ['m3'] },
+  ]);
+  assert.equal(reportedOn.get('m1'), '2026-11-05', 'first mention, validated or not');
+  assert.equal(coveredOn.get('m1'), '2026-11-09', 'covered on the first VALIDATED entry, not the first mention');
+  assert.equal(coveredOn.get('m2'), '2026-11-03', 'earliest validated entry wins whatever the input order');
+  assert.equal(coveredOn.has('m3'), false, 'an entry sent back, or an undated weekly row, covers nothing');
+
+  // Fed to computeProgress with the milestone rate at 100 %: (2 + 1) of 4 weight covered.
+  const p = computeProgress({
+    tasks: [
+      { id: 'm1', weight: 2, validatedOn: coveredOn.get('m1') ?? null },
+      { id: 'm2', weight: 1, validatedOn: coveredOn.get('m2') ?? null },
+      { id: 'm3', weight: 1, validatedOn: coveredOn.get('m3') ?? null },
+    ],
+    entryDates: ['2026-11-03', '2026-11-05'],
+    start: '2026-11-02', end: '2026-11-13', today: '2026-11-12',
+    weights: { tasksPct: 100, journalPct: 0 }, workingDays: MON_FRI,
+  });
+  assert.equal(p.pct, 75);
+  assert.deepEqual(p.series.map((x) => [x.date, x.pct]), [['2026-11-03', 25], ['2026-11-05', 25], ['2026-11-09', 75]], 'history steps on coverage days');
 });

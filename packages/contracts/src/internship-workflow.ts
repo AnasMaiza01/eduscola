@@ -92,6 +92,15 @@ export const INTERNSHIP_REASON_REQUIRED_STATUSES: readonly InternshipStatus[] = 
 
 const TYPE_CODE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 
+/**
+ * The legal category of a type (spec "Stages & PFE": STAGE_NORMAL vs PFE, the
+ * normal one split into compulsory / optional). It decides category rules such
+ * as "a cahier des charges is required for a PFE only"; `pfeWorkflow` remains
+ * the switch for the five-phase workflow itself.
+ */
+export const INTERNSHIP_NATURES = ['mandatory', 'optional', 'pfe'] as const;
+export type InternshipNature = (typeof INTERNSHIP_NATURES)[number];
+
 export const InternshipTypeFieldsSchema = z.object({
   code: z.string().trim().toLowerCase().regex(TYPE_CODE, 'code must be 2-40 chars: a-z, 0-9, - or _'),
   label: z.string().trim().min(1).max(120),
@@ -113,6 +122,8 @@ export const InternshipTypeFieldsSchema = z.object({
   completionDocuments: z.array(internshipDocumentCode()).max(20).default([]),
   /** Stages of this type follow the five-phase PFE workflow (internship-pfe.ts). */
   pfeWorkflow: z.boolean().default(false),
+  /** Omitted on create = `pfe` for a PFE-workflow type, else `mandatory`. */
+  nature: z.enum(INTERNSHIP_NATURES).optional(),
   /** Allowed length in calendar months; null = the tenant setting (PFE workflow types only). */
   minMonths: z.number().int().min(0).max(36).nullable().optional(),
   maxMonths: z.number().int().min(1).max(36).nullable().optional(),
@@ -148,6 +159,7 @@ export interface InternshipTypeResponse {
   requiredDocuments: string[];
   completionDocuments: string[];
   pfeWorkflow: boolean;
+  nature: InternshipNature;
   minMonths: number | null;
   maxMonths: number | null;
   /** PFE-workflow types only: the bounds actually enforced (own bounds, else the school's setting) so the form can warn before saving. */

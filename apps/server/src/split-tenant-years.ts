@@ -95,6 +95,8 @@ const RULES: Rule[] = [
   { table: 'internships__pv_jury', via: [{ table: ['internships__pv'], col: 'pv_id' }] },
   { table: 'internships__journal_comment', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
   { table: 'internships__reminder_log', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
+  { table: 'internships__authorization', via: [{ table: ['internships__internship'], col: 'internship_id' }] },
+  { table: 'internships__jury_member', via: [{ table: ['internships__defense'], col: 'defense_id' }] },
   { table: 'iso_competency__student_competency', via: [STUDENT] },
   { table: 'complaints__complaint', via: [STUDENT] },
   { table: 'import__file', own: 'academic_year_id' },

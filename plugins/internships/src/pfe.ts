@@ -77,6 +77,7 @@ import {
 } from './services/pfe-rules';
 import {
   computeProgress,
+  milestoneCoverage,
   evaluationSheetOpen,
   evaluationSheetOpensOn,
   isWorkingDay,
@@ -381,6 +382,101 @@ export const PFE_CDC_MIGRATION = {
           ALTER TABLE internships__document DROP COLUMN IF EXISTS superseded_at, DROP COLUMN IF EXISTS superseded_by;
           ALTER TABLE internships__logbook_entry DROP COLUMN IF EXISTS unlocked_until, DROP COLUMN IF EXISTS unlocked_by;
           ALTER TABLE internships__milestone DROP COLUMN IF EXISTS validated_at, DROP COLUMN IF EXISTS validated_by;`,
+};
+
+/**
+ * Keep `internships__jury_member` equal to a defense's jury (0015). Called in
+ * the same transaction as every write of `internships__defense.jury`.
+ */
+async function syncJuryMembers(t: Queryable, defenseId: string, jury: ReadonlyArray<{ teacherId: string; role: string }>): Promise<void> {
+  await t.query('DELETE FROM internships__jury_member WHERE defense_id = $1', [defenseId]);
+  for (const m of jury) {
+    await t.query(
+      `INSERT INTO internships__jury_member (defense_id, teacher_id, jury_role) VALUES ($1, $2, $3)
+       ON CONFLICT (defense_id, teacher_id) DO UPDATE SET jury_role = EXCLUDED.jury_role`,
+      [defenseId, m.teacherId, m.role],
+    );
+  }
+}
+
+/**
+ * Plugin migration 0015 — schema alignment with the "Stages & PFE" spec
+ * (2026-11-18). Additive and idempotent; `prisma/tenant/migrations/
+ * 20261118120000_stages_spec_alignment` mirrors it.
+ *  - `internships__type.nature` (mandatory | optional | pfe): the spec's
+ *    STAGE_NORMAL / PFE split, which decides e.g. that a cahier des charges is
+ *    required for a PFE only. Backfilled from `pfe_workflow` and the seeded
+ *    `facultatif` type; `pfe_workflow` stays the WORKFLOW switch.
+ *  - `internships__authorization`: the academic supervisor's authorizations
+ *    (decision D4 — mid-term defense, final-report upload), one ACTIVE row per
+ *    kind (partial unique index, so not declared in the Prisma template). The
+ *    legacy `company_authorized` flag is kept, read-only, and not copied: it
+ *    was given by someone else.
+ *  - `internships__jury_member`: who sits on WHICH defense, one row per
+ *    teacher — what the jury-space relation and conflict checks query. The
+ *    `defense.jury` JSON stays (no DROP: it would stall the Prisma align step)
+ *    and both write paths keep the two in sync; backfilled from it. `FROM ONLY`:
+ *    on a year-split tenant a child-schema defense cannot be referenced by a
+ *    base-table FK, so those are left to the write path.
+ *  - Company evaluation score + submitted-at/by (the form locks on submit).
+ *  - Built-in document types `rapport-final` (versioned upload, phase 5) and
+ *    `convocation` (generated, phase 5). Inserted HERE rather than added to the
+ *    0012 seed, whose SQL is derived from BUILT_IN_LABELS and already applied.
+ */
+export const STAGES_SPEC_MIGRATION = {
+  id: '0015_stages_spec_alignment',
+  up: `
+          ALTER TABLE internships__type ADD COLUMN IF NOT EXISTS nature TEXT;
+          UPDATE internships__type
+             SET nature = CASE WHEN pfe_workflow THEN 'pfe' WHEN code = 'facultatif' THEN 'optional' ELSE 'mandatory' END
+           WHERE nature IS NULL;
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS company_evaluation_score        NUMERIC(5,2),
+            ADD COLUMN IF NOT EXISTS company_evaluation_submitted_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS company_evaluation_submitted_by TEXT;
+          CREATE TABLE IF NOT EXISTS internships__authorization (
+            id              BIGSERIAL PRIMARY KEY,
+            internship_id   BIGINT NOT NULL REFERENCES internships__internship(id) ON DELETE CASCADE,
+            kind            TEXT NOT NULL,
+            granted_by      TEXT NOT NULL,
+            granted_by_name TEXT,
+            granted_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            revoked_at      TIMESTAMPTZ,
+            revoked_by      TEXT,
+            revoke_reason   TEXT,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__authorization_internship ON internships__authorization (internship_id, kind);
+          CREATE UNIQUE INDEX IF NOT EXISTS uq_internships__authorization_active
+            ON internships__authorization (internship_id, kind) WHERE revoked_at IS NULL;
+          CREATE TABLE IF NOT EXISTS internships__jury_member (
+            id         BIGSERIAL PRIMARY KEY,
+            defense_id BIGINT NOT NULL REFERENCES internships__defense(id) ON DELETE CASCADE,
+            teacher_id TEXT NOT NULL,
+            jury_role  TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (defense_id, teacher_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__jury_member_teacher ON internships__jury_member (teacher_id);
+          INSERT INTO internships__jury_member (defense_id, teacher_id, jury_role)
+            SELECT d.id, j->>'teacherId', COALESCE(NULLIF(j->>'role', ''), 'member')
+              FROM ONLY internships__defense d, jsonb_array_elements(d.jury) j
+             WHERE jsonb_typeof(d.jury) = 'array' AND COALESCE(j->>'teacherId', '') <> ''
+          ON CONFLICT (defense_id, teacher_id) DO NOTHING;
+          INSERT INTO internships__document_type (code, label, label_en, formats, phase, built_in, generated, sort_order) VALUES
+            ('rapport-final', 'Rapport final', 'Final report', '["pdf"]', 5, true, false, 215),
+            ('convocation', 'Convocation à la soutenance', 'Defense notice', '["pdf"]', 5, true, true, 225)
+          ON CONFLICT (code) DO NOTHING;`,
+  down: `
+          DELETE FROM internships__document_type WHERE code IN ('rapport-final', 'convocation') AND built_in;
+          DROP TABLE IF EXISTS internships__jury_member;
+          DROP INDEX IF EXISTS uq_internships__authorization_active;
+          DROP TABLE IF EXISTS internships__authorization;
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS company_evaluation_score,
+            DROP COLUMN IF EXISTS company_evaluation_submitted_at,
+            DROP COLUMN IF EXISTS company_evaluation_submitted_by;
+          ALTER TABLE internships__type DROP COLUMN IF EXISTS nature;`,
 };
 
 export const PFE_RPC = [
@@ -1089,23 +1185,27 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       `SELECT id::text AS id, COALESCE(entry_date, end_date)::text AS date, status, milestone_ids FROM internships__logbook_entry WHERE internship_id = $1`,
       [row.id],
     );
+    const { reportedOn, coveredOn } = milestoneCoverage(entries.map((e) => ({ date: e.date, status: e.status, milestoneIds: e.milestone_ids })));
+    const formula = settings.progress.formula;
+    const reachedOn = (m: MsRow): string | null =>
+      formula === 'milestones_by_journal' ? coveredOn.get(m.id) ?? null : m.validated_at ? m.validated_at.slice(0, 10) : null;
+    const weights = { tasksPct: settings.progress.tasksPct, journalPct: settings.progress.journalPct };
     const p = computeProgress({
-      tasks: ms.map((m) => ({ id: m.id, weight: m.weight, validatedOn: m.validated_at ? m.validated_at.slice(0, 10) : null })),
+      tasks: ms.map((m) => ({ id: m.id, weight: m.weight, validatedOn: reachedOn(m) })),
       // A daily entry counts as a filled day; the older weekly logbook rows have no entry_date and do not.
       entryDates: entries.filter((e) => e.date).map((e) => e.date),
-      start: row.start_date, end: row.end_date, today: today(), weights: settings.progress, workingDays: settings.journal.workingDays,
+      start: row.start_date, end: row.end_date, today: today(),
+      // The cahier des charges' formula is milestones only: the milestone rate carries 100 %.
+      weights: formula === 'milestones_by_journal' ? { tasksPct: 100, journalPct: 0 } : weights,
+      workingDays: settings.journal.workingDays,
     });
-    const reportedOn = new Map<string, string>();
-    for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) {
-      for (const id of (e.milestone_ids ?? []).map(String)) if (!reportedOn.has(id)) reportedOn.set(id, e.date);
-    }
     const milestones: MilestoneResponse[] = ms.map((m) => ({
       id: m.id, internshipId: m.internship_id, title: m.title, weight: m.weight, dueDate: m.due_date, sortOrder: m.sort_order,
-      reached: !!m.validated_at, reachedOn: m.validated_at ? m.validated_at.slice(0, 10) : null, validatedBy: m.validated_by,
+      reached: !!reachedOn(m), reachedOn: reachedOn(m), validatedBy: m.validated_by,
       reportedOn: reportedOn.get(m.id) ?? null,
     }));
     return {
-      pct: p.pct, tasksPct: p.tasksPct, journalPct: p.journalPct, weights: settings.progress, thresholdPct: settings.midTermThresholdPct,
+      pct: p.pct, tasksPct: p.tasksPct, journalPct: p.journalPct, weights, formula, thresholdPct: settings.midTermThresholdPct,
       totalWeight: p.totalWeight, reachedWeight: p.reachedWeight, filledDays: p.filledDays, expectedDays: p.expectedDays,
       series: p.series, calendar: p.calendar, milestones,
     };
@@ -1558,6 +1658,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
          VALUES ($1,'final','accepted',$2::timestamptz,$3,$4,$4,now(),$5::jsonb) RETURNING id::text AS id`,
         [id, sched.data.scheduledAt, sched.data.location ?? null, actor.id, JSON.stringify(jury)],
       );
+      await syncJuryMembers(t, ins[0].id, jury);
       // Mirror onto the internship so the v2 `defense_held` requirement sees it.
       await t.query(`UPDATE internships__internship SET defense_date = $2::timestamptz, defense_location = $3, updated_at = now() WHERE id = $1`, [id, sched.data.scheduledAt, sched.data.location ?? null]);
       await d.recordEvent(t, id, 'defense_scheduled', { actor, details: { defenseId: ins[0].id, kind: 'final', scheduledAt: sched.data.scheduledAt, location: sched.data.location ?? null, jury } });
@@ -1618,6 +1719,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
           `UPDATE internships__defense SET scheduled_at = $2::timestamptz, location = $3, jury = $4::jsonb, updated_at = now() WHERE id = $1`,
           [res.defense.id, p.scheduledAt, p.location ?? null, JSON.stringify(p.jury)],
         );
+        await syncJuryMembers(t, res.defense.id, p.jury ?? []);
         await d.recordEvent(t, res.defense.internshipId, 'defense_scheduled', {
           actor, details: { defenseId: res.defense.id, kind: res.defense.kind, scheduledAt: p.scheduledAt, location: p.location ?? null, jury: p.jury },
         });
@@ -1947,7 +2049,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const type = await d.loadTypeRow(ctx.db, row.type_id);
     const settings = await loadSettings(ctx.db);
     const empty: ProgressResponse = {
-      pct: null, tasksPct: 0, journalPct: 0, weights: settings.progress, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
+      pct: null, tasksPct: 0, journalPct: 0, weights: { tasksPct: settings.progress.tasksPct, journalPct: settings.progress.journalPct },
+      formula: settings.progress.formula, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
       reachedWeight: 0, filledDays: 0, expectedDays: 0, series: [], calendar: [], milestones: [],
     };
     const bounds = type ? effectiveDuration({ minMonths: type.min_months, maxMonths: type.max_months }, settings.durationMonths) : settings.durationMonths;
