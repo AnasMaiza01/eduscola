@@ -358,7 +358,7 @@ export function InternshipDetail({
       )}
       {panel === 'edit' && <InternshipModal internship={i} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
       {panel === 'evaluate' && <EvaluateModal internship={i} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
-      {panel === 'documents' && <DocumentsModal internship={i} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
+      {panel === 'documents' && <DocumentsModal internship={i} student={canStudent} withSpecs={!!ov?.requirements.requirements.some((r) => r.key === 'document:cahier-charges')} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
       {panel === 'logbook' && <LogbookModal internship={i} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
       {panel === 'report' && <ReportModal internship={i} onClose={() => setPanel(null)} onError={(m) => toast(m, 'error')} onSaved={() => { setPanel(null); void changed(); }} />}
       {panel === 'link' && <MagicLinkModal internship={i} onClose={() => setPanel(null)} onError={(m) => toast(m, 'info')} />}

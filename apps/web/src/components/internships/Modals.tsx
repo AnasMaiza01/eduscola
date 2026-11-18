@@ -149,7 +149,7 @@ export function ReportModal({ internship, onClose, onError, onSaved }: { interns
   );
 }
 
-export function DocumentsModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
+export function DocumentsModal({ internship, onClose, onError, student = false, withSpecs = false }: { internship: Internship; onClose: () => void; onError: (m: string) => void; student?: boolean; withSpecs?: boolean }) {
   const mayWrite = useSubscription().canWrite('internships');
   const { t } = useI18n();
   const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
@@ -230,6 +230,14 @@ export function DocumentsModal({ internship, onClose, onError }: { internship: I
         <p className="text-sm text-surface-500">
           {studentLabel(internship)} · {internship.company} · {internship.subject}
         </p>
+        {student && (
+          <div role="note" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
+            <p className="font-semibold">{t('Important')}</p>
+            <p>{withSpecs
+              ? t('To have your internship approved and start it, you must upload your internship agreement (convention de stage), your internship request (demande de stage) and your specifications (cahier des charges).')
+              : t('To have your internship approved and start it, you must upload your internship agreement (convention de stage) and your internship request (demande de stage).')}</p>
+          </div>
+        )}
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Generate a form')}</div>
           {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
