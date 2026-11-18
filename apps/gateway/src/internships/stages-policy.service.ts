@@ -125,8 +125,13 @@ export class StagesPolicy {
     return { roleId, roleName: role.name, unrestricted, permissions: res.permissions, stored: true };
   }
 
-  /** The module's UI contribution, filtered to what the caller holds. */
-  async ui(): Promise<UiContribution & { permissions: StagesPermission[] }> {
+  /**
+   * The module's UI contribution, filtered to what the caller holds. A space is
+   * kept when the caller holds one of its `can`, keeps only the menu entries they
+   * hold, and — when it names a `relation` — only if `relations[relation]()`
+   * confirms the caller has it (e.g. sits on a jury). Unknown relation = hidden.
+   */
+  async ui(relations: Record<string, () => Promise<boolean>> = {}): Promise<UiContribution & { permissions: StagesPermission[] }> {
     const perms = await this.permissionsFor();
     const { ui } = await this.ask(this.caller().tenantId, 'stages.ui', {});
     // Several declarations may open the same entry (one per permission): keep the first.
@@ -141,8 +146,17 @@ export class StagesPolicy {
       });
     };
     const u = ui as UiContribution;
+    const holdsAny = (list: string[] | undefined) => (list ?? []).some((p) => isStagesPermission(p) && perms.has(p));
+    const spaces: UiContribution['spaces'] = [];
+    for (const sp of u.spaces ?? []) {
+      if (!holdsAny(sp.can)) continue;
+      const menu = sp.menu.filter((e) => (e.can?.length ? holdsAny(e.can) : true));
+      if (!menu.length) continue;
+      if (sp.relation && !(await relations[sp.relation]?.().catch(() => false))) continue;
+      spaces.push({ ...sp, menu });
+    }
     return {
-      routes: allowed(u.routes), navEntries: allowed(u.navEntries), home: allowed(u.home), widgets: allowed(u.widgets), slots: u.slots ?? [],
+      routes: allowed(u.routes), navEntries: allowed(u.navEntries), home: allowed(u.home), widgets: allowed(u.widgets), slots: u.slots ?? [], spaces,
       permissions: STAGES_PERMISSION_KEYS.filter((k) => perms.has(k)),
     };
   }

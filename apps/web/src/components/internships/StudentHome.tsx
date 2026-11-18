@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Briefcase, CalendarDays, Loader2, MapPin, Plus } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   apiCreateApplication,
   apiPfeOverview,
@@ -24,22 +24,23 @@ import { InternshipDetail } from './InternshipDetail';
 import { StudentRequestModal } from './StudentRequestModal';
 import { readAsBase64 } from './Modals';
 import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMINAL } from './labels';
-import { PageHeading, SpaceTabs, StagesFrame } from './stages-ui';
-import { STUDENT_TABS, StudentDossier, StudentJournal, StudentOverview, StudentPfeForm, usePfeDossier } from './StudentSpace';
+import { PageHeading, StagesFrame } from './stages-ui';
+import { StudentDossier, StudentJournal, StudentOverview, StudentPfeForm, usePfeDossier } from './StudentSpace';
+import { SpaceMenu, spacePath, type SpaceScreenProps } from './spaces';
 
 /**
- * What a student (or a parent, read-only) sees: their internships, each with
- * the ONE thing to do next, and — for a student — the offers they can apply to.
+ * The student's space (or, read-only, a parent's view of their child's files),
+ * one screen per entry of the space's server-filtered menu. With a live PFE file
+ * it is the design's full space (journey, file, form, journal); otherwise the
+ * file-specific screens are not offered and it is my internships + offers.
  * Plain words, no jargon: the point is that nobody has to guess the next step.
  */
 
-type Tab = 'mine' | 'offers';
-type SpaceTab = 'overview' | 'dossier' | 'form' | 'journal' | 'all' | 'offers';
-const SPACE_TABS: SpaceTab[] = ['overview', 'dossier', 'form', 'journal', 'all', 'offers'];
+/** Screens that only exist for a live PFE file. */
+const PFE_ONLY = new Set(['dossier', 'form', 'journal', 'all']);
 
-export function StudentHome({ readOnly = false }: { readOnly?: boolean }) {
+export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProps & { readOnly?: boolean }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('mine');
   // The student's live PFE file (if any) opens the full space: journey, file, form, journal.
   const [pfeId, setPfeId] = useState<string | null | undefined>(readOnly ? null : undefined);
   useEffect(() => {
@@ -60,35 +61,41 @@ export function StudentHome({ readOnly = false }: { readOnly?: boolean }) {
     return () => { gone = true; };
   }, [readOnly]);
 
+  if (readOnly) {
+    return (
+      <StagesFrame>
+        <PageHeading title={t('Internships')} lede={t('Your child’s internships and what comes next.')} />
+        <MyInternships readOnly />
+      </StagesFrame>
+    );
+  }
   if (pfeId === undefined) return <StagesFrame><LoadingState /></StagesFrame>;
-  if (pfeId) return <StudentPfeSpace internshipId={pfeId} />;
+  if (pfeId) return <StudentPfeSpace internshipId={pfeId} section={section} menu={menu} />;
+  const visible = menu.filter((e) => !PFE_ONLY.has(e.id));
+  if (!visible.some((e) => e.id === section)) return visible[0] ? <Navigate to={spacePath('student', visible[0].id)} replace /> : null;
   return (
     <StagesFrame>
-      <PageHeading title={t('Internships')} lede={readOnly ? t('Your child’s internships and what comes next.') : t('Your internships, what to do next, and the offers you can apply to.')} />
-      {!readOnly && <SpaceTabs label={t('Internships')} value={tab} onChange={setTab} tabs={[{ key: 'mine', label: t('My internships') }, { key: 'offers', label: t('Opportunities') }]} />}
-      {tab === 'mine' || readOnly ? <MyInternships readOnly={readOnly} /> : <Opportunities onApplied={() => undefined} />}
+      <SpaceMenu space="student" menu={visible} current={section} />
+      <PageHeading title={t('Internships')} lede={t('Your internships, what to do next, and the offers you can apply to.')} />
+      {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} />}
     </StagesFrame>
   );
 }
 
-/** The design's student space for a PFE file; the section is kept in the URL (?tab=). */
-function StudentPfeSpace({ internshipId }: { internshipId: string }) {
-  const { t } = useI18n();
-  const [params, setParams] = useSearchParams();
-  const asked = params.get('tab') as SpaceTab | null;
-  const tab: SpaceTab = asked && SPACE_TABS.includes(asked) ? asked : 'overview';
-  const go = (next: SpaceTab) => { const p = new URLSearchParams(params); p.set('tab', next); setParams(p, { replace: true }); window.scrollTo?.({ top: 0 }); };
+/** The design's student space for a PFE file; each section has its own address. */
+function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string; section: string; menu: SpaceScreenProps['menu'] }) {
+  const navigate = useNavigate();
+  const go = (next: string) => { navigate(spacePath('student', next)); window.scrollTo?.({ top: 0 }); };
   const { dossier, error, reload } = usePfeDossier(internshipId);
-  const tabs = [...STUDENT_TABS.map((x) => ({ key: x.key as SpaceTab, label: t(x.label), icon: x.icon })), { key: 'offers' as SpaceTab, label: t('Opportunities'), icon: <Briefcase size={18} aria-hidden /> }];
   return (
     <StagesFrame>
-      <SpaceTabs label={t('My internship space')} value={tab} onChange={go} tabs={tabs} />
-      {tab === 'all' ? <MyInternships readOnly={false} />
-        : tab === 'offers' ? <Opportunities onApplied={() => undefined} />
+      <SpaceMenu space="student" menu={menu} current={section} />
+      {section === 'all' ? <MyInternships readOnly={false} />
+        : section === 'offers' ? <Opportunities onApplied={() => undefined} />
           : !dossier ? (error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />)
-            : tab === 'dossier' ? <StudentDossier dossier={dossier} onChanged={() => void reload()} />
-              : tab === 'form' ? <StudentPfeForm dossier={dossier} onChanged={() => void reload()} />
-                : tab === 'journal' ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
+            : section === 'dossier' ? <StudentDossier dossier={dossier} onChanged={() => void reload()} />
+              : section === 'form' ? <StudentPfeForm dossier={dossier} onChanged={() => void reload()} />
+                : section === 'journal' ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
                   : <StudentOverview dossier={dossier} go={go} onChanged={() => void reload()} />}
     </StagesFrame>
   );

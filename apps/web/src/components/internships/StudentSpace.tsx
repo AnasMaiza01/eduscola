@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen, CalendarDays, ChevronLeft, ChevronRight, Download, FileText, FolderOpen, Home, Info, Lock, Mic, PenLine, Upload, X,
+  BookOpen, ChevronLeft, ChevronRight, Download, FileText, Info, Lock, Mic, PenLine, Upload, X,
 } from 'lucide-react';
 import {
   apiCreateJournalEntry,
@@ -799,12 +799,3 @@ function JournalCalendar({ calendar, selected, onPick, start, end }: { calendar:
     </Card>
   );
 }
-
-/** The student space's sub-navigation (the design's sidebar), in order. */
-export const STUDENT_TABS = [
-  { key: 'overview', label: msg('My internship'), icon: <Home size={18} aria-hidden /> },
-  { key: 'dossier', label: msg('File and documents'), icon: <FolderOpen size={18} aria-hidden /> },
-  { key: 'form', label: msg('PFE form'), icon: <FileText size={18} aria-hidden /> },
-  { key: 'journal', label: msg('Internship journal'), icon: <BookOpen size={18} aria-hidden /> },
-  { key: 'all', label: msg('All my internships'), icon: <CalendarDays size={18} aria-hidden /> },
-] as const;

@@ -282,17 +282,25 @@ async function main(): Promise<void> {
     // ========================================================================
     banner('8. Permissions: per school, never a role name, same verdicts for API and UI');
     const uiAdmin = (await send('GET', '/internships/ui', adminA)).body;
-    check('an unrestricted role (Admin) holds the 5 management permissions and opens the management entry only',
+    const spaceIds = (ui: any) => ((ui?.spaces ?? []) as any[]).map((sp) => sp.id).join();
+    const menuOf = (ui: any, id: string) => (((ui?.spaces ?? []) as any[]).find((sp) => sp.id === id)?.menu ?? []).map((e: any) => e.id) as string[];
+    check('an unrestricted role (Admin) holds the 5 management permissions and gets the Validations space only',
       JSON.stringify([...(uiAdmin?.permissions ?? [])].sort()) === JSON.stringify([...STAGES_MANAGEMENT_PERMISSIONS].sort())
-      && (uiAdmin.navEntries as any[]).map((e) => e.section).join() === 'management' && uiAdmin.home?.[0]?.to === '/dashboard/internships/manage');
+      && spaceIds(uiAdmin) === 'validations');
+    check('…whose own menu opens on the validation queue and includes the configuration screens',
+      menuOf(uiAdmin, 'validations')[0] === 'queue' && ['types', 'settings', 'permissions'].every((x) => menuOf(uiAdmin, 'validations').includes(x)));
     const stuT = tok(`demo-submitted-${run}`, seed.students.find((s) => s.stage === 'submitted')!.email, A, 'Student');
     const uiStu = (await send('GET', '/internships/ui', stuT)).body;
-    check('a student: dossier + journal + propose, the "My internship" entry only',
+    check('a student: dossier + journal + propose, the student space only (journey, file, form, journal…)',
       JSON.stringify([...(uiStu?.permissions ?? [])].sort()) === JSON.stringify(['stages.dossier.own', 'stages.encadrement.propose', 'stages.journal.write'])
-      && (uiStu.navEntries as any[]).map((e) => e.section).join() === 'student' && uiStu.home?.[0]?.to === '/dashboard/internships/student');
+      && spaceIds(uiStu) === 'student' && menuOf(uiStu, 'student').join() === 'overview,dossier,form,journal,all,offers');
     const t0Tok = tok(`perm-t0-${run}`, seed.teachers[0].email, A, 'Teacher');
     const uiT = (await send('GET', '/internships/ui', t0Tok)).body;
     check('a teacher: supervision + juror permissions, no management', uiT?.permissions?.includes('stages.pv.note') && uiT.permissions.includes('stages.encadrement.manage') && !uiT.permissions.includes('stages.documents.validate'));
+    check('a teacher who sits on a jury: two separate spaces (supervision, jury), menus not merged',
+      spaceIds(uiT) === 'supervision,jury' && menuOf(uiT, 'jury').join() === 'defenses' && !menuOf(uiT, 'supervision').includes('defenses'));
+    const tNoJury = tok(`perm-tnj-${run}`, `nojury-${run}@a.test`, A, 'Teacher');
+    check('a teacher on no jury is not offered the jury space (relation checked server-side)', spaceIds((await send('GET', '/internships/ui', tNoJury)).body) === 'supervision');
     const matrix = (await send('GET', '/internships/permissions', adminA)).body.roles as any[];
     const teacherRole = matrix?.find((r) => r.roleName === 'Teacher');
     const managerRole = matrix?.find((r) => r.roleName === 'Manager');
@@ -300,12 +308,16 @@ async function main(): Promise<void> {
     const mgrT = tok(`perm-mgr-${run}`, `mgr-${run}@a.test`, A, 'Manager');
     check('a Manager reads the settings (management) but not the permission matrix → 403',
       (await send('GET', '/internships/settings', mgrT)).ok && (await send('GET', '/internships/permissions', mgrT)).status === 403);
+    const uiMgr = (await send('GET', '/internships/ui', mgrT)).body;
+    check('a Manager gets the Validations space without the configuration screens (menu filtered server-side)',
+      spaceIds(uiMgr) === 'validations' && menuOf(uiMgr, 'validations').includes('queue') && !['types', 'settings', 'permissions'].some((x) => menuOf(uiMgr, 'validations').includes(x)));
     check('a student cannot read the matrix → 403', (await send('GET', '/internships/permissions', stuT)).status === 403);
     check('before: the teacher may browse unassigned students', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);
     const revoked = await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions.filter((p: string) => p !== 'stages.encadrement.propose') });
     check('the school revokes "propose a supervision" from Teacher', revoked.ok && revoked.body.role?.stored === true && !revoked.body.role.permissions.includes('stages.encadrement.propose'));
     check('…the API refuses it at once → 403', (await send('GET', '/internships/supervision/unassigned', t0Tok)).status === 403);
-    check('…and the UI contribution no longer grants it', !((await send('GET', '/internships/ui', t0Tok)).body.permissions as string[]).includes('stages.encadrement.propose'));
+    const uiRevoked = (await send('GET', '/internships/ui', t0Tok)).body;
+    check('…and the UI contribution no longer grants it, nor its menu entry', !(uiRevoked.permissions as string[]).includes('stages.encadrement.propose') && !menuOf(uiRevoked, 'supervision').includes('unassigned'));
     const matrixB = (await send('GET', '/internships/permissions', adminB)).body.roles as any[];
     check('B’s Teacher keeps its own default (mapping is per school)', matrixB.find((r) => r.roleName === 'Teacher')?.permissions.includes('stages.encadrement.propose'));
     check('B cannot edit one of A’s roles → 404', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminB, { permissions: [] })).status === 404);
@@ -316,9 +328,9 @@ async function main(): Promise<void> {
     check('…so the school can still open its configuration', (await send('GET', '/internships/permissions', adminA)).ok);
     const widened = await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: [...adminRole.permissions, 'stages.dossier.own'] });
     const uiWide = (await send('GET', '/internships/ui', adminA)).body;
-    check('the school may give Admin a personal space: "My internship" then appears', widened.ok && (uiWide.navEntries as any[]).some((e) => e.section === 'student'));
+    check('the school may give Admin a personal space: the student space then appears beside Validations', widened.ok && spaceIds(uiWide) === 'validations,student');
     await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: adminRole.permissions });
-    check('restored → management only again', ((await send('GET', '/internships/ui', adminA)).body.navEntries as any[]).map((e) => e.section).join() === 'management');
+    check('restored → the Validations space only again', spaceIds((await send('GET', '/internships/ui', adminA)).body) === 'validations');
     check('an unknown permission is refused → 400', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: ['stages.everything'] })).status === 400);
     await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions });
     check('restored → allowed again', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);

@@ -1,15 +1,9 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useStagesAccess } from '../components/internships/stages-access';
 import { StagesPermissionsAdmin } from '../components/internships/StagesPermissionsAdmin';
 import {
-  Award,
   FileText,
-  Briefcase,
-  BarChart3,
-  Settings2,
-  SlidersHorizontal,
-  KeyRound,
-  Users,
   Loader2,
   Plus,
   Pencil,
@@ -64,69 +58,45 @@ import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/Pfe
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
-import { PageTabs } from '../components/ui/Tabs';
+import { SpaceMenu, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 
+const HEADING: Record<string, TranslationKey> = {
+  queue: msg('Documents, supervision proposals, follow-up defense requests and reports waiting for the administration.'),
+  files: msg('Every internship file of the school: plan defenses and juries from the file.'),
+  supervision: msg('Validate the supervision proposals and set each teacher’s quota.'),
+};
+
 /**
- * StagesPage — the single staff entry point for the internship lifecycle,
- * titled "Internships" (« Stages » in French — translated like any other
- * title now that the catalogues are static) while the component/file keep the
- * "Stages" name internally (formerly two sidebar items: this page's
- * documents/offers/dashboard tabs, plus a separate "Internships"
- * link for the list itself). The "Overview" tab renders `InternshipsList` —
- * the exact same stats/filters/table/modals as the standalone
- * /dashboard/internships route that Teacher/Student/Parent still use for
- * their own scoped internships — so staff get everything from one place with
- * no duplicated code. The other four tabs are what this page originally
- * added: a documents overview across every internship (reusing the same
- * generate/upload/sign endpoints InternshipsList's modal already calls),
- * structured academic+professional supervisor assignment with an explicit
- * validation step, a full companies/offers/applications pipeline, and a
- * dashboard tying it all together.
+ * The administration's space (« Validations »): its own screens, one per entry
+ * of the menu the server granted (validations queue, files, supervision &
+ * quotas, documents, offers, dashboard, and — with stages.config.manage — the
+ * school's configuration). The guards below repeat the server's filter for the
+ * screens that need a specific permission; the API enforces both.
  */
-
-type Tab = 'validations' | 'internships' | 'supervision' | 'documents' | 'offers' | 'dashboard' | 'types' | 'pfe-settings' | 'permissions';
-// Tab label is "Overview" (not "Internships") — the page itself is already
-// titled "Internships" (see the h1 below), so the first tab would otherwise
-// duplicate the page name.
-const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
-  // The staff desk of the design ("Validations en attente"): what waits for a decision.
-  { key: 'validations', label: msg('Validations'), icon: <CheckCircle2 size={16} /> },
-  { key: 'internships', label: msg('Overview'), icon: <Award size={16} /> },
-  { key: 'supervision', label: msg('Supervision'), icon: <Users size={16} /> },
-  { key: 'documents', label: msg('Documents'), icon: <FileText size={16} /> },
-  { key: 'offers', label: msg('Offers & applications'), icon: <Briefcase size={16} /> },
-  { key: 'dashboard', label: msg('Dashboard'), icon: <BarChart3 size={16} /> },
-  // Configuration: the school's own rules per kind of internship. Admin only (the API enforces it too).
-  { key: 'types', label: msg('Internship types'), icon: <Settings2 size={16} /> },
-  { key: 'pfe-settings', label: msg('Internship configuration'), icon: <SlidersHorizontal size={16} /> },
-  { key: 'permissions', label: msg('Permissions'), icon: <KeyRound size={16} /> },
-];
-
-export function StagesPage() {
+export function StagesPage({ section, menu }: SpaceScreenProps) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const { has } = useStagesAccess();
   const isAdmin = has('stages.config.manage');
   const validates = has(['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate']);
-  const [tab, setTab] = useState<Tab>(validates ? 'validations' : 'internships');
-  const tabs = TABS.filter((tb) => (tb.key === 'validations' ? validates : (tb.key !== 'types' && tb.key !== 'pfe-settings' && tb.key !== 'permissions') || isAdmin));
+  const quotasOpen = menu.some((e) => e.id === 'supervision');
   return (
     <StagesFrame>
-      {/* Translated like every title: « Stages » in French. It used to be pinned to "Internships" in
-          every language (data-no-translate) only because the old machine translator mangled it. */}
-      <PageHeading eyebrow={t('Administration')} title={t('Internships')} lede={t('Documents, offers & applications: the internship lifecycle in one place.')} />
-      <PageTabs label={t('Internships')} value={tab} onChange={setTab} tabs={tabs.map((tb) => ({ ...tb, label: t(tb.label) }))}>
-        {tab === 'validations' && validates && <ValidationsDesk onEditQuotas={() => setTab('supervision')} />}
-        {tab === 'internships' && <StaffManager />}
-        {tab === 'types' && isAdmin && <TypesAdmin />}
-        {tab === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
-        {tab === 'pfe-settings' && isAdmin && <PfeSettingsAdmin />}
-        {tab === 'permissions' && isAdmin && <StagesPermissionsAdmin />}
-        {tab === 'documents' && <DocumentsTab />}
-        {tab === 'offers' && <OffersTab />}
-        {tab === 'dashboard' && <DashboardTab />}
-      </PageTabs>
+      <SpaceMenu space="validations" menu={menu} current={section} />
+      {/* Translated like every title: « Stages » in French. */}
+      <PageHeading eyebrow={t('Validations space')} title={t('Internships')}
+        lede={HEADING[section] ? t(HEADING[section]) : t('Documents, offers & applications: the internship lifecycle in one place.')} />
+      {section === 'queue' && validates && <ValidationsDesk onEditQuotas={quotasOpen ? () => navigate(spacePath('validations', 'supervision')) : undefined} />}
+      {section === 'files' && <StaffManager />}
+      {section === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
+      {section === 'documents' && <DocumentsTab />}
+      {section === 'offers' && <OffersTab />}
+      {section === 'dashboard' && <DashboardTab />}
+      {section === 'types' && isAdmin && <TypesAdmin />}
+      {section === 'settings' && isAdmin && <PfeSettingsAdmin />}
+      {section === 'permissions' && isAdmin && <StagesPermissionsAdmin />}
     </StagesFrame>
   );
 }

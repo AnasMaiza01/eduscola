@@ -90,8 +90,7 @@ export type RpcContract = z.infer<typeof RpcContractSchema>;
 /**
  * `can` on a contribution = the permission (one of the plugin's own) the viewer
  * must hold for the host to show it; the host filters, the plugin only declares.
- * `section` groups entries so a viewer with several capacities (e.g. supervisor
- * AND juror) gets one merged menu, one section per capacity.
+ * `section` groups entries (legacy flat menu); role interfaces use `spaces`.
  */
 const canSchema = z.string().regex(permissionPattern).optional();
 export const UiContributionSchema = z.object({
@@ -109,8 +108,34 @@ export const UiContributionSchema = z.object({
   slots: z
     .array(z.object({ slot: z.string(), component: z.string() }))
     .default([]),
+  /**
+   * Role spaces: each is its OWN interface (home, menu, routes, screens), opened
+   * by holding ANY of `can`. The host shows a viewer only the spaces they hold —
+   * filtered server-side, together with each space's menu — and a viewer with
+   * several spaces switches between them; menus are never merged across spaces.
+   * Order = landing priority. `relation` names a relation the host must also
+   * confirm for the viewer (e.g. `jury`: they actually sit on a jury), so a
+   * space limited to the viewer's own files is not offered empty.
+   */
+  spaces: z
+    .array(z.object({
+      id: z.string().regex(/^[a-z][a-z0-9-]*$/),
+      label: z.string(),
+      icon: z.string().optional(),
+      can: z.array(z.string().regex(permissionPattern)).min(1),
+      relation: z.string().optional(),
+      /** The space's menu, first visible entry = its home. An entry without `can` follows the space's. */
+      menu: z.array(z.object({
+        id: z.string().regex(/^[a-z][a-z0-9-]*$/),
+        label: z.string(),
+        icon: z.string().optional(),
+        can: z.array(z.string().regex(permissionPattern)).optional(),
+      })).min(1),
+    }))
+    .default([]),
 });
 export type UiContribution = z.infer<typeof UiContributionSchema>;
+export type UiSpace = UiContribution['spaces'][number];
 
 export const PluginManifestSchema = z.object({
   id: z.string().regex(idPattern, 'id must be kebab-case starting with a letter'),
@@ -221,7 +246,14 @@ export function validateManifest(raw: unknown): ManifestValidationResult {
   }
   const uiCans = [
     ...(m.ui?.routes ?? []), ...(m.ui?.navEntries ?? []), ...(m.ui?.home ?? []), ...(m.ui?.widgets ?? []),
+    ...(m.ui?.spaces ?? []).flatMap((sp) => [...sp.can, ...sp.menu.flatMap((e) => e.can ?? [])]).map((can) => ({ can })),
   ].map((c) => c.can).filter((c): c is string => !!c);
+  const spaceIds = (m.ui?.spaces ?? []).map((sp) => sp.id);
+  if (new Set(spaceIds).size !== spaceIds.length) errors.push('ui.spaces: duplicate space ids are not allowed');
+  for (const sp of m.ui?.spaces ?? []) {
+    const ids = sp.menu.map((e) => e.id);
+    if (new Set(ids).size !== ids.length) errors.push(`ui.spaces.${sp.id}: duplicate menu ids are not allowed`);
+  }
   for (const can of uiCans) {
     if (!declared.has(can)) errors.push(`ui: "can" ${can} is not one of marketplace.permissions`);
   }

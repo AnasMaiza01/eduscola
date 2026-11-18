@@ -219,7 +219,7 @@ function EvaluationsAccess({ children }: { children: ReactNode }) {
 function DashboardIndex() {
   const { loading, has, management } = useStagesAccess();
   if (loading) return null;
-  const onlyIntern = has('stages.stagiaire.view') && !management && !has(['stages.dossier.own', 'stages.encadrement.manage']);
+  const onlyIntern = has('stages.stagiaire.view') && !management && !has(['stages.dossier.own', 'stages.encadrement.manage', 'stages.pv.note']);
   return onlyIntern ? <Navigate to="/dashboard/internships/company" replace /> : <DashboardPage />;
 }
 
@@ -528,7 +528,10 @@ export default function App() {
                     two sidebar entries for staff — now there's one URL, one
                     sidebar entry per audience (AppShell.tsx). */}
                 <Route path="internships" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
-                <Route path="internships/:view" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
+                {/* One interface per role space: /internships/:space/:section/:item (InternshipsPage). */}
+                <Route path="internships/:space" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
+                <Route path="internships/:space/:section" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
+                <Route path="internships/:space/:section/:item" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
                 {/* /dashboard/stages existed briefly under the old two-route
                     split and may already be bookmarked/linked — redirect
                     rather than 404. */}

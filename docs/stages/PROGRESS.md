@@ -61,3 +61,12 @@ Les 7 écrans de la maquette sont appliqués à l'interface, sur les données qu
 - Web : `npm run web:typecheck && npm run i18n:check && npm run test:i18n`
 - Migrations dev : `npm run prisma:migrate` ; vérification du template : `npx prisma migrate diff --config prisma/tenant/prisma.config.ts --from-config-datasource --to-schema prisma/tenant/schema.prisma --exit-code`
 - Prod : jamais sans accord.
+
+### Interfaces par rôle (2026-11-18) ✅
+Exigence « chaque rôle a sa propre interface, pas une même page avec des boutons cachés ».
+- **Manifeste** : nouveau champ `ui.spaces` (contrat validé) — 5 espaces, chacun avec son menu et ses `can` : `validations` (administration), `supervision` (encadrant académique), `jury` (membre de jury, relation vérifiée), `company` (encadrant pro, lecture seule), `student`.
+- **Gateway** : `GET /internships/ui` renvoie les espaces détenus et leur menu filtrés côté serveur ; l'espace jury n'est proposé qu'à un enseignant qui siège dans au moins un jury.
+- **Web** : routes `/dashboard/internships/<espace>/<section>[/<id>]`, une page d'accueil (1re entrée du menu), un menu et des écrans par espace ; sélecteur d'espaces seulement pour un utilisateur multi-espaces, menus jamais fusionnés. L'ancien onglet « Mes jurys » quitte l'espace enseignant (`JuryHome.tsx`). `manage` redirige vers `validations`, `?tab=` de l'étudiant vers sa section.
+- **Configuration** : l'administrateur choisit les espaces de chaque rôle dans Paramètres › Permissions (ligne « Espaces visibles par ce rôle »). L'Admin (rôle non restreint) a par défaut l'espace Validations seul ; il garde toujours `stages.config.manage`.
+- **Tests** : `e2e:internships-pfe-tenants` 68/68 (espaces par rôle, relation jury, menus filtrés pour un Manager), `e2e:internships-pfe` 185/185, `e2e:internships`, `e2e:internships-workflow` 117, unitaires 14 + 6 + 9.
+- **Écart** : l'encadrant pro garde par défaut `stages.journal.validate` et `stages.autorisation.give` (D4/D5 non tranchés) ; son espace est en lecture seule dès que l'école retire ces deux permissions dans la matrice.

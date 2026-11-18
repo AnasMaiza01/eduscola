@@ -47,6 +47,7 @@ import {
   INTERNSHIP_ATTENTION_FLAGS,
   internshipNextStatuses,
   isInternshipTransitionAllowed,
+  STAGES_MANAGEMENT_PERMISSIONS,
   STAGES_PERMISSION_KEYS,
   STAGES_PERMISSION_NAMESPACE,
 } from '@eduscola/contracts';
@@ -346,25 +347,60 @@ const internships: PluginModule = {
       permissions: [...STAGES_PERMISSION_KEYS],
     },
     // Declared here, filtered by the host on `can` (see GET /internships/ui).
-    // Sections merge into one menu for a viewer with several capacities.
+    // One SPACE per kind of user, each its own interface (home, menu, routes,
+    // screens); a viewer with several switches between them, menus never merge.
+    // Order = which space a viewer lands on first.
     ui: {
       routes: [],
-      navEntries: [
-        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.documents.validate', section: 'management' },
-        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.encadrement.validate', section: 'management' },
-        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.soutenance.plan', section: 'management' },
-        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.pv.validate', section: 'management' },
-        { label: 'Internships', to: '/dashboard/internships/manage', icon: 'folder-kanban', can: 'stages.config.manage', section: 'management' },
-        { label: 'My internship', to: '/dashboard/internships/student', icon: 'briefcase', can: 'stages.dossier.own', section: 'student' },
-        { label: 'My supervisions', to: '/dashboard/internships/supervision', icon: 'users', can: 'stages.encadrement.manage', section: 'supervision' },
-        { label: 'My intern', to: '/dashboard/internships/company', icon: 'briefcase', can: 'stages.stagiaire.view', section: 'company' },
-      ],
-      home: [
-        { to: '/dashboard/internships/manage', can: 'stages.documents.validate' },
-        { to: '/dashboard/internships/manage', can: 'stages.config.manage' },
-        { to: '/dashboard/internships/supervision', can: 'stages.encadrement.manage' },
-        { to: '/dashboard/internships/company', can: 'stages.stagiaire.view' },
-        { to: '/dashboard/internships/student', can: 'stages.dossier.own' },
+      navEntries: [],
+      home: [],
+      spaces: [
+        {
+          id: 'validations', label: 'Validations', icon: 'clipboard-check',
+          can: [...STAGES_MANAGEMENT_PERMISSIONS],
+          menu: [
+            { id: 'queue', label: 'To validate', icon: 'check', can: ['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate'] },
+            { id: 'files', label: 'Files', icon: 'award' },
+            { id: 'supervision', label: 'Supervision & quotas', icon: 'users' },
+            { id: 'documents', label: 'Documents', icon: 'file-text' },
+            { id: 'offers', label: 'Offers & applications', icon: 'briefcase' },
+            { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
+            { id: 'types', label: 'Internship types', icon: 'settings', can: ['stages.config.manage'] },
+            { id: 'settings', label: 'Internship configuration', icon: 'sliders', can: ['stages.config.manage'] },
+            { id: 'permissions', label: 'Permissions', icon: 'key', can: ['stages.config.manage'] },
+          ],
+        },
+        {
+          id: 'supervision', label: 'My supervisions', icon: 'users',
+          can: ['stages.encadrement.manage'],
+          menu: [
+            { id: 'overview', label: 'Overview', icon: 'home' },
+            { id: 'students', label: 'My students', icon: 'users' },
+            { id: 'unassigned', label: 'Students without a supervisor', icon: 'user-plus', can: ['stages.encadrement.propose'] },
+          ],
+        },
+        {
+          id: 'jury', label: 'My juries', icon: 'gavel',
+          can: ['stages.pv.note'], relation: 'jury',
+          menu: [{ id: 'defenses', label: 'My defenses', icon: 'gavel' }],
+        },
+        {
+          id: 'company', label: 'My intern', icon: 'building',
+          can: ['stages.stagiaire.view'],
+          menu: [{ id: 'interns', label: 'My interns', icon: 'users' }],
+        },
+        {
+          id: 'student', label: 'My internship', icon: 'briefcase',
+          can: ['stages.dossier.own'],
+          menu: [
+            { id: 'overview', label: 'My internship', icon: 'home' },
+            { id: 'dossier', label: 'File and documents', icon: 'folder' },
+            { id: 'form', label: 'PFE form', icon: 'file-text' },
+            { id: 'journal', label: 'Internship journal', icon: 'book', can: ['stages.journal.write'] },
+            { id: 'all', label: 'All my internships', icon: 'calendar' },
+            { id: 'offers', label: 'Opportunities', icon: 'briefcase' },
+          ],
+        },
       ],
       widgets: [],
       slots: [],

@@ -101,5 +101,5 @@ export function registerStagesPermissions(reg: PluginRegistration, ui: UiContrib
   });
 
   /** The module's declared UI contribution; the host filters it by `can`. */
-  reg.onRequest('stages.ui', 1, async () => ({ ui: ui ?? { routes: [], navEntries: [], home: [], widgets: [], slots: [] } }));
+  reg.onRequest('stages.ui', 1, async () => ({ ui: ui ?? { routes: [], navEntries: [], home: [], widgets: [], slots: [], spaces: [] } }));
 }

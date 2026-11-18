@@ -47,7 +47,7 @@ export function JuryPvView({ internshipId, onBack, onOpenFile }: { internshipId:
   }, [internshipId, t]);
   useEffect(() => { void load(); }, [load]);
 
-  const back = <button type="button" className={btn('ghost', true, 'self-start')} onClick={onBack}><ArrowLeft size={16} aria-hidden />{t('Back to my supervisions')}</button>;
+  const back = <button type="button" className={btn('ghost', true, 'self-start')} onClick={onBack}><ArrowLeft size={16} aria-hidden />{t('Back to my juries')}</button>;
   if (!data) return <StagesFrame>{back}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
 
   const { internship: i, pfe, docs } = data;

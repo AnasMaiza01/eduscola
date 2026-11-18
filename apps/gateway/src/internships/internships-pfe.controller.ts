@@ -126,7 +126,17 @@ export class InternshipsPfeController {
   // --- permissions & UI contribution ----------------------------------------------------
   /** The caller's `stages.*` permissions and the menu / home / widgets they open (host filters on `can`). */
   @Get('ui')
-  ui() { return this.access.policy.ui(); }
+  ui() {
+    // The jury space lists the caller's own defenses only: offered once they sit on one.
+    return this.access.policy.ui({
+      jury: async () => {
+        const scope = await this.access.resolveScope();
+        if (scope.kind !== 'teacher' || !scope.teacherId) return false;
+        const { internshipIds } = await this.access.call('pfe.jury.internships', { teacherId: scope.teacherId });
+        return Array.isArray(internshipIds) && internshipIds.length > 0;
+      },
+    });
+  }
 
   /** The school's role → permission matrix (installation defaults included). */
   @StagesCan('stages.config.manage')

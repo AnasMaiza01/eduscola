@@ -7,6 +7,7 @@ import {
   type StagesPermission, type StagesRoleGrant,
 } from '../../api';
 import { useStagesAccess } from './stages-access';
+import { SPACE_LABEL } from './spaces';
 
 /** What each permission lets a role do (labels only; the gateway enforces). */
 const PERMISSION_LABEL: Record<StagesPermission, TranslationKey> = {
@@ -26,15 +27,17 @@ const PERMISSION_LABEL: Record<StagesPermission, TranslationKey> = {
 };
 
 /**
- * The space each permission opens in the module (mirror of the manifest's
- * navEntries): what a role SEES follows from what it may do, so the school
- * configures both here.
+ * The space each permission opens (mirror of the manifest's `ui.spaces`): what a
+ * role SEES — which separate interface(s) — follows from what it may do, so the
+ * school configures both here. The jury space also needs the person to sit on a
+ * jury; the server checks it.
  */
-const SPACES: Array<{ label: TranslationKey; opens: StagesPermission[] }> = [
-  { label: msg('Management'), opens: STAGES_MANAGEMENT_PERMISSIONS },
-  { label: msg('My internship'), opens: ['stages.dossier.own'] },
-  { label: msg('My supervisions'), opens: ['stages.encadrement.manage'] },
-  { label: msg('My intern'), opens: ['stages.stagiaire.view'] },
+const SPACES: Array<{ id: string; opens: StagesPermission[]; note?: TranslationKey }> = [
+  { id: 'validations', opens: STAGES_MANAGEMENT_PERMISSIONS },
+  { id: 'supervision', opens: ['stages.encadrement.manage'] },
+  { id: 'jury', opens: ['stages.pv.note'], note: msg('when on a jury') },
+  { id: 'company', opens: ['stages.stagiaire.view'] },
+  { id: 'student', opens: ['stages.dossier.own'] },
 ];
 
 /** A cell the school cannot untick: an unrestricted role (Admin) always configures the module. */
@@ -95,7 +98,7 @@ export function StagesPermissionsAdmin() {
           {t('Choose what each role may do in the internships module. A permission applies only to the files the person is related to.')}
         </p>
         <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">
-          {t('The permissions also decide which spaces each role sees: management, my internship, my supervisions or my intern.')}
+          {t('The permissions also decide which spaces each role gets. Each space is a separate interface; a person with several switches between them.')}
         </p>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white dark:border-surface-700 dark:bg-surface-900">
@@ -121,7 +124,11 @@ export function StagesPermissionsAdmin() {
                 return (
                   <td key={r.roleId} className="px-3 py-3 text-center text-[13px]">
                     {spaces.length
-                      ? spaces.map((sp) => <span key={sp.label} className="block">{t(sp.label)}</span>)
+                      ? spaces.map((sp) => (
+                        <span key={sp.id} className="block">
+                          {t(SPACE_LABEL[sp.id])}{sp.note && <span className="text-surface-500"> ({t(sp.note)})</span>}
+                        </span>
+                      ))
                       : <span className="text-surface-500">{t('Read-only list')}</span>}
                   </td>
                 );

@@ -75,3 +75,16 @@ test('manifest: permissions follow the declared namespace and every UI "can" is 
   const wrongNs = { ...m, marketplace: { permissions: ['stages.dossier.own'] } };
   assert.equal(validateManifest(wrongNs).valid, false);
 });
+
+test('manifest: a role space declares its own menu, with declared permissions only', () => {
+  const base = {
+    id: 'internships', name: 'I', version: '1.0.0', data: { namespace: 'internships' }, entitlement: 'internships',
+    marketplace: { permissionNamespace: 'stages', permissions: ['stages.dossier.own', 'stages.journal.write'] },
+  };
+  const space = { id: 'student', label: 'Me', can: ['stages.dossier.own'], menu: [{ id: 'home', label: 'Home' }, { id: 'journal', label: 'J', can: ['stages.journal.write'] }] };
+  assert.equal(validateManifest({ ...base, ui: { spaces: [space] } }).valid, true);
+  assert.equal(validateManifest({ ...base, ui: { spaces: [{ ...space, can: ['stages.pv.note'] }] } }).valid, false);
+  assert.equal(validateManifest({ ...base, ui: { spaces: [{ ...space, menu: [{ id: 'x', label: 'x', can: ['stages.pv.note'] }] }] } }).valid, false);
+  assert.equal(validateManifest({ ...base, ui: { spaces: [space, space] } }).valid, false);
+  assert.equal(validateManifest({ ...base, ui: { spaces: [{ ...space, menu: [] }] } }).valid, false);
+});

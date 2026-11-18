@@ -7,14 +7,18 @@ import { useI18n } from '../../i18n';
 import { InternshipDetail } from './InternshipDetail';
 import { STATUS_TONE, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
+import { SpaceMenu, type SpaceScreenProps } from './spaces';
+import { PageHeading, StagesFrame } from './stages-ui';
 
 /**
- * The company (host organisation) supervisor's space: only the interns whose
- * internship names their e-mail — the API scopes it, this screen just lists them.
- * From the sheet they follow the journal and progress and give the company's
- * authorization.
+ * The company (host organisation) supervisor's space, opened by
+ * stages.stagiaire.view: only the interns whose internship names their e-mail —
+ * the API scopes it, this screen just lists them. It is a READ-ONLY space: the
+ * sheet shows an action (validate the journal, give an authorization) only when
+ * the school also granted that permission to the role and the API's verdict
+ * allows it.
  */
-export function CompanySupervisorHome() {
+export function CompanySupervisorHome({ section, menu }: SpaceScreenProps) {
   const { t, formatDate } = useI18n();
   const [rows, setRows] = useState<Internship[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,13 +34,17 @@ export function CompanySupervisorHome() {
   }, [t]);
   useEffect(() => { void load(); }, [load]);
 
-  if (rows === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
+  const head = (
+    <>
+      <SpaceMenu space="company" menu={menu} current={section} />
+      <PageHeading eyebrow={t('Company supervisor space')} title={t('My interns')}
+        lede={t('Follow the journal and progress of the students you supervise in your company.')} />
+    </>
+  );
+  if (rows === null) return <StagesFrame>{head}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('My interns')}</h1>
-        <p className="text-sm text-surface-500">{t('Follow the journal and progress of the students you supervise in your company, and give the company’s authorization.')}</p>
-      </div>
+    <StagesFrame>
+      {head}
       {rows.length === 0 ? (
         <EmptyState icon={<Briefcase size={26} />} title={t('No intern is linked to your account yet')} />
       ) : (
@@ -55,6 +63,6 @@ export function CompanySupervisorHome() {
         </ul>
       )}
       {open && <InternshipDetail internshipId={open} viewer="company" onClose={() => setOpen(null)} onChanged={() => void load()} />}
-    </div>
+    </StagesFrame>
   );
 }

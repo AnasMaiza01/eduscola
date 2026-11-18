@@ -2,7 +2,10 @@ import { test, expect } from '../fixtures/auth';
 
 test.describe('internships', () => {
   test('Admin sees the seeded internship, opens its sheet and evaluates it', async ({ adminPage, seedData }) => {
+    // The Admin's own space is Validations; its "Files" screen lists every internship.
     await adminPage.goto('/dashboard/internships');
+    await expect(adminPage).toHaveURL(/\/dashboard\/internships\/validations\/queue$/);
+    await adminPage.getByRole('link', { name: 'Files' }).click();
     await expect(adminPage.getByRole('heading', { name: 'Internships', level: 1 })).toBeVisible();
 
     // Rows are keyed by student/company, not the internship id — locate by the

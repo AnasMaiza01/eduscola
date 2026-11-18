@@ -49,7 +49,7 @@ Who may call each route is enforced by the gateway. The rules themselves are enf
 
 | Method + path | Who | Body → response |
 |---|---|---|
-| `GET ui` | any | → `{ permissions, navEntries, home, widgets }` (manifest contribution filtered on `can`) |
+| `GET ui` | any | → `{ permissions, spaces, widgets }` — the role spaces of the manifest (`ui.spaces`) the caller holds, each with its menu filtered on `can`; the jury space only for a teacher who sits on a jury |
 | `GET permissions` / `PUT permissions/:roleId` | `stages.config.manage` | `{ permissions: StagesPermission[] }` → `{ roles }` / `{ role }` |
 | `GET settings` / `PUT settings` | Admin, Manager / Admin | partial `InternshipSettings` → `{ settings }` |
 | `GET document-types` | any | → `{ documentTypes }` (scoped roles see active types only) |

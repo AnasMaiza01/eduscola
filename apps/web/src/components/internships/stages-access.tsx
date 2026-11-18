@@ -3,13 +3,13 @@ import { useSubscription } from '../../subscription';
 import { useI18n, type TranslationKey } from '../../i18n';
 import {
   apiStagesUi, STAGES_MANAGEMENT_PERMISSIONS,
-  type StagesCan, type StagesNavEntry, type StagesPermission, type StagesUi, type StagesVerdict,
+  type StagesCan, type StagesPermission, type StagesSpace, type StagesUi, type StagesVerdict,
 } from '../../api';
 
 /**
- * The viewer's `stages.*` permissions and the Stages menu / home they open, as
- * the gateway computed them (GET /internships/ui — declared by the plugin's
- * manifest, filtered on `can`). The SPA never derives access from a role name:
+ * The viewer's `stages.*` permissions and the role spaces they open, as the
+ * gateway computed them (GET /internships/ui — declared by the plugin's
+ * manifest, filtered on `can` and on relations such as "sits on a jury"). The SPA never derives access from a role name:
  * it reads these, and per-resource verdicts (`resource.can`) for row actions.
  * UX only — every route enforces the same policy server-side.
  */
@@ -19,13 +19,14 @@ interface StagesAccess {
   has: (p: StagesPermission | StagesPermission[]) => boolean;
   /** Holds one of the management permissions (validations, planning, configuration). */
   management: boolean;
-  nav: StagesNavEntry[];
-  /** Landing page of the module for this viewer (first declared home they hold). */
+  /** The role spaces the viewer holds (server-filtered, with their menus), in landing order. */
+  spaces: StagesSpace[];
+  /** Landing page of the module for this viewer (home of their first space). */
   home: string | null;
   refresh: () => Promise<void>;
 }
 
-const EMPTY: StagesUi = { permissions: [], navEntries: [], home: [], widgets: [] };
+const EMPTY: StagesUi = { permissions: [], spaces: [], widgets: [] };
 const Ctx = createContext<StagesAccess | null>(null);
 
 export function StagesAccessProvider({ children }: { children: ReactNode }) {
@@ -57,7 +58,7 @@ export function StagesAccessProvider({ children }: { children: ReactNode }) {
     const has = (p: StagesPermission | StagesPermission[]) => (Array.isArray(p) ? p : [p]).some((x) => permissions.has(x));
     return {
       loading, permissions, has, management: has(STAGES_MANAGEMENT_PERMISSIONS),
-      nav: ui.navEntries, home: ui.home[0]?.to ?? null, refresh,
+      spaces: ui.spaces ?? [], home: ui.spaces?.[0] ? `/dashboard/internships/${ui.spaces[0].id}` : null, refresh,
     };
   }, [ui, loading, refresh]);
 

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Briefcase, Gavel, Search } from 'lucide-react';
+import { Briefcase, Search, UserPlus } from 'lucide-react';
 import {
   apiInternshipOverview,
-  apiJuryInternships,
   apiListInternships,
   apiListSupervisionRequests,
   apiRequestSupervision,
@@ -22,20 +21,20 @@ import { useI18n } from '../../i18n';
 import { InternshipDetail } from './InternshipDetail';
 import { STATUS_TONE, TERMINAL, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
-import { JuryPvView } from './JuryPv';
+import { SpaceMenu, type SpaceScreenProps } from './spaces';
 import { btn, Card, Initials, Meter, PageHeading, Pill, type PillTone, StagesFrame } from './stages-ui';
 
 /**
- * A teacher's supervision space (design "Enseignant · Mes encadrements"): their
- * quota, what is waiting for them, the students they supervise, the juries they
- * sit on, and the students still without a supervisor. The server only ever
- * returns — and only ever lets them act on — the files they are related to.
+ * The academic supervisor's space (design "Enseignant · Mes encadrements"), with
+ * its own screens: overview (quota + what is waiting), my students, and the
+ * students still without a supervisor. Juries are a separate space. The server
+ * only ever returns — and only ever lets them act on — the files they supervise.
  */
 
 type View = 'active' | 'toDo' | 'all';
 const PILL_OF: Record<BadgeTone, PillTone> = { success: 'success', warning: 'warning', danger: 'danger', info: 'accent', neutral: 'neutral', accent: 'accent' };
 
-export function SupervisorHome() {
+export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   const { t, formatDate } = useI18n();
   const [rows, setRows] = useState<Internship[] | null>(null);
   const [overviews, setOverviews] = useState<Record<string, InternshipOverview>>({});
@@ -43,14 +42,12 @@ export function SupervisorHome() {
   const [q, setQ] = useState('');
   const [view, setView] = useState<View>('active');
   const [open, setOpen] = useState<string | null>(null);
-  const [openJury, setOpenJury] = useState<string | null>(null);
-  const [juryFile, setJuryFile] = useState<string | null>(null);
-  const [juries, setJuries] = useState<Internship[]>([]);
   const [unassigned, setUnassigned] = useState<UnassignedInternship[]>([]);
   const [capacity, setCapacity] = useState<TeacherCapacity | null>(null);
   const [myRequests, setMyRequests] = useState<SupervisionRequest[]>([]);
   const [proposing, setProposing] = useState<string | null>(null);
   const toast = useToast();
+  const offersUnassigned = menu.some((e) => e.id === 'unassigned');
 
   const load = useCallback(async () => {
     try {
@@ -59,16 +56,15 @@ export function SupervisorHome() {
       const live = list.filter((r) => !TERMINAL.includes(r.status)).slice(0, 40);
       const entries = await Promise.all(live.map((r) => apiInternshipOverview(r.id).then((o) => [r.id, o] as const).catch(() => null)));
       setOverviews(Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, InternshipOverview]>));
-      // PFE workflow: dossiers whose jury I sit on, students still looking for a supervisor, my own quota.
-      setJuries((await apiJuryInternships().catch(() => [])).filter((j) => !list.some((r) => r.id === j.id)));
-      setUnassigned(await apiUnassignedInternships().catch(() => []));
+      // PFE workflow: students still looking for a supervisor (if this space offers them), my own quota.
+      setUnassigned(offersUnassigned ? await apiUnassignedInternships().catch(() => []) : []);
       setCapacity((await apiSupervisionCapacity().catch(() => []))[0] ?? null);
       setMyRequests(await apiListSupervisionRequests({ status: 'pending' }).catch(() => []));
       setError(null);
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
     }
-  }, [t]);
+  }, [t, offersUnassigned]);
   useEffect(() => { void load(); }, [load]);
 
   /** Entries the student has submitted and nobody has looked at yet. */
@@ -91,15 +87,8 @@ export function SupervisorHome() {
   }, [rows, overviews, q, view]);
   const paged = usePaged(filtered, 15);
 
-  if (openJury) {
-    return (
-      <>
-        <JuryPvView internshipId={openJury} onBack={() => { setOpenJury(null); void load(); }} onOpenFile={() => setJuryFile(openJury)} />
-        {juryFile && <InternshipDetail internshipId={juryFile} viewer="jury" onClose={() => setJuryFile(null)} onChanged={() => undefined} />}
-      </>
-    );
-  }
-  if (rows === null) return <StagesFrame>{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
+  const nav = <SpaceMenu space="supervision" menu={menu} current={section} />;
+  if (rows === null) return <StagesFrame>{nav}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
 
   const waiting = rows.filter((r) => toReview(r.id) > 0 || toEvaluate(r));
   const pendingMine = myRequests.filter((r) => r.status === 'pending').length;
@@ -119,10 +108,11 @@ export function SupervisorHome() {
 
   return (
     <StagesFrame>
+      {nav}
       <PageHeading eyebrow={t('Teacher space')} title={t('My supervisions')}
         lede={t('Follow your students, answer what is waiting for you and offer new supervisions within your quota.')} />
 
-      {capacity && capacity.quota !== undefined && (
+      {section === 'overview' && capacity && capacity.quota !== undefined && (
         <Card>
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex flex-[1_1_260px] flex-col gap-1.5">
@@ -141,7 +131,7 @@ export function SupervisorHome() {
         </Card>
       )}
 
-      <Card title={t('Waiting for you')} description={t('Your students need your review to move forward.')}
+      {section === 'overview' && <Card title={t('Waiting for you')} description={t('Your students need your review to move forward.')}
         aside={waiting.length > 0 ? <Pill tone="warning">{t('{n} waiting', { n: waiting.length })}</Pill> : undefined} className="gap-1.5">
         {waiting.length === 0 ? <p className="py-2 text-sm text-surface-600 dark:text-surface-400">{t('Nothing is waiting for you.')}</p> : (
           <div>
@@ -157,9 +147,9 @@ export function SupervisorHome() {
             ))}
           </div>
         )}
-      </Card>
+      </Card>}
 
-      <Card title={t('My students')} aside={
+      {section === 'students' && <Card title={t('My students')} aside={
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative">
             <span className="sr-only">{t('Search')}</span>
@@ -225,28 +215,11 @@ export function SupervisorHome() {
             <Pager paged={paged} />
           </>
         )}
-      </Card>
+      </Card>}
 
-      {juries.length > 0 && (
-        <Card title={t('My juries')} description={t('Defenses where you sit on the jury.')} className="gap-1.5">
-          <div>
-            {juries.map((j, n) => (
-              <div key={j.id} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
-                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px] bg-surface-50 text-surface-600 dark:bg-surface-800 dark:text-surface-300"><Gavel size={18} aria-hidden /></span>
-                <div className="flex min-w-[12rem] flex-1 flex-col gap-0.5">
-                  <span className="text-[14.5px] font-semibold">{studentLabel(j)}</span>
-                  <span className="text-[13.5px] text-surface-600 dark:text-surface-400">{j.subject}{j.defenseDate ? ` · ${formatDate(j.defenseDate.slice(0, 10))}` : ''}</span>
-                </div>
-                <button type="button" className={btn('primary', true)} onClick={() => setOpenJury(j.id)}>{t('Open the PV')}</button>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {unassigned.length > 0 && (
+      {section === 'unassigned' && (
         <Card title={t('Students without a supervisor')} description={t('Your proposal goes to the administration for validation.')} className="gap-1.5">
-          <div>
+          {unassigned.length === 0 ? <EmptyState icon={<UserPlus size={26} />} title={t('Every student has a supervisor')} /> : <div>
             {unassigned.map((u, n) => (
               <div key={u.internshipId} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
                 <Initials name={u.studentName} />
@@ -259,7 +232,7 @@ export function SupervisorHome() {
                   : <button type="button" className={btn('secondary', true)} disabled={proposing === u.internshipId || (capacity?.remaining ?? 1) <= 0} onClick={() => void propose(u)}>{t('Offer to supervise')}</button>}
               </div>
             ))}
-          </div>
+          </div>}
         </Card>
       )}
 

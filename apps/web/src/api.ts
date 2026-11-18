@@ -8589,11 +8589,18 @@ export const STAGES_ALWAYS_UNRESTRICTED: StagesPermission[] = ['stages.config.ma
 /** A server verdict on one action (`resource.can[permission]`); a refusal carries a reason code. */
 export interface StagesVerdict { ok: boolean; reason?: 'no_permission' | 'not_related' | 'locked' | 'status' }
 export type StagesCan = Partial<Record<StagesPermission, StagesVerdict>>;
-export interface StagesNavEntry { label: string; to: string; icon?: string; can?: StagesPermission; section?: string }
+/** A role space of the module (its own home, menu and screens), as the gateway filtered it for the viewer. */
+export interface StagesSpace {
+  id: string;
+  label: string;
+  icon?: string;
+  /** The viewer's menu in this space, already filtered server-side; the first entry is its home. */
+  menu: Array<{ id: string; label: string; icon?: string }>;
+}
 export interface StagesUi {
   permissions: StagesPermission[];
-  navEntries: StagesNavEntry[];
-  home: Array<{ to: string; can?: StagesPermission }>;
+  /** Spaces the viewer holds, in landing order. */
+  spaces: StagesSpace[];
   widgets: Array<{ id: string; title: string; can?: StagesPermission }>;
 }
 export interface StagesRoleGrant { roleId: string; roleName: string; unrestricted: boolean; permissions: StagesPermission[]; stored: boolean }

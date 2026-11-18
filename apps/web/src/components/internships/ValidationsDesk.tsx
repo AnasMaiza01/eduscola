@@ -30,7 +30,7 @@ import { btn, Card, CounterCard, Initials, Pill } from './stages-ui';
  * route as the file sheet; the sheet stays one click away for anything richer
  * (scheduling with a jury, the PV lock).
  */
-export function ValidationsDesk({ onEditQuotas }: { onEditQuotas: () => void }) {
+export function ValidationsDesk({ onEditQuotas }: { onEditQuotas?: () => void }) {
   const { t, formatDateTime } = useI18n();
   const toast = useToast();
   const { has } = useStagesAccess();
@@ -230,7 +230,7 @@ export function ValidationsDesk({ onEditQuotas }: { onEditQuotas: () => void }) 
           </div>
         </div>
         <div className="flex min-w-0 flex-[2_1_300px] flex-col gap-5">
-          <Card title={t('Supervision quota')} aside={<button type="button" className={btn('secondary', true)} onClick={onEditQuotas}>{t('Edit')}</button>}>
+          <Card title={t('Supervision quota')} aside={onEditQuotas ? <button type="button" className={btn('secondary', true)} onClick={onEditQuotas}>{t('Edit')}</button> : undefined}>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-xl bg-surface-50 px-3.5 py-3 dark:bg-surface-800/60">
                 <span className="block text-[13px] text-surface-600 dark:text-surface-400">{t('Default quota')}</span>
