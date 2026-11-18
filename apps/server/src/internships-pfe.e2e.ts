@@ -393,6 +393,12 @@ async function main(): Promise<void> {
     const rej = await send('POST', `/internships/supervision-requests/${rejReq.body.request?.id}/decide`, otherT, { decision: 'rejected', reason: 'No room this term' });
     check('the proposed teacher rejects: no supervisor assigned', rej.ok && rej.body.request?.status === 'rejected'
       && !(await send('GET', `/internships/${plainStage2.id}`, adminT)).body.internship?.supervisorTeacherId);
+    // A stage with NO type at all (feedback #493): the proposal must be saved and show on the student's file.
+    const untyped = (await send('POST', '/internships', adminT, { studentId: bob.id, company: 'U Corp', subject: 'Untyped', startDate: start, endDate: endAfterMonths(start, 2), status: 'submitted' })).body.internship;
+    const untypedReq = await send('POST', `/internships/${untyped?.id}/supervision-requests`, bobT, { teacherId: other.id });
+    const untypedOv = await send('GET', `/internships/${untyped?.id}/pfe`, bobT);
+    check('a proposal on a type-less stage is saved and listed on the student\'s file', untypedReq.ok && untypedOv.ok
+      && (untypedOv.body.pfe?.supervisionRequests as any[])?.some((r) => String(r.id) === String(untypedReq.body.request?.id) && r.status === 'pending' && r.teacherName));
 
     // ========================================================================
     banner('7. Phase 4: tasks, journal, progress, authorization, mid-term');
