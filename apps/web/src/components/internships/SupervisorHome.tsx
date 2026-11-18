@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Briefcase, Search, UserPlus } from 'lucide-react';
 import {
+  apiDecideSupervision,
   apiInternshipOverview,
   apiListInternships,
-  apiListSupervisionRequests,
+  apiMySupervisionRequests,
   apiRequestSupervision,
   apiSupervisionCapacity,
   apiUnassignedInternships,
@@ -21,6 +22,7 @@ import { useI18n } from '../../i18n';
 import { InternshipDetail } from './InternshipDetail';
 import { STATUS_TONE, TERMINAL, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
+import { ReasonModal } from './PfePanel';
 import { SpaceMenu, type SpaceScreenProps } from './spaces';
 import { btn, Card, Initials, Meter, PageHeading, Pill, type PillTone, StagesFrame } from './stages-ui';
 
@@ -45,7 +47,10 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   const [unassigned, setUnassigned] = useState<UnassignedInternship[]>([]);
   const [capacity, setCapacity] = useState<TeacherCapacity | null>(null);
   const [myRequests, setMyRequests] = useState<SupervisionRequest[]>([]);
+  const [teacherDecides, setTeacherDecides] = useState(false);
   const [proposing, setProposing] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<SupervisionRequest | null>(null);
   const toast = useToast();
   const offersUnassigned = menu.some((e) => e.id === 'unassigned');
 
@@ -59,7 +64,9 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       // PFE workflow: students still looking for a supervisor (if this space offers them), my own quota.
       setUnassigned(offersUnassigned ? await apiUnassignedInternships().catch(() => []) : []);
       setCapacity((await apiSupervisionCapacity().catch(() => []))[0] ?? null);
-      setMyRequests(await apiListSupervisionRequests({ status: 'pending' }).catch(() => []));
+      const mine = await apiMySupervisionRequests({ status: 'pending' }).catch(() => ({ requests: [] as SupervisionRequest[], teacherDecides: false }));
+      setMyRequests(mine.requests);
+      setTeacherDecides(mine.teacherDecides);
       setError(null);
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
@@ -91,7 +98,23 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   if (rows === null) return <StagesFrame>{nav}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
 
   const waiting = rows.filter((r) => toReview(r.id) > 0 || toEvaluate(r));
-  const pendingMine = myRequests.filter((r) => r.status === 'pending').length;
+  // Students' proposals this teacher answers themselves (when the school allows it); the rest await the administration.
+  const toAnswer = myRequests.filter((r) => r.status === 'pending' && r.initiator === 'student');
+  const pendingMine = myRequests.filter((r) => r.status === 'pending' && !(teacherDecides && r.initiator === 'student')).length;
+
+  const decide = async (r: SupervisionRequest, decision: 'validated' | 'rejected', reason?: string) => {
+    setDeciding(r.id);
+    try {
+      await apiDecideSupervision(r.id, decision, reason);
+      toast(decision === 'validated' ? t('Supervision accepted: the student is now assigned to you') : t('Supervision request rejected'), 'success');
+      setRejecting(null);
+      await load();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setDeciding(null);
+    }
+  };
 
   const propose = async (u: UnassignedInternship) => {
     setProposing(u.internshipId);
@@ -127,6 +150,33 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
               <span className="text-[30px] font-bold tabular-nums">{capacity.remaining}</span>
               <span className="text-sm font-semibold">{t('places left')}</span>
             </div>
+          </div>
+        </Card>
+      )}
+
+      {section === 'overview' && toAnswer.length > 0 && (
+        <Card title={t('Supervision requests')} description={teacherDecides
+          ? t('Students proposed you as their academic supervisor. Accepting assigns the student to you at once, within your quota.')
+          : t('Students proposed you as their academic supervisor. The administration validates the proposal.')}
+          aside={<Pill tone="warning">{t('{n} waiting', { n: toAnswer.length })}</Pill>} className="gap-1.5">
+          <div>
+            {toAnswer.map((r, n) => (
+              <div key={r.id} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
+                <Initials name={r.studentName} />
+                <div className="flex min-w-[12rem] flex-1 flex-col gap-0.5">
+                  <span className="text-[14.5px] font-semibold">{r.studentName ?? '—'}</span>
+                  <span className="text-[13.5px] text-surface-600 dark:text-surface-400">{t('Proposed on {date}', { date: formatDate(r.createdAt) })}</span>
+                </div>
+                {teacherDecides ? (
+                  <span className="flex flex-wrap gap-2">
+                    <button type="button" className={btn('secondary', true)} disabled={deciding === r.id} onClick={() => setRejecting(r)}>{t('Reject')}</button>
+                    <button type="button" className={btn('primary', true)} disabled={deciding === r.id || (capacity?.remaining ?? 1) <= 0}
+                      title={(capacity?.remaining ?? 1) <= 0 ? t('Your supervision quota is full') : undefined}
+                      onClick={() => void decide(r, 'validated')}>{t('Accept')}</button>
+                  </span>
+                ) : <Pill tone="warning">{t('Awaiting the administration')}</Pill>}
+              </div>
+            ))}
           </div>
         </Card>
       )}
@@ -237,6 +287,7 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       )}
 
       {open && <InternshipDetail internshipId={open} viewer="supervisor" onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {rejecting && <ReasonModal title={t('Why is this supervision refused?')} onClose={() => setRejecting(null)} onSubmit={(reason) => void decide(rejecting, 'rejected', reason)} />}
     </StagesFrame>
   );
 }

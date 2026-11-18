@@ -935,11 +935,18 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const o = (await db.query<{ max_students: number }>(`SELECT max_students FROM internships__teacher_quota WHERE teacher_id = $1`, [teacherId]))[0];
     return { quota: effectiveQuota(o?.max_students ?? null, settings.defaultTeacherQuota), overridden: !!o };
   };
-  /** Live PFE dossiers a teacher supervises (this academic year: the table is per-year). */
+  /**
+   * Live stages a teacher supervises under the quota (this academic year: the table is
+   * per-year): every PFE dossier, plus any other stage whose supervision came through a
+   * validated proposal. A supervisor staff set directly on a non-PFE stage does not count.
+   */
   const activeCount = async (db: Queryable, teacherId: string): Promise<number> =>
     (await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM internships__internship i JOIN internships__type ty ON ty.id = i.type_id
-        WHERE i.supervisor_teacher_id = $1 AND ty.pfe_workflow AND i.status NOT IN ${QUOTA_EXCLUDED}`,
+      `SELECT count(*)::int AS n FROM internships__internship i LEFT JOIN internships__type ty ON ty.id = i.type_id
+        WHERE i.supervisor_teacher_id = $1 AND i.status NOT IN ${QUOTA_EXCLUDED}
+          AND (COALESCE(ty.pfe_workflow, false) OR EXISTS (
+                SELECT 1 FROM internships__supervision_request r
+                 WHERE r.internship_id = i.id AND r.teacher_id = i.supervisor_teacher_id AND r.status = 'validated'))`,
       [teacherId],
     ))[0].n;
 
@@ -1068,7 +1075,10 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const id = await ctx.tx(async (t) => {
       await lockTeacher(t, teacherId);
       await lockRow(t, iid);
-      const { row } = await pfeRow(t, iid);
+      // Any stage may be matched (flow A / staff); flow B stays on PFE dossiers, the only
+      // ones a teacher can browse.
+      const row = initiator === 'teacher' ? (await pfeRow(t, iid)).row : await d.fetchRowDb(t, iid);
+      if (!row) throw new Error('internship not found');
       // A teacher selects only UNASSIGNED students; a change of supervisor is proposed by the
       // student or the administration and, like any proposal, validated explicitly.
       if (row.supervisor_teacher_id && initiator === 'teacher') throw new Error('this internship already has an academic supervisor');
@@ -2053,6 +2063,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       formula: settings.progress.formula, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
       reachedWeight: 0, filledDays: 0, expectedDays: 0, series: [], calendar: [], milestones: [],
     };
+    // Supervision proposals exist for every stage, not only PFE dossiers.
+    const reqs = await ctx.db.query<ReqRow>(`SELECT ${REQ_COLUMNS} FROM ${REQ_FROM} WHERE r.internship_id = $1 ORDER BY r.created_at DESC`, [row.id]);
+    const supervisionRequests = await mapRequests(ctx, reqs);
     const bounds = type ? effectiveDuration({ minMonths: type.min_months, maxMonths: type.max_months }, settings.durationMonths) : settings.durationMonths;
     const opensOn = evaluationSheetOpensOn(row.end_date, settings.evaluationSheet.windowDays);
     const base: PfeOverviewResponse = {
@@ -2067,7 +2080,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       letterNeedsRegeneration: false, letterVersions: 0,
       journal: { editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder },
       evaluationSheet: { documentCode: settings.evaluationSheet.documentCode, opensOn, open: evaluationSheetOpen(today(), row.end_date, settings.evaluationSheet.windowDays) },
-      documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests: [], defenses: [], pv: null,
+      documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests, defenses: [], pv: null,
       phases: settings.phases, matching: settings.matching,
     };
     if (!isPfeType(type)) return { pfe: base };
@@ -2077,7 +2090,6 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const { progress, missing } = await midTermState(ctx.db, row, settings);
     const defenses = (await listDefs(ctx.db, row.id)).map(mapDef);
     const alreadyMidTerm = defenses.some((x) => x.kind === 'mid_term' && ['requested', 'accepted', 'held'].includes(x.status));
-    const reqs = await ctx.db.query<ReqRow>(`SELECT ${REQ_COLUMNS} FROM ${REQ_FROM} WHERE r.internship_id = $1 ORDER BY r.created_at DESC`, [row.id]);
     const pv = await fetchPv(ctx.db, row.id);
     const blockers: PfeBlockerCode[] = [...missing];
     if (row.status !== 'in-progress') blockers.push('not_in_progress');
@@ -2101,7 +2113,6 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       letterNeedsRegeneration: !!row.letter_needs_regeneration,
       letterVersions: await letterVersions(ctx.db, row.id),
       documents: { required: type!.required_documents ?? [], validated: state.validated, pending: state.pending, rejected: state.rejected, missing: state.missing },
-      supervisionRequests: await mapRequests(ctx, reqs),
       defenses,
       pv: pv ? await pvResponse(ctx, ctx.db, pv, settings, viewerOf(payload)) : null,
     };

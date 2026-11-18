@@ -115,7 +115,6 @@ export function PfePanel({ internship, viewer, onChanged }: {
   };
 
   if (!pfe) return <div className="flex items-center gap-2 text-sm text-surface-500" role="status"><Loader2 size={14} className="animate-spin" aria-hidden /> {t('Loading…')}</div>;
-  if (!pfe.enabled) return null;
 
   const staff = viewer === 'staff';
   const status = internship.status;
@@ -129,6 +128,54 @@ export function PfePanel({ internship, viewer, onChanged }: {
   const mayValidateTask = (viewer === 'company' || staff) && ['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(status);
   const current = (kind: string) => docs.filter((d) => d.kind === kind && !d.supersededAt).sort((a, b) => Number(b.id) - Number(a.id))[0];
   const versions = (kind: string) => docs.filter((d) => d.kind === kind).length;
+
+  // Matching exists for every stage; only the rest of this panel is PFE-specific.
+  const supervisionBlock = (
+    <Block title={t('Academic supervision')} icon={<ShieldCheck size={15} aria-hidden />}
+      hint={pfe.matching.teacherDecides
+        ? t('One validated academic supervisor per internship. The proposed teacher accepts or rejects the proposal; the administration can decide too.')
+        : t('One validated academic supervisor per internship. Any change is a new proposal validated by the administration.')}>
+      <p className="text-sm">{internship.supervisorTeacherName ? t('Supervised by {name}', { name: internship.supervisorTeacherName }) : t('No academic supervisor yet')}</p>
+      {pfe.supervisionRequests.length > 0 && (
+        <ul className="mt-2 space-y-1 text-sm">
+          {pfe.supervisionRequests.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-2">
+              <Badge tone={r.status === 'validated' ? 'success' : r.status === 'pending' ? 'warning' : 'neutral'}>{t(REQ_STATUS[r.status])}</Badge>
+              <span>{r.teacherName ?? '—'}</span>
+              <span className="text-xs text-surface-500">{t(INITIATOR[r.initiator])}</span>
+              {staff && r.status === 'pending' && (
+                <>
+                  <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(`sv-${r.id}`, () => apiDecideSupervision(r.id, 'validated'), t('Supervision validated'))}>{t('Validate')}</button>
+                  <button type="button" className="btn-danger px-2 py-1 text-xs" disabled={!!busy} onClick={() => setAsk({ title: t('Why is this supervision refused?'), run: (reason) => apiDecideSupervision(r.id, 'rejected', reason) })}>{t('Reject')}</button>
+                </>
+              )}
+              {viewer === 'student' && r.status === 'pending' && r.initiator === 'student' && (
+                <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => void act(`sw-${r.id}`, () => apiWithdrawSupervision(r.id))}>{t('Withdraw')}</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {((viewer === 'student' && pfe.phases.matching && pfe.matching.studentToTeacher && !pendingReq.some((r) => r.initiator === 'student') && status !== 'draft') || (staff && pfe.phases.matching && !pendingReq.length)) && !closed && (
+        <button type="button" className="btn-secondary mt-3" onClick={() => setModal('propose')}>
+          {internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')}
+        </button>
+      )}
+    </Block>
+  );
+  const proposeModal = modal === 'propose' && <TeacherModal title={internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')} studentView={viewer === 'student'} onClose={() => setModal(null)} onPick={(id) => act('prop', () => apiRequestSupervision(internship.id, id), t('Proposal sent')).then(() => setModal(null))} />;
+  const reasonModal = ask && <ReasonModal title={ask.title} onClose={() => setAsk(null)} onSubmit={(r) => { const a = ask; setAsk(null); void act('reason', () => a.run(r)); }} />;
+  if (!pfe.enabled) {
+    const offered = pfe.phases.matching && (viewer === 'student' || staff) && (!!internship.supervisorTeacherId || pfe.supervisionRequests.length > 0 || !closed);
+    if (!offered) return null;
+    return (
+      <section aria-label={t('Academic supervision')} className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
+        {supervisionBlock}
+        {proposeModal}
+        {reasonModal}
+      </section>
+    );
+  }
 
   return (
     <section aria-label={t('PFE workflow')} className="space-y-5 rounded-xl border border-surface-200 p-4 dark:border-surface-800">
@@ -202,36 +249,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
         )}
       </Block>
 
-      {/* ----- 3. supervision ----- */}
-      <Block title={t('Academic supervision')} icon={<ShieldCheck size={15} aria-hidden />}
-        hint={t('One validated academic supervisor per internship. Any change is a new proposal validated by the administration.')}>
-        <p className="text-sm">{internship.supervisorTeacherName ? t('Supervised by {name}', { name: internship.supervisorTeacherName }) : t('No academic supervisor yet')}</p>
-        {pfe.supervisionRequests.length > 0 && (
-          <ul className="mt-2 space-y-1 text-sm">
-            {pfe.supervisionRequests.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-2">
-                <Badge tone={r.status === 'validated' ? 'success' : r.status === 'pending' ? 'warning' : 'neutral'}>{t(REQ_STATUS[r.status])}</Badge>
-                <span>{r.teacherName ?? '—'}</span>
-                <span className="text-xs text-surface-500">{t(INITIATOR[r.initiator])}</span>
-                {staff && r.status === 'pending' && (
-                  <>
-                    <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(`sv-${r.id}`, () => apiDecideSupervision(r.id, 'validated'), t('Supervision validated'))}>{t('Validate')}</button>
-                    <button type="button" className="btn-danger px-2 py-1 text-xs" disabled={!!busy} onClick={() => setAsk({ title: t('Why is this supervision refused?'), run: (reason) => apiDecideSupervision(r.id, 'rejected', reason) })}>{t('Reject')}</button>
-                  </>
-                )}
-                {viewer === 'student' && r.status === 'pending' && r.initiator === 'student' && (
-                  <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => void act(`sw-${r.id}`, () => apiWithdrawSupervision(r.id))}>{t('Withdraw')}</button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {((viewer === 'student' && pfe.phases.matching && pfe.matching.studentToTeacher && !pendingReq.some((r) => r.initiator === 'student') && status !== 'draft') || (staff && pfe.phases.matching && !pendingReq.length)) && !closed && (
-          <button type="button" className="btn-secondary mt-3" onClick={() => setModal('propose')}>
-            {internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')}
-          </button>
-        )}
-      </Block>
+      {supervisionBlock}
 
       {/* ----- 4. follow-up: progress, tasks, journal, authorization, follow-up defense ----- */}
       <Block title={t('Follow-up')} icon={<Target size={15} aria-hidden />}>
@@ -337,13 +355,13 @@ export function PfePanel({ internship, viewer, onChanged }: {
       )}
 
       {modal === 'form' && <PfeFormModal internship={internship} pfe={pfe} onClose={() => setModal(null)} onSave={(input) => act('form', () => apiSavePfeForm(internship.id, input), t('PFE form saved')).then(() => setModal(null))} />}
-      {modal === 'propose' && <TeacherModal title={internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')} studentView={viewer === 'student'} onClose={() => setModal(null)} onPick={(id) => act('prop', () => apiRequestSupervision(internship.id, id), t('Proposal sent')).then(() => setModal(null))} />}
+      {proposeModal}
       {modal === 'jury' && <JuryModal initial={pfe.pv?.rows ?? []} min={pfe.pv?.minJurors ?? 2} onClose={() => setModal(null)} onSave={(m) => act('jury', () => apiSetPvJury(internship.id, m), t('Jury saved')).then(() => setModal(null))} />}
       {modal === 'final' && <DefenseModal title={t('Schedule the final defense')} min={pfe.pv?.minJurors ?? 2} initialJury={pfe.pv?.rows ?? []} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('final', () => apiScheduleFinalDefense(internship.id, at, loc, jury), t('Defense scheduled')).then(() => setModal(null))} />}
       {modal === 'midterm' && midTerm && <DefenseModal title={t('Accept the follow-up defense')} min={1} initialJury={[]} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('mta', () => apiDecideDefense(midTerm.id, 'validated', { scheduledAt: at, location: loc, jury }), t('Defense accepted')).then(() => setModal(null))} />}
       {modal === 'milestone' && <MilestoneModal onClose={() => setModal(null)} onSave={(m) => act('ms', () => apiCreateMilestone(internship.id, m), t('Task added')).then(() => setModal(null))} />}
       {modal === 'journal' && <JournalModal progress={pfe.progress} onClose={() => setModal(null)} onSave={(e) => act('j', () => apiCreateJournalEntry(internship.id, e), t('Journal entry saved')).then(() => setModal(null))} />}
-      {ask && <ReasonModal title={ask.title} onClose={() => setAsk(null)} onSubmit={(r) => { const a = ask; setAsk(null); void act('reason', () => a.run(r)); }} />}
+      {reasonModal}
     </section>
   );
 }

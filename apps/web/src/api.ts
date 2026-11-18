@@ -8375,7 +8375,7 @@ export interface InternshipPfeSettings {
   midTermThresholdPct: number;
   defaultTeacherQuota: number;
   phases: { documentReview: boolean; assignmentLetter: boolean; companyAccounts: boolean; matching: boolean; journal: boolean; midTermDefense: boolean; pv: boolean };
-  matching: { studentToTeacher: boolean; teacherToStudent: boolean };
+  matching: { studentToTeacher: boolean; teacherToStudent: boolean; teacherDecides: boolean };
   progress: { formula: PfeProgressFormula; tasksPct: number; journalPct: number };
   journal: { defaultDailyHours: number; companyMayValidate: boolean; editWindowHours: number; dailyReminder: boolean; workingDays: number[] };
   tasks: { academicMayValidate: boolean };
@@ -8525,6 +8525,12 @@ export const apiJuryInternships = async () => (await pfeJson<{ internships: Inte
 export const apiListSupervisionRequests = async (q: { status?: string; internshipId?: string } = {}) => {
   const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as Array<[string, string]>).toString();
   return (await pfeJson<{ requests: SupervisionRequest[] }>(`/supervision-requests${qs ? `?${qs}` : ''}`, msg('Failed to load supervision requests'))).requests;
+};
+/** A teacher's own requests, and whether the school lets them answer a student's proposal themselves. */
+export const apiMySupervisionRequests = async (q: { status?: string } = {}) => {
+  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as Array<[string, string]>).toString();
+  const r = await pfeJson<{ requests: SupervisionRequest[]; teacherDecides?: boolean }>(`/supervision-requests${qs ? `?${qs}` : ''}`, msg('Failed to load supervision requests'));
+  return { requests: r.requests, teacherDecides: r.teacherDecides === true };
 };
 export const apiRequestSupervision = (id: string, teacherId?: string) =>
   pfeJson<{ request: SupervisionRequest }>(`/${id}/supervision-requests`, msg('Failed to send the supervision request'), { method: 'POST', body: teacherId ? { teacherId } : {} });

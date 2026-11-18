@@ -239,7 +239,9 @@ export class InternshipsPfeController {
     }
     if (scope.kind === 'teacher' && scope.teacherId) {
       await this.access.policy.assertHas(['stages.encadrement.manage', 'stages.encadrement.propose']);
-      return this.access.call('pfe.supervision.list', { status, internshipId, teacherId: scope.teacherId });
+      const res = await this.access.call('pfe.supervision.list', { status, internshipId, teacherId: scope.teacherId });
+      // Tells the teacher's screen whether it may answer students' proposals itself.
+      return { ...res, teacherDecides: (await this.pfe.settings()).matching.teacherDecides };
     }
     if (scope.kind === 'student' && internshipId) {
       await this.access.policy.assertHas('stages.dossier.own');
@@ -249,12 +251,25 @@ export class InternshipsPfeController {
     throw new ForbiddenException('your role may not list supervision requests');
   }
 
-  /** Staff decide; validation is where the quota is enforced (plugin, transactionally). */
+  /**
+   * Staff decide any request; when the school allows it (`matching.teacherDecides`), the
+   * teacher a STUDENT proposed accepts or rejects that proposal themselves. Validation is
+   * where the quota is enforced (plugin, transactionally) and assigns the supervisor.
+   */
   @Post('supervision-requests/:rid/decide')
   async decideRequest(@Param('rid') rid: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    if (scope.scoped) throw new ForbiddenException('only the administration validates a supervision');
-    await this.access.policy.assertHas('stages.encadrement.validate');
+    if (scope.scoped) {
+      if (scope.kind !== 'teacher' || !scope.teacherId) throw new ForbiddenException('only the administration validates a supervision');
+      await this.access.policy.assertHas(['stages.encadrement.manage', 'stages.encadrement.propose']);
+      const { request: pre } = await this.access.call('pfe.supervision.get', { id: rid });
+      // Another teacher's request is not even visible to this caller.
+      if (String(pre.teacherId) !== String(scope.teacherId)) throw new NotFoundException('supervision request not found');
+      if (pre.initiator !== 'student') throw new ForbiddenException('only the administration validates this supervision');
+      if (!(await this.pfe.settings()).matching.teacherDecides) throw new ForbiddenException('only the administration validates a supervision in this school');
+    } else {
+      await this.access.policy.assertHas('stages.encadrement.validate');
+    }
     const { request } = await this.access.call('pfe.supervision.decide', { id: rid, decision: body.decision, reason: body.reason });
     const { internship } = await this.access.call('getById', { id: request.internshipId });
     const student = await this.pfe.studentContact(request.studentId);
@@ -402,7 +417,10 @@ export class InternshipsPfeController {
     if (scope.kind === 'student') {
       await this.access.assertMay(scope, await this.access.owned(id), ['student'], { student: 'stages.encadrement.propose' });
       if (!body.teacherId) throw new BadRequestException('teacherId is required');
-      return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: body.teacherId, initiator: 'student' });
+      const res = await this.access.call('pfe.supervision.request', { internshipId: id, teacherId: body.teacherId, initiator: 'student' });
+      const { internship } = await this.access.call('getById', { id });
+      await this.pfe.notifySupervisionProposal(res.request, internship);
+      return res;
     }
     // A teacher cannot SEE an unassigned stage through the normal scope; the plugin only
     // accepts the request for an unassigned PFE dossier, and only for the caller themself.

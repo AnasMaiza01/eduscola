@@ -96,6 +96,49 @@ export class InternshipsPfeService {
     });
   }
 
+  /**
+   * A student proposed a supervisor: an in-app notification to that teacher (who may
+   * accept or reject it when the school lets them) and to the staff who validate
+   * supervisions. In the school's mail language; best-effort, never throws.
+   */
+  async notifySupervisionProposal(request: { teacherId: string; studentName: string | null }, internship: { subject?: string | null }): Promise<void> {
+    try {
+      const settings = await this.settings();
+      const fr = settings.mail.defaultLang !== 'en';
+      const student = request.studentName ?? (fr ? 'Un étudiant' : 'A student');
+      const subject = internship.subject ? ` « ${internship.subject} »` : '';
+      const teacher = await this.teacherContact(request.teacherId).catch(() => ({ name: null, email: null }));
+      const entries: Array<{ userEmail: string; kind: string; title: string; message: string; link: string }> = [];
+      if (teacher.email && /@/.test(teacher.email)) {
+        entries.push({
+          userEmail: teacher.email, kind: 'internship.update',
+          title: fr ? 'Demande d’encadrement' : 'Supervision request',
+          message: fr
+            ? `${student} vous propose comme encadrant académique du stage${subject}.${settings.matching.teacherDecides ? ' Acceptez ou refusez la demande.' : ''}`
+            : `${student} proposes you as academic supervisor of the internship${subject}.${settings.matching.teacherDecides ? ' Accept or reject the request.' : ''}`,
+          link: '/dashboard/internships/supervision',
+        });
+      }
+      const users = await this.core.listUsers(this.tenantId()).catch(() => []);
+      const holders = await this.access.policy.roleNamesHolding('stages.encadrement.validate').catch(() => new Set<string>());
+      const teacherEmail = (teacher.email ?? '').toLowerCase();
+      for (const email of new Set(users.filter((u) => u.role && holders.has(u.role)).map((u) => u.email).filter((e) => /@/.test(e)))) {
+        if (email.toLowerCase() === teacherEmail) continue;
+        entries.push({
+          userEmail: email, kind: 'internship.update',
+          title: fr ? 'Nouvelle demande d’encadrement' : 'New supervision request',
+          message: fr
+            ? `${student} propose ${teacher.name ?? 'un enseignant'} comme encadrant académique du stage${subject}.`
+            : `${student} proposes ${teacher.name ?? 'a teacher'} as academic supervisor of the internship${subject}.`,
+          link: '/dashboard/internships',
+        });
+      }
+      if (entries.length) await this.access.cross('notifications', 'notifyMany', { entries: entries.slice(0, 500) });
+    } catch {
+      // A missed notification never fails the proposal itself.
+    }
+  }
+
   /** The student is told each decision on a document, in the school's mail language. */
   async mailDocumentReviewed(studentId: string, kind: string, decision: string, reason: string): Promise<void> {
     const settings = await this.settings();

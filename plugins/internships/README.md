@@ -64,7 +64,7 @@ Who may call each route is enforced by the gateway. The rules themselves are enf
 | `GET supervision/unassigned` | teacher | → `{ internships }` (minimal fields) |
 | `POST :id/supervision-requests` | student `{ teacherId }` / teacher `{}` / staff `{ teacherId }` | → `{ request }` (`initiator` recorded). On a supervised stage it is a CHANGE proposal; validating it moves the previous supervision to `replaced` |
 | `GET supervision-requests?status&internshipId` | staff, teacher (own), student (own stage) | → `{ requests }` |
-| `POST supervision-requests/:rid/decide` | staff | `{ decision, reason? }`. The quota is enforced here, in a transaction → 409 when full |
+| `POST supervision-requests/:rid/decide` | staff; the proposed teacher for a student's proposal when `matching.teacherDecides` | `{ decision, reason? }`. The quota is enforced here, in a transaction → 409 when full; validation assigns the supervisor |
 | `POST supervision-requests/:rid/withdraw` | initiator, staff | |
 | `PUT teachers/:teacherId/quota` | Admin | `{ maxStudents: number\|null }` (null = default) |
 | `GET :id/milestones`, `POST`, `PATCH /:mid`, `DELETE /:mid` | student (before start), supervisor, staff | `{ title, weight, dueDate? }` |

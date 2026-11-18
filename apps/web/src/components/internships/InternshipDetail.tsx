@@ -329,7 +329,7 @@ export function InternshipDetail({
             )}
           </section>
 
-          {i.typeId && <PfePanel internship={i} viewer={viewer} isAdmin={isAdmin} onChanged={() => void changed()} />}
+          <PfePanel internship={i} viewer={viewer} isAdmin={isAdmin} onChanged={() => void changed()} />
 
           {/* ----- tools ----- */}
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">

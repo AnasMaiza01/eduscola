@@ -321,7 +321,8 @@ async function main(): Promise<void> {
     check('flow B: a teacher selects an unassigned student', reqBobByMentor.ok && reqBobByMentor.body.request?.initiator === 'teacher');
     const unassigned = await send('GET', '/internships/supervision/unassigned', otherT);
     check('the unassigned list shows minimal fields only', unassigned.ok && (unassigned.body.internships as any[]).length === 3 && (unassigned.body.internships as any[]).every((i) => i.studentName && i.professionalSupervisorEmail === undefined && i.studentId === undefined));
-    check('a teacher cannot decide → 403', (await send('POST', `/internships/supervision-requests/${reqA.body.request.id}/decide`, mentorT, { decision: 'validated' })).status === 403);
+    check('a teacher cannot decide a request addressed to someone else → 404', (await send('POST', `/internships/supervision-requests/${reqA.body.request.id}/decide`, otherT, { decision: 'validated' })).status === 404);
+    check('a teacher cannot decide a request they filed themselves (flow B) → 403', (await send('POST', `/internships/supervision-requests/${reqBobByMentor.body.request.id}/decide`, mentorT, { decision: 'validated' })).status === 403);
     const okA = await send('POST', `/internships/supervision-requests/${reqA.body.request.id}/decide`, adminT, { decision: 'validated' });
     check('Admin validates: the supervisor is set', okA.ok && okA.body.request?.status === 'validated');
     const quotaHit = await send('POST', `/internships/supervision-requests/${reqBobByMentor.body.request.id}/decide`, adminT, { decision: 'validated' });
@@ -359,6 +360,39 @@ async function main(): Promise<void> {
     await send('PUT', '/internships/settings', adminT, { matching: { teacherToStudent: false } });
     check('flow B can be switched off per tenant → 400', (await send('POST', `/internships/${extra.id}/supervision-requests`, thirdT, {})).status === 400);
     await send('PUT', '/internships/settings', adminT, { matching: { teacherToStudent: true } });
+
+    // ========================================================================
+    banner('6b. Matching on a stage that does NOT follow the PFE workflow (feedback #492)');
+    const plainType = (await send('POST', '/internships/types', adminT, { code: 'e2e-plain', label: 'E2E plain', pfeWorkflow: false })).body.type;
+    const plainStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 2), status: 'approved' })).body.internship;
+    check('a non-PFE stage exists for the scenario', !!plainStage?.id);
+    await db.tenantQueryForTenant('acme', `DELETE FROM notifications__notification WHERE user_email = 'third@acme.test'`).catch(() => undefined);
+    const plainReq = await send('POST', `/internships/${plainStage.id}/supervision-requests`, bobT, { teacherId: third.teacherId });
+    check('the student proposes a teacher on a non-PFE stage (pending)', plainReq.ok && plainReq.body.request?.status === 'pending' && plainReq.body.request?.initiator === 'student');
+    const notes = await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = 'third@acme.test' AND kind = 'internship.update'`);
+    check('the proposed teacher is notified in-app', (notes[0]?.n ?? 0) >= 1);
+    const plainOv = await send('GET', `/internships/${plainStage.id}/pfe`, bobT);
+    check('the student sees the proposal on the non-PFE file', plainOv.ok && plainOv.body.pfe?.enabled === false && (plainOv.body.pfe?.supervisionRequests as any[])?.length === 1);
+    const thirdInbox = await send('GET', '/internships/supervision-requests?status=pending', thirdT);
+    check('the teacher lists the proposal and learns they may answer it', thirdInbox.ok && thirdInbox.body.teacherDecides === true
+      && (thirdInbox.body.requests as any[]).some((r) => String(r.id) === String(plainReq.body.request?.id)));
+    check('another teacher cannot answer it → 404', (await send('POST', `/internships/supervision-requests/${plainReq.body.request?.id}/decide`, otherT, { decision: 'validated' })).status === 404);
+    await send('PUT', '/internships/settings', adminT, { matching: { teacherDecides: false } });
+    check('teacherDecides off: the proposed teacher cannot answer → 403', (await send('POST', `/internships/supervision-requests/${plainReq.body.request?.id}/decide`, thirdT, { decision: 'validated' })).status === 403);
+    await send('PUT', '/internships/settings', adminT, { matching: { teacherDecides: true } });
+    const accepted = await send('POST', `/internships/supervision-requests/${plainReq.body.request?.id}/decide`, thirdT, { decision: 'validated' });
+    check('the proposed teacher accepts: validated and assigned automatically', accepted.ok && accepted.body.request?.status === 'validated'
+      && String((await send('GET', `/internships/${plainStage.id}`, adminT)).body.internship?.supervisorTeacherId) === String(third.teacherId));
+    const thirdCap = (await send('GET', '/internships/supervision/teachers', thirdT)).body.teachers?.[0];
+    check('the accepted non-PFE supervision counts against the quota', thirdCap?.active === 1 && thirdCap?.remaining === 0);
+    const plainStage2 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'Q Corp', subject: 'Plain 2', startDate: start, endDate: endAfterMonths(start, 2), status: 'approved' })).body.internship;
+    check('a full teacher cannot be proposed again → 409', (await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: third.teacherId })).status === 409);
+    await send('PUT', `/internships/teachers/${other.id}/quota`, adminT, { maxStudents: 5 });
+    const rejReq = await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: other.id });
+    check('a rejection needs a reason → 400', (await send('POST', `/internships/supervision-requests/${rejReq.body.request?.id}/decide`, otherT, { decision: 'rejected' })).status === 400);
+    const rej = await send('POST', `/internships/supervision-requests/${rejReq.body.request?.id}/decide`, otherT, { decision: 'rejected', reason: 'No room this term' });
+    check('the proposed teacher rejects: no supervisor assigned', rej.ok && rej.body.request?.status === 'rejected'
+      && !(await send('GET', `/internships/${plainStage2.id}`, adminT)).body.internship?.supervisorTeacherId);
 
     // ========================================================================
     banner('7. Phase 4: tasks, journal, progress, authorization, mid-term');

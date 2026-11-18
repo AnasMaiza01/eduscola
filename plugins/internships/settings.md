@@ -18,14 +18,15 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | Key | Default | Meaning |
 |---|---|---|
 | `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. |
-| `defaultTeacherQuota` | `6` | Live PFE dossiers one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab). `0` = nobody. |
+| `defaultTeacherQuota` | `6` | Live stages one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab): every PFE dossier, plus any other stage whose supervisor came through a validated proposal (a supervisor staff set directly on a non-PFE stage does not count). `0` = nobody. |
 | `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **strictly above** this value (0–100). |
 | `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
 | `phases.documentReview` | `true` | Staff validate or reject each document a student uploads (a staff upload is validated on arrival). |
 | `phases.assignmentLetter` | `true` | Issue the assignment letter once every required document's current version is validated. |
 | `phases.companyAccounts` | `true` | Create the company supervisor's account when the request is approved. |
 | `phases.matching` | `true` | Student↔teacher proposals. Off = staff assign the supervisor directly. On = the supervisor of a PFE stage changes **only** through a validated proposal. |
-| `matching.studentToTeacher` / `.teacherToStudent` | `true` / `true` | Flow A (a student proposes a teacher) / flow B (a teacher selects an unassigned student). |
+| `matching.studentToTeacher` / `.teacherToStudent` | `true` / `true` | Flow A (a student proposes a teacher — on ANY stage, PFE or not) / flow B (a teacher selects an unassigned PFE student). |
+| `matching.teacherDecides` | `true` | The teacher a student proposed accepts or rejects that proposal (in-app notification to them and to the staff who validate supervisions); accepting assigns them at once, under the quota. Off = only the administration decides. Staff can always decide. |
 | `phases.journal` | `true` | Daily journal, tasks and progress. |
 | `journal.workingDays` | `[1,2,3,4,5]` | ISO weekdays (1 = Monday … 7 = Sunday). One entry per working day. |
 | `journal.editWindowHours` | `48` | The student may change an entry this long after writing it; it then locks. An Admin/Manager can unlock it (reason required, audited). An entry sent back for revision stays editable; a validated one is final. |
