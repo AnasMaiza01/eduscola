@@ -2,6 +2,7 @@ import {
   STAGES_PERMISSION_KEYS,
   defaultStagesGrants,
   isStagesPermission,
+  withUnrestrictedFloor,
   type PluginRegistration,
   type StagesPermission,
   type StagesRoleGrant,
@@ -13,7 +14,8 @@ import {
  * passes the school's roles (it owns the control-plane lookup); a role seen for
  * the first time gets its installation default persisted once (`is_default`),
  * so a later change to the platform default never silently rewrites a school's
- * mapping. An unrestricted role holds everything and is never stored.
+ * mapping. An unrestricted role (Admin) is stored like any other, but always
+ * keeps `stages.config.manage` (`withUnrestrictedFloor`).
  */
 export const STAGES_PERMISSIONS_MIGRATION = {
   id: '0014_stages_permissions',
@@ -49,7 +51,7 @@ export function registerStagesPermissions(reg: PluginRegistration, ui: UiContrib
   /** Grants of the given roles, persisting the installation default of any role seen for the first time. */
   reg.onRequest('stages.grants.resolve', 1, async (payload, ctx) => {
     const roles = roleInputs(payload);
-    const stored = roles.filter((r) => !r.unrestricted).map((r) => r.id);
+    const stored = roles.map((r) => r.id);
     const rows = stored.length
       ? await ctx.db.query<{ role_id: string; permissions: string[]; is_default: boolean }>(
           `SELECT role_id, permissions, is_default FROM internships__role_grant WHERE role_id = ANY($1::text[])`,
@@ -59,10 +61,6 @@ export function registerStagesPermissions(reg: PluginRegistration, ui: UiContrib
     const byId = new Map(rows.map((r) => [r.role_id, r]));
     const grants: StagesRoleGrant[] = [];
     for (const role of roles) {
-      if (role.unrestricted) {
-        grants.push({ roleId: role.id, roleName: role.name, unrestricted: true, permissions: [...STAGES_PERMISSION_KEYS], stored: false });
-        continue;
-      }
       let row = byId.get(role.id);
       if (!row) {
         const perms = defaultStagesGrants(role);
@@ -75,18 +73,23 @@ export function registerStagesPermissions(reg: PluginRegistration, ui: UiContrib
           [role.id],
         ))[0];
       }
-      grants.push({ roleId: role.id, roleName: role.name, unrestricted: false, permissions: clean(row?.permissions), stored: row ? !row.is_default : false });
+      const perms = clean(row?.permissions);
+      grants.push({
+        roleId: role.id, roleName: role.name, unrestricted: role.unrestricted,
+        permissions: role.unrestricted ? withUnrestrictedFloor(perms) : perms,
+        stored: row ? !row.is_default : false,
+      });
     }
     return { grants };
   });
 
   reg.onRequest('stages.grants.set', 1, async (payload, ctx) => {
-    const p = (payload ?? {}) as { roleId?: unknown; permissions?: unknown; actor?: { id?: unknown } };
+    const p = (payload ?? {}) as { roleId?: unknown; permissions?: unknown; unrestricted?: unknown; actor?: { id?: unknown } };
     if (typeof p.roleId !== 'string' || !p.roleId) throw new Error('roleId is required');
     if (!Array.isArray(p.permissions) || p.permissions.some((x) => !isStagesPermission(x))) {
       throw new Error('permissions must be a list of stages permissions');
     }
-    const perms = clean(p.permissions);
+    const perms = p.unrestricted === true ? withUnrestrictedFloor(clean(p.permissions)) : clean(p.permissions);
     const by = typeof p.actor?.id === 'string' ? p.actor.id : null;
     await ctx.db.query(
       `INSERT INTO internships__role_grant (role_id, permissions, is_default, updated_by, updated_at) VALUES ($1, $2::text[], false, $3, now())

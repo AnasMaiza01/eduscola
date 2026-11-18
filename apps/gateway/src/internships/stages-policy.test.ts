@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STAGES_PERMISSION_KEYS, defaultStagesGrants, validateManifest, type StagesPermission,
+  STAGES_MANAGEMENT_PERMISSIONS, defaultStagesGrants, validateManifest, withUnrestrictedFloor, type StagesPermission,
 } from '@eduscola/contracts';
 import { decideCapacity, type CapacityInput } from './stages-capacity';
 
@@ -48,8 +48,14 @@ test('company supervisor needs stages.stagiaire.view and to be named on the doss
   assert.equal(decideCapacity({ ...company, owns: false }), 'not_found');
 });
 
-test('installation defaults: unrestricted role holds all; unknown role holds nothing unless it writes internships', () => {
-  assert.deepEqual(defaultStagesGrants({ name: 'X', unrestricted: true, writesInternships: false }).sort(), [...STAGES_PERMISSION_KEYS].sort());
+test('installation defaults: an unrestricted role runs the module, no personal space; unknown role holds nothing unless it writes internships', () => {
+  const admin = defaultStagesGrants({ name: 'Admin', unrestricted: true, writesInternships: false });
+  assert.deepEqual([...admin].sort(), [...STAGES_MANAGEMENT_PERMISSIONS].sort());
+  for (const own of ['stages.dossier.own', 'stages.encadrement.manage', 'stages.stagiaire.view', 'stages.pv.note'] as const) assert.ok(!admin.includes(own), own);
+  // A seeded role left unrestricted keeps its own space.
+  assert.ok(defaultStagesGrants({ name: 'Student', unrestricted: true, writesInternships: false }).includes('stages.dossier.own'));
+  // Whatever an unrestricted role is narrowed to, it keeps configuring the module.
+  assert.deepEqual(withUnrestrictedFloor([]), ['stages.config.manage']);
   assert.deepEqual(defaultStagesGrants({ name: 'Custom', unrestricted: false, writesInternships: false }), []);
   const office = defaultStagesGrants({ name: 'Internships office', unrestricted: false, writesInternships: true });
   assert.ok(office.includes('stages.documents.validate') && !office.includes('stages.config.manage'));

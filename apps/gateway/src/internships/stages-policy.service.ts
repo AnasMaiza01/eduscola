@@ -6,6 +6,7 @@ import {
   STAGES_MANAGEMENT_PERMISSIONS,
   STAGES_PERMISSIONS,
   STAGES_PERMISSION_KEYS,
+  defaultStagesGrants,
   isStagesPermission,
   normalizeRolePermissions,
   type StagesPermission,
@@ -24,8 +25,10 @@ const TTL_MS = 30_000;
  * supervisor / company / juror of the dossier) and the status half stay in
  * `InternshipsAccess.assertMay` and the plugin. Nothing here compares a role
  * name: a role's grants come from the school's mapping (installation default
- * persisted by the plugin the first time a role is seen), and an unrestricted
- * role (platform permissions `null`) holds everything.
+ * persisted by the plugin the first time a role is seen). An unrestricted role
+ * (platform permissions `null`, e.g. Admin) is mapped like the others — by
+ * default the management permissions, never the personal spaces — and always
+ * keeps `stages.config.manage`.
  */
 @Injectable()
 export class StagesPolicy {
@@ -61,9 +64,10 @@ export class StagesPolicy {
 
   /** Grants of the caller's role (cached briefly per school + role). */
   async permissionsFor(caller: Caller = this.caller()): Promise<Set<StagesPermission>> {
-    // A session with no role is unrestricted platform-wide (FeatureGuard, ScopeService);
-    // the module follows the same rule rather than inventing its own.
-    if (!caller.role) return new Set(STAGES_PERMISSION_KEYS);
+    // A session with no role is unrestricted platform-wide (FeatureGuard, ScopeService):
+    // it gets what an unrestricted role gets by default — it runs the module, it has
+    // no internship / supervision / intern of its own.
+    if (!caller.role) return new Set(defaultStagesGrants({ name: '', unrestricted: true, writesInternships: true }));
     const key = `${caller.tenantId}\u0000${caller.role}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.perms;
@@ -113,13 +117,12 @@ export class StagesPolicy {
     }
     const role = (await this.core.listRoles(tenantId)).find((r) => r.id === roleId);
     if (!role) throw new NotFoundException('role not found');
-    if (normalizeRolePermissions(role.permissions) === null) {
-      throw new BadRequestException('an unrestricted role always holds every permission');
-    }
+    // An unrestricted role is configurable too; the plugin keeps its floor (stages.config.manage).
+    const unrestricted = normalizeRolePermissions(role.permissions) === null;
     const c = this.context.get();
-    const res = await this.ask(tenantId, 'stages.grants.set', { roleId, permissions, actor: { id: c.userId ?? null } });
+    const res = await this.ask(tenantId, 'stages.grants.set', { roleId, permissions, unrestricted, actor: { id: c.userId ?? null } });
     for (const key of this.cache.keys()) if (key.startsWith(`${tenantId}\u0000`)) this.cache.delete(key);
-    return { roleId, roleName: role.name, unrestricted: false, permissions: res.permissions, stored: true };
+    return { roleId, roleName: role.name, unrestricted, permissions: res.permissions, stored: true };
   }
 
   /** The module's UI contribution, filtered to what the caller holds. */

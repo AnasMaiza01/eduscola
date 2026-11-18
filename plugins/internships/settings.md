@@ -124,10 +124,11 @@ The module never tests a role name. Each route needs a **permission** *and* a **
 | `stages.soutenance.plan` | any file the person can see | Manager |
 | `stages.pv.note` | juror of that file's defense (contextual, never a global role) | Teacher |
 | `stages.pv.validate` | any file the person can see | Manager |
-| `stages.config.manage` | — | (unrestricted roles only) |
+| `stages.config.manage` | — | Admin (unrestricted roles; always kept) |
 | `stages.stagiaire.view` | company supervisor named on the file | Company supervisor |
 
-- A role with unrestricted platform permissions (Admin, or a session with no role) always holds every permission and cannot be narrowed.
+- A role with unrestricted platform permissions (Admin, or a session with no role) defaults to the **management permissions only** — it runs the module and sees the Management space, never "My internship / My supervisions / My intern" (an unrestricted role named like a seeded role, e.g. a `Student` left without presets, also keeps that role's personal defaults). The school can edit it in the matrix like any other role, except `stages.config.manage`, which an unrestricted role always keeps (no lock-out).
+- The permissions decide the spaces each role sees (manifest `ui.navEntries`): any management permission → Management, `stages.dossier.own` → My internship, `stages.encadrement.manage` → My supervisions, `stages.stagiaire.view` → My intern; none → the read-only file list. The matrix shows that summary per role.
 - A role seen for the first time gets its installation default **persisted once** (`internships__role_grant.is_default = true`), so a later change to the platform default never rewrites a school's mapping. A school's own role that already wrote `internships` gets the management permissions without `stages.config.manage`; any other new role gets none.
 - API: `GET /internships/ui` (the caller's permissions and the menu / home declared in the plugin manifest, filtered on `can`), `GET /internships/permissions` and `PUT /internships/permissions/:roleId` (`stages.config.manage`).
 - The SPA reads the same verdicts (`StagesAccessProvider`, `<Can do on>`); it never decides on its own.

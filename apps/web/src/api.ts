@@ -8584,6 +8584,8 @@ export type StagesPermission = (typeof STAGES_PERMISSION_KEYS)[number];
 export const STAGES_MANAGEMENT_PERMISSIONS: StagesPermission[] = [
   'stages.documents.validate', 'stages.encadrement.validate', 'stages.soutenance.plan', 'stages.pv.validate', 'stages.config.manage',
 ];
+/** What an unrestricted role (Admin) always keeps — the server re-adds it (STAGES_ALWAYS_UNRESTRICTED). */
+export const STAGES_ALWAYS_UNRESTRICTED: StagesPermission[] = ['stages.config.manage'];
 /** A server verdict on one action (`resource.can[permission]`); a refusal carries a reason code. */
 export interface StagesVerdict { ok: boolean; reason?: 'no_permission' | 'not_related' | 'locked' | 'status' }
 export type StagesCan = Partial<Record<StagesPermission, StagesVerdict>>;

@@ -3,7 +3,7 @@ import { Loader2, Lock, Save } from 'lucide-react';
 import { useI18n, msg, type TranslationKey } from '../../i18n';
 import { useToast } from '../../toast';
 import {
-  apiSetStagesPermissions, apiStagesPermissions, STAGES_PERMISSION_KEYS,
+  apiSetStagesPermissions, apiStagesPermissions, STAGES_ALWAYS_UNRESTRICTED, STAGES_MANAGEMENT_PERMISSIONS, STAGES_PERMISSION_KEYS,
   type StagesPermission, type StagesRoleGrant,
 } from '../../api';
 import { useStagesAccess } from './stages-access';
@@ -26,8 +26,24 @@ const PERMISSION_LABEL: Record<StagesPermission, TranslationKey> = {
 };
 
 /**
+ * The space each permission opens in the module (mirror of the manifest's
+ * navEntries): what a role SEES follows from what it may do, so the school
+ * configures both here.
+ */
+const SPACES: Array<{ label: TranslationKey; opens: StagesPermission[] }> = [
+  { label: msg('Management'), opens: STAGES_MANAGEMENT_PERMISSIONS },
+  { label: msg('My internship'), opens: ['stages.dossier.own'] },
+  { label: msg('My supervisions'), opens: ['stages.encadrement.manage'] },
+  { label: msg('My intern'), opens: ['stages.stagiaire.view'] },
+];
+
+/** A cell the school cannot untick: an unrestricted role (Admin) always configures the module. */
+const locked = (r: StagesRoleGrant, p: StagesPermission) => r.unrestricted && STAGES_ALWAYS_UNRESTRICTED.includes(p);
+
+/**
  * Settings › Permissions: which `stages.*` permission each of the school's
- * roles holds. A role never configured shows its installation default. A
+ * roles holds — and so which spaces of the module it sees (Admin: management
+ * only by default). A role never configured shows its installation default. A
  * permission is only ever half of a decision — the person must also be related
  * to the file (its student, supervisor, company supervisor, or a juror).
  */
@@ -78,6 +94,9 @@ export function StagesPermissionsAdmin() {
         <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">
           {t('Choose what each role may do in the internships module. A permission applies only to the files the person is related to.')}
         </p>
+        <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">
+          {t('The permissions also decide which spaces each role sees: management, my internship, my supervisions or my intern.')}
+        </p>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white dark:border-surface-700 dark:bg-surface-900">
         <table className="min-w-full text-sm">
@@ -88,12 +107,26 @@ export function StagesPermissionsAdmin() {
               {roles.map((r) => (
                 <th key={r.roleId} scope="col" className="px-3 py-3 text-center font-semibold">
                   <span className="block">{r.roleName}</span>
-                  {!r.unrestricted && !r.stored && <span className="block text-[13px] font-normal text-surface-500">{t('Default')}</span>}
+                  {!r.stored && <span className="block text-[13px] font-normal text-surface-500">{t('Default')}</span>}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
+            <tr className="border-b border-surface-200 bg-surface-50 dark:border-surface-700 dark:bg-surface-800/40">
+              <th scope="row" className="px-4 py-3 text-left font-semibold">{t('Spaces this role sees')}</th>
+              {roles.map((r) => {
+                const held = draft[r.roleId] ?? [];
+                const spaces = SPACES.filter((sp) => sp.opens.some((p) => held.includes(p)));
+                return (
+                  <td key={r.roleId} className="px-3 py-3 text-center text-[13px]">
+                    {spaces.length
+                      ? spaces.map((sp) => <span key={sp.label} className="block">{t(sp.label)}</span>)
+                      : <span className="text-surface-500">{t('Read-only list')}</span>}
+                  </td>
+                );
+              })}
+            </tr>
             {STAGES_PERMISSION_KEYS.map((p) => (
               <tr key={p} className="border-b border-surface-100 last:border-0 dark:border-surface-800">
                 <th scope="row" className="px-4 py-2 text-left font-normal">
@@ -102,7 +135,7 @@ export function StagesPermissionsAdmin() {
                 </th>
                 {roles.map((r) => (
                   <td key={r.roleId} className="px-3 py-2 text-center">
-                    {r.unrestricted ? (
+                    {locked(r, p) ? (
                       <Lock size={16} className="mx-auto text-surface-400" aria-label={t('Always granted (unrestricted role)')} />
                     ) : (
                       <label className="inline-flex h-11 w-11 cursor-pointer items-center justify-center">
@@ -125,18 +158,16 @@ export function StagesPermissionsAdmin() {
               <td className="px-4 py-3" />
               {roles.map((r) => (
                 <td key={r.roleId} className="px-3 py-3 text-center">
-                  {!r.unrestricted && (
-                    <button
-                      type="button"
-                      className="btn-primary inline-flex min-h-[44px] items-center gap-1.5 disabled:opacity-50"
-                      disabled={!dirty(r) || saving !== null}
-                      title={!dirty(r) ? t('No change to save') : undefined}
-                      onClick={() => void save(r)}
-                    >
-                      {saving === r.roleId ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                      {t('Save')}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-primary inline-flex min-h-[44px] items-center gap-1.5 disabled:opacity-50"
+                    disabled={!dirty(r) || saving !== null}
+                    title={!dirty(r) ? t('No change to save') : undefined}
+                    onClick={() => void save(r)}
+                  >
+                    {saving === r.roleId ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                    {t('Save')}
+                  </button>
                 </td>
               ))}
             </tr>

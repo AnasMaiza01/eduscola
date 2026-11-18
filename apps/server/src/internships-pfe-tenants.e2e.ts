@@ -22,6 +22,7 @@ import notificationsPlugin from '@eduscola/plugin-notifications';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { endAfterMonths, pdf, seedInternshipsDemo } from './fixtures/internships-demo-seed';
+import { STAGES_MANAGEMENT_PERMISSIONS } from '@eduscola/contracts';
 
 /* eslint-disable no-console */
 /**
@@ -281,8 +282,9 @@ async function main(): Promise<void> {
     // ========================================================================
     banner('8. Permissions: per school, never a role name, same verdicts for API and UI');
     const uiAdmin = (await send('GET', '/internships/ui', adminA)).body;
-    check('an unrestricted role holds all 13 permissions and opens the management entry',
-      uiAdmin?.permissions?.length === 13 && (uiAdmin.navEntries as any[]).some((e) => e.section === 'management') && (uiAdmin.navEntries as any[]).filter((e) => e.section === 'management').length === 1);
+    check('an unrestricted role (Admin) holds the 5 management permissions and opens the management entry only',
+      JSON.stringify([...(uiAdmin?.permissions ?? [])].sort()) === JSON.stringify([...STAGES_MANAGEMENT_PERMISSIONS].sort())
+      && (uiAdmin.navEntries as any[]).map((e) => e.section).join() === 'management' && uiAdmin.home?.[0]?.to === '/dashboard/internships/manage');
     const stuT = tok(`demo-submitted-${run}`, seed.students.find((s) => s.stage === 'submitted')!.email, A, 'Student');
     const uiStu = (await send('GET', '/internships/ui', stuT)).body;
     check('a student: dossier + journal + propose, the "My internship" entry only',
@@ -308,7 +310,15 @@ async function main(): Promise<void> {
     check('B’s Teacher keeps its own default (mapping is per school)', matrixB.find((r) => r.roleName === 'Teacher')?.permissions.includes('stages.encadrement.propose'));
     check('B cannot edit one of A’s roles → 404', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminB, { permissions: [] })).status === 404);
     const adminRole = matrix.find((r) => r.unrestricted);
-    check('an unrestricted role cannot be narrowed → 400', (await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: [] })).status === 400);
+    check('the matrix shows the unrestricted role with its default (management only)', !!adminRole && !adminRole.stored && !adminRole.permissions.includes('stages.dossier.own'));
+    const narrowed = await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: [] });
+    check('an unrestricted role can be narrowed but keeps stages.config.manage', narrowed.ok && JSON.stringify(narrowed.body.role?.permissions) === JSON.stringify(['stages.config.manage']));
+    check('…so the school can still open its configuration', (await send('GET', '/internships/permissions', adminA)).ok);
+    const widened = await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: [...adminRole.permissions, 'stages.dossier.own'] });
+    const uiWide = (await send('GET', '/internships/ui', adminA)).body;
+    check('the school may give Admin a personal space: "My internship" then appears', widened.ok && (uiWide.navEntries as any[]).some((e) => e.section === 'student'));
+    await send('PUT', `/internships/permissions/${adminRole.roleId}`, adminA, { permissions: adminRole.permissions });
+    check('restored → management only again', ((await send('GET', '/internships/ui', adminA)).body.navEntries as any[]).map((e) => e.section).join() === 'management');
     check('an unknown permission is refused → 400', (await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: ['stages.everything'] })).status === 400);
     await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions });
     check('restored → allowed again', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);

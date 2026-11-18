@@ -50,14 +50,28 @@ export const STAGES_MANAGEMENT_PERMISSIONS: StagesPermission[] = STAGES_PERMISSI
 );
 
 /**
+ * What an unrestricted role (platform `permissions: null`, e.g. Admin) can never
+ * lose: configuring the module, which includes this mapping — otherwise a school
+ * could lock itself out of its own configuration.
+ */
+export const STAGES_ALWAYS_UNRESTRICTED: StagesPermission[] = ['stages.config.manage'];
+
+/** `perms` with what an unrestricted role always keeps. */
+export function withUnrestrictedFloor(perms: readonly StagesPermission[]): StagesPermission[] {
+  return STAGES_PERMISSION_KEYS.filter((k) => perms.includes(k) || STAGES_ALWAYS_UNRESTRICTED.includes(k));
+}
+
+/**
  * Installation default for a role with no stored mapping. Inputs are DATA about
  * the role (its name as the school seeded it, and whether its platform
  * permissions are unrestricted / let it write `internships`), never a rule
- * elsewhere in the code. An unrestricted role (platform `permissions: null`)
- * always holds every permission and is not stored at all.
+ * elsewhere in the code. An unrestricted role (Admin) runs the module: it gets
+ * the management permissions, NOT the personal ones (my internship, my
+ * supervisions, my intern) unless its name is a seeded role that has them —
+ * those are what make each role see its own space, and a school may still
+ * grant them in the matrix.
  */
 export function defaultStagesGrants(role: { name: string; unrestricted: boolean; writesInternships: boolean }): StagesPermission[] {
-  if (role.unrestricted) return [...STAGES_PERMISSION_KEYS];
   const byName: Record<string, StagesPermission[]> = {
     Manager: STAGES_MANAGEMENT_PERMISSIONS.filter((k) => k !== 'stages.config.manage'),
     Teacher: ['stages.encadrement.propose', 'stages.encadrement.manage', 'stages.autorisation.give', 'stages.journal.validate', 'stages.pv.note'],
@@ -66,6 +80,9 @@ export function defaultStagesGrants(role: { name: string; unrestricted: boolean;
     Parent: [],
   };
   const named = byName[role.name];
+  // A seeded role a school left unrestricted (e.g. a Student role with no platform
+  // presets) keeps its own space on top of the management permissions.
+  if (role.unrestricted) return withUnrestrictedFloor([...STAGES_MANAGEMENT_PERMISSIONS, ...(named ?? [])]);
   if (named) return [...named];
   // A school's own role (e.g. an internships office) that may already write the
   // module keeps the management rights it had before permissions existed.
