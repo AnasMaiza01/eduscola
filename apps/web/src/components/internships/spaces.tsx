@@ -39,10 +39,13 @@ export const SECTION_LABEL: Record<string, TranslationKey> = {
   'supervision.unassigned': msg('Students without a supervisor'),
   'jury.defenses': msg('My defenses'),
   'company.interns': msg('My interns'),
-  'student.overview': msg('My internship'),
-  'student.dossier': msg('File and documents'),
+  'student.overview': msg('Dashboard'),
+  'student.dossier': msg('Documents'),
   'student.form': msg('PFE form'),
-  'student.journal': msg('Internship journal'),
+  'student.supervision': msg('stages::Supervision'),
+  'student.journal': msg('Journal'),
+  'student.progress': msg('Progress'),
+  'student.closing': msg('Closing'),
   'student.all': msg('All my internships'),
   'student.offers': msg('Opportunities'),
 };
@@ -105,6 +108,45 @@ export function SpaceMenu({ space, menu, current }: { space: string; menu: Space
           </NavLink>
         );
       })}
+    </nav>
+  );
+}
+
+/**
+ * The current space's menu as a left rail (the design's sidebar: grouped,
+ * sticky beside the content) on wide screens, and a scrollable row of tabs
+ * on narrow ones. Entries not listed in a group fall in the first group.
+ */
+export function SpaceRail({ space, menu, current, groups }: {
+  space: string; menu: SpaceMenuEntry[]; current: string; groups?: Array<{ label: TranslationKey; ids: string[] }>;
+}) {
+  const { t } = useI18n();
+  const plan = groups?.length ? groups : [{ label: SPACE_LABEL[space] ?? msg('Internships'), ids: menu.map((e) => e.id) }];
+  const grouped = new Set(plan.flatMap((g) => g.ids));
+  const sections = plan.map((g, gi) => ({
+    label: g.label,
+    entries: menu.filter((e) => g.ids.includes(e.id) || (gi === 0 && !grouped.has(e.id))),
+  })).filter((g) => g.entries.length);
+  return (
+    <nav aria-label={t(SPACE_LABEL[space] ?? msg('Internships'))}
+      className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:sticky lg:top-4 lg:mx-0 lg:w-[232px] lg:flex-none lg:flex-col lg:gap-4 lg:overflow-visible lg:rounded-2xl lg:border lg:border-surface-200 lg:bg-white lg:p-3 lg:pb-3 dark:lg:border-surface-800 dark:lg:bg-surface-900">
+      {sections.map((g) => (
+        <div key={g.label} className="flex flex-none gap-1 lg:flex-col">
+          <span className="hidden px-3 pb-1 pt-1 text-[12.5px] font-semibold uppercase tracking-[0.04em] text-surface-500 lg:block dark:text-surface-400">{t(g.label)}</span>
+          {g.entries.map((e) => {
+            const Icon = icon(e.icon);
+            const active = e.id === current;
+            return (
+              <NavLink key={e.id} to={spacePath(space, e.id)} aria-current={active ? 'page' : undefined}
+                className={`inline-flex min-h-[44px] flex-none items-center gap-2.5 whitespace-nowrap rounded-[10px] px-3 text-[14.5px] transition ${active
+                  ? 'bg-surface-900 font-semibold text-white dark:bg-surface-50 dark:text-surface-900'
+                  : 'border border-surface-200 bg-white font-medium text-surface-600 hover:bg-surface-100 lg:border-0 lg:bg-transparent dark:border-surface-800 dark:bg-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:lg:bg-transparent'}`}>
+                <Icon size={18} aria-hidden />{t(SECTION_LABEL[`${space}.${e.id}`])}
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

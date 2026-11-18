@@ -669,7 +669,7 @@ function useTeachers() {
   return teachers;
 }
 
-function TeacherModal({ title, studentView, onClose, onPick }: { title: string; studentView?: boolean; onClose: () => void; onPick: (teacherId: string) => Promise<unknown> }) {
+export function TeacherModal({ title, studentView, onClose, onPick }: { title: string; studentView?: boolean; onClose: () => void; onPick: (teacherId: string) => Promise<unknown> }) {
   const { t } = useI18n();
   const teachers = useTeachers();
   const [id, setId] = useState('');

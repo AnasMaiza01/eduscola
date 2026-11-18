@@ -89,3 +89,21 @@ Décisions de la spec et correspondance avec l'existant : `PLAN.md`, section « 
 - L'encadrante pro ne voit le dossier de Sarra qu'une fois celui-ci **approuvé** par l'école (règle existante) : le jeu de démo s'arrête aux brouillons ; la phase « jeu de démo complet » le fera avancer.
 - Rapport final : la spec bloque son dépôt tant que le document `AUTORISATION_ENTREPRISE` n'est pas VALIDE ; avec D4, l'autorisation vient de l'encadrant académique. À trancher : document entreprise, autorisation académique, ou les deux ?
 - La suppression de l'ancienne colonne JSON `defense.jury` n'est pas faite (un DROP bloquerait `deploy.sh`).
+
+### Tableau de bord étudiant (maquette du 2026-11-18) ✅
+L'espace étudiant reprend la maquette « Stage PFE · tableau de bord ». Seule la présentation change : tout vient des données que l'API renvoie déjà.
+- **Menu** : il devient un rail à gauche, sticky, groupé en « Mon dossier » et « Ressources » (`SpaceRail`). Sur téléphone, c'est une ligne d'onglets.
+- **Manifeste** : le menu étudiant gagne trois entrées, `supervision`, `progress` et `closing`. Il se lit désormais : overview, dossier, form, supervision, journal, progress, closing, all, offers. Les libellés sont Tableau de bord, Documents, Formulaire PFE, Encadrement, Journal, Avancement, Clôture.
+- **Tableau de bord** (`StudentDashboard.tsx`) :
+  - En-tête : type · spécialité, avec la pastille de statut.
+  - `PhaseStepper` sur les 5 phases calculées par le serveur (`pfe.phase`), cliquable, avec une phrase « ce qu'il faut faire maintenant ».
+  - Jauge d'avancement avec le nombre de jalons, barres, courbe de progression.
+  - Prochaines actions : d'abord ce qui est à faire, en ambre avec un bouton, puis l'état des conditions.
+  - Encadrants, liste de vérification des documents, et carte de la soutenance de suivi (grisée tant qu'elle est verrouillée, avec le nombre de conditions manquantes).
+- **Nouveaux écrans** :
+  - Encadrement : académique, historique des demandes, proposition ou retrait, encadrant entreprise, autorisation.
+  - Avancement : jauge, statistiques, courbe avec seuil, jalons.
+  - Clôture : fiche d'évaluation, rapport final, soutenance finale, PV, lettre.
+- `StudentOverview`, `journeySteps` et `Journey` sont supprimés, remplacés par les éléments ci-dessus.
+- **Tests** : `build`, `boundaries`, `web:typecheck`, `i18n:check`, `test:i18n`, unitaires 14 + 7 + 9, `e2e:internships-pfe-tenants` 68/68 (menu étudiant mis à jour), `e2e:internships-pfe` 185/185.
+- Le backend de dev doit redémarrer pour servir les 3 nouvelles entrées du menu ; avant cela, le tableau de bord s'affiche sans elles.

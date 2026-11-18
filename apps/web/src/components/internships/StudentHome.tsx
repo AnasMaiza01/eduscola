@@ -25,8 +25,9 @@ import { StudentRequestModal } from './StudentRequestModal';
 import { readAsBase64 } from './Modals';
 import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMINAL } from './labels';
 import { PageHeading, StagesFrame } from './stages-ui';
-import { StudentDossier, StudentJournal, StudentOverview, StudentPfeForm, usePfeDossier } from './StudentSpace';
-import { SpaceMenu, spacePath, type SpaceScreenProps } from './spaces';
+import { StudentDossier, StudentJournal, StudentPfeForm, usePfeDossier } from './StudentSpace';
+import { StudentClosing, StudentDashboard, StudentProgress, type StudentSection, StudentSupervision } from './StudentDashboard';
+import { SpaceRail, spacePath, type SpaceScreenProps } from './spaces';
 
 /**
  * The student's space (or, read-only, a parent's view of their child's files),
@@ -37,7 +38,13 @@ import { SpaceMenu, spacePath, type SpaceScreenProps } from './spaces';
  */
 
 /** Screens that only exist for a live PFE file. */
-const PFE_ONLY = new Set(['dossier', 'form', 'journal', 'all']);
+const PFE_ONLY = new Set(['dossier', 'form', 'supervision', 'journal', 'progress', 'closing', 'all']);
+
+/** The rail's groups: the file's own screens, then the resources around it. */
+const RAIL_GROUPS = [
+  { label: msg('My file'), ids: ['overview', 'dossier', 'form', 'supervision', 'journal', 'progress', 'closing'] },
+  { label: msg('stages::Resources'), ids: ['all', 'offers'] },
+];
 
 export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProps & { readOnly?: boolean }) {
   const { t } = useI18n();
@@ -75,28 +82,50 @@ export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProp
   if (!visible.some((e) => e.id === section)) return visible[0] ? <Navigate to={spacePath('student', visible[0].id)} replace /> : null;
   return (
     <StagesFrame>
-      <SpaceMenu space="student" menu={visible} current={section} />
-      <PageHeading title={t('Internships')} lede={t('Your internships, what to do next, and the offers you can apply to.')} />
-      {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} />}
+      <SpaceLayout menu={visible} section={section}>
+        <PageHeading title={t('Internships')} lede={t('Your internships, what to do next, and the offers you can apply to.')} />
+        {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} />}
+      </SpaceLayout>
     </StagesFrame>
+  );
+}
+
+/** The student space's frame: the menu as a left rail beside the screen (a row of tabs on a phone). */
+function SpaceLayout({ menu, section, children }: { menu: SpaceScreenProps['menu']; section: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      {menu.length > 1 && <SpaceRail space="student" menu={menu} current={section} groups={RAIL_GROUPS} />}
+      <div className="flex min-w-0 flex-1 flex-col gap-6">{children}</div>
+    </div>
   );
 }
 
 /** The design's student space for a PFE file; each section has its own address. */
 function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string; section: string; menu: SpaceScreenProps['menu'] }) {
   const navigate = useNavigate();
-  const go = (next: string) => { navigate(spacePath('student', next)); window.scrollTo?.({ top: 0 }); };
+  const ids = new Set(menu.map((e) => e.id));
+  const has = (s: StudentSection) => ids.has(s);
+  const go = (next: StudentSection) => { if (has(next)) { navigate(spacePath('student', next)); window.scrollTo?.({ top: 0 }); } };
   const { dossier, error, reload } = usePfeDossier(internshipId);
+  const changed = () => void reload();
+  const screen = (() => {
+    if (section === 'all') return <MyInternships readOnly={false} />;
+    if (section === 'offers') return <Opportunities onApplied={() => undefined} />;
+    if (!dossier) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
+    const props = { dossier, onChanged: changed, go, has };
+    switch (section) {
+      case 'dossier': return <StudentDossier dossier={dossier} onChanged={changed} />;
+      case 'form': return <StudentPfeForm dossier={dossier} onChanged={changed} />;
+      case 'journal': return <StudentJournal dossier={dossier} onChanged={changed} />;
+      case 'supervision': return <StudentSupervision {...props} />;
+      case 'progress': return <StudentProgress {...props} />;
+      case 'closing': return <StudentClosing {...props} />;
+      default: return <StudentDashboard {...props} />;
+    }
+  })();
   return (
     <StagesFrame>
-      <SpaceMenu space="student" menu={menu} current={section} />
-      {section === 'all' ? <MyInternships readOnly={false} />
-        : section === 'offers' ? <Opportunities onApplied={() => undefined} />
-          : !dossier ? (error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />)
-            : section === 'dossier' ? <StudentDossier dossier={dossier} onChanged={() => void reload()} />
-              : section === 'form' ? <StudentPfeForm dossier={dossier} onChanged={() => void reload()} />
-                : section === 'journal' ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
-                  : <StudentOverview dossier={dossier} go={go} onChanged={() => void reload()} />}
+      <SpaceLayout menu={menu} section={section}>{screen}</SpaceLayout>
     </StagesFrame>
   );
 }

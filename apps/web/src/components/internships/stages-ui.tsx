@@ -1,5 +1,5 @@
 import { ReactNode, useId } from 'react';
-import { Check, Clock, Lock, X } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Circle, Clock, Hourglass, Lock, X, XCircle } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
 import { useI18n } from '../../i18n';
 
@@ -172,30 +172,6 @@ export function Condition({ state, title, detail }: { state: 'met' | 'waiting' |
   );
 }
 
-export interface JourneyStep { key: string; label: string; state: 'done' | 'current' | 'todo' | 'optional'; note: string }
-
-/** The file's steps as tiles: done (green check), current (accent), upcoming (outlined), optional (dashed). */
-export function Journey({ steps, label }: { steps: JourneyStep[]; label: string }) {
-  return (
-    <ol aria-label={label} className="grid list-none grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-2.5">
-      {steps.map((s, i) => (
-        <li key={s.key} aria-current={s.state === 'current' ? 'step' : undefined}
-          className={`flex flex-col gap-2 rounded-xl p-3 ${s.state === 'current' ? 'bg-brand-500/10 dark:bg-brand-500/15' : 'bg-surface-50 dark:bg-surface-800/60'}`}>
-          {s.state === 'done' ? (
-            <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-emerald-700 text-white"><Check size={15} strokeWidth={3} aria-hidden /></span>
-          ) : s.state === 'current' ? (
-            <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-brand-600 text-[13px] font-bold text-white ring-4 ring-brand-500/10">{i + 1}</span>
-          ) : (
-            <span className={`flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-surface-300 text-[13px] font-semibold text-surface-600 dark:border-surface-600 dark:text-surface-300 ${s.state === 'optional' ? 'border-dashed' : ''}`}>{i + 1}</span>
-          )}
-          <span className="text-[13.5px] font-semibold leading-tight">{s.label}</span>
-          <span className={`text-[12.5px] font-semibold ${s.state === 'done' ? 'text-emerald-700 dark:text-emerald-400' : s.state === 'current' ? 'text-brand-700 dark:text-brand-300' : 'text-surface-600 dark:text-surface-400'}`}>{s.note}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /**
  * Progress over time against the follow-up defense threshold: gridlines every
  * 25 %, a dashed threshold line, the filled area and the latest point. Plain
@@ -285,5 +261,169 @@ export function Field({ label, hint, error, children, className = '' }: { label:
       {error ? <span role="alert" className="text-[13px] font-medium text-red-700 dark:text-red-300">{error}</span>
         : hint ? <span className="text-[13px] font-normal text-surface-600 dark:text-surface-400">{hint}</span> : null}
     </label>
+  );
+}
+
+// ===================================================================================
+// Student dashboard (phase stepper, gauge, trend, checklist, next actions)
+// ===================================================================================
+
+export interface Phase { key: string; label: string; state: 'done' | 'current' | 'todo'; onOpen?: () => void }
+
+/**
+ * The file's big phases on one line, joined by a rail: done (green check),
+ * current (accent dot), upcoming (outlined number). A phase with `onOpen`
+ * is a button leading to its screen, so the stepper doubles as a map.
+ */
+export function PhaseStepper({ phases, label }: { phases: Phase[]; label: string }) {
+  const { t } = useI18n();
+  return (
+    <ol aria-label={label} className="flex w-full list-none">
+      {phases.map((p, i) => {
+        const prev = phases[i - 1];
+        const rail = !prev ? null : prev.state === 'done' && p.state === 'done' ? 'bg-emerald-600'
+          : prev.state === 'done' ? 'bg-brand-600' : 'bg-surface-200 dark:bg-surface-700';
+        const dot = p.state === 'done' ? (
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-white"><Check size={16} strokeWidth={3} aria-hidden /></span>
+        ) : p.state === 'current' ? (
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 ring-[5px] ring-brand-500/15"><span className="h-2.5 w-2.5 rounded-full bg-white" /></span>
+        ) : (
+          <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-surface-300 bg-white text-[13px] font-semibold text-surface-500 dark:border-surface-600 dark:bg-surface-900 dark:text-surface-400">{i + 1}</span>
+        );
+        const body = (
+          <>
+            <span className="relative z-10">{dot}</span>
+            <span className={`text-[12.5px] leading-tight sm:text-[14px] ${p.state === 'current' ? '' : 'max-sm:sr-only'} ${p.state === 'current' ? 'font-bold text-surface-900 dark:text-surface-50' : p.state === 'done' ? 'font-medium text-surface-700 dark:text-surface-200' : 'font-medium text-surface-500 dark:text-surface-400'}`}>{p.label}</span>
+            <span className="sr-only">{p.state === 'done' ? t('Done') : p.state === 'current' ? t('Current step') : t('Upcoming')}</span>
+          </>
+        );
+        return (
+          <li key={p.key} aria-current={p.state === 'current' ? 'step' : undefined} className="relative flex min-w-0 flex-1 flex-col items-center">
+            {rail && <span aria-hidden className={`absolute right-1/2 top-4 h-[3px] w-full -translate-y-1/2 rounded-full ${rail}`} />}
+            {p.onOpen ? (
+              <button type="button" onClick={p.onOpen} className="flex min-h-[44px] flex-col items-center gap-2 rounded-xl px-1 pb-1 text-center outline-none transition focus-visible:ring-2 focus-visible:ring-brand-500/40 [&:hover>span:nth-child(2)]:underline">{body}</button>
+            ) : <div className="flex flex-col items-center gap-2 px-1 pb-1 text-center">{body}</div>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A 270° ring gauge (open at the bottom) with the value and a caption in the middle. */
+export function ProgressGauge({ pct, caption, label, size = 168 }: { pct: number | null; caption?: ReactNode; label: string; size?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const r = 64; const c = 2 * Math.PI * r; const arc = c * 0.75;
+  const v = Math.max(0, Math.min(100, pct ?? 0));
+  return (
+    <div role="img" aria-label={label} className="relative flex-none" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 160 160" width={size} height={size} aria-hidden>
+        <defs>
+          <linearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" style={{ stopColor: 'rgb(var(--accent-500))' }} />
+            <stop offset="100%" style={{ stopColor: 'rgb(var(--brand-600))' }} />
+          </linearGradient>
+        </defs>
+        <circle cx="80" cy="80" r={r} fill="none" strokeWidth="13" strokeLinecap="round" strokeDasharray={`${arc} ${c}`} transform="rotate(135 80 80)" className="stroke-surface-100 dark:stroke-surface-800" />
+        {v > 0 && <circle cx="80" cy="80" r={r} fill="none" strokeWidth="13" strokeLinecap="round" stroke={`url(#${gid})`} strokeDasharray={`${(arc * v) / 100} ${c}`} transform="rotate(135 80 80)" className="transition-all duration-700" />}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5">
+        <span className="text-[34px] font-bold leading-none tracking-[-1px] tabular-nums">{pct === null ? '—' : `${Math.round(v)} %`}</span>
+        {caption && <span className="text-[12.5px] text-surface-600 dark:text-surface-400">{caption}</span>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A soft area curve of the progress over time (no axes: the gauge carries the
+ * number). Plain SVG; the aria-label carries the reading.
+ */
+export function TrendArea({ series, ariaLabel }: { series: Array<{ date: string; pct: number }>; ariaLabel: string }) {
+  const { formatDate } = useI18n();
+  const gid = useId().replace(/:/g, '');
+  const W = 400; const H = 110; const T = 8; const B = 92;
+  const pts = series.length === 1 ? [{ date: series[0].date, pct: 0 }, series[0]] : series;
+  if (pts.length < 2) return null;
+  const x = (i: number) => (i / (pts.length - 1)) * W;
+  const y = (v: number) => B - (Math.max(0, Math.min(100, v)) / 100) * (B - T);
+  // Midpoint-smoothed curve (never overshoots the data, unlike a spline).
+  let d = `M0,${y(pts[0].pct).toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const mx = (x(i - 1) + x(i)) / 2;
+    d += ` C${mx.toFixed(1)},${y(pts[i - 1].pct).toFixed(1)} ${mx.toFixed(1)},${y(pts[i].pct).toFixed(1)} ${x(i).toFixed(1)},${y(pts[i].pct).toFixed(1)}`;
+  }
+  return (
+    <figure className="flex flex-col gap-1">
+      <svg role="img" aria-label={ariaLabel} viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="none" className="block h-[110px]">
+        <defs>
+          <linearGradient id={`${gid}s`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" style={{ stopColor: 'rgb(var(--accent-500))' }} />
+            <stop offset="100%" style={{ stopColor: 'rgb(var(--brand-600))' }} />
+          </linearGradient>
+          <linearGradient id={`${gid}f`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" style={{ stopColor: 'rgb(var(--brand-600))', stopOpacity: 0.35 }} />
+            <stop offset="100%" style={{ stopColor: 'rgb(var(--accent-500))', stopOpacity: 0.03 }} />
+          </linearGradient>
+        </defs>
+        <path d={`${d} L${W},${B} L0,${B} Z`} fill={`url(#${gid}f)`} />
+        <path d={d} fill="none" stroke={`url(#${gid}s)`} strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+      </svg>
+      <figcaption className="flex justify-between text-[12px] text-surface-500 dark:text-surface-400" aria-hidden>
+        <span>{formatDate(pts[0].date)}</span><span>{formatDate(pts[pts.length - 1].date)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export type CheckState = 'done' | 'waiting' | 'rejected' | 'missing' | 'locked';
+const CHECK_ICON: Record<CheckState, ReactNode> = {
+  done: <Check size={17} strokeWidth={2.6} className="text-emerald-600 dark:text-emerald-400" aria-hidden />,
+  waiting: <Hourglass size={16} strokeWidth={2.2} className="text-amber-600 dark:text-amber-400" aria-hidden />,
+  rejected: <X size={17} strokeWidth={2.6} className="text-red-600 dark:text-red-400" aria-hidden />,
+  missing: <Circle size={15} strokeWidth={2} className="text-surface-400" aria-hidden />,
+  locked: <Lock size={15} strokeWidth={2.2} className="text-amber-500" aria-hidden />,
+};
+/** One line of a checklist: a state glyph, the label and (screen readers) the state's name. */
+export function CheckItem({ state, children, stateLabel }: { state: CheckState; children: ReactNode; stateLabel: string }) {
+  return (
+    <li className="flex min-w-0 items-center gap-2.5 py-1.5 text-[14.5px]">
+      <span className="flex w-5 flex-none justify-center">{CHECK_ICON[state]}</span>
+      <span className={`min-w-0 truncate ${state === 'done' ? '' : state === 'missing' || state === 'locked' ? 'text-surface-600 dark:text-surface-400' : ''}`}>{children}</span>
+      <span className="sr-only">· {stateLabel}</span>
+    </li>
+  );
+}
+
+/**
+ * A "next action" row. `todo` is the highlighted thing to do now (amber, with
+ * its button); `met` / `waiting` / `unmet` are conditions with their reason.
+ */
+export function ActionRow({ state, title, detail, action }: { state: 'todo' | 'met' | 'waiting' | 'unmet'; title: ReactNode; detail?: ReactNode; action?: ReactNode }) {
+  const { t } = useI18n();
+  if (state === 'todo') {
+    return (
+      <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 dark:border-amber-500/40 dark:bg-amber-500/10">
+        <AlertTriangle size={18} className="flex-none text-amber-600 dark:text-amber-400" aria-hidden />
+        <span className="flex min-w-[10rem] flex-1 flex-col gap-0.5">
+          <span className="text-[14.5px] font-semibold text-amber-900 dark:text-amber-200"><span className="sr-only">{t('To do')}: </span>{title}</span>
+          {detail && <span className="text-[13px] text-amber-800/90 dark:text-amber-200/80">{detail}</span>}
+        </span>
+        {action}
+      </li>
+    );
+  }
+  const icon = state === 'met' ? <CheckCircle2 size={19} className="text-emerald-600 dark:text-emerald-400" aria-hidden />
+    : state === 'waiting' ? <Clock size={19} className="text-amber-600 dark:text-amber-400" aria-hidden />
+      : <XCircle size={19} className="text-red-600 dark:text-red-400" aria-hidden />;
+  return (
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t border-surface-200 px-1 py-3 first:border-t-0 dark:border-surface-800">
+      <span className="mt-0.5 flex-none">{icon}</span>
+      <span className="flex min-w-[10rem] flex-1 flex-col gap-0.5">
+        <span className="text-[14.5px] font-medium"><span className="sr-only">{state === 'met' ? t('Met') : state === 'waiting' ? t('Pending') : t('Not met')}: </span>{title}</span>
+        {detail && <span className="text-[13px] text-surface-600 dark:text-surface-400">{detail}</span>}
+      </span>
+      {action}
+    </li>
   );
 }

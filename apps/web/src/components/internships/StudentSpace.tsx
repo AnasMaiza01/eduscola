@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen, ChevronLeft, ChevronRight, Download, FileText, Info, Lock, Mic, PenLine, Upload, X,
+  ChevronLeft, ChevronRight, Download, FileText, Info, Lock, Upload, X,
 } from 'lucide-react';
 import {
   apiCreateJournalEntry,
@@ -10,7 +10,6 @@ import {
   apiOpenAssignmentLetter,
   apiOpenInternshipDocumentLink,
   apiPfeOverview,
-  apiRequestMidTermDefense,
   apiSavePfeForm,
   apiSuggestCompanies,
   apiTransitionInternship,
@@ -25,16 +24,13 @@ import {
 import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { LoadingState } from '../ui/States';
-import { documentKindText, explainInternshipError, nextActionText } from './labels';
-import { pfeBlockerText } from './pfeLabels';
+import { documentKindText, explainInternshipError } from './labels';
 import { readAsBase64 } from './Modals';
 import { checkPeriod } from './period';
 import {
-  areaCls, btn, Card, Condition, Field, fieldCls, ItemRow, Journey, type JourneyStep, KeyValues, Meter, PageHeading, Pill,
-  ProgressChart, Segmented, StatTile,
+  areaCls, btn, Card, Condition, Field, fieldCls, ItemRow, KeyValues, Meter, PageHeading, Pill, Segmented,
 } from './stages-ui';
 
-type T = ReturnType<typeof useI18n>['t'];
 
 /** A PFE dossier as the student's space needs it: the file, its next step, the PFE state, the documents. */
 export interface PfeDossier { internship: Internship; overview: InternshipOverview; pfe: PfeOverview; docs: InternshipDocument[] }
@@ -59,223 +55,36 @@ export function usePfeDossier(internshipId: string | null) {
   return { dossier, error, reload: load };
 }
 
-const RUNNING = ['planned', 'ready', 'in-progress'];
-const FORM_OPEN = ['draft', 'rejected'];
+export const RUNNING = ['planned', 'ready', 'in-progress'];
+export const FORM_OPEN = ['draft', 'rejected'];
 const AFTER_APPROVAL = ['approved', 'agreement_pending', 'ready', 'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed'];
-const ENDED = ['completed', 'evaluated', 'closed'];
-const today = () => new Date().toISOString().slice(0, 10);
+export const ENDED = ['completed', 'evaluated', 'closed'];
+export const today = () => new Date().toISOString().slice(0, 10);
 
 /** The current version of a document kind (a replaced version no longer counts). */
-const currentDoc = (docs: InternshipDocument[], kind: string) =>
+export const currentDoc = (docs: InternshipDocument[], kind: string) =>
   docs.filter((d) => d.kind === kind && !d.supersededAt).sort((a, b) => Number(b.id) - Number(a.id))[0];
 
-function docState(pfe: PfeOverview, kind: string): 'validated' | 'pending' | 'rejected' | 'missing' {
+export function docState(pfe: PfeOverview, kind: string): 'validated' | 'pending' | 'rejected' | 'missing' {
   if (pfe.documents.validated.includes(kind)) return 'validated';
   if (pfe.documents.pending.includes(kind)) return 'pending';
   if (pfe.documents.rejected.includes(kind)) return 'rejected';
   return 'missing';
 }
-const allDocsValidated = (pfe: PfeOverview) => pfe.documents.required.every((k) => pfe.documents.validated.includes(k));
+export const allDocsValidated = (pfe: PfeOverview) => pfe.documents.required.every((k) => pfe.documents.validated.includes(k));
 
 /** Whole months between two ISO dates, rounded (display only — the rule itself is checkPeriod). */
-function monthsBetween(start: string, end: string): number | null {
+export function monthsBetween(start: string, end: string): number | null {
   if (!start || !end || end < start) return null;
   const a = new Date(`${start}T00:00:00Z`);
   const b = new Date(`${end}T00:00:00Z`);
   return Math.max(0, Math.round(((b.getTime() - a.getTime()) / 86_400_000 + 1) / 30.44));
 }
-function daysUntil(iso: string): number {
+export function daysUntil(iso: string): number {
   return Math.round((new Date(`${iso}T00:00:00Z`).getTime() - new Date(`${today()}T00:00:00Z`).getTime()) / 86_400_000);
 }
 
-/**
- * The eight steps of a PFE file as the design draws them, derived from what the
- * API already states (documents, status, letter, supervisor, defenses, PV). A
- * step the school switched off is not shown; the follow-up defense is optional.
- */
-export function journeySteps(t: T, d: PfeDossier): JourneyStep[] {
-  const { internship: i, pfe } = d;
-  const s = i.status;
-  const midTerm = pfe.defenses.find((x) => x.kind === 'mid_term' && x.status !== 'withdrawn');
-  const pendingSupervision = pfe.supervisionRequests.some((r) => r.status === 'pending');
-  const raw: Array<{ key: string; label: string; done: boolean; optional?: boolean; doneNote: string; openNote: string; currentNote?: string }> = [
-    { key: 'dossier', label: t('File'), done: allDocsValidated(pfe), doneNote: t('Validated'), openNote: t('Documents'),
-      currentNote: t('{n} of {total} validated', { n: pfe.documents.validated.length, total: pfe.documents.required.length }) },
-    { key: 'form', label: t('PFE form'), done: AFTER_APPROVAL.includes(s), doneNote: t('Validated'), openNote: t('To fill in'),
-      currentNote: ['submitted', 'under_review'].includes(s) ? t('Submitted') : s === 'rejected' ? t('To correct') : t('To fill in') },
-    ...(pfe.phases.assignmentLetter ? [{ key: 'letter', label: t('Assignment letter'), done: !!pfe.letterDocumentId, doneNote: t('Available'), openNote: t('After validation') }] : []),
-    { key: 'supervision', label: t('Supervision'), done: !!i.supervisorTeacherId, doneNote: t('Validated'), openNote: t('Academic supervisor'),
-      currentNote: pendingSupervision ? t('Awaiting validation') : t('To request') },
-    ...(pfe.phases.journal ? [{ key: 'journal', label: t('Daily follow-up'), done: ENDED.includes(s), doneNote: t('Done'), openNote: t('Journal'), currentNote: t('In progress') }] : []),
-    ...(pfe.midTerm.enabled ? [{ key: 'midterm', label: t('Follow-up defense'), optional: true, done: midTerm?.status === 'accepted' || midTerm?.status === 'held',
-      doneNote: midTerm?.status === 'held' ? t('Held') : t('Accepted'), openNote: midTerm?.status === 'requested' ? t('Requested') : t('Optional') }] : []),
-    { key: 'closing', label: t('Closing'), done: ENDED.includes(s) && i.reportSubmitted, doneNote: t('Done'), openNote: t('Sheet and report') },
-    ...(pfe.phases.pv ? [{ key: 'final', label: t('Final defense'), done: pfe.pv?.status === 'locked', doneNote: t('PV validated'), openNote: t('PV') }] : []),
-  ];
-  let currentSeen = false;
-  return raw.map((r) => {
-    if (r.done) return { key: r.key, label: r.label, state: 'done' as const, note: r.doneNote };
-    if (r.optional) return { key: r.key, label: r.label, state: 'optional' as const, note: r.openNote };
-    if (!currentSeen) {
-      currentSeen = true;
-      return { key: r.key, label: r.label, state: 'current' as const, note: r.currentNote ?? t('In progress') };
-    }
-    return { key: r.key, label: r.label, state: 'todo' as const, note: r.openNote };
-  });
-}
-
-// ===================================================================================
-// Mon stage
-// ===================================================================================
-
-export function StudentOverview({ dossier, go, onChanged }: { dossier: PfeDossier; go: (tab: 'dossier' | 'form' | 'journal') => void; onChanged: () => void }) {
-  const { t, formatDate } = useI18n();
-  const toast = useToast();
-  const { internship: i, pfe, overview } = dossier;
-  const steps = journeySteps(t, dossier);
-  const currentIdx = steps.findIndex((s) => s.state === 'current');
-  const next = nextActionText(t, overview.nextAction, formatDate);
-  const p = pfe.progress;
-  const pct = Math.round(p.pct ?? 0);
-  const above = pct > p.thresholdPct;
-  const reached = p.milestones.filter((m) => m.reached).length;
-  const running = RUNNING.includes(i.status);
-  const filledToday = p.calendar.find((c) => c.date === today())?.status === 'filled';
-  const midTerm = pfe.defenses.find((x) => x.kind === 'mid_term' && x.status !== 'withdrawn');
-  const [busy, setBusy] = useState(false);
-  const left = daysUntil(i.endDate);
-  const months = monthsBetween(i.startDate, i.endDate);
-  const companySup = [pfe.companySupervisor.firstName, pfe.companySupervisor.lastName].filter(Boolean).join(' ');
-  const authorizationShown = pfe.companyAuthorized || pfe.midTerm.missing.includes('company_authorization');
-
-  const requestMidTerm = async () => {
-    setBusy(true);
-    try {
-      await apiRequestMidTermDefense(i.id);
-      toast(t('Request sent'), 'success');
-      onChanged();
-    } catch (e) {
-      toast(explainInternshipError(t, (e as Error).message), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <PageHeading
-        eyebrow={currentIdx >= 0 ? t('Step {n} of {total} · {label}', { n: currentIdx + 1, total: steps.length, label: steps[currentIdx].label }) : t('Internship')}
-        title={t('My internship')}
-        lede={<><span className="font-semibold text-surface-900 dark:text-surface-50">{next.title}.</span> {next.hint}</>}
-        actions={running && pfe.phases.journal ? <button type="button" className={btn('primary', false, 'h-12 px-5 text-[15px]')} onClick={() => go('journal')}><PenLine size={17} aria-hidden />{t('Fill in today’s journal')}</button> : undefined}
-      />
-      <Card title={t('My internship journey')}>
-        <Journey steps={steps} label={t('Steps of the internship')} />
-      </Card>
-      <div className="flex flex-wrap items-start gap-5">
-        <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
-          <Card title={t('Internship progress')} description={t('Computed from the validated journal entries and the milestones of the specifications.')}>
-            <div className="flex flex-wrap items-baseline gap-3">
-              <span className="text-[52px] font-bold leading-none tracking-[-2px] tabular-nums">{pct} %</span>
-              {p.pct !== null && (above
-                ? <Pill tone="success">{t('Above the {pct} % threshold', { pct: p.thresholdPct })}</Pill>
-                : <Pill tone="neutral" icon={false}>{t('Threshold: {pct} %', { pct: p.thresholdPct })}</Pill>)}
-            </div>
-            {p.series.length > 0 ? (
-              <ProgressChart series={p.series} thresholdPct={p.thresholdPct}
-                thresholdLabel={t('Follow-up defense threshold: {pct} %', { pct: p.thresholdPct })}
-                ariaLabel={t('Progress {pct} %, threshold {threshold} %', { pct, threshold: p.thresholdPct })} />
-            ) : <p className="text-sm text-surface-600 dark:text-surface-400">{t('The curve appears with the first validated journal entry.')}</p>}
-            <p className="text-[13px] text-surface-600 dark:text-surface-400">
-              {t('Tasks {tasks} % × {wt} % + journal {journal} % × {wj} %', { tasks: Math.round(p.tasksPct), wt: p.weights.tasksPct, journal: Math.round(p.journalPct), wj: p.weights.journalPct })}
-            </p>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
-              <StatTile label={t('Milestones reached')} value={t('{n} of {total}', { n: reached, total: p.milestones.length })} />
-              <StatTile label={t('Days filled')} value={t('{n} of {total}', { n: p.filledDays, total: p.expectedDays })} />
-              <StatTile label={t('End of the internship')} value={left > 0 ? t('in {n} days', { n: left }) : left === 0 ? t('Today') : formatDate(i.endDate)} />
-            </div>
-          </Card>
-          <Card title={t('My internship')} aside={i.typeLabel ? <Pill tone="accent" icon={false}>{i.typeLabel}</Pill> : undefined}>
-            <KeyValues rows={[
-              { k: t('Company'), v: i.company },
-              { k: t('Subject'), v: i.subject },
-              { k: t('Speciality'), v: pfe.speciality ?? '—' },
-              { k: t('Period'), v: `${formatDate(i.startDate)} → ${formatDate(i.endDate)}${months ? ` · ${t('{n} months', { n: months })}` : ''}` },
-              { k: t('Company supervisor'), v: companySup ? `${companySup}${pfe.companySupervisor.position ? ` · ${pfe.companySupervisor.position}` : ''}` : '—' },
-              { k: t('Academic supervisor'), v: i.supervisorTeacherName
-                ? <span className="inline-flex flex-wrap items-center gap-2">{i.supervisorTeacherName}<Pill tone="success">{t('Validated')}</Pill></span>
-                : pfe.supervisionRequests.some((r) => r.status === 'pending') ? <Pill tone="warning">{t('Awaiting validation')}</Pill> : t('Not assigned yet') },
-            ]} />
-          </Card>
-        </div>
-        <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-5">
-          {pfe.midTerm.enabled && (
-            <Card title={t('Follow-up defense')} description={t('Optional. You can request it once the conditions are met.')}>
-              <div className="flex flex-col gap-3.5">
-                <Condition state={above ? 'met' : 'unmet'} title={t('Progress above {pct} %', { pct: pfe.midTerm.thresholdPct })} detail={t('Your current progress is {pct} %.', { pct })} />
-                {authorizationShown && (
-                  <Condition state={pfe.companyAuthorized ? 'met' : 'waiting'} title={t('Authorization of your company supervisor')}
-                    detail={pfe.companyAuthorized && pfe.companyAuthorizedAt ? t('Given on {date}.', { date: formatDate(pfe.companyAuthorizedAt.slice(0, 10)) }) : t('Not given yet.')} />
-                )}
-              </div>
-              {midTerm ? (
-                <div className="flex flex-col gap-1">
-                  <Pill tone={midTerm.status === 'accepted' || midTerm.status === 'held' ? 'success' : midTerm.status === 'requested' ? 'warning' : 'danger'}>{t(DEFENSE_STATUS[midTerm.status])}</Pill>
-                  {midTerm.scheduledAt && <span className="text-[13.5px] text-surface-600 dark:text-surface-400">{formatDate(midTerm.scheduledAt.slice(0, 10))}{midTerm.location ? ` · ${midTerm.location}` : ''}</span>}
-                  {midTerm.status === 'rejected' && midTerm.reason && <span className="text-[13.5px] text-red-700 dark:text-red-300">{midTerm.reason}</span>}
-                </div>
-              ) : (
-                <>
-                  <button type="button" className={btn('primary')} disabled={busy || !pfe.midTerm.eligible} aria-describedby="midterm-why" onClick={() => void requestMidTerm()}>
-                    <Mic size={16} aria-hidden />{t('Request the follow-up defense')}
-                  </button>
-                  {!pfe.midTerm.eligible && (
-                    <span id="midterm-why" className="text-[13.5px] text-surface-600 dark:text-surface-400">
-                      {t('Available once {list}.', { list: pfe.midTerm.missing.map((c) => pfeBlockerText(t, c, pfe.midTerm.thresholdPct)).join(' · ') })}
-                    </span>
-                  )}
-                </>
-              )}
-            </Card>
-          )}
-          {pfe.phases.journal && (
-            <Card title={t('Daily journal')} aside={running ? (filledToday ? <Pill tone="success">{t('Filled in today')}</Pill> : <Pill tone="warning">{t('Not filled in today yet')}</Pill>) : undefined}>
-              <p className="text-[14.5px] leading-normal text-surface-600 dark:text-surface-400">{t('Fill in your journal every working day: tasks, difficulties, skills and work mode.')}</p>
-              <div className="flex items-center gap-3">
-                <span className="flex-none text-sm text-surface-600 dark:text-surface-400">{t('{n} days of {total}', { n: p.filledDays, total: p.expectedDays })}</span>
-                <Meter value={p.filledDays} max={p.expectedDays} label={t('Days filled')} />
-              </div>
-              <button type="button" className={btn(running ? 'primary' : 'secondary')} onClick={() => go('journal')}>
-                {running ? <><PenLine size={16} aria-hidden />{t('Fill in today’s journal')}</> : <><BookOpen size={16} aria-hidden />{t('Open the journal')}</>}
-              </button>
-            </Card>
-          )}
-          <Card title={t('My official documents')} className="gap-2">
-            <div>
-              <ItemRow first icon={<FileText size={19} aria-hidden />} title={t('Assignment letter')}
-                detail={pfe.letterDocumentId ? (pfe.letterVersions > 1 ? t('Version {n} · PDF', { n: pfe.letterVersions }) : 'PDF') : t('Generated once every document is validated')}
-                right={pfe.letterDocumentId
-                  ? <button type="button" className={btn('secondary', true)} onClick={() => apiOpenAssignmentLetter(i.id).catch((e) => toast(explainInternshipError(t, (e as Error).message), 'error'))}><Download size={16} aria-hidden />{t('Download')}</button>
-                  : <Pill tone="neutral" locked>{t('Not available yet')}</Pill>} />
-              {pfe.phases.pv && pfe.evaluationSheet.opensOn && (
-                <ItemRow icon={<Upload size={19} aria-hidden />} title={documentKindText(t, pfe.evaluationSheet.documentCode)}
-                  detail={pfe.evaluationSheet.open ? t('To file now, signed by the company') : t('To file from {date}, signed by the company', { date: formatDate(pfe.evaluationSheet.opensOn) })}
-                  right={currentDoc(dossier.docs, pfe.evaluationSheet.documentCode) ? <Pill tone="success">{t('Filed')}</Pill> : pfe.evaluationSheet.open
-                    ? <button type="button" className={btn('secondary', true)} onClick={() => go('dossier')}>{t('File it')}</button>
-                    : <Pill tone="neutral" icon={false}>{t('Later')}</Pill>} />
-              )}
-              <ItemRow icon={pfe.finalReportAllowed ? <FileText size={19} aria-hidden /> : <Lock size={19} aria-hidden />} title={t('Final report')}
-                detail={i.reportSubmitted ? (i.reportFilename ?? '') : pfe.finalReportAllowed ? t('You can file it from the internship file.') : t('Needs the authorization of your company supervisor')}
-                right={i.reportSubmitted ? <Pill tone="success">{t('Filed')}</Pill> : pfe.finalReportAllowed ? <Pill tone="neutral" icon={false}>{t('Open')}</Pill> : <Pill tone="neutral" locked>{t('Locked')}</Pill>} />
-            </div>
-          </Card>
-        </div>
-      </div>
-    </>
-  );
-}
-
-const DEFENSE_STATUS: Record<'requested' | 'accepted' | 'rejected' | 'withdrawn' | 'held' | 'cancelled', TranslationKey> = {
+export const DEFENSE_STATUS: Record<'requested' | 'accepted' | 'rejected' | 'withdrawn' | 'held' | 'cancelled', TranslationKey> = {
   requested: msg('Requested'), accepted: msg('Accepted'), rejected: msg('Rejected'), withdrawn: msg('Withdrawn'), held: msg('Held'), cancelled: msg('Cancelled'),
 };
 
@@ -392,7 +201,7 @@ export function StudentDossier({ dossier, onChanged }: { dossier: PfeDossier; on
   );
 }
 
-function DocPill({ state }: { state: 'validated' | 'pending' | 'rejected' | 'missing' }) {
+export function DocPill({ state }: { state: 'validated' | 'pending' | 'rejected' | 'missing' }) {
   const { t } = useI18n();
   if (state === 'validated') return <Pill tone="success">{t('Validated')}</Pill>;
   if (state === 'pending') return <Pill tone="warning">{t('Awaiting review')}</Pill>;
@@ -401,7 +210,7 @@ function DocPill({ state }: { state: 'validated' | 'pending' | 'rejected' | 'mis
 }
 
 /** A file picker as a button (keyboard-reachable, the native input hidden), with an optional confirmation. */
-function FileButton({ label, primary, busy, confirmText, onFile }: { label: string; primary?: boolean; busy: boolean; confirmText?: string; onFile: (f: File) => void }) {
+export function FileButton({ label, primary, busy, confirmText, onFile }: { label: string; primary?: boolean; busy: boolean; confirmText?: string; onFile: (f: File) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const { t } = useI18n();
   const [confirm, setConfirm] = useState(false);

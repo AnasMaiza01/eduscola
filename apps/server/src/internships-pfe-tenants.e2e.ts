@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     const uiStu = (await send('GET', '/internships/ui', stuT)).body;
     check('a student: dossier + journal + propose, the student space only (journey, file, form, journal…)',
       JSON.stringify([...(uiStu?.permissions ?? [])].sort()) === JSON.stringify(['stages.dossier.own', 'stages.encadrement.propose', 'stages.journal.write'])
-      && spaceIds(uiStu) === 'student' && menuOf(uiStu, 'student').join() === 'overview,dossier,form,journal,all,offers');
+      && spaceIds(uiStu) === 'student' && menuOf(uiStu, 'student').join() === 'overview,dossier,form,supervision,journal,progress,closing,all,offers');
     const t0Tok = tok(`perm-t0-${run}`, seed.teachers[0].email, A, 'Teacher');
     const uiT = (await send('GET', '/internships/ui', t0Tok)).body;
     check('a teacher: supervision + juror permissions, no management', uiT?.permissions?.includes('stages.pv.note') && uiT.permissions.includes('stages.encadrement.manage') && !uiT.permissions.includes('stages.documents.validate'));
