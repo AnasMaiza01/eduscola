@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Eye, FileText, Gavel, Mic, Users } from 'lucide-react';
 import {
@@ -16,11 +17,11 @@ import {
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
 import { LoadingState } from '../ui/States';
-import { InternshipDetail } from './InternshipDetail';
 import { documentKindText, explainInternshipError } from './labels';
 import { ReasonModal } from './PfePanel';
 import { useStagesAccess } from './stages-access';
 import { btn, Card, CounterCard, Initials, Pill } from './stages-ui';
+import { spacePath } from './spaces';
 
 /**
  * Administration · Validations (design "Validations en attente"): everything
@@ -42,7 +43,9 @@ export function ValidationsDesk({ onEditQuotas }: { onEditQuotas?: () => void })
   const [defaultQuota, setDefaultQuota] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  // The file opens as a page of its own; Back returns here.
+  const navigate = useNavigate();
+  const setOpen = (id: string) => navigate(spacePath('validations', 'queue', id));
   const [ask, setAsk] = useState<null | { title: string; run: (reason: string) => Promise<unknown> }>(null);
   const [allDocs, setAllDocs] = useState(false);
   const refs = { docs: useRef<HTMLDivElement>(null), sup: useRef<HTMLDivElement>(null), mid: useRef<HTMLDivElement>(null), pv: useRef<HTMLDivElement>(null) };
@@ -249,7 +252,6 @@ export function ValidationsDesk({ onEditQuotas }: { onEditQuotas?: () => void })
         </div>
       </div>
 
-      {open && <InternshipDetail internshipId={open} viewer="staff" isAdmin={mayReviewDocs} onClose={() => setOpen(null)} onChanged={() => void load()} />}
       {ask && <ReasonModal title={ask.title} onClose={() => setAsk(null)} onSubmit={(r) => { const a = ask; setAsk(null); void act('reason', () => a.run(r), t('Saved')); }} />}
     </div>
   );

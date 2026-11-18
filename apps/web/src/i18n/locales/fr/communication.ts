@@ -831,6 +831,7 @@ const communication = {
   'Students proposed you as their academic supervisor. Accepting assigns the student to you at once, within your quota.': 'Des étudiants vous proposent comme encadrant académique. Accepter vous affecte l’étudiant immédiatement, dans la limite de votre quota.',
   'Students proposed you as their academic supervisor. The administration validates the proposal.': 'Des étudiants vous proposent comme encadrant académique. L’administration valide la proposition.',
   'Awaiting the administration': 'En attente de l’administration',
+  'Back to the list': 'Retour à la liste',
   'Proposed on {date}': 'Proposé le {date}',
   'Your supervision quota is full': 'Votre quota d’encadrement est atteint',
   'Supervision accepted: the student is now assigned to you': 'Encadrement accepté : l’étudiant vous est maintenant affecté',

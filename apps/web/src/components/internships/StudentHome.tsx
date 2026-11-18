@@ -84,7 +84,7 @@ export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProp
     <StagesFrame>
       <SpaceLayout menu={visible} section={section}>
         <PageHeading title={t('Internships')} lede={t('Your internships, what to do next, and the offers you can apply to.')} />
-        {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} />}
+        {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} section={section} />}
       </SpaceLayout>
     </StagesFrame>
   );
@@ -109,7 +109,7 @@ function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string
   const { dossier, error, reload } = usePfeDossier(internshipId);
   const changed = () => void reload();
   const screen = (() => {
-    if (section === 'all') return <MyInternships readOnly={false} />;
+    if (section === 'all') return <MyInternships readOnly={false} section={section} />;
     if (section === 'offers') return <Opportunities onApplied={() => undefined} />;
     if (!dossier) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
     const props = { dossier, onChanged: changed, go, has };
@@ -130,12 +130,15 @@ function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string
   );
 }
 
-function MyInternships({ readOnly }: { readOnly: boolean }) {
+function MyInternships({ readOnly, section }: { readOnly: boolean; section?: string }) {
   const { t, formatDate } = useI18n();
+  const navigate = useNavigate();
   const [list, setList] = useState<Internship[] | null>(null);
   const [overviews, setOverviews] = useState<Record<string, InternshipOverview>>({});
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  // A student's file opens as a page of its own (/student/<section>/<id>); a parent, who has no space, keeps the modal.
+  const [open, setModalOpen] = useState<string | null>(null);
+  const setOpen = (id: string) => (section && !readOnly ? navigate(spacePath('student', section, id)) : setModalOpen(id));
   const [declaring, setDeclaring] = useState(false);
 
   const load = useCallback(async () => {
@@ -224,7 +227,7 @@ function MyInternships({ readOnly }: { readOnly: boolean }) {
         </ul>
       )}
 
-      {open && <InternshipDetail internshipId={open} viewer={readOnly ? 'readonly' : 'student'} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {open && <InternshipDetail internshipId={open} viewer={readOnly ? 'readonly' : 'student'} onClose={() => setModalOpen(null)} onChanged={() => void load()} />}
       {declaring && <StudentRequestModal onClose={() => setDeclaring(false)} onSaved={(created) => { setDeclaring(false); void load(); if (created) setOpen(created.id); }} />}
     </>
   );

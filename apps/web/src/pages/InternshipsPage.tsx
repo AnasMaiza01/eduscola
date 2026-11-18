@@ -1,4 +1,6 @@
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { InternshipDetail, type Viewer } from '../components/internships/InternshipDetail';
+import { StagesFrame } from '../components/internships/stages-ui';
 import { StudentHome } from '../components/internships/StudentHome';
 import { SupervisorHome } from '../components/internships/SupervisorHome';
 import { CompanySupervisorHome } from '../components/internships/CompanySupervisorHome';
@@ -15,6 +17,21 @@ const SCREENS: Record<string, (p: SpaceScreenProps) => JSX.Element | null> = {
   company: CompanySupervisorHome,
   student: StudentHome,
 };
+
+/** How each space looks at one internship file opened as a page (/:space/:section/:id). The jury space uses `item` for its PV screen. */
+const FILE_VIEWER: Record<string, Viewer> = { validations: 'staff', supervision: 'supervisor', company: 'company', student: 'student' };
+
+/** One internship file as a page of its own: its own address, so Back (button or browser) returns to the list. */
+function InternshipFilePage({ space, section, id }: { space: string; section: string; id: string }) {
+  const navigate = useNavigate();
+  const { has } = useStagesAccess();
+  return (
+    <StagesFrame>
+      <InternshipDetail asPage internshipId={id} viewer={FILE_VIEWER[space]} isAdmin={space === 'validations' && has('stages.documents.validate')}
+        onClose={() => navigate(spacePath(space, section))} onChanged={() => undefined} />
+    </StagesFrame>
+  );
+}
 
 /** Addresses from before the spaces existed (bookmarks, links in e-mails). */
 const LEGACY_SPACE: Record<string, string> = { manage: 'validations' };
@@ -57,7 +74,9 @@ export function InternshipsPage() {
   return (
     <>
       <SpaceSwitcher spaces={spaces} current={space} />
-      <Screen section={section} item={item} menu={menu} />
+      {item && FILE_VIEWER[space]
+        ? <InternshipFilePage key={item} space={space} section={section} id={item} />
+        : <Screen section={section} item={item} menu={menu} />}
     </>
   );
 }

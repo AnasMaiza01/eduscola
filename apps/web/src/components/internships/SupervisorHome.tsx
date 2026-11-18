@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Briefcase, Search, UserPlus } from 'lucide-react';
 import {
@@ -19,11 +20,10 @@ import { EmptyState, LoadingState } from '../ui/States';
 import { Pager, usePaged } from '../ui/Pager';
 import type { BadgeTone } from '../ui/Badge';
 import { useI18n } from '../../i18n';
-import { InternshipDetail } from './InternshipDetail';
 import { STATUS_TONE, TERMINAL, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
 import { ReasonModal } from './PfePanel';
-import { SpaceMenu, type SpaceScreenProps } from './spaces';
+import { spacePath, SpaceMenu, type SpaceScreenProps } from './spaces';
 import { btn, Card, Initials, Meter, PageHeading, Pill, type PillTone, StagesFrame } from './stages-ui';
 
 /**
@@ -43,7 +43,9 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [view, setView] = useState<View>('active');
-  const [open, setOpen] = useState<string | null>(null);
+  // The file opens as a page of its own; Back returns here.
+  const navigate = useNavigate();
+  const setOpen = (id: string) => navigate(spacePath('supervision', section, id));
   const [unassigned, setUnassigned] = useState<UnassignedInternship[]>([]);
   const [capacity, setCapacity] = useState<TeacherCapacity | null>(null);
   const [myRequests, setMyRequests] = useState<SupervisionRequest[]>([]);
@@ -286,7 +288,6 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
         </Card>
       )}
 
-      {open && <InternshipDetail internshipId={open} viewer="supervisor" onClose={() => setOpen(null)} onChanged={() => void load()} />}
       {rejecting && <ReasonModal title={t('Why is this supervision refused?')} onClose={() => setRejecting(null)} onSubmit={(reason) => void decide(rejecting, 'rejected', reason)} />}
     </StagesFrame>
   );

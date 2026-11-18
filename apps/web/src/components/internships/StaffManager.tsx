@@ -1,5 +1,5 @@
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useStagesAccess } from './stages-access';
 import { ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, Search } from 'lucide-react';
 import {
   apiInternshipAttention,
@@ -24,7 +24,6 @@ import { Pager, usePaged } from '../ui/Pager';
 import { useAcademicYear } from '../../academic-year';
 import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
-import { InternshipDetail } from './InternshipDetail';
 import { InternshipModal, studentLabel } from './Modals';
 import {
   FLAG_LABEL,
@@ -33,6 +32,7 @@ import {
   explainInternshipError,
   statusText,
 } from './labels';
+import { spacePath } from './spaces';
 
 /**
  * Staff view (Admin / Manager): every internship of the school, what needs a
@@ -56,8 +56,6 @@ export function StaffManager() {
   const { t, formatDate } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
-  // May force a move past the engine's checks: a validation permission, not a role name.
-  const isAdmin = useStagesAccess().has('stages.documents.validate');
 
   const [rows, setRows] = useState<Internship[]>([]);
   const [stats, setStats] = useState<InternshipStats | null>(null);
@@ -75,7 +73,9 @@ export function StaffManager() {
   const [flag, setFlag] = useState<InternshipAttentionFlag | ''>('');
   const [sort, setSort] = useState<Sort>({ key: 'start', dir: 'desc' });
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<string | null>(null);
+  // The file opens as a page of its own; Back returns here.
+  const navigate = useNavigate();
+  const setOpen = (id: string) => navigate(spacePath('validations', 'files', id));
   const [creating, setCreating] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -339,7 +339,6 @@ export function StaffManager() {
         )}
       </div>
 
-      {open && <InternshipDetail internshipId={open} viewer="staff" isAdmin={isAdmin} onClose={() => setOpen(null)} onChanged={() => void load()} />}
       {creating && <InternshipModal internship={null} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); void load(); }} />}
     </div>
   );

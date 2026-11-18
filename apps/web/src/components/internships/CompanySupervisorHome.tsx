@@ -1,13 +1,13 @@
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { Briefcase } from 'lucide-react';
 import { apiListInternships, Internship } from '../../api';
 import { Badge } from '../ui/Badge';
 import { EmptyState, LoadingState } from '../ui/States';
 import { useI18n } from '../../i18n';
-import { InternshipDetail } from './InternshipDetail';
 import { STATUS_TONE, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
-import { SpaceMenu, type SpaceScreenProps } from './spaces';
+import { spacePath, SpaceMenu, type SpaceScreenProps } from './spaces';
 import { PageHeading, StagesFrame } from './stages-ui';
 
 /**
@@ -22,7 +22,9 @@ export function CompanySupervisorHome({ section, menu }: SpaceScreenProps) {
   const { t, formatDate } = useI18n();
   const [rows, setRows] = useState<Internship[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  // The file opens as a page of its own; Back returns here.
+  const navigate = useNavigate();
+  const setOpen = (id: string) => navigate(spacePath('company', section, id));
 
   const load = useCallback(async () => {
     try {
@@ -62,7 +64,6 @@ export function CompanySupervisorHome({ section, menu }: SpaceScreenProps) {
           ))}
         </ul>
       )}
-      {open && <InternshipDetail internshipId={open} viewer="company" onClose={() => setOpen(null)} onChanged={() => void load()} />}
     </StagesFrame>
   );
 }

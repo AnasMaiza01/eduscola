@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -12,6 +12,7 @@ import {
   Pencil,
   Send,
   Upload,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   apiAddInternshipNote,
@@ -95,6 +96,7 @@ export function InternshipDetail({
   internshipId,
   viewer,
   isAdmin = false,
+  asPage = false,
   onClose,
   onChanged,
 }: {
@@ -102,6 +104,8 @@ export function InternshipDetail({
   viewer: Viewer;
   /** Admin / Manager: may proceed despite missing requirements, with a written reason. */
   isAdmin?: boolean;
+  /** A full page with a Back button (the file's own address) instead of a modal; `onClose` goes back. */
+  asPage?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -126,11 +130,25 @@ export function InternshipDetail({
 
   const changed = async () => { await load(); onChanged(); };
 
+  /** The same sheet in a modal, or as a page of its own with a way back (a plain call, not a component: no remount per render). */
+  const shell = (title: ReactNode, children: ReactNode, description?: string) => asPage ? (
+    <div className="space-y-5">
+      <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">
+        <ArrowLeft size={16} aria-hidden /> {t('Back to the list')}
+      </button>
+      <header>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+        {description && <p className="mt-1 text-sm text-surface-500">{description}</p>}
+      </header>
+      <div className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">{children}</div>
+    </div>
+  ) : (
+    <Modal onClose={onClose} size="xl" title={title} description={description}>{children}</Modal>
+  );
+
   if (!ov) {
     return (
-      <Modal onClose={onClose} title={t('Internship')} size="xl">
-        {error ? <p className="text-sm text-red-600">{error}</p> : <LoadingState />}
-      </Modal>
+      shell(t('Internship'), error ? <p className="text-sm text-red-600">{error}</p> : <LoadingState />)
     );
   }
 
@@ -195,18 +213,12 @@ export function InternshipDetail({
 
   return (
     <>
-      <Modal
-        onClose={onClose}
-        size="xl"
-        title={
-          <span className="flex flex-wrap items-center gap-2">
+      {shell(
+        <span className="flex flex-wrap items-center gap-2">
             {canStudent ? i.company : studentLabel(i)}
             <Badge tone={STATUS_TONE[i.status]}>{statusText(t, i.status)}</Badge>
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
-          </span>
-        }
-        description={`${canStudent ? '' : `${i.company} · `}${i.subject} · ${formatDate(i.startDate)} → ${formatDate(i.endDate)}`}
-      >
+          </span>,
         <div className="space-y-6">
           <Timeline status={i.status} />
 
@@ -344,8 +356,9 @@ export function InternshipDetail({
           {canSupervise && <NoteComposer internshipId={i.id} onSaved={changed} />}
 
           <History events={ov.events} showActor={viewer !== 'student' && viewer !== 'readonly'} />
-        </div>
-      </Modal>
+        </div>,
+        `${canStudent ? '' : `${i.company} · `}${i.subject} · ${formatDate(i.startDate)} → ${formatDate(i.endDate)}`,
+      )}
 
       {ask && (
         <ReasonDialog
