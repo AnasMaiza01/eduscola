@@ -116,6 +116,7 @@ export class MigrationService {
   private withControlClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     return this.db.withClient(async (client) => {
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSqlIdentifier(this.db.controlSchema)}`);
+      await this.db.grantSchemaUsageToApp(client, this.db.controlSchema);
       await this.db.setControlSearchPath(client);
       // The ledger must exist before umzug can consult it (bootstrap chicken-and-egg).
       await this.db.queryControlClient(client, `CREATE TABLE IF NOT EXISTS migration_ledger (
@@ -155,7 +156,7 @@ export class MigrationService {
    * schema — "permission denied for schema t_<tenant>_y<id>" on activation (feedback #610).
    */
   async up(tenantId: string, manifest: PluginManifest): Promise<number> {
-    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+    return this.db.withTenantDdlTx(tenantId, async (tx) => {
       const umzug = this.buildUmzug(
         manifest.migrations, tenantId, manifest.id,
         (sql, params = []) => tx.query(sql, params),
@@ -165,12 +166,12 @@ export class MigrationService {
         this.log.info('plugin migration applied', { tenantId, plugin: manifest.id, migration: m.name });
       }
       return applied.length;
-    }, ALL_YEARS);
+    });
   }
 
   /** EMERGENCY rollback of the most recent applied migration (requires down SQL). */
   async down(tenantId: string, manifest: PluginManifest): Promise<string[]> {
-    return this.db.withTenantTxForTenant(tenantId, async (tx) => {
+    return this.db.withTenantDdlTx(tenantId, async (tx) => {
       const umzug = this.buildUmzug(
         manifest.migrations, tenantId, manifest.id,
         (sql, params = []) => tx.query(sql, params),
@@ -180,7 +181,7 @@ export class MigrationService {
         this.log.warn('plugin migration ROLLED BACK', { tenantId, plugin: manifest.id, migration: m.name });
       }
       return reverted.map((m) => m.name);
-    }, ALL_YEARS);
+    });
   }
 
   /** Migration ids of `manifest` not yet applied to this tenant. */

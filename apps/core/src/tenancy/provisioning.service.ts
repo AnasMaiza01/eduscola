@@ -34,6 +34,7 @@ export class ProvisioningService {
     const schema = this.db.schemaFor(id); // validates the id shape
     await this.db.withClient(async (client) => {
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSqlIdentifier(schema)}`);
+      await this.db.grantSchemaUsageToApp(client, schema);
     });
     await this.repo.insertTenant(id, name, schema);
     // Seed the four default RBAC roles (Admin/Manager/Teacher/Student) for the

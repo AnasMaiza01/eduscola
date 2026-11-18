@@ -655,7 +655,7 @@ export class ControlPlaneRepo {
   }
   async withPluginLifecycleLock<T>(tenantId: string, pluginId: string, fn: () => Promise<T>): Promise<T> {
     const key = `${tenantId}:${pluginId}`;
-    return this.db.withClient(async (client) => {
+    return this.db.withSessionClient(async (client) => {
       await client.query(`SELECT pg_advisory_lock(hashtext('plugin-lifecycle'), hashtext($1))`, [key]);
       try {
         return await fn();

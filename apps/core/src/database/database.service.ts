@@ -24,6 +24,9 @@ export interface TenantTransaction {
 @Injectable()
 export class Database implements OnModuleDestroy {
   private readonly pool: Pool;
+  /** Schema-owner pool for DDL (MIGRATOR_DATABASE_URL); the app pool when that is unset. */
+  private readonly ddlPool: Pool;
+  private appRoleName?: Promise<string>;
   private readonly tenantPools = new Map<string, PgPool<Client>>();
   private readonly tenantPoolingEnabled: boolean;
   private readonly tenantPoolMax: number;
@@ -38,6 +41,9 @@ export class Database implements OnModuleDestroy {
   ) {
     this.connectionString = config.databaseUrl;
     this.pool = new Pool({ connectionString: this.connectionString, max: 10 });
+    this.ddlPool = config.migratorDatabaseUrl
+      ? new Pool({ connectionString: config.migratorDatabaseUrl, max: 5 })
+      : this.pool;
     this.tenantPoolingEnabled = (process.env.TENANT_POOLING ?? '').toLowerCase() === 'true';
     this.tenantPoolMax = Math.max(1, Number(process.env.TENANT_POOL_MAX ?? 5) || 5);
     this.controlSchema = config.controlPlaneSchema;
@@ -266,14 +272,33 @@ export class Database implements OnModuleDestroy {
     };
   }
 
-  /** Trusted explicit-tenant transaction for migrations and maintenance. */
+  /** Trusted explicit-tenant transaction for maintenance (app privileges). */
   async withTenantTxForTenant<T>(
     tenantId: string,
     fn: (tx: TenantTransaction) => Promise<T>,
     yearId?: string,
   ): Promise<T> {
     this.assertTenantContext(tenantId);
-    const client = await this.connectFor(tenantId);
+    return this.runTenantTx(await this.connectFor(tenantId), tenantId, fn, yearId);
+  }
+
+  /**
+   * Tenant transaction on the schema-owner connection, pinned to the BASE schema:
+   * for plugin migrations only. On prod the app user cannot CREATE in a tenant
+   * schema, so activating a plugin whose migrations were never recorded failed
+   * with "permission denied for schema t_<tenant>" (feedback #610 follow-up).
+   */
+  async withTenantDdlTx<T>(tenantId: string, fn: (tx: TenantTransaction) => Promise<T>): Promise<T> {
+    this.assertTenantContext(tenantId);
+    return this.runTenantTx(await this.ddlPool.connect(), tenantId, fn, ALL_YEARS);
+  }
+
+  private async runTenantTx<T>(
+    client: PoolClient,
+    tenantId: string,
+    fn: (tx: TenantTransaction) => Promise<T>,
+    yearId?: string,
+  ): Promise<T> {
     try {
       await client.query('BEGIN');
       await this.setTenantSearchPathForTenant(client, tenantId, yearId, { includeControl: true, local: true });
@@ -297,9 +322,38 @@ export class Database implements OnModuleDestroy {
     return this.withTenantTxForTenant(context.tenantId, fn, yearId ?? context.academicYearId);
   }
 
-  /** Raw client for DDL (schema create/drop, migrations). */
+  /** Raw client for DDL (schema create/drop, migrations) — the schema-owner connection when configured. */
   async withClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
+    return this.withPoolClient(this.ddlPool, fn);
+  }
+
+  /**
+   * After a CREATE SCHEMA on the DDL connection, let the app role use the schema. Tables and
+   * sequences reach it through the owner's default privileges, but Postgres has none for
+   * schemas, so without this a new tenant or year schema would be unreadable to the app.
+   * No-op when DDL already runs as the app role.
+   */
+  async grantSchemaUsageToApp(client: PoolClient, schema: string): Promise<void> {
+    if (this.ddlPool === this.pool) return;
+    this.validateSchemaName(schema);
+    this.appRoleName ??= this.pool.query<{ role: string }>('SELECT current_user AS role').then((r) => r.rows[0].role);
+    const role = await this.appRoleName.catch((err) => {
+      this.appRoleName = undefined;
+      throw err;
+    });
+    await client.query(`GRANT USAGE ON SCHEMA ${quoteSqlIdentifier(schema)} TO ${quoteSqlIdentifier(role)}`);
+  }
+
+  /**
+   * Raw app-privilege client for session-scoped work that is not DDL (advisory locks).
+   * Kept off the small DDL pool so a held lock can never starve the migration it guards.
+   */
+  async withSessionClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.withPoolClient(this.pool, fn);
+  }
+
+  private async withPoolClient<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
     try {
       await client.query('RESET search_path');
       return await fn(client);
@@ -311,6 +365,7 @@ export class Database implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     const tenantPools = [...this.tenantPools.values()];
     this.tenantPools.clear();
-    await Promise.all([this.pool.end(), ...tenantPools.map((pool) => pool.end())]);
+    const ddl = this.ddlPool !== this.pool ? [this.ddlPool.end()] : [];
+    await Promise.all([this.pool.end(), ...ddl, ...tenantPools.map((pool) => pool.end())]);
   }
 }

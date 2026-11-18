@@ -158,6 +158,7 @@ export class YearSchemaService implements OnModuleInit {
     // leftover search_path.
     await this.db.setCatalogSearchPath(client, true);
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${quote(year)}`);
+    await this.db.grantSchemaUsageToApp(client, year);
 
     const present: string[] = [];
     for (const table of YEAR_TABLES) {

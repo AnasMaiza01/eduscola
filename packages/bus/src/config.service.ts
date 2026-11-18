@@ -22,6 +22,13 @@ export type TransportKind = 'memory' | 'nats';
 @Injectable()
 export class ConfigService {
   readonly databaseUrl: string;
+  /**
+   * Optional schema-owner connection for DDL (plugin migrations, year-schema sync,
+   * schema create/drop). Prod runs the app as a least-privilege user that has only
+   * USAGE on the tenant schemas, so DDL issued on DATABASE_URL is refused there
+   * ("permission denied for schema t_<tenant>"). Unset = DDL uses DATABASE_URL.
+   */
+  readonly migratorDatabaseUrl: string | null;
   readonly controlPlaneSchema: string;
   readonly transport: TransportKind;
   readonly natsUrl: string;
@@ -37,6 +44,7 @@ export class ConfigService {
     this.databaseUrl =
       process.env.DATABASE_URL ??
       'postgres://eduscola2_user:eduscola2_pass@localhost:5432/eduscola2';
+    this.migratorDatabaseUrl = process.env.MIGRATOR_DATABASE_URL?.trim() || null;
     this.controlPlaneSchema = process.env.CONTROL_PLANE_SCHEMA ?? 'control_plane';
     this.transport = (process.env.EVENT_TRANSPORT as TransportKind) ?? 'memory';
     this.natsUrl = process.env.NATS_URL ?? 'nats://localhost:4222';
