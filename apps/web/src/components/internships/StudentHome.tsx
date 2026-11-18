@@ -184,7 +184,7 @@ function MyInternships({ readOnly }: { readOnly: boolean }) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
-                      {i.company}
+                      <button type="button" onClick={() => setOpen(i.id)} className="text-left hover:underline focus-visible:underline">{i.company}</button>
                       <Badge tone={STATUS_TONE[i.status]}>{statusText(t, i.status)}</Badge>
                       {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
                     </p>
@@ -198,11 +198,11 @@ function MyInternships({ readOnly }: { readOnly: boolean }) {
                 </div>
 
                 {live && next && (
-                  <div className="mt-4 rounded-lg border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{readOnly ? t('Where it stands') : t('What to do now')}</p>
-                    <p className="font-semibold">{next.title}</p>
-                    <p className="text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
-                  </div>
+                  <button type="button" onClick={() => setOpen(i.id)} className="mt-4 block w-full rounded-lg border border-brand-200 bg-brand-50/60 p-3 text-left hover:bg-brand-50 dark:border-brand-500/30 dark:bg-brand-500/10 dark:hover:bg-brand-500/20">
+                    <span className="block text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{readOnly ? t('Where it stands') : t('What to do now')}</span>
+                    <span className="block font-semibold">{next.title}</span>
+                    <span className="block text-sm text-surface-600 dark:text-surface-300">{next.hint}</span>
+                  </button>
                 )}
                 {live && reqs.length > 0 && (
                   <div className="mt-3">
