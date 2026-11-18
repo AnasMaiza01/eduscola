@@ -596,7 +596,7 @@ function PaymentModal({
     if (!payment && !descriptionTouched) setForm((f) => (f.description === autoDescription ? f : { ...f, description: autoDescription }));
   }, [autoDescription, descriptionTouched, payment]);
   // The rest of the form is GENERATED from the school's own receipt template:
-  // every {{placeholder}} the platform has no data for becomes a text input,
+  // every {placeholder} the platform has no data for becomes a text input,
   // stored on the charge (`templateFields`) and merged into the document. The
   // tokens the platform fills itself are listed so the admin knows nothing is
   // missing. Same shape for a template-less tenant: nothing extra appears.
@@ -821,7 +821,7 @@ function PaymentModal({
                       className="field"
                       value={templateFields[token] ?? ''}
                       onChange={(e) => setTemplateFields((f) => ({ ...f, [token]: e.target.value }))}
-                      placeholder={`{{${token}}}`}
+                      placeholder={`{${token}}`}
                       translate="no"
                     />
                   </div>

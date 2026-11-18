@@ -12,13 +12,13 @@
  * WHICH FILE ACTUALLY GETS UPLOADED
  *
  * None of the 12 originals is machine-fillable as authored. They were checked one
- * by one: the 4 .docx carry no MERGEFIELD and no {{placeholder}} — they use
+ * by one: the 4 .docx carry no MERGEFIELD and no {placeholder} — they use
  * hand-typed dotted blanks like `Nom : [………]` — and the 8 .pdf have no AcroForm
  * fields at all; they are printed forms with dotted leader lines and pen-and-stamp
  * signature blocks.
  *
  * `scripts/tokenize-iteam-templates.mjs` rewrites the four .docx blanks into
- * `{{token}}` merge fields under `templates/generated/`. THIS script prefers that
+ * `{token}` merge fields under `templates/generated/`. THIS script prefers that
  * tokenized copy when it exists and falls back to the original otherwise, so the
  * upload is fillable when the tokenizer has been run and store-and-attach when it
  * hasn't. The 8 Stage PDFs have no tokenized form and never will — see below.
@@ -124,15 +124,17 @@ async function currentTemplateBytes(typeId) {
 }
 
 /**
- * The `{{token}}` names in a .docx, read the same way the gateway reads them at
- * upload time. Used for the idempotency check below, NOT to decide anything at
- * render time — the gateway re-extracts server-side and stores its own list.
+ * The `{token}` names in a .docx (legacy `{{token}}` files too), read roughly
+ * the way the gateway reads them at upload time. Used for the idempotency
+ * check below, NOT to decide anything at render time — the gateway
+ * re-extracts server-side and stores its own list.
  */
 async function tokensIn(buf, ext) {
   if (ext !== '.docx') return [];
   const JSZip = require('jszip');
   const xml = await (await JSZip.loadAsync(buf)).file('word/document.xml')?.async('string');
-  return [...new Set([...(xml ?? '').matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)].map((m) => m[1]))];
+  const text = (xml ?? '').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '');
+  return [...new Set([...text.matchAll(/\{\{?\s*([A-Za-z_][\w.]*)\s*\}\}?/g)].map((m) => m[1]))];
 }
 
 (async () => {

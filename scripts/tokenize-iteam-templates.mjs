@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * tokenize-iteam-templates.mjs — turn the hand-typed blanks in iTeam's four
- * .docx templates into `{{token}}` merge fields the gateway's TemplateRenderer
+ * .docx templates into `{token}` merge fields the gateway's TemplateRenderer
  * can actually fill.
  *
  *   node scripts/tokenize-iteam-templates.mjs           # DRY RUN (report only)
@@ -77,14 +77,14 @@ const b = (s) => new RegExp(s.replace(/BLANK/g, BLANK));
  * "fixing" a document that is theirs, not ours.
  */
 const IDENTITY_RULES = [
-  { token: 'printDate', find: b(String.raw`(Tunis\s*(?:le)?\s*,?\s*)BLANK`), to: '$1{{printDate}}' },
-  { token: 'firstName', find: b(String.raw`(Prénom\s*:\s*)BLANK`), to: '$1{{firstName}}' },
-  { token: 'lastName', find: b(String.raw`(\bNom\s*:\s*)BLANK`), to: '$1{{lastName}}' },
-  { token: 'dateOfBirth+placeOfBirth', find: b(String.raw`(Né\(e\)\s*le\s*:\s*)BLANK(\s*à\s*)BLANK`), to: '$1{{dateOfBirth}}$2{{placeOfBirth}}' },
-  { token: 'nationality', find: b(String.raw`(nationalité\s*:\s*)BLANK`), to: '$1{{nationality}}' },
-  { token: 'cin', find: b(String.raw`(CIN\s*(?:N°)?\s*:\s*)BLANK`), to: '$1{{cin}}' },
-  { token: 'programLabel', find: /\[[^\]]*Niveau[^\]]*\]/, to: '{{programLabel}}' },
-  { token: 'academicYear', find: /\[\s*20\s*\.*\s*\/\s*20\s*\.*\s*\]/, to: '{{academicYear}}' },
+  { token: 'printDate', find: b(String.raw`(Tunis\s*(?:le)?\s*,?\s*)BLANK`), to: '$1{printDate}' },
+  { token: 'firstName', find: b(String.raw`(Prénom\s*:\s*)BLANK`), to: '$1{firstName}' },
+  { token: 'lastName', find: b(String.raw`(\bNom\s*:\s*)BLANK`), to: '$1{lastName}' },
+  { token: 'dateOfBirth+placeOfBirth', find: b(String.raw`(Né\(e\)\s*le\s*:\s*)BLANK(\s*à\s*)BLANK`), to: '$1{dateOfBirth}$2{placeOfBirth}' },
+  { token: 'nationality', find: b(String.raw`(nationalité\s*:\s*)BLANK`), to: '$1{nationality}' },
+  { token: 'cin', find: b(String.raw`(CIN\s*(?:N°)?\s*:\s*)BLANK`), to: '$1{cin}' },
+  { token: 'programLabel', find: /\[[^\]]*Niveau[^\]]*\]/, to: '{programLabel}' },
+  { token: 'academicYear', find: /\[\s*20\s*\.*\s*\/\s*20\s*\.*\s*\]/, to: '{academicYear}' },
 ];
 
 const FILES = [
@@ -98,20 +98,20 @@ const FILES = [
       // is ISSUED, not the date the money arrived (which has no line of its own).
       // Mapping this to the payment date would leave it blank on every payment
       // recorded without one, which is most of them.
-      { token: 'printDate', find: b(String.raw`(Tunis\s*le\s*)BLANK`), to: '$1{{printDate}}' },
+      { token: 'printDate', find: b(String.raw`(Tunis\s*le\s*)BLANK`), to: '$1{printDate}' },
       // `RECU N° : …../20..` — the blank and the year are one gap, and the
       // receipt number the app already assigns (invoice_number) carries its
       // own year, so the whole thing becomes a single token.
-      { token: 'receiptNumber', find: /(RECU\s*N°\s*:\s*).*$/, to: '$1{{receiptNumber}}' },
-      { token: 'studentCode', find: b(String.raw`(Code\s*Etudiant\(e\)\s*:\s*)BLANK`), to: '$1{{studentCode}}' },
-      { token: 'studentName', find: b(String.raw`(Reçu\s*de\s*:\s*)BLANK`), to: '$1{{studentName}}' },
-      { token: 'amount', find: b(String.raw`(La\s*somme\s*de\s*:\s*)BLANK`), to: '$1{{amount}}' },
-      { token: 'paymentMethod', find: b(String.raw`(Mode\s*de\s*règlement\s*:\s*)BLANK`), to: '$1{{paymentMethod}}' },
-      { token: 'reference', find: b(String.raw`(Référence\s*:\s*)BLANK`), to: '$1{{reference}}' },
-      { token: 'feeType', find: b(String.raw`(Objet\s*:\s*Frais\s*de\s*)BLANK`), to: '$1{{feeType}}' },
-      { token: 'programLabel', find: /\[[^\]]*Niveau[^\]]*\]/, to: '{{programLabel}}' },
-      { token: 'remainingTuition', find: b(String.raw`(Reste\s*à\s*payer\s*Frais\s*de\s*scolarité\s*:\s*)BLANK`), to: '$1{{remainingTuition}}' },
-      { token: 'remainingRegistration', find: b(String.raw`(Reste\s*à\s*payer\s*Frais\s*d[’']inscription\s*:\s*)BLANK`), to: '$1{{remainingRegistration}}' },
+      { token: 'receiptNumber', find: /(RECU\s*N°\s*:\s*).*$/, to: '$1{receiptNumber}' },
+      { token: 'studentCode', find: b(String.raw`(Code\s*Etudiant\(e\)\s*:\s*)BLANK`), to: '$1{studentCode}' },
+      { token: 'studentName', find: b(String.raw`(Reçu\s*de\s*:\s*)BLANK`), to: '$1{studentName}' },
+      { token: 'amount', find: b(String.raw`(La\s*somme\s*de\s*:\s*)BLANK`), to: '$1{amount}' },
+      { token: 'paymentMethod', find: b(String.raw`(Mode\s*de\s*règlement\s*:\s*)BLANK`), to: '$1{paymentMethod}' },
+      { token: 'reference', find: b(String.raw`(Référence\s*:\s*)BLANK`), to: '$1{reference}' },
+      { token: 'feeType', find: b(String.raw`(Objet\s*:\s*Frais\s*de\s*)BLANK`), to: '$1{feeType}' },
+      { token: 'programLabel', find: /\[[^\]]*Niveau[^\]]*\]/, to: '{programLabel}' },
+      { token: 'remainingTuition', find: b(String.raw`(Reste\s*à\s*payer\s*Frais\s*de\s*scolarité\s*:\s*)BLANK`), to: '$1{remainingTuition}' },
+      { token: 'remainingRegistration', find: b(String.raw`(Reste\s*à\s*payer\s*Frais\s*d[’']inscription\s*:\s*)BLANK`), to: '$1{remainingRegistration}' },
     ],
   },
 ];
@@ -184,7 +184,7 @@ for (const spec of FILES) {
   const { xml, fired } = tokenizeDocumentXml(await entry.async('string'), spec.rules);
 
   const missed = spec.rules.filter((r) => !fired.has(r.token)).map((r) => r.token);
-  const tokens = [...new Set([...(xml.match(/\{\{\s*([^}]+?)\s*\}\}/g) ?? [])].map((t) => t.replace(/[{}\s]/g, '')))];
+  const tokens = [...new Set([...xml.matchAll(/\{\s*([A-Za-z_][\w.]*)\s*\}/g)].map((m) => m[1]))];
   const leftover = [...new Set(plainText(xml).match(new RegExp(BLANK, 'g')) ?? [])];
 
   console.log(`  ${missed.length ? '✗' : '✓'} ${spec.file}`);

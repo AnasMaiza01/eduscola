@@ -7,6 +7,7 @@ import {
   DocumentRequestStatus,
   DocumentPdfKind,
   DocumentTemplateContent,
+  extractTemplatePlaceholders,
   DOCUMENT_TEMPLATE_KINDS,
   FINANCE_TEMPLATE_KINDS,
   CreateDocumentTypeSchema,
@@ -107,16 +108,13 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
   isDefaultForFinance: r.is_default_for_finance,
 });
 
+/** `{token}` (or legacy `{{token}}`) names of an in-app editor template — same grammar as the gateway renderer. */
 function editorTemplatePlaceholders(template: DocumentTemplateContent): string[] {
-  const tokens = new Set<string>();
   const raw = (template as any).version === 2
     ? String((template as any).html ?? '')
     : ((template as any).blocks ?? []).map((b: any) => String(b.text ?? '')).join('\n');
-  const text = raw.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-  for (const match of text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g)) {
-    tokens.add(match[1]);
-  }
-  return [...tokens];
+  const text = raw.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return extractTemplatePlaceholders(text);
 }
 
 /** Allowed lifecycle transitions (same status is a no-op and allowed). */
@@ -889,8 +887,13 @@ const documents: PluginModule = {
       if (!parsed.success) throw new Error('a valid status is required');
       const next = parsed.data.status;
       await ctx.tx(async (t) => {
-        const cur = await t.query<{ status: DocumentRequestStatus }>('SELECT status FROM documents__document_request WHERE id = $1', [id]);
+        const cur = await t.query<{ status: DocumentRequestStatus; archived_at: string | null }>(
+          'SELECT status, archived_at FROM documents__document_request WHERE id = $1 FOR UPDATE',
+          [id],
+        );
         if (!cur[0]) throw new Error('document request not found');
+        // An archived request is the school's closed record: restore it first.
+        if (cur[0].archived_at) throw new Error('document request is archived — restore it before changing its status');
         const from = cur[0].status;
         if (from !== next && !TRANSITIONS[from].includes(next)) throw new Error(`invalid status transition (${from} → ${next})`);
         await t.query(`UPDATE documents__document_request SET status = $2, updated_at = now() WHERE id = $1`, [id, next]);
@@ -908,12 +911,14 @@ const documents: PluginModule = {
       const signerName = String((payload as { signerName?: unknown }).signerName ?? '').trim() || null;
       if (!id || !signerEmail) throw new Error('id and signerEmail are required');
       await ctx.tx(async (t) => {
-        const cur = await t.query<{ requires_signature: boolean; signed_by: string | null }>(
-          'SELECT requires_signature, signed_by FROM documents__document_request WHERE id = $1',
+        const cur = await t.query<{ requires_signature: boolean; signed_by: string | null; status: DocumentRequestStatus; archived_at: string | null }>(
+          'SELECT requires_signature, signed_by, status, archived_at FROM documents__document_request WHERE id = $1 FOR UPDATE',
           [id],
         );
-        if (!cur[0]) throw new Error('document request not found');
+        if (!cur[0] || cur[0].archived_at) throw new Error('document request not found');
         if (!cur[0].requires_signature) throw new Error('this document does not require a signature');
+        // Signing a refused request would record consent to a document the school will not issue.
+        if (cur[0].status === 'rejected') throw new Error('this document request was rejected and does not accept a signature any more');
         if (cur[0].signed_by) throw new Error('this document is already signed');
         await t.query(
           `UPDATE documents__document_request SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`,

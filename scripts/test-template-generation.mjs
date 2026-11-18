@@ -25,8 +25,8 @@
  *        - `X-Document-Source: template` response header;
  *        - PDF producer is Chromium/Skia (templates) — PDFKit means built-in;
  *        - the template's own static text (extracted from the .docx with
- *          mammoth, {{tokens}} stripped) is present in the PDF (coverage %);
- *        - no `{{placeholder}}` survived;
+ *          mammoth, {tokens} stripped) is present in the PDF (coverage %);
+ *        - no `{placeholder}` (or legacy `{{placeholder}}`) survived;
  *        - the real data was merged (student name, amount);
  *        - none of the built-in layout's title strings appear.
  *
@@ -126,12 +126,12 @@ function extractPdfText(file) {
   return gs.stdout;
 }
 
-/** Static text fragments of the template — everything between {{tokens}} — for the coverage check. */
+/** Static text fragments of the template — everything between {tokens} — for the coverage check. */
 async function templateFragments(docxBuffer) {
   const { value } = await mammoth.extractRawText({ buffer: docxBuffer });
   const fragments = [];
   for (const line of value.split(/\n+/)) {
-    for (const piece of line.split(/\{\{\s*[^}]+\s*\}\}/)) {
+    for (const piece of line.split(/\{\{?\s*[#^/]?\s*[A-Za-z_][\w.]*\s*\}\}?/)) {
       const t = piece.replace(/[:\-–—.]+$/g, '').trim();
       if (t.length >= 4 && /[a-zA-ZÀ-ſ]{3}/.test(t)) fragments.push(t);
     }
@@ -461,7 +461,7 @@ async function templateFragments(docxBuffer) {
       } else {
         writeFileSync(path.join(OUT, `${stem}.txt`), text);
         const T = norm(text);
-        check('no unreplaced {{placeholder}} left in the document', !/\{\{|\}\}/.test(text));
+        check('no unreplaced {placeholder} left in the document', !/\{\{?\s*[#^/]?\s*[A-Za-z_][\w.]*\s*\}\}?/.test(text));
 
         // Reference: the template's own static text must be in the output.
         // (GET …/template answers the raw file, as the "Télécharger" link does.)
@@ -477,7 +477,7 @@ async function templateFragments(docxBuffer) {
         }
 
         // Merged data: the placeholders were filled with THIS subject's values.
-        // Word-based: a template may print {{lastName}} and {{firstName}} in its
+        // Word-based: a template may print {lastName} and {firstName} in its
         // own order, so every word of the name must appear, not the exact string.
         if (studentName) {
           const words = norm(studentName).split(' ').filter((w) => w.length >= 2);

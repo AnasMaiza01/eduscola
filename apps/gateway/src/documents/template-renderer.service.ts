@@ -10,7 +10,15 @@ import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { PDFDocument, PDFName, PDFDict, PDFStream } from 'pdf-lib';
 import PDFKitDocument from 'pdfkit';
-import type { DocumentTemplateContent } from '@eduscola/contracts';
+import {
+  detectPlaceholderSyntax,
+  extractTemplatePlaceholders,
+  lookupTemplateValue,
+  placeholderDelimiters,
+  replaceTemplatePlaceholders,
+  type DocumentTemplateContent,
+  type TemplatePlaceholderSyntax,
+} from '@eduscola/contracts';
 
 /**
  * LibreOffice (`soffice`) candidates, best first — the faithful DOCX→PDF
@@ -107,7 +115,7 @@ const STDERR_TAIL_BYTES = 2_000;
  * @eduscola/contracts, and mammoth/pdf-lib are well beyond that.
  *
  * Two independent template formats, two independent techniques:
- *  - .docx: the `{{token}}` merge fields are filled IN THE WORD FILE ITSELF
+ *  - .docx: the `{token}` merge fields are filled IN THE WORD FILE ITSELF
  *    with docxtemplater (it edits the document XML, merging tags Word split
  *    across runs — every table, font, logo and spacing of the school's
  *    template survives untouched), then the filled .docx is converted to PDF
@@ -146,10 +154,13 @@ const STDERR_TAIL_BYTES = 2_000;
  * temp files and browser profiles live under a repo-local dir, never
  * os.tmpdir().
  *
- * Both render methods THROW on any failure (missing binary, timeout, no
- * placeholders/fields, bad file) — callers must always wrap in try/catch and
- * fall back to the hardcoded PdfService layout. Never silently "succeed"
- * with an unfilled or blank document.
+ * Placeholder syntax is `{token}` (single braces, docxtemplater's default);
+ * templates written with the legacy `{{token}}` keep working — see
+ * `document-placeholders.ts` in contracts for the grammar and the rule.
+ *
+ * Every render method THROWS on any failure (missing binary, timeout, bad
+ * file, malformed template) — callers turn that into a 400 naming the file
+ * (never a silent fallback to the built-in layout, feedback #408).
  */
 @Injectable()
 export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
@@ -191,10 +202,20 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     return !!this.soffice && libreOfficeEnabled();
   }
 
+  /**
+   * The placeholder names of an uploaded template — `{token}` (or legacy
+   * `{{token}}`) VALUE tags of a .docx across the body, headers and footers,
+   * or the AcroForm field names of a .pdf. A .docx that docxtemplater cannot
+   * compile (unbalanced braces, an unclosed `{#loop}`, …) THROWS with its
+   * explanation: rejecting it at upload beats accepting a file that will
+   * fail every render later. A .pdf without form fields is an honest empty
+   * list (stored for reference only).
+   */
   async extractPlaceholders(buf: Buffer, fileType: 'docx' | 'pdf'): Promise<string[]> {
     if (fileType === 'docx') {
-      const { value: html } = await mammoth.convertToHtml({ buffer: buf });
-      return dedupePlaceholders(html);
+      const { zip, text } = docxText(buf);
+      compileDocx(zip, detectPlaceholderSyntax(text));
+      return extractTemplatePlaceholders(text);
     }
     try {
       const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
@@ -213,18 +234,10 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     logoDataUri?: string | null,
   ): Promise<Buffer> {
     if ((template as any).version === 2) {
-      let html = String((template as any).html ?? '');
-      const lookup = new Map<string, unknown>();
-      for (const [key, value] of Object.entries(data ?? {})) {
-        lookup.set(key, value);
-        lookup.set(key.toLowerCase(), value);
-      }
-      html = html.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_m, token: string) => {
-        const value = lookup.has(token) ? lookup.get(token) : lookup.get(token.toLowerCase());
-        return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-          ? this.escapeHtml(String(value))
-          : _m;
-      });
+      // A placeholder with no value renders EMPTY, exactly like the .docx
+      // path — it used to stay on the page as a literal `{{token}}`, printed
+      // on an official document.
+      const html = replaceTemplatePlaceholders(String((template as any).html ?? ''), (name) => this.escapeHtml(scalarText(lookupTemplateValue(data ?? {}, name))));
       const logo = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i.exec(logoDataUri ?? '');
       const logoTag = logo ? `<img src="${logoDataUri}" alt="" style="max-height:48px;max-width:160px;margin-bottom:12px;display:block" />` : '';
       const styledHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -268,10 +281,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
           }
         }
         for (const block of v1.blocks) {
-          const text = block.text.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (_match, token: string) => {
-            const value = data[token];
-            return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
-          });
+          const text = replaceTemplatePlaceholders(block.text, (name) => scalarText(lookupTemplateValue(data ?? {}, name)));
           if (block.type === 'heading') {
             doc.font('Helvetica-Bold').fontSize(16).text(text, { paragraphGap: 8 });
           } else if (block.type === 'bullet') {
@@ -732,34 +742,94 @@ class CdpBrowser {
   }
 }
 
+/** A template value as printable text: scalars as-is, anything else (missing, object, list) empty. */
+function scalarText(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+}
+
+/** Every Word part that can carry merge fields (docxtemplater fills all of them). */
+const DOCX_TEXT_PARTS = /^word\/(?:document|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
+
 /**
- * Merge `data` into the .docx's `{{token}}` fields with docxtemplater. A key
- * the template uses but `data` lacks renders EMPTY (nullGetter) — that is the
- * documented "unmapped placeholder" case, which the controller warns about;
- * it must not fail the document. A malformed template (unclosed `{{`, …) DOES
- * throw, with docxtemplater's own explanation, so the admin can fix the file.
+ * The template's visible text with every XML tag removed — so a placeholder
+ * Word split across runs (`<w:t>{</w:t>…<w:t>studentName}</w:t>`) reads as one
+ * — used to detect the placeholder syntax and list the placeholders.
  */
-function fillDocx(buf: Buffer, data: Record<string, unknown>): Buffer {
+function docxText(buf: Buffer): { zip: PizZip; text: string } {
+  let zip: PizZip;
   try {
-    const doc = new Docxtemplater(new PizZip(buf), {
+    zip = new PizZip(buf);
+  } catch (err) {
+    throw new Error(`not a valid .docx file (${(err as Error).message})`);
+  }
+  const parts = zip.file(DOCX_TEXT_PARTS);
+  if (!parts.some((f) => f.name === 'word/document.xml')) throw new Error('not a valid .docx file (word/document.xml is missing)');
+  const text = parts
+    .map((f) => f.asText().replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, ' ').replace(/<[^>]+>/g, ''))
+    .join('\n')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return { zip, text };
+}
+
+/**
+ * docxtemplater's tag parser, extended to dotted paths: `{student.firstName}`
+ * reads `data.student.firstName`. The stock parser only does `scope[tag]`, so
+ * every dotted placeholder the token builders prepare for (the nested
+ * `student` record of transcripts / grade reports) silently rendered EMPTY.
+ * The exact key wins first (the admin preview fills `'student.name'` flat);
+ * `undefined` lets docxtemplater keep looking in the enclosing loop scopes.
+ */
+function dottedParser(tag: string) {
+  const name = tag.trim();
+  return {
+    get(scope: unknown): unknown {
+      if (name === '.') return scope;
+      if (!scope || typeof scope !== 'object') return undefined;
+      return lookupTemplateValue(scope as Record<string, unknown>, name);
+    },
+  };
+}
+
+function compileDocx(zip: PizZip, syntax: TemplatePlaceholderSyntax): Docxtemplater {
+  try {
+    return new Docxtemplater(zip, {
       paragraphLoop: true,
       linebreaks: true,
-      delimiters: { start: '{{', end: '}}' },
+      delimiters: placeholderDelimiters(syntax),
+      parser: dottedParser,
       nullGetter: () => '',
+      // The error is rethrown with its explanation below; docxtemplater's own
+      // default would also dump it as JSON onto the gateway's stdout.
+      errorLogging: false,
     });
-    doc.render(data);
-    return doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   } catch (err) {
-    const e = err as Error & { properties?: { errors?: Array<{ message?: string; properties?: { explanation?: string } }> } };
-    const details = (e.properties?.errors ?? []).map((x) => x.properties?.explanation ?? x.message).filter(Boolean);
-    throw new Error(`template merge failed: ${details.length ? details.join('; ') : e.message}`);
+    throw new Error(`invalid template: ${docxtemplaterErrorText(err)}`);
   }
 }
 
-function dedupePlaceholders(html: string): string[] {
-  const matches = html.match(/\{\{\s*([^}]+?)\s*\}\}/g) ?? [];
-  const names = matches.map((m) => m.replace(/^\{\{\s*/, '').replace(/\s*\}\}$/, ''));
-  return [...new Set(names)];
+function docxtemplaterErrorText(err: unknown): string {
+  const e = err as Error & { properties?: { errors?: Array<{ message?: string; properties?: { explanation?: string } }> } };
+  const details = (e.properties?.errors ?? []).map((x) => x.properties?.explanation ?? x.message).filter(Boolean);
+  return details.length ? details.join('; ') : e.message;
+}
+
+/**
+ * Merge `data` into the .docx's `{token}` fields with docxtemplater (legacy
+ * `{{token}}` files are detected and merged with their own delimiters). A key
+ * the template uses but `data` lacks renders EMPTY (nullGetter) — that is the
+ * documented "unmapped placeholder" case, which the controller warns about;
+ * it must not fail the document. A malformed template (an unclosed `{`, …)
+ * DOES throw, with docxtemplater's own explanation, so the admin can fix it.
+ */
+function fillDocx(buf: Buffer, data: Record<string, unknown>): Buffer {
+  const { zip, text } = docxText(buf);
+  const doc = compileDocx(zip, detectPlaceholderSyntax(text));
+  try {
+    doc.render(data);
+    return doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
+  } catch (err) {
+    throw new Error(`template merge failed: ${docxtemplaterErrorText(err)}`);
+  }
 }
 
 // ------------------------------------------------------ logo embedding ----

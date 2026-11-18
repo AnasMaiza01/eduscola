@@ -49,6 +49,7 @@ export * from './internship-pfe';
 export * from './internship-permissions';
 export * from './health-internship';
 export * from './document';
+export * from './document-placeholders';
 export * from './teacher-session';
 export * from './deliberation';
 export * from './audit';

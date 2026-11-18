@@ -3303,7 +3303,7 @@ export interface PaymentInput {
   templateFields?: Record<string, string>;
 }
 
-/** One `{{placeholder}}` of a pdf kind's selected template, classified for form generation. */
+/** One `{placeholder}` of a pdf kind's selected template, classified for form generation. */
 export interface TemplateField {
   token: string;
   /** auto = the platform fills it; input = a standard form input (`input` names it); custom = free text stored in templateFields. */
@@ -7062,7 +7062,7 @@ export interface DocumentType {
   templateMimeType: string | null;
   templateSizeBytes: number;
   templateUploadedAt: string | null;
-  /** `{{token}}` names (docx) or AcroForm field names (pdf) found at upload time — empty when the file has neither. */
+  /** `{token}` names (docx) or AcroForm field names (pdf) found at upload time — empty when the file has neither. */
   placeholders: string[];
   fileType: 'docx' | 'pdf' | null;
   editorTemplate: DocumentTemplateContent | null;

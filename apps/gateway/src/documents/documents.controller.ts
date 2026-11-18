@@ -23,6 +23,7 @@ import {
   DOCUMENT_TEMPLATE_KINDS,
   DocumentTemplateKind,
   EnrolledStudent,
+  formatTemplatePlaceholder,
   isStoredStudentPhoto,
   studentDisplayName,
   StudentNameOrder,
@@ -317,7 +318,7 @@ export class DocumentsController {
       // official document. Fail loudly with an actionable message.
       throw new BadRequestException(
         `Le modèle sélectionné (« ${type.templateFilename ?? type.name ?? `type ${type.id}`} ») n'a pas pu être généré : ` +
-          `${(err as Error).message}. Vérifiez que le modèle est valide et que ses espaces réservés {{token}} existent pour ce document, ` +
+          `${(err as Error).message}. Vérifiez que le modèle est valide et que ses espaces réservés {token} existent pour ce document, ` +
           `ou retirez le modèle de ce type de document pour revenir à la mise en page intégrée.`,
       );
     }
@@ -371,7 +372,7 @@ export class DocumentsController {
 
   /**
    * Template data must stay compatible with both flat placeholders and nested
-   * student access (`{{student.name}}`, `{{student.firstName}}`, …). The school
+   * student access (`{student.name}`, `{student.firstName}`, …). The school
    * template engine and the legacy built-in layout read different shapes, so we
    * mirror the same identity values into both places instead of letting one side
    * silently come out blank. This is the root cause behind the transcript/grade-report
@@ -483,7 +484,7 @@ export class DocumentsController {
         .toFixed(2);
     return {
       // The school's own extra tokens FIRST (lowest precedence): a custom
-      // {{cashierName}} fills its slot, but can never shadow a platform field.
+      // {cashierName} fills its slot, but can never shadow a platform field.
       ...customTokens(payment.templateFields),
       ...(payer
         ? await this.identityTokens(payer, header)
@@ -564,14 +565,18 @@ export class DocumentsController {
   /**
    * What the selected template of a pdf kind needs, token by token — so a form
    * can GENERATE its fields from the school's own document instead of
-   * hard-coding them. Each `{{placeholder}}` extracted at upload is classified:
+   * hard-coding them. Each `{placeholder}` extracted at upload is classified:
    *  - `auto`   — the platform fills it (student name, receipt number, print
    *               date, balances…); nothing to type.
    *  - `input`  — it comes from a standard input the form already has
    *               (amount, fee type, method, reference…), named in `input`.
-   *  - `custom` — the platform has NO data for it ({{cashierName}}); the form
+   *  - `custom` — the platform has NO data for it ({cashierName}); the form
    *               renders a text input and the value travels in
-   *               `templateFields` on the charge.
+   *               `templateFields` on the charge. Only a plain identifier
+   *               can be custom (that is all `TemplateFieldsSchema` stores):
+   *               a dotted path (`{student.cin}`) reads platform data, so it
+   *               is `auto`. Loop markers never reach this list (extraction
+   *               drops them) — a `{#items}` is structure, not a field.
    * Answers `template: null` when the kind has no template (built-in layout).
    */
   @Feature('documents')
@@ -581,11 +586,14 @@ export class DocumentsController {
     if (!type) return { template: null, fields: [] };
     const auto = new Set<string>([...COMMON_AUTO_TOKENS, ...(KIND_AUTO_TOKENS[kind] ?? [])]);
     const inputs = KIND_INPUT_TOKENS[kind] ?? {};
-    const fields = ((type.placeholders as string[]) ?? []).map((token) => {
-      if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
-      if (auto.has(token)) return { token, source: 'auto' as const };
-      return { token, source: 'custom' as const };
-    });
+    const fields = ((type.placeholders as string[]) ?? [])
+      // Rows stored before loop markers were filtered out at extraction.
+      .filter((token) => !/^[#^/]/.test(token))
+      .map((token) => {
+        if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
+        if (auto.has(token) || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(token)) return { token, source: 'auto' as const };
+        return { token, source: 'custom' as const };
+      });
     return { template: { id: String(type.id), name: type.name, filename: type.templateFilename ?? null }, fields };
   }
 
@@ -600,7 +608,7 @@ export class DocumentsController {
       ...(KIND_AUTO_TOKENS[kind] ?? []),
       ...Object.keys(KIND_INPUT_TOKENS[kind] ?? {}),
     ]);
-    return { placeholders: [...tokens].map((token) => `{{${token}}}`) };
+    return { placeholders: [...tokens].map(formatTemplatePlaceholder) };
   }
 
   // ------------------------------------------------------------ types ------
@@ -665,7 +673,7 @@ export class DocumentsController {
       throw new BadRequestException(`could not inspect template: ${(error as Error).message}`);
     }
     if (!placeholders.length) {
-      throw new BadRequestException('template must contain at least one {{placeholder}} or named PDF form field');
+      throw new BadRequestException('template must contain at least one {placeholder} or named PDF form field');
     }
     return this.call('documents', 'uploadGeneratedTemplate', {
       kind,
@@ -747,14 +755,24 @@ export class DocumentsController {
     const buf = Buffer.from(data, 'base64');
     if (!buf.length) throw new BadRequestException('data does not contain any file bytes');
     if (buf.length > this.MAX_TEMPLATE_BYTES) throw new BadRequestException('file is larger than 5MB');
-    // The plugin only stores bytes — parsing the file to find its {{token}}s
-    // (docx) or AcroForm field names (pdf) needs mammoth/pdf-lib, which live
-    // gateway-side. A file the parser doesn't recognise (not .docx/.pdf, or
-    // an unreadable one) just gets an empty list — honest, not an error; the
-    // upload itself still succeeds and the file is still store-and-attach.
+    // The plugin only stores bytes — parsing the file to find its {token}s
+    // (docx) or AcroForm field names (pdf) needs docxtemplater/pdf-lib, which
+    // live gateway-side. A file that is not .docx/.pdf, or a .pdf without
+    // form fields, just gets an empty list — honest, not an error; it is
+    // still stored for reference. A .docx whose merge fields are MALFORMED
+    // (an unclosed `{`, a `{#loop}` never closed) is refused here, with the
+    // reason: accepting it used to mean every later render of that kind
+    // failed with a 400 the admin only discovered when staff printed.
     const ext = originalName.toLowerCase().split('.').pop();
     const fileType = ext === 'docx' || ext === 'pdf' ? ext : null;
-    const placeholders = fileType ? await this.renderer.extractPlaceholders(buf, fileType).catch(() => []) : [];
+    let placeholders: string[] = [];
+    if (fileType) {
+      try {
+        placeholders = await this.renderer.extractPlaceholders(buf, fileType);
+      } catch (error) {
+        throw new BadRequestException(`could not inspect template: ${(error as Error).message}`);
+      }
+    }
     return this.call('documents', 'uploadTypeTemplate', {
       id,
       originalName,
@@ -785,7 +803,7 @@ export class DocumentsController {
 
   /**
    * Render the template with SAMPLE data (each known placeholder/field filled
-   * with its own bracketed name, e.g. `{{studentName}}` → `[studentName]`) —
+   * with its own bracketed name, e.g. `{studentName}` → `[studentName]`) —
    * lets an Admin verify extraction + rendering right after uploading,
    * without touching any real student record.
    */

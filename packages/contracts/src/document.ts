@@ -194,7 +194,7 @@ export interface StudentDocumentResponse {
  * A document type's own uploaded template file (e.g. the school's own
  * "attestation" letterhead) — separate from `pdfKind`, which points to a
  * fixed, code-generated layout. Store-and-attach, PLUS (since the merge
- * engine landed) an optional placeholder/form-field fill: `{{token}}` markers
+ * engine landed) an optional placeholder/form-field fill: `{token}` markers
  * in a `.docx` or named AcroForm fields in a `.pdf`, extracted server-side at
  * upload time (`placeholders` on the response) and substituted with real data
  * at render time when the type's `pdfKind` is requested — see
@@ -245,7 +245,7 @@ export interface DocumentTypeResponse {
   templateMimeType: string | null;
   templateSizeBytes: number;
   templateUploadedAt: string | null;
-  /** `{{token}}` names (docx) or AcroForm field names (pdf) found at upload time. Empty when the file has neither — honest, not an error. */
+  /** `{token}` names (docx) or AcroForm field names (pdf) found at upload time. Empty when the file has neither — honest, not an error. */
   placeholders: string[];
   /** Derived from `templateFilename`'s extension; null when no file is attached. */
   fileType: 'docx' | 'pdf' | null;

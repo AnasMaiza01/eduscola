@@ -209,8 +209,8 @@ async function main(): Promise<void> {
     editorTemplate: {
       version: 1,
       blocks: [
-        { type: 'heading', text: 'Certificate for {{studentName}}' },
-        { type: 'paragraph', text: 'School: {{schoolName}}' },
+        { type: 'heading', text: 'Certificate for {studentName}' },
+        { type: 'paragraph', text: 'School: {schoolName}' },
       ],
     },
   });
@@ -228,8 +228,8 @@ async function main(): Promise<void> {
     editorTemplate: {
       version: 1,
       blocks: [
-        { type: 'heading', text: 'Certificate for {{studentName}}' },
-        { type: 'paragraph', text: 'School: {{schoolName}} Revised' },
+        { type: 'heading', text: 'Certificate for {studentName}' },
+        { type: 'paragraph', text: 'School: {schoolName} Revised' },
       ],
     },
   });
@@ -240,7 +240,11 @@ async function main(): Promise<void> {
   const editorPlaceholderMenu = await send('GET', '/documents/editor-placeholders/enrollment-certificate', acme);
   check(
     'editor placeholder menu lists the supported student token',
-    editorPlaceholderMenu.ok && editorPlaceholderMenu.body.placeholders.includes('{{studentName}}'),
+    editorPlaceholderMenu.ok && editorPlaceholderMenu.body.placeholders.includes('{studentName}'),
+  );
+  check(
+    'the editor menu offers single-brace placeholders only',
+    editorPlaceholderMenu.ok && ((editorPlaceholderMenu.body.placeholders ?? []) as string[]).every((p) => /^\{[A-Za-z][\w.]*\}$/.test(p)),
   );
   const invalidEditorType = await send('POST', '/documents/types', acme, {
     name: 'Invalid editor template',
@@ -276,7 +280,7 @@ async function main(): Promise<void> {
     pdfKind: 'enrollment-certificate',
     editorTemplate: {
       version: 2,
-      html: '<h1>Enrollment Certificate</h1><p>Student: <span class="placeholder-token" contenteditable="false">{{studentName}}</span></p><p>Code: {{studentCode}}</p><p>School: {{schoolName}}</p><p>Note: {{customNote}}</p>',
+      html: '<h1>Enrollment Certificate</h1><p>Student: <span class="placeholder-token" contenteditable="false">{studentName}</span></p><p>Code: {studentCode}</p><p>School: {schoolName}</p><p>Note: {customNote}</p>',
     },
   });
   const v2EditorType = v2EditorTypeRes.body.type;
@@ -315,10 +319,42 @@ async function main(): Promise<void> {
         v2EditorPdfRes.headers.get('x-document-source') === 'template' &&
         (!existsSync('/usr/bin/pdftotext') || (v2EditorPdfText.includes('Ada Lovelace') && v2EditorPdfText.includes('School:'))),
     );
+    // A placeholder with no value used to stay on the page as literal text.
+    if (existsSync('/usr/bin/pdftotext')) {
+      check('v2 editor template: an unfilled placeholder renders empty, never as literal {customNote}', !/customNote|\{/.test(v2EditorPdfText));
+    }
   } else {
     check('v2 editor template without Chromium fails loudly (no silent built-in)', v2EditorPdfRes.status === 400);
   }
   await send('DELETE', `/documents/types/${v2EditorType.id}`, acme);
+
+  // A template saved before the switch to single braces keeps rendering.
+  const legacyEditorType = (await send('POST', '/documents/types', acme, {
+    name: 'Legacy double-brace editor template',
+    pdfKind: 'enrollment-certificate',
+    editorTemplate: { version: 2, html: '<p>Legacy: {{studentName}} — {plainText}</p>' },
+  })).body.type;
+  // …read as a whole in legacy mode: a lone single-brace `{plainText}` there is ordinary text.
+  check('a legacy {{token}} editor template still lists its placeholders', ((legacyEditorType?.placeholders ?? []) as string[]).join() === 'studentName');
+  if (chromiumForV2) {
+    const legacyRes = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+    const legacyBytes = Buffer.from(await legacyRes.arrayBuffer());
+    let legacyText = '';
+    if (existsSync('/usr/bin/pdftotext')) {
+      const legacyPath = join(process.cwd(), '.tmp-doc-render', `e2e-legacy-editor-${process.pid}.pdf`);
+      try {
+        writeFileSync(legacyPath, legacyBytes);
+        legacyText = execFileSync('pdftotext', [legacyPath, '-'], { encoding: 'utf8' });
+      } finally {
+        rmSync(legacyPath, { force: true });
+      }
+    }
+    check(
+      'a legacy {{token}} editor template still renders its values',
+      legacyRes.ok && legacyRes.headers.get('x-document-source') === 'template' && (!existsSync('/usr/bin/pdftotext') || (legacyText.includes('Legacy: Ada Lovelace') && legacyText.includes('{plainText}'))),
+    );
+  }
+  if (legacyEditorType) await send('DELETE', `/documents/types/${legacyEditorType.id}`, acme);
 
   // `invoice` is the single-charge FACTURE — the leftmost action on a payments
   // row, and for a long time the only payment kind MISSING from this enum, so a
@@ -432,6 +468,14 @@ async function main(): Promise<void> {
   const strangerToken = token('acme', 'stranger@acme.test');
   const unsigned = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: signType.id })).body.request;
   check('unlinked parent sign → 403', (await send('POST', `/portal/parent/documents/${unsigned.id}/sign`, strangerToken)).status === 403);
+  // A request the school rejected cannot be signed any more.
+  const refused = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: signType.id })).body.request;
+  await send('PATCH', `/documents/requests/${refused.id}/status`, acme, { status: 'rejected' });
+  check('signing a rejected request → 400', (await send('POST', `/portal/parent/documents/${refused.id}/sign`, motherToken)).status === 400);
+  // An archived request is a closed record: its status is frozen until it is restored.
+  check('archiving the rejected request', (await send('POST', `/documents/requests/${refused.id}/archive`, acme)).ok);
+  check('changing the status of an archived request → 400', (await send('PATCH', `/documents/requests/${refused.id}/status`, acme, { status: 'rejected' })).status === 400);
+  check('…restored, it can be updated again', (await send('POST', `/documents/requests/${refused.id}/restore`, acme)).ok);
 
   // ==========================================================================
   banner('4. Student portal self-request');
@@ -616,6 +660,17 @@ async function main(): Promise<void> {
     });
     const placeholders = (upload.body.type?.placeholders ?? []) as string[];
     check('uploading the tokenized attestation extracts its 9 merge fields', upload.ok && placeholders.length === 9 && placeholders.includes('lastName'));
+    // A malformed template is refused AT UPLOAD with the reason — it used to be
+    // accepted and then fail every render of the kind.
+    const brokenZip = new PizZip(readFileSync(tokenizedDocx));
+    brokenZip.file('word/document.xml', brokenZip.file('word/document.xml')!.asText().replace('</w:body>', '<w:p><w:r><w:t>{unclosed</w:t></w:r></w:p></w:body>'));
+    const brokenUpload = await send('POST', `/documents/types/${iteamType.id}/template`, acme, {
+      originalName: 'casse.docx',
+      dataBase64: (brokenZip.generate({ type: 'nodebuffer' }) as Buffer).toString('base64'),
+    });
+    check('a .docx with a malformed {placeholder} is refused at upload with the reason', brokenUpload.status === 400 && /unclosed/i.test(JSON.stringify(brokenUpload.body)));
+    const afterBroken = (await send('GET', '/documents/types', acme)).body.types.find((x: any) => x.id === iteamType.id);
+    check('…and the previously stored template is left untouched', afterBroken?.templateFilename === 'Document_Inscription.docx' && afterBroken.placeholders.length === 9);
     const fetchPdf = async () => {
       const started = Date.now();
       const r = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
@@ -650,14 +705,22 @@ async function main(): Promise<void> {
       const loopZip = new PizZip(readFileSync(tokenizedDocx));
       const docXml = loopZip.file('word/document.xml')!.asText();
       const loopParagraph =
-        '<w:p><w:r><w:t>{{#installments}}{{dueDate}}:{{amount}}; {{/installments}}</w:t></w:r></w:p>';
+        '<w:p><w:r><w:t>{#installments}{dueDate}:{amount}; {/installments}</w:t></w:r></w:p>' +
+        // Word splits text across runs at will: a placeholder cut in two, on a dotted path.
+        '<w:p><w:r><w:t xml:space="preserve">Prénom (objet) : {student.first</w:t></w:r><w:r><w:t>Name}</w:t></w:r></w:p>';
       loopZip.file('word/document.xml', docXml.replace('</w:body>', `${loopParagraph}</w:body>`));
       const loopDocx = loopZip.generate({ type: 'nodebuffer' }) as Buffer;
+      const loopPlaceholders = await app.get(TemplateRenderer).extractPlaceholders(loopDocx, 'docx');
+      check(
+        'extraction keeps value tags (incl. a dotted path split across runs) and drops loop markers',
+        loopPlaceholders.includes('student.firstName') && loopPlaceholders.includes('dueDate') && !loopPlaceholders.some((p) => /^[#/^]/.test(p) || p === 'installments'),
+      );
       const loopPdf = await app.get(TemplateRenderer).renderDocxTemplate(loopDocx, {
         installments: [
           { dueDate: 'ROW-ONE', amount: '100' },
           { dueDate: 'ROW-TWO', amount: '200' },
         ],
+        student: { firstName: 'DOTTED-ADA' },
       });
       let loopText = '';
       if (existsSync('/usr/bin/pdftotext')) {
@@ -674,6 +737,27 @@ async function main(): Promise<void> {
         loopPdf.subarray(0, 4).toString() === '%PDF' &&
           (!existsSync('/usr/bin/pdftotext') || (loopText.includes('ROW-ONE') && loopText.includes('ROW-TWO'))),
       );
+      // docxtemplater's stock parser read `{student.firstName}` as the flat key
+      // 'student.firstName' — every dotted placeholder printed empty.
+      if (existsSync('/usr/bin/pdftotext')) check('a dotted {student.firstName} placeholder is filled from nested data', loopText.includes('DOTTED-ADA'));
+
+      // A template uploaded before the switch to single braces ({{token}}) renders unchanged.
+      const legacyZip = new PizZip(readFileSync(tokenizedDocx));
+      legacyZip.file('word/document.xml', legacyZip.file('word/document.xml')!.asText().replace(/\{([A-Za-z][\w.]*)\}/g, '{{$1}}'));
+      const legacyDocx = legacyZip.generate({ type: 'nodebuffer' }) as Buffer;
+      const legacyUpload = await send('POST', `/documents/types/${iteamType.id}/template`, acme, {
+        originalName: 'Document_Inscription.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        dataBase64: legacyDocx.toString('base64'),
+      });
+      check('a legacy {{token}} .docx uploads with the same 9 merge fields', legacyUpload.ok && (legacyUpload.body.type?.placeholders ?? []).length === 9);
+      const legacyRender = await fetchPdf();
+      check("a legacy {{token}} .docx still renders from the template (X-Document-Source 'template')", legacyRender.status === 200 && legacyRender.source === 'template');
+      await send('POST', `/documents/types/${iteamType.id}/template`, acme, {
+        originalName: 'Document_Inscription.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        dataBase64: readFileSync(tokenizedDocx).toString('base64'),
+      });
     } else {
       // No silent fallback (feedback #408): with a template attached and no way
       // to render it, the endpoint must ERROR, never quietly serve the built-in.
@@ -738,12 +822,12 @@ async function main(): Promise<void> {
   await send('DELETE', `/documents/types/${chosenType.id}`, acme);
 
   // ==========================================================================
-  banner("13. Template fields — a custom {{token}} in the school's template becomes a form field and renders");
+  banner("13. Template fields — a custom {token} in the school's template becomes a form field and renders");
   // The Finances charge form GENERATES its fields from the selected template:
   // `GET /documents/template-fields/:kind` classifies each placeholder, the
   // value typed for a custom one travels as `templateFields` on the charge,
   // and the renderer merges it into the document. Exercised on the REAL iTeam
-  // receipt template with one extra paragraph — "Caissier : {{cashierName}}" —
+  // receipt template with one extra paragraph — "Caissier : {cashierName}" —
   // injected into its document.xml, so the file stays a genuine Word document.
   const recuPath = join(process.cwd(), 'templates', 'generated', 'Document_Recu_Paiement.docx');
   if (!existsSync(recuPath)) {
@@ -751,7 +835,9 @@ async function main(): Promise<void> {
   } else {
     const zip = new PizZip(readFileSync(recuPath));
     const xml = zip.file('word/document.xml')!.asText();
-    const extra = '<w:p><w:r><w:t xml:space="preserve">Caissier : {{cashierName}}</w:t></w:r></w:p>';
+    const extra =
+      '<w:p><w:r><w:t xml:space="preserve">Caissier : {cashierName}</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t xml:space="preserve">{#lines}{label} {/lines}Code : {student.studentCode}</w:t></w:r></w:p>';
     zip.file('word/document.xml', xml.includes('<w:sectPr') ? xml.replace('<w:sectPr', `${extra}<w:sectPr`) : xml.replace('</w:body>', `${extra}</w:body>`));
     const patchedDocx = zip.generate({ type: 'nodebuffer' }) as Buffer;
 
@@ -769,6 +855,8 @@ async function main(): Promise<void> {
     check("cashierName is classified 'custom' — a generated form field", byToken.cashierName?.source === 'custom');
     check("amount is classified 'input' — a standard form field", byToken.amount?.source === 'input' && byToken.amount?.input === 'amount');
     check("studentName is classified 'auto' — the platform fills it", byToken.studentName?.source === 'auto');
+    check('a loop marker never becomes a form field', !Object.keys(byToken).some((k) => /^[#/^]/.test(k) || k === 'lines'));
+    check("a dotted path is platform data ('auto'), never a custom text input", byToken['student.studentCode']?.source === 'auto');
 
     const charge = await send('POST', '/payments', acme, {
       studentId: ada.id,
@@ -795,7 +883,7 @@ async function main(): Promise<void> {
       } catch {
         text = '';
       }
-      if (text) check('…and prints the custom value where {{cashierName}} stood', /Mme\s+Trabelsi/.test(text));
+      if (text) check('…and prints the custom value where {cashierName} stood', /Mme\s+Trabelsi/.test(text));
       else console.log('  (Ghostscript unavailable — text of the rendered receipt not inspected)');
       await send('DELETE', `/payments/${charge.body.payment.id}`, acme);
     }

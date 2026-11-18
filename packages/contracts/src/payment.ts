@@ -39,8 +39,8 @@ export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /**
- * Values for the CUSTOM `{{placeholders}}` of the school's own document
- * template (a token the platform has no data for — `{{cashierName}}`, …).
+ * Values for the CUSTOM `{placeholders}` of the school's own document
+ * template (a token the platform has no data for — `{cashierName}`, …).
  * Keyed by token name; the gateway merges them into the document data with the
  * LOWEST precedence, so a custom value can never shadow a platform field.
  */
