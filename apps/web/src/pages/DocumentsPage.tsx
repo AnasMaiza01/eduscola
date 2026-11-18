@@ -87,20 +87,23 @@ function escapeHtmlText(s: string): string {
  * `{student.firstName}`. Legacy `{{studentName}}` from templates saved before 2026-11-18
  * still renders server-side; the editor rewrites it to `{…}` on load, so re-saving migrates it.
  */
-const PLACEHOLDER_NAME = '[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*';
+// Names are free text like docxtemplater reads them (`{Nom et Prénom}`, `{CIN/Pass}`), minus braces, < > and line breaks.
+const PLACEHOLDER_NAME = '[^{}<>\\r\\n]*?[^{}<>\\s]';
+/** What the custom-placeholder box accepts: an identifier or a dotted path. */
+const TYPED_PLACEHOLDER = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const LEGACY_PLACEHOLDER_RE = new RegExp(`\\{\\{\\s*(${PLACEHOLDER_NAME})\\s*\\}\\}`, 'g');
 const PLACEHOLDER_RE = new RegExp(`\\{\\s*(${PLACEHOLDER_NAME})\\s*\\}`, 'g');
 const formatPlaceholder = (name: string) => `{${name}}`;
 /** Rewrite legacy `{{name}}` placeholders to the canonical `{name}`. */
 function canonicalPlaceholders(text: string): string {
-  return text.replace(LEGACY_PLACEHOLDER_RE, (_m, name: string) => formatPlaceholder(name));
+  return text.replace(LEGACY_PLACEHOLDER_RE, (_m, name: string) => formatPlaceholder(name.trim()));
 }
 
 function v1ToHtml(template: DocumentTemplateContent): string {
   if ((template as any).version === 2) return canonicalPlaceholders(String((template as any).html ?? ''));
   const blocks = (template as any).blocks ?? [];
   return blocks.map((b: any) => {
-    const text = canonicalPlaceholders(escapeHtmlText(String(b.text ?? ''))).replace(PLACEHOLDER_RE, (_m, name: string) => `<span class="placeholder-token">${formatPlaceholder(name)}</span>`);
+    const text = canonicalPlaceholders(escapeHtmlText(String(b.text ?? ''))).replace(PLACEHOLDER_RE, (_m, name: string) => `<span class="placeholder-token">${formatPlaceholder(name.trim())}</span>`);
     if (b.type === 'heading') return `<h2>${text || '<br>'}</h2>`;
     if (b.type === 'bullet') return `<ul><li>${text || '<br>'}</li></ul>`;
     return `<p>${text || '<br>'}</p>`;
@@ -187,7 +190,7 @@ function wrapPlaceholders(root: HTMLElement) {
       span.className = 'placeholder-token';
       span.setAttribute('contenteditable', 'false');
       // A pasted legacy `{{name}}` is shown (and saved) in the canonical form.
-      span.textContent = formatPlaceholder(m[0].replace(/[{}\s]/g, ''));
+      span.textContent = formatPlaceholder(m[0].replace(/^\{+|\}+$/g, '').trim());
       frag.appendChild(span);
       last = m.index + m[0].length;
     }
@@ -1377,7 +1380,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
 
   function normalizePlaceholderToken(raw: string): string | null {
     const trimmed = raw.trim().replace(/^\{+\s*/, '').replace(/\s*\}+$/, '');
-    if (!new RegExp(`^${PLACEHOLDER_NAME}$`).test(trimmed)) return null;
+    if (!TYPED_PLACEHOLDER.test(trimmed)) return null;
     return formatPlaceholder(trimmed);
   }
 

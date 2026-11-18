@@ -64,5 +64,7 @@ templates/
 
 # Output of scripts/test-template-generation.mjs (downloaded PDFs, extracted text, reports)
 test-output/
+# originals saved by scripts/migrate-template-placeholders.mjs before it replaces a template
+template-backups/
 
 screenshots/

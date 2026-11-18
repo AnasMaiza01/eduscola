@@ -577,6 +577,11 @@ export class DocumentsController {
    *               a dotted path (`{student.cin}`) reads platform data, so it
    *               is `auto`. Loop markers never reach this list (extraction
    *               drops them) — a `{#items}` is structure, not a field.
+   *  - `unmapped` — a free-text name (`{Nom et Prénom}`, `{CIN/Pass}`) the
+   *               platform has no data for and that cannot be stored as a
+   *               custom value: it renders empty. Listed so the form can say
+   *               so; it must never be offered as a text input (the charge
+   *               would 400 on the key).
    * Answers `template: null` when the kind has no template (built-in layout).
    */
   @Feature('documents')
@@ -591,8 +596,10 @@ export class DocumentsController {
       .filter((token) => !/^[#^/]/.test(token))
       .map((token) => {
         if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
-        if (auto.has(token) || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(token)) return { token, source: 'auto' as const };
-        return { token, source: 'custom' as const };
+        if (auto.has(token)) return { token, source: 'auto' as const };
+        if (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(token)) return { token, source: 'custom' as const };
+        if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.test(token)) return { token, source: 'auto' as const };
+        return { token, source: 'unmapped' as const };
       });
     return { template: { id: String(type.id), name: type.name, filename: type.templateFilename ?? null }, fields };
   }

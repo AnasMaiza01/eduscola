@@ -607,6 +607,7 @@ function PaymentModal({
   }, []);
   const customTokens = useMemo(() => (templateSpec?.fields ?? []).filter((f) => f.source === 'custom').map((f) => f.token), [templateSpec]);
   const autoTokens = useMemo(() => (templateSpec?.fields ?? []).filter((f) => f.source === 'auto').map((f) => f.token), [templateSpec]);
+  const unmappedTokens = useMemo(() => (templateSpec?.fields ?? []).filter((f) => f.source === 'unmapped').map((f) => f.token), [templateSpec]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof PaymentInput>(k: K, v: PaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -807,7 +808,7 @@ function PaymentModal({
             </p>
           )}
         </div>
-        {templateSpec?.template && (customTokens.length > 0 || autoTokens.length > 0) && (
+        {templateSpec?.template && (customTokens.length > 0 || autoTokens.length > 0 || unmappedTokens.length > 0) && (
           <div className="rounded-lg border border-dashed border-surface-300 p-3 sm:col-span-2 dark:border-surface-700">
             <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">
               {t('Fields from the template "{name}"', { name: templateSpec.template.name })}
@@ -831,6 +832,11 @@ function PaymentModal({
             {autoTokens.length > 0 && (
               <p className="mt-2 text-xs text-surface-500">
                 {t('Filled automatically: {fields}.', { fields: autoTokens.map(humanizeToken).join(', ') })}
+              </p>
+            )}
+            {unmappedTokens.length > 0 && (
+              <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                {t('Printed empty — the app has no data for these template fields: {fields}.', { fields: unmappedTokens.map((token) => `{${token}}`).join(', ') })}
               </p>
             )}
           </div>

@@ -68,7 +68,7 @@ export async function resolveConventionData(
   };
 }
 
-/** Replace {{placeholders}} in an arbitrary template string. */
+/** Replace `{placeholders}` (legacy `{{placeholders}}` too) in an arbitrary template string. */
 export function hydrateTemplate(template: string, data: HydratedConventionData): string {
   const map: Record<string, string> = {
     student_name: data.studentName,
@@ -78,17 +78,20 @@ export function hydrateTemplate(template: string, data: HydratedConventionData):
     compensation: data.compensation,
     academic_supervisor: data.academicSupervisor,
   };
-  return template.replace(/\{\{\s*(student_name|company_name|start_date|end_date|compensation|academic_supervisor)\s*\}\}/g, (_m, key: string) => esc(map[key] ?? ''));
+  return template.replace(
+    /\{\{?\s*(student_name|company_name|start_date|end_date|compensation|academic_supervisor)\s*\}\}?/g,
+    (_m, key: string) => esc(map[key] ?? ''),
+  );
 }
 
 /** Build a simple hydrated HTML convention document. */
 export function buildConventionHtml(data: HydratedConventionData): string {
   const body = `<h1>Convention de stage</h1>
-<p><strong>Étudiant :</strong> {{student_name}}</p>
-<p><strong>Entreprise :</strong> {{company_name}}</p>
-<p><strong>Date de début :</strong> {{start_date}}</p>
-<p><strong>Date de fin :</strong> {{end_date}}</p>
-<p><strong>Gratification :</strong> {{compensation}}</p>
-<p><strong>Encadrant académique :</strong> {{academic_supervisor}}</p>`;
+<p><strong>Étudiant :</strong> {student_name}</p>
+<p><strong>Entreprise :</strong> {company_name}</p>
+<p><strong>Date de début :</strong> {start_date}</p>
+<p><strong>Date de fin :</strong> {end_date}</p>
+<p><strong>Gratification :</strong> {compensation}</p>
+<p><strong>Encadrant académique :</strong> {academic_supervisor}</p>`;
   return hydrateTemplate(body, data);
 }

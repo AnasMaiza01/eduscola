@@ -751,6 +751,10 @@ async function main(): Promise<void> {
         dataBase64: legacyDocx.toString('base64'),
       });
       check('a legacy {{token}} .docx uploads with the same 9 merge fields', legacyUpload.ok && (legacyUpload.body.type?.placeholders ?? []).length === 9);
+      const freeTextZip = new PizZip(legacyDocx);
+      freeTextZip.file('word/document.xml', freeTextZip.file('word/document.xml')!.asText().replace('</w:body>', '<w:p><w:r><w:t>{{Nom et Prénom}} {{CIN/Pass}}</w:t></w:r></w:p></w:body>'));
+      const freeText = await app.get(TemplateRenderer).extractPlaceholders(freeTextZip.generate({ type: 'nodebuffer' }) as Buffer, 'docx');
+      check('legacy free-text names ({{Nom et Prénom}}, {{CIN/Pass}}) are extracted like docxtemplater reads them', freeText.includes('Nom et Prénom') && freeText.includes('CIN/Pass'));
       const legacyRender = await fetchPdf();
       check("a legacy {{token}} .docx still renders from the template (X-Document-Source 'template')", legacyRender.status === 200 && legacyRender.source === 'template');
       await send('POST', `/documents/types/${iteamType.id}/template`, acme, {
@@ -837,7 +841,9 @@ async function main(): Promise<void> {
     const xml = zip.file('word/document.xml')!.asText();
     const extra =
       '<w:p><w:r><w:t xml:space="preserve">Caissier : {cashierName}</w:t></w:r></w:p>' +
-      '<w:p><w:r><w:t xml:space="preserve">{#lines}{label} {/lines}Code : {student.studentCode}</w:t></w:r></w:p>';
+      '<w:p><w:r><w:t xml:space="preserve">{#lines}{label} {/lines}Code : {student.studentCode}</w:t></w:r></w:p>' +
+      // Schools name fields in free text — `{Nom et Prénom}` is a valid docxtemplater tag.
+      '<w:p><w:r><w:t xml:space="preserve">Titulaire : {Nom et Prénom}</w:t></w:r></w:p>';
     zip.file('word/document.xml', xml.includes('<w:sectPr') ? xml.replace('<w:sectPr', `${extra}<w:sectPr`) : xml.replace('</w:body>', `${extra}</w:body>`));
     const patchedDocx = zip.generate({ type: 'nodebuffer' }) as Buffer;
 
@@ -857,6 +863,7 @@ async function main(): Promise<void> {
     check("studentName is classified 'auto' — the platform fills it", byToken.studentName?.source === 'auto');
     check('a loop marker never becomes a form field', !Object.keys(byToken).some((k) => /^[#/^]/.test(k) || k === 'lines'));
     check("a dotted path is platform data ('auto'), never a custom text input", byToken['student.studentCode']?.source === 'auto');
+    check("a free-text name is extracted and classified 'unmapped' (never a text input)", byToken['Nom et Prénom']?.source === 'unmapped');
 
     const charge = await send('POST', '/payments', acme, {
       studentId: ada.id,

@@ -3306,8 +3306,8 @@ export interface PaymentInput {
 /** One `{placeholder}` of a pdf kind's selected template, classified for form generation. */
 export interface TemplateField {
   token: string;
-  /** auto = the platform fills it; input = a standard form input (`input` names it); custom = free text stored in templateFields. */
-  source: 'auto' | 'input' | 'custom';
+  /** auto = the platform fills it; input = a standard form input (`input` names it); custom = free text stored in templateFields; unmapped = a free-text name (`{Nom et Prénom}`) nothing fills — it prints empty. */
+  source: 'auto' | 'input' | 'custom' | 'unmapped';
   input?: string;
 }
 export interface TemplateFieldsResponse {

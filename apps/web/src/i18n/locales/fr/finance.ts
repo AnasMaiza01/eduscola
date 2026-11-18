@@ -273,6 +273,7 @@ const finance = {
   'e.g. Term 1 tuition': 'ex. Scolarité du 1er trimestre',
   'Fields from the template "{name}"': 'Champs du modèle « {name} »',
   'Filled automatically: {fields}.': 'Remplis automatiquement : {fields}.',
+  'Printed empty — the app has no data for these template fields: {fields}.': 'Laissés vides — l’application n’a pas de donnée pour ces champs du modèle : {fields}.',
   'Reference': 'Référence',
   'Reference <hint>(optional)</hint>': 'Référence <hint>(facultatif)</hint>',
   'e.g. bank transfer receipt id': 'ex. n° du justificatif de virement',

@@ -19,10 +19,18 @@
  * lone `{x}` is ordinary text, in canonical mode `{{x}}` is a template error.
  * New templates, the editor's Insert menu, the tokenizer script and every
  * message the app shows use single braces only.
+ *
+ * NAMES are free text, exactly as docxtemplater reads them: schools' own
+ * Word templates use `{{Nom et Prénom}}`, `{{Matière_1}}`, `{{CIN/Pass}}`,
+ * even `{{…….}}`. Anything but a brace, `<`/`>` (so an HTML editor template
+ * can never match across a tag) or a line break is part of the name; it is
+ * trimmed. Only a plain identifier can be a typed "custom" charge field
+ * (`TemplateFieldsSchema`), which the gateway decides, not this grammar.
+ * `scripts/migrate-template-placeholders.mjs` converts stored templates.
  */
 
-/** A placeholder NAME: an identifier, optionally a dotted path (`student.firstName`). */
-export const TEMPLATE_PLACEHOLDER_NAME = '[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*';
+/** A placeholder NAME: free text without braces, `<`, `>` or line breaks, not blank (`studentName`, `student.cin`, `Nom et Prénom`). */
+export const TEMPLATE_PLACEHOLDER_NAME = '[^{}<>\\r\\n]*?[^{}<>\\s]';
 
 /** `#` opens a loop/section, `^` an inverted section, `/` closes one. */
 const CONTROL = '[#^/]';
@@ -69,7 +77,7 @@ function matchesIn(text: string): PlaceholderMatch[] {
     // In legacy mode a lone `{x}` is ordinary text; in canonical mode the
     // regex's legacy alternative never matches (detect said there is none).
     if (syntax === 'double' && !legacy) continue;
-    out.push({ index: m.index ?? 0, length: m[0].length, control: (legacy ? m[1] : m[3]) ?? '', name: (legacy ? m[2] : m[4]) ?? '' });
+    out.push({ index: m.index ?? 0, length: m[0].length, control: (legacy ? m[1] : m[3]) ?? '', name: ((legacy ? m[2] : m[4]) ?? '').trim() });
   }
   return out;
 }
