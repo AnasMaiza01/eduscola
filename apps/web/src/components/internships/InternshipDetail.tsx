@@ -13,6 +13,8 @@ import {
   Send,
   Upload,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   apiAddInternshipNote,
@@ -29,7 +31,7 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
-import { useI18n } from '../../i18n';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { formatDateTime } from '../../i18n/runtime';
 import {
   ACTION_LABEL,
@@ -220,7 +222,7 @@ export function InternshipDetail({
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
           </span>,
         <div className="space-y-6">
-          <Timeline status={i.status} />
+          <Timeline status={i.status} requirements={ov.requirements.requirements} events={ov.events} />
 
           {/* What happens next — the student's guide, and a useful summary for everyone else. */}
           <section aria-label={t('Next step')} className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
@@ -400,36 +402,104 @@ function ToolButton({ icon, onClick, children }: { icon: React.ReactNode; onClic
 }
 
 /** The stage's place in its life. Side states (suspended / rejected / cancelled) mark where it stopped. */
-function Timeline({ status }: { status: InternshipStatus }) {
-  const { t } = useI18n();
+/** What each phase is for and who moves it on: plain words, the same for every school (rules stay configuration). */
+const PHASE_ABOUT: Partial<Record<InternshipStatus, { what: TranslationKey; who: TranslationKey }>> = {
+  draft: { what: msg('The request is prepared: company, subject, dates and company supervisor. Nothing is sent yet.'), who: msg('The student') },
+  submitted: { what: msg('The request is sent to the internship office.'), who: msg('The internship office') },
+  under_review: { what: msg('The internship office examines the request. It may approve it or ask for corrections.'), who: msg('The internship office') },
+  approved: { what: msg('The school accepts the request. The next phases prepare the start of the internship.'), who: msg('The internship office') },
+  agreement_pending: { what: msg('The school waits for the signed agreement and the required documents.'), who: msg('The student and the internship office') },
+  ready: { what: msg('Everything is in place: the internship can start on its start date.'), who: msg('The internship office') },
+  'in-progress': { what: msg('The student is in the company and keeps the logbook up to date; the supervisors follow the progress.'), who: msg('The student and the supervisors') },
+  completed: { what: msg('The internship is over: the report and the final documents are handed in.'), who: msg('The student') },
+  evaluated: { what: msg('The supervisors give the evaluation and the final grade.'), who: msg('The supervisors') },
+  closed: { what: msg('The file is complete and archived.'), who: msg('The internship office') },
+};
+
+/**
+ * The lifecycle as a browsable stepper: any phase can be opened (click a step, or
+ * Previous / Next) to read what it is about, who acts and what it needs. Looking at
+ * a phase changes nothing: only the real status says which phases are done.
+ */
+function Timeline({ status, requirements, events }: { status: InternshipStatus; requirements: InternshipRequirement[]; events: InternshipEvent[] }) {
+  const { t, formatDate } = useI18n();
   const index = status === 'planned' ? LIFECYCLE.indexOf('ready')
     : status === 'suspended' ? LIFECYCLE.indexOf('in-progress')
       : status === 'rejected' ? LIFECYCLE.indexOf('under_review')
         : status === 'cancelled' ? -1
           : LIFECYCLE.indexOf(status);
   const stopped = status === 'suspended' || status === 'rejected' || status === 'cancelled';
+  const [viewed, setViewed] = useState(Math.max(0, index));
+  const phase = LIFECYCLE[viewed];
+  const about = PHASE_ABOUT[phase];
+  const state = index >= 0 && viewed < index ? 'done' : viewed === index ? 'current' : 'later';
+  const reached = events.find((e) => e.toStatus === phase);
+  const needs = requirements.filter((r) => r.requiredFor.includes(phase));
   return (
-    <ol aria-label={t('Internship progress')} className="flex items-start gap-1 overflow-x-auto pb-1">
-      {LIFECYCLE.map((s, n) => {
-        const done = index >= 0 && n < index;
-        const current = n === index;
-        return (
-          <li key={s} aria-current={current ? 'step' : undefined} className="flex min-w-[4.5rem] flex-1 flex-col items-center gap-1 text-center">
-            <span
-              className={
-                'grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ' +
-                (current ? (stopped ? 'bg-red-500 text-white' : 'bg-brand-600 text-white ring-4 ring-brand-100 dark:ring-brand-500/20')
-                  : done ? 'bg-emerald-500 text-white'
-                    : 'bg-surface-200 text-surface-500 dark:bg-surface-700 dark:text-surface-300')
-              }
-            >
-              {done ? <CheckCircle2 size={14} /> : n + 1}
-            </span>
-            <span className={'text-[11px] leading-tight ' + (current ? 'font-semibold text-surface-900 dark:text-surface-100' : 'text-surface-500')}>{statusText(t, s)}</span>
-          </li>
-        );
-      })}
-    </ol>
+    <section aria-label={t('Internship progress')} className="space-y-3">
+      <ol className="flex items-start gap-1 overflow-x-auto pb-1">
+        {LIFECYCLE.map((s, n) => {
+          const done = index >= 0 && n < index;
+          const current = n === index;
+          return (
+            <li key={s} aria-current={current ? 'step' : undefined} className="flex min-w-[4.5rem] flex-1">
+              <button type="button" onClick={() => setViewed(n)} aria-pressed={viewed === n}
+                className={'flex w-full flex-col items-center gap-1 rounded-lg px-1 py-1 text-center transition hover:bg-surface-100 dark:hover:bg-surface-800 ' + (viewed === n ? 'bg-surface-100 dark:bg-surface-800' : '')}>
+                <span
+                  className={
+                    'grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ' +
+                    (current ? (stopped ? 'bg-red-500 text-white' : 'bg-brand-600 text-white ring-4 ring-brand-100 dark:ring-brand-500/20')
+                      : done ? 'bg-emerald-500 text-white'
+                        : 'bg-surface-200 text-surface-500 dark:bg-surface-700 dark:text-surface-300')
+                  }
+                >
+                  {done ? <CheckCircle2 size={14} /> : n + 1}
+                </span>
+                <span className={'text-[11px] leading-tight ' + (current ? 'font-semibold text-surface-900 dark:text-surface-100' : 'text-surface-500')}>{statusText(t, s)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex flex-wrap items-center gap-2 font-semibold">
+            {t('Phase {n} of {total}: {name}', { n: viewed + 1, total: LIFECYCLE.length, name: statusText(t, phase) })}
+            <Badge tone={state === 'done' ? 'success' : state === 'current' ? (stopped ? 'danger' : 'info') : 'neutral'}>
+              {state === 'done' ? t('Phase passed') : state === 'current' ? t('Current phase') : t('Not reached yet')}
+            </Badge>
+          </p>
+          <span className="flex gap-1">
+            <button type="button" disabled={viewed === 0} onClick={() => setViewed((v) => Math.max(0, v - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
+              <ChevronLeft size={15} aria-hidden /> {t('Previous phase')}
+            </button>
+            <button type="button" disabled={viewed === LIFECYCLE.length - 1} onClick={() => setViewed((v) => Math.min(LIFECYCLE.length - 1, v + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
+              {t('Next phase')} <ChevronRight size={15} aria-hidden />
+            </button>
+          </span>
+        </div>
+        {about && <p className="mt-2 text-sm text-surface-700 dark:text-surface-200">{t(about.what)}</p>}
+        {about && <p className="mt-1 text-xs text-surface-500">{t('Who acts')}: {t(about.who)}</p>}
+        {state === 'done' && reached && <p className="mt-1 text-xs text-surface-500">{t('Phase reached on {date}', { date: formatDate(reached.createdAt) })}</p>}
+        {needs.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">{t('Needed to reach this phase')}</p>
+            <ul className="mt-1 space-y-1 text-sm">
+              {needs.map((r) => (
+                <li key={r.key} className="flex items-start gap-2">
+                  {r.met ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-500" aria-label={t('Done')} /> : <Circle size={15} className="mt-0.5 shrink-0 text-surface-300" aria-label={t('To do')} />}
+                  {requirementText(t, r)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {state === 'later' && <p className="mt-3 text-xs italic text-surface-500">{t('Preview only: this phase starts when the file actually gets there.')}</p>}
+      </div>
+    </section>
   );
 }
 
