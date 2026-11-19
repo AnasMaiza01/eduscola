@@ -137,8 +137,7 @@ export function StagesPermissionsAdmin() {
             {STAGES_PERMISSION_KEYS.map((p) => (
               <tr key={p} className="border-b border-surface-100 last:border-0 dark:border-surface-800">
                 <th scope="row" className="px-4 py-2 text-left font-normal">
-                  <span className="block">{t(PERMISSION_LABEL[p])}</span>
-                  <code className="text-[13px] text-surface-500">{p}</code>
+                  {t(PERMISSION_LABEL[p])}
                 </th>
                 {roles.map((r) => (
                   <td key={r.roleId} className="px-3 py-2 text-center">
