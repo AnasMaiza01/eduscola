@@ -1227,6 +1227,8 @@ const communication = {
   'Steps of the internship': 'Étapes du stage',
   'Students without a supervisor': 'Étudiants sans encadrant',
   'Students I supervise': 'Étudiants que j’encadre',
+  'Search a student, speciality or company…': 'Rechercher un étudiant, une spécialité ou une entreprise…',
+  'A student appears here once their internship is submitted and has no academic supervisor yet.': 'Un étudiant apparaît ici dès que son stage est soumis et qu’il n’a pas encore d’encadrant académique.',
   'Track my requests': 'Suivi des demandes',
   'Choose the students you want to supervise. Your proposal goes to the administration for validation; follow it in « Track my requests ».': 'Choisissez les étudiants que vous souhaitez encadrer. Votre proposition est transmise à l’administration pour validation ; suivez-la dans « Suivi des demandes ».',
   'Student’s file': 'Dossier de l’étudiant',

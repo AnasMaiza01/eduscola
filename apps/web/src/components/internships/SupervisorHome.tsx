@@ -98,6 +98,14 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, overviews, q, view]);
   const paged = usePaged(filtered, 15);
+  // Students still without a supervisor: searchable, paged (feedback #622 — a school
+  // has thousands of students, the list cannot be a scroll).
+  const [uq, setUq] = useState('');
+  const unassignedFiltered = useMemo(() => {
+    const needle = uq.trim().toLowerCase();
+    return needle ? unassigned.filter((u) => `${u.studentName ?? ''} ${u.speciality ?? ''} ${u.company} ${u.subject} ${u.typeLabel ?? ''}`.toLowerCase().includes(needle)) : unassigned;
+  }, [unassigned, uq]);
+  const unassignedPaged = usePaged(unassignedFiltered, 15);
 
   const nav = <SpaceMenu space="supervision" menu={menu} current={section} />;
   if (rows === null) return <StagesFrame>{nav}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
@@ -298,9 +306,19 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       </Card>}
 
       {section === 'unassigned' && (
-        <Card title={t('Students without a supervisor')} description={t('Choose the students you want to supervise. Your proposal goes to the administration for validation; follow it in « Track my requests ».')} className="gap-1.5">
-          {unassigned.length === 0 ? <EmptyState icon={<UserPlus size={26} />} title={t('Every student has a supervisor')} /> : <div>
-            {unassigned.map((u, n) => (
+        <Card title={t('Students without a supervisor')} description={t('Choose the students you want to supervise. Your proposal goes to the administration for validation; follow it in « Track my requests ».')}
+          aside={unassigned.length > 0 ? (
+            <label className="relative">
+              <span className="sr-only">{t('Search')}</span>
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" aria-hidden />
+              <input type="search" value={uq} onChange={(e) => setUq(e.target.value)} placeholder={t('Search a student, speciality or company…')} className="h-10 w-64 rounded-xl border border-surface-200 bg-surface-50 pl-9 pr-3 text-sm outline-none focus:border-brand-500 dark:border-surface-700 dark:bg-surface-800" />
+            </label>
+          ) : undefined} className="gap-1.5">
+          {unassigned.length === 0
+            ? <EmptyState icon={<UserPlus size={26} />} title={t('Every student has a supervisor')} description={t('A student appears here once their internship is submitted and has no academic supervisor yet.')} />
+            : unassignedFiltered.length === 0 ? <EmptyState icon={<Search size={26} />} title={t('Nothing matches')} /> : <>
+            <div>
+            {unassignedPaged.rows.map((u, n) => (
               <div key={u.internshipId} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
                 <Initials name={u.studentName} />
                 <div className="flex min-w-[12rem] flex-1 flex-col gap-0.5">
@@ -312,7 +330,9 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
                   : <button type="button" className={btn('secondary', true)} disabled={proposing === u.internshipId || (capacity?.remaining ?? 1) <= 0} onClick={() => void propose(u)}>{t('Offer to supervise')}</button>}
               </div>
             ))}
-          </div>}
+            </div>
+            <Pager paged={unassignedPaged} />
+          </>}
         </Card>
       )}
 
