@@ -11,9 +11,12 @@ export function UsersPage() {
   const [status, setStatus] = useState('');
   const [offset, setOffset] = useState(0);
   const [reset, setReset] = useState<{ user: UserResponse; result: ResetPasswordResponse } | null>(null);
+  // Which destructive action is awaiting confirmation (nothing fires on the first click).
+  const [pending, setPending] = useState<{ kind: 'suspend' | 'reset'; user: UserResponse } | null>(null);
 
   const load = useCallback(() => {
     setData(null);
+    setError(null);
     const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
     if (search.trim()) q.set('search', search.trim());
     if (status) q.set('status', status);
@@ -24,14 +27,14 @@ export function UsersPage() {
     load();
   }, [load]);
 
-  async function toggleSuspend(u: UserResponse) {
-    const path = u.isSuspended ? 'unsuspend' : 'suspend';
-    await api.post(`/admin/users/${u.id}/${path}`, u.isSuspended ? undefined : { reason: 'Suspended from backoffice' });
-    load();
-  }
-  async function resetPassword(u: UserResponse) {
-    const result = await api.post<ResetPasswordResponse>(`/admin/users/${u.id}/reset-password`);
-    setReset({ user: u, result });
+  async function unsuspend(u: UserResponse) {
+    setError(null);
+    try {
+      await api.post(`/admin/users/${u.id}/unsuspend`);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   return (
@@ -87,10 +90,13 @@ export function UsersPage() {
                   <td className="px-4 py-3 text-surface-500">{fmtDate(u.createdAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
-                      <button className="btn-secondary" onClick={() => resetPassword(u)}>
+                      <button className="btn-secondary" onClick={() => setPending({ kind: 'reset', user: u })}>
                         Reset password
                       </button>
-                      <button className={u.isSuspended ? 'btn-secondary' : 'btn-danger'} onClick={() => toggleSuspend(u)}>
+                      <button
+                        className={u.isSuspended ? 'btn-secondary' : 'btn-danger'}
+                        onClick={() => (u.isSuspended ? unsuspend(u) : setPending({ kind: 'suspend', user: u }))}
+                      >
                         {u.isSuspended ? 'Unsuspend' : 'Suspend'}
                       </button>
                     </div>
@@ -122,6 +128,21 @@ export function UsersPage() {
         </div>
       )}
 
+      {pending?.kind === 'suspend' && (
+        <SuspendUserModal
+          user={pending.user}
+          onClose={() => setPending(null)}
+          onDone={() => { setPending(null); load(); }}
+        />
+      )}
+      {pending?.kind === 'reset' && (
+        <ResetPasswordModal
+          user={pending.user}
+          onClose={() => setPending(null)}
+          onDone={(result) => { setReset({ user: pending.user, result }); setPending(null); }}
+        />
+      )}
+
       {reset && (
         <Modal title="Temporary password" onClose={() => setReset(null)}>
           <p className="mb-3 text-sm text-surface-600">
@@ -139,5 +160,92 @@ export function UsersPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function SuspendUserModal({ user, onClose, onDone }: { user: UserResponse; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = reason.trim();
+  return (
+    <Modal title={`Suspend ${user.email}`} onClose={onClose}>
+      <p className="mb-3 text-sm text-surface-600">
+        The user is signed out everywhere and cannot sign in until you unsuspend the account. The reason is kept in the
+        audit log.
+      </p>
+      <label className="mb-1 block text-sm font-medium text-surface-700">Reason</label>
+      <textarea
+        className="field mb-3"
+        rows={3}
+        maxLength={500}
+        autoFocus
+        placeholder="Why is this account being suspended?"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          className="btn-danger"
+          disabled={busy || !trimmed}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await api.post(`/admin/users/${user.id}/suspend`, { reason: trimmed });
+              onDone();
+            } catch (e) {
+              setError((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          Suspend user
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function ResetPasswordModal({
+  user,
+  onClose,
+  onDone,
+}: {
+  user: UserResponse;
+  onClose: () => void;
+  onDone: (result: ResetPasswordResponse) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal title={`Reset password — ${user.email}`} onClose={onClose}>
+      <p className="mb-3 text-sm text-surface-600">
+        This replaces the user's current password with a temporary one and signs them out of every session. The new
+        password is shown once and emailed to them.
+      </p>
+      {error && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          className="btn-danger"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              onDone(await api.post<ResetPasswordResponse>(`/admin/users/${user.id}/reset-password`));
+            } catch (e) {
+              setError((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          Reset password
+        </button>
+      </div>
+    </Modal>
   );
 }

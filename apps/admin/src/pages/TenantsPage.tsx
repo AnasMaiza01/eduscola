@@ -21,6 +21,7 @@ export function TenantsPage() {
 
   const load = useCallback(() => {
     setData(null);
+    setError(null);
     const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
     if (search.trim()) q.set('search', search.trim());
     if (status) q.set('status', status);
@@ -36,8 +37,13 @@ export function TenantsPage() {
   }, [load]);
 
   async function unsuspend(t: TenantResponse) {
-    await api.post(`/admin/tenants/${t.id}/unsuspend`);
-    load();
+    setError(null);
+    try {
+      await api.post(`/admin/tenants/${t.id}/unsuspend`);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   return (
