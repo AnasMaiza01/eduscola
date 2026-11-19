@@ -52,8 +52,6 @@ export const PluginMarketplaceSchema = z.object({
   configurationSchema: z.record(z.unknown()).optional(),
   /** Built-in platform foundations cannot be uninstalled from a tenant. */
   required: z.boolean().optional(),
-  /** Delay plugin-owned schema creation until activation rather than marketplace installation. */
-  migrationsOnActivationOnly: z.boolean().optional(),
 });
 export type PluginMarketplace = z.infer<typeof PluginMarketplaceSchema>;
 

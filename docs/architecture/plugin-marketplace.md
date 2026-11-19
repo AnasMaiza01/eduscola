@@ -94,11 +94,11 @@ refresh that state.
 | Operation | Behavior |
 |---|---|
 | Discover | Reads the registered catalog and this tenant's installation state. |
-| Install | Checks platform compatibility, subscription eligibility and installed dependencies, then runs tenant migrations and records the version. Duplicate installation is rejected. |
+| Install | Checks platform compatibility, subscription eligibility and installed dependencies, then ALWAYS runs the plugin's tenant migrations (no plugin can defer them to activation) and records the version. Duplicate installation is rejected. |
 | Activate | Requires an installed plugin, rechecks compatibility/tier/dependency activation, runs pending migrations, and marks the row enabled. |
 | Deactivate | Marks the row disabled; plugin data is retained. Refuses when another installed plugin depends on it. |
 | Configure | Validates against the manifest schema and stores the tenant-specific JSON using the existing `encryptField` mechanism (encrypted when `ENCRYPTION_AT_REST` is enabled). Only the owning plugin's execution context receives its decrypted settings; marketplace reads return a configuration-present flag, never values. |
-| Update | Requires an installed plugin, checks compatibility and rejects downgrades, runs pending migrations, and records the deployed version. The plugin stays inactive after an update when it was inactive. |
+| Update | Requires an installed plugin, checks compatibility and rejects downgrades, runs pending migrations (whether or not the plugin is active), and records the deployed version. The plugin stays inactive after an update when it was inactive. |
 | Uninstall | Requires the plugin to be disabled and have no installed dependents. It marks the installation `uninstalled`; it never drops business data. |
 
 Lifecycle changes are serialized by a tenant/plugin PostgreSQL advisory lock.

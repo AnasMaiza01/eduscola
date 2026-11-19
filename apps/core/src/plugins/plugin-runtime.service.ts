@@ -237,9 +237,9 @@ export class PluginRuntime {
       }
       await this.assertDependenciesInstalled(tenantId, manifest);
       try {
-        if (!manifest.marketplace?.migrationsOnActivationOnly) {
-          await this.migrations.runPluginMigrations(tenantId, manifest);
-        }
+        // Installing a plugin ALWAYS applies its migrations: an installed plugin whose tables
+        // are missing fails on first use. There used to be an opt-out (migrationsOnActivationOnly).
+        await this.migrations.runPluginMigrations(tenantId, manifest);
         await this.repo.installPlugin(tenantId, pluginId, manifest.version);
       } catch (error) {
         await this.repo.recordPluginLifecycleFailure(tenantId, pluginId, (error as Error).message);
@@ -328,9 +328,7 @@ export class PluginRuntime {
       await this.assertMarketplaceEligible(tenantId, manifest);
       if (!this.isCompatible(manifest)) throw new Error(`Plugin "${pluginId}" is incompatible with this platform version`);
       try {
-        if (!manifest.marketplace?.migrationsOnActivationOnly || installation.status === 'enabled') {
-          await this.migrations.runPluginMigrations(tenantId, manifest);
-        }
+        await this.migrations.runPluginMigrations(tenantId, manifest);
         await this.repo.updatePluginInstallationVersion(tenantId, pluginId, manifest.version);
       } catch (error) {
         await this.repo.recordPluginLifecycleFailure(tenantId, pluginId, (error as Error).message);

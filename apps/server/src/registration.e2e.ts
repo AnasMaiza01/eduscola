@@ -38,7 +38,7 @@ const marketplaceTestPlugin: PluginModule = {
         additionalProperties: false,
       },
     },
-    migrations: [],
+    migrations: [{ id: '0001_init', up: 'CREATE TABLE IF NOT EXISTS marketplace_test__item (id BIGSERIAL PRIMARY KEY)' }],
   },
   register(reg) {
     reg.onRequest('readConfig', 1, async (_payload, ctx) => ({ workspace: ctx.configuration.workspace ?? null }));
@@ -205,6 +205,8 @@ async function main(): Promise<void> {
   const missingDependency = await send('POST', '/administration/marketplace/marketplace-dependent-test/install', newToken);
   check('dependency validation rejects installation before its prerequisite', !missingDependency.ok);
   const install = await send('POST', '/administration/marketplace/marketplace-test/install', newToken);
+  check('installing a plugin applies its migrations before any activation',
+    install.ok && (await db.controlQuery(`SELECT to_regclass('t_${NEW_CODE}.marketplace_test__item') AS reg`))[0].reg !== null);
   const activateTestPlugin = await send('POST', '/administration/marketplace/marketplace-test/activate', newToken);
   const configure = await send('PUT', '/administration/marketplace/marketplace-test/configuration', newToken, { workspace: 'tenant-a' });
   check('available plugin installs and activates for one tenant', install.ok && activateTestPlugin.ok);

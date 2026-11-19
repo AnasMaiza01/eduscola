@@ -97,7 +97,6 @@ const HealthUniversityInternshipsModule: PluginModule = {
       category: 'healthcare',
       icon: 'hospital',
       official: true,
-      migrationsOnActivationOnly: true,
       configurationSchema: {
         type: 'object',
         properties: {
