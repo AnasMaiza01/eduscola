@@ -31,11 +31,12 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
-import { msg, useI18n, type TranslationKey } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { formatDateTime } from '../../i18n/runtime';
 import {
   ACTION_LABEL,
-  LIFECYCLE,
+  LIFECYCLE_STEPS,
+  lifecycleStepIndex,
   NOTE_CATEGORY_LABEL,
   REASON_REQUIRED,
   STATUS_TONE,
@@ -401,48 +402,31 @@ function ToolButton({ icon, onClick, children }: { icon: React.ReactNode; onClic
   );
 }
 
-/** The stage's place in its life. Side states (suspended / rejected / cancelled) mark where it stopped. */
-/** What each phase is for and who moves it on: plain words, the same for every school (rules stay configuration). */
-const PHASE_ABOUT: Partial<Record<InternshipStatus, { what: TranslationKey; who: TranslationKey }>> = {
-  draft: { what: msg('The request is prepared: company, subject, dates and company supervisor. Nothing is sent yet.'), who: msg('The student') },
-  submitted: { what: msg('The request is sent to the internship office.'), who: msg('The internship office') },
-  under_review: { what: msg('The internship office examines the request. It may approve it or ask for corrections.'), who: msg('The internship office') },
-  approved: { what: msg('The school accepts the request. The next phases prepare the start of the internship.'), who: msg('The internship office') },
-  agreement_pending: { what: msg('The school waits for the signed agreement and the required documents.'), who: msg('The student and the internship office') },
-  ready: { what: msg('Everything is in place: the internship can start on its start date.'), who: msg('The internship office') },
-  'in-progress': { what: msg('The student is in the company and keeps the logbook up to date; the supervisors follow the progress.'), who: msg('The student and the supervisors') },
-  completed: { what: msg('The internship is over: the report and the final documents are handed in.'), who: msg('The student') },
-  evaluated: { what: msg('The supervisors give the evaluation and the final grade.'), who: msg('The supervisors') },
-  closed: { what: msg('The file is complete and archived.'), who: msg('The internship office') },
-};
-
 /**
- * The lifecycle as a browsable stepper: any phase can be opened (click a step, or
- * Previous / Next) to read what it is about, who acts and what it needs. Looking at
- * a phase changes nothing: only the real status says which phases are done.
+ * The lifecycle as a browsable six-step stepper (feedback #616): each step groups
+ * the statuses that belong together, any step can be opened (click it, or
+ * Previous / Next) to read what it is about, who acts and what it needs. Looking
+ * at a step changes nothing: only the real status says which steps are done.
+ * Side states (suspended / rejected / cancelled) mark where it stopped.
  */
 function Timeline({ status, requirements, events }: { status: InternshipStatus; requirements: InternshipRequirement[]; events: InternshipEvent[] }) {
   const { t, formatDate } = useI18n();
-  const index = status === 'planned' ? LIFECYCLE.indexOf('ready')
-    : status === 'suspended' ? LIFECYCLE.indexOf('in-progress')
-      : status === 'rejected' ? LIFECYCLE.indexOf('under_review')
-        : status === 'cancelled' ? -1
-          : LIFECYCLE.indexOf(status);
+  const index = lifecycleStepIndex(status);
+  const total = LIFECYCLE_STEPS.length;
   const stopped = status === 'suspended' || status === 'rejected' || status === 'cancelled';
   const [viewed, setViewed] = useState(Math.max(0, index));
-  const phase = LIFECYCLE[viewed];
-  const about = PHASE_ABOUT[phase];
+  const step = LIFECYCLE_STEPS[viewed];
   const state = index >= 0 && viewed < index ? 'done' : viewed === index ? 'current' : 'later';
-  const reached = events.find((e) => e.toStatus === phase);
-  const needs = requirements.filter((r) => r.requiredFor.includes(phase));
+  const reached = events.find((e) => step.statuses.includes(e.toStatus as InternshipStatus));
+  const needs = requirements.filter((r) => r.requiredFor.some((s) => step.statuses.includes(s as InternshipStatus)));
   return (
     <section aria-label={t('Internship progress')} className="space-y-3">
       <ol className="flex items-start gap-1 overflow-x-auto pb-1">
-        {LIFECYCLE.map((s, n) => {
+        {LIFECYCLE_STEPS.map((s, n) => {
           const done = index >= 0 && n < index;
           const current = n === index;
           return (
-            <li key={s} aria-current={current ? 'step' : undefined} className="flex min-w-[4.5rem] flex-1">
+            <li key={s.key} aria-current={current ? 'step' : undefined} className="flex min-w-[4.5rem] flex-1">
               <button type="button" onClick={() => setViewed(n)} aria-pressed={viewed === n}
                 className={'flex w-full flex-col items-center gap-1 rounded-lg px-1 py-1 text-center transition hover:bg-surface-100 dark:hover:bg-surface-800 ' + (viewed === n ? 'bg-surface-100 dark:bg-surface-800' : '')}>
                 <span
@@ -455,7 +439,8 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
                 >
                   {done ? <CheckCircle2 size={14} /> : n + 1}
                 </span>
-                <span className={'text-[11px] leading-tight ' + (current ? 'font-semibold text-surface-900 dark:text-surface-100' : 'text-surface-500')}>{statusText(t, s)}</span>
+                <span className={'text-[11px] leading-tight ' + (current ? 'font-semibold text-surface-900 dark:text-surface-100' : 'text-surface-500')}>{t(s.label)}</span>
+                {current && s.statuses.length > 1 && <span className="text-[10px] leading-tight text-surface-500">{statusText(t, status)}</span>}
               </button>
             </li>
           );
@@ -465,9 +450,9 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
       <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800" aria-live="polite">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex flex-wrap items-center gap-2 font-semibold">
-            {t('Phase {n} of {total}: {name}', { n: viewed + 1, total: LIFECYCLE.length, name: statusText(t, phase) })}
+            {t('Phase {n} of {total}: {name}', { n: viewed + 1, total, name: t(step.label) })}
             <Badge tone={state === 'done' ? 'success' : state === 'current' ? (stopped ? 'danger' : 'info') : 'neutral'}>
-              {state === 'done' ? t('Phase passed') : state === 'current' ? t('Current phase') : t('Not reached yet')}
+              {state === 'done' ? t('Phase passed') : state === 'current' ? statusText(t, status) : t('Not reached yet')}
             </Badge>
           </p>
           <span className="flex gap-1">
@@ -475,14 +460,14 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
               className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
               <ChevronLeft size={15} aria-hidden /> {t('Previous phase')}
             </button>
-            <button type="button" disabled={viewed === LIFECYCLE.length - 1} onClick={() => setViewed((v) => Math.min(LIFECYCLE.length - 1, v + 1))}
+            <button type="button" disabled={viewed === total - 1} onClick={() => setViewed((v) => Math.min(total - 1, v + 1))}
               className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
               {t('Next phase')} <ChevronRight size={15} aria-hidden />
             </button>
           </span>
         </div>
-        {about && <p className="mt-2 text-sm text-surface-700 dark:text-surface-200">{t(about.what)}</p>}
-        {about && <p className="mt-1 text-xs text-surface-500">{t('Who acts')}: {t(about.who)}</p>}
+        <p className="mt-2 text-sm text-surface-700 dark:text-surface-200">{t(step.what)}</p>
+        <p className="mt-1 text-xs text-surface-500">{t('Who acts')}: {t(step.who)}</p>
         {state === 'done' && reached && <p className="mt-1 text-xs text-surface-500">{t('Phase reached on {date}', { date: formatDate(reached.createdAt) })}</p>}
         {needs.length > 0 && (
           <div className="mt-3">

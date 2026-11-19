@@ -67,6 +67,31 @@ export const LIFECYCLE: InternshipStatus[] = [
   'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'in-progress', 'completed', 'evaluated', 'closed',
 ];
 
+/**
+ * The lifecycle as people read it: six steps, each grouping the statuses that
+ * belong together (feedback #616 — ten phases were too many to follow). Display
+ * only: the transition engine still moves the real status, one at a time.
+ */
+export type LifecycleStep = { key: string; label: TranslationKey; statuses: InternshipStatus[]; what: TranslationKey; who: TranslationKey };
+export const LIFECYCLE_STEPS: LifecycleStep[] = [
+  { key: 'request', label: msg('internshipStep::Request'), statuses: ['draft'],
+    what: msg('The request is prepared: company, subject, dates and company supervisor. Nothing is sent yet.'), who: msg('The student') },
+  { key: 'validation', label: msg('internshipStep::Validation'), statuses: ['submitted', 'under_review', 'approved', 'rejected'],
+    what: msg('The internship office examines the request, then approves it or asks for corrections.'), who: msg('The internship office') },
+  { key: 'preparation', label: msg('internshipStep::Preparation'), statuses: ['agreement_pending', 'ready', 'planned'],
+    what: msg('The signed agreement and the required documents are collected; the internship can then start on its start date.'), who: msg('The student and the internship office') },
+  { key: 'running', label: msg('In progress'), statuses: ['in-progress', 'suspended'],
+    what: msg('The student is in the company and keeps the logbook up to date; the supervisors follow the progress.'), who: msg('The student and the supervisors') },
+  { key: 'evaluation', label: msg('internshipStep::Evaluation'), statuses: ['completed', 'evaluated'],
+    what: msg('The report and the final documents are handed in, then the supervisors give the evaluation and the final grade.'), who: msg('The student and the supervisors') },
+  { key: 'closed', label: msg('internship::Closed'), statuses: ['closed'],
+    what: msg('The file is complete and archived.'), who: msg('The internship office') },
+];
+/** Index of the step a status belongs to; -1 for a cancelled file (it left the path). */
+export function lifecycleStepIndex(status: InternshipStatus): number {
+  return LIFECYCLE_STEPS.findIndex((s) => s.statuses.includes(status));
+}
+
 /** Statuses a person can sit in while the stage is still being prepared (before it runs). */
 export const PRESTART: InternshipStatus[] = ['draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned'];
 export const TERMINAL: InternshipStatus[] = ['closed', 'cancelled', 'rejected'];
