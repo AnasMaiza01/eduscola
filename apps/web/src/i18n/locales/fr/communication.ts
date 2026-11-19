@@ -470,6 +470,7 @@ const communication = {
   'Edit my request': 'Modifier ma demande',
   'To start': 'Pour démarrer',
   'To finish': 'Pour terminer',
+  'The end-of-internship steps will appear here once everything needed to start is in order.': 'Les étapes de fin de stage s’afficheront ici dès que tout ce qui est nécessaire pour démarrer sera en règle.',
   'Academic supervisor': 'Encadrant académique',
   'Company supervisor': 'Encadrant en entreprise',
   'Compensation': 'Gratification',

@@ -214,6 +214,10 @@ export function InternshipDetail({
   const needsEvaluation = (i.status === 'completed' || i.status === 'evaluated' || (!i.typeId && ['planned', 'in-progress', 'ready'].includes(i.status)));
   const toStart = ov.requirements.requirements.filter((r) => r.requiredFor.some((s) => s === 'ready' || s === 'in-progress'));
   const toFinish = ov.requirements.requirements.filter((r) => !toStart.includes(r));
+  // The student is shown the end-of-internship steps only once everything needed to start is in
+  // order (a document counts once it is accepted): asking for the report on day one is noise
+  // (feedback #625). Staff and supervisors always see the whole list.
+  const finishLocked = canStudent && toStart.some((r) => !r.met);
 
   return (
     <>
@@ -295,7 +299,7 @@ export function InternshipDetail({
             <section aria-label={t('Requirements')}>
               <h3 className="mb-2 text-sm font-semibold">{t('Requirements')}{i.typeLabel ? <span className="font-normal text-surface-500"> · {i.typeLabel}</span> : null}</h3>
               <div className="grid gap-4 md:grid-cols-2">
-                {[{ title: t('To start'), list: toStart }, { title: t('To finish'), list: toFinish }].filter((g) => g.list.length > 0).map((g) => (
+                {[{ title: t('To start'), list: toStart }, { title: t('To finish'), list: finishLocked ? [] : toFinish }].filter((g) => g.list.length > 0).map((g) => (
                   <div key={g.title} className="rounded-xl border border-surface-200 dark:border-surface-800">
                     <p className="border-b border-surface-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-400 dark:border-surface-800">{g.title}</p>
                     <ul className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -314,6 +318,9 @@ export function InternshipDetail({
                   </div>
                 ))}
               </div>
+              {finishLocked && toFinish.length > 0 && (
+                <p className="mt-2 text-xs text-surface-500">{t('The end-of-internship steps will appear here once everything needed to start is in order.')}</p>
+              )}
             </section>
           )}
 
@@ -351,7 +358,7 @@ export function InternshipDetail({
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
             {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
             <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>
-            {(viewer !== 'company' || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
+            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
