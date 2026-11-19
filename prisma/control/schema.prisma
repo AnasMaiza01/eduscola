@@ -157,6 +157,7 @@ model Tenant {
   memberships             UserTenant[]
   subscriptionRequests    SubscriptionRequest[]
   yearSchemas             TenantYearSchema[]
+  appIcons                TenantAppIcon[]
 
   @@index([delete_expires_at], map: "tenants_delete_expires_idx")
   @@map("tenants")
@@ -166,6 +167,21 @@ model Tenant {
 /// docs/architecture/year-schemas.md). The authority for which year schemas exist:
 /// a name is never parsed back into ids. A tenant with no rows here keeps every
 /// table in its single `t_<tenant>` schema, exactly as before.
+/// Home-screen icons of a school's installable app (PWA), generated from its
+/// logo. `source_version` fingerprints what they were drawn from; a different
+/// current fingerprint means "regenerate" (runtime migration 0054).
+model TenantAppIcon {
+  tenant_id      String
+  kind           String
+  png            Bytes
+  source_version String
+  generated_at   DateTime @default(now()) @db.Timestamptz(6)
+  tenants        Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenant_id, kind])
+  @@map("tenant_app_icons")
+}
+
 model TenantYearSchema {
   tenant_id        String
   academic_year_id String

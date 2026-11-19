@@ -7,6 +7,17 @@
     <!-- Must be a raster image: iOS ignores an SVG apple-touch-icon entirely. -->
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <!--
+      Installable app (PWA). ONE static, relative URL for every host: the gateway
+      answers with the manifest of whichever school the hostname names (its name,
+      colours and icons generated from its logo), or EduScola's own on the apex.
+      Same-origin by design: /api is proxied to the gateway on every vhost, and a
+      cross-origin manifest could not be resolved to a tenant from the Host.
+      The apple-touch-icon above is the EduScola default; on a school's own host
+      branding.tsx points it at that school's icon at runtime (iOS reads the live
+      DOM when the user taps "Add to Home Screen").
+    -->
+    <link rel="manifest" href="/api/tenants/manifest.webmanifest" />
+    <!--
       POSITIONING — load-bearing, do not soften back towards "LMS".
       This static markup is what every crawler and every non-JS client reads
       FIRST (the SPA's runtime <Seo> only overrides it once JS has run), so it

@@ -442,6 +442,33 @@ export class ControlPlaneRepo {
     return ControlPlaneRepo.mapTenant(rows[0]);
   }
 
+  // --- installable-app icons (0054) -----------------------------------------
+  /**
+   * One generated home-screen icon of a tenant, with the version it was drawn
+   * for. The caller compares that version to the tenant's current one: a logo,
+   * colour or name change makes the stored set stale without any write hook.
+   */
+  async getAppIcon(tenantId: string, kind: string): Promise<{ png: Buffer; version: string } | null> {
+    const rows = await this.db.controlQuery<{ png: Buffer; source_version: string }>(
+      `SELECT png, source_version FROM tenant_app_icons WHERE tenant_id = $1 AND kind = $2`,
+      [tenantId, kind],
+    );
+    return rows[0] ? { png: rows[0].png, version: rows[0].source_version } : null;
+  }
+
+  /** Store a freshly generated icon set, replacing whatever was drawn before. */
+  async saveAppIcons(tenantId: string, version: string, icons: Record<string, Buffer>): Promise<void> {
+    for (const [kind, png] of Object.entries(icons)) {
+      await this.db.controlQuery(
+        `INSERT INTO tenant_app_icons (tenant_id, kind, png, source_version, generated_at)
+              VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (tenant_id, kind)
+           DO UPDATE SET png = EXCLUDED.png, source_version = EXCLUDED.source_version, generated_at = now()`,
+        [tenantId, kind, png, version],
+      );
+    }
+  }
+
   // --- subscriptions (control-plane, per-tenant) ---------------------------
 
   /** The tenant's tier + limits + unlocked feature list. */

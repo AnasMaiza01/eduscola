@@ -32,6 +32,14 @@ export default defineConfig({
     // this proxy is the SOLE way in, so no port is exposed and the browser
     // talks same-origin (which is also what lets its SSE stream through).
     proxy: {
+      // Mirrors production nginx, where every vhost proxies /api/ to the gateway
+      // with the ORIGINAL Host. The app itself calls the gateway by absolute URL
+      // (VITE_GATEWAY_URL); this exists for the same-origin, Host-resolved links in
+      // index.html — the per-school web app manifest and its icons.
+      '^/api/': {
+        target: 'http://127.0.0.1:4010',
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
       '/__dev-editor': {
         target: 'http://127.0.0.1:4090',
         rewrite: (path) => path.replace(/^\/__dev-editor/, ''),

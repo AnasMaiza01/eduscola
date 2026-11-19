@@ -13,6 +13,8 @@ import {
   CmsMedia,
   SiteAnalyticsSummary,
   SubscriptionRequestResponse,
+  AppIconKind,
+  isAppIconKind,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
@@ -24,6 +26,7 @@ import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
+import { generateAppIcons } from '../branding/app-icons';
 
 /**
  * Today's date in the SERVER's local timezone, as YYYY-MM-DD.
@@ -271,6 +274,9 @@ export class ControlPlaneRpc implements OnModuleInit {
   ) {
     this.log = logger.forComponent('control-plane-rpc');
   }
+
+  /** In-flight icon generations, keyed `tenant:version` (see getTenantAppIcon). */
+  private readonly appIconJobs = new Map<string, Promise<Record<AppIconKind, Buffer> | null>>();
 
   async onModuleInit(): Promise<void> {
     await this.bus.respond('core', 'getUserByEmail', 1, (req) =>
@@ -661,6 +667,59 @@ export class ControlPlaneRpc implements OnModuleInit {
             (await this.repo.getTenant(code)) ?? undefined,
           )) ?? null;
         return { tenant };
+      }),
+    );
+
+    /**
+     * One home-screen icon of a school's installable app (PWA), by tenant CODE —
+     * public like getPublicBranding, because a phone fetches it with no session.
+     *
+     * Icons are generated ON READ, not on upload: the gateway sends the `version`
+     * it computed from the tenant's current logo/colour/initials, and a stored set
+     * drawn for any other version is redrawn first. That one rule covers a new
+     * logo, a colour or name change, schools that had a logo before this existed,
+     * and a generator upgrade — with no write hook to forget and no backfill.
+     *
+     * `icon: null` means "serve the platform's static icon": unknown school,
+     * `sharp` not installed on this host, or a logo that cannot be drawn.
+     */
+    await this.bus.respond('core', 'getTenantAppIcon', 1, (req) =>
+      this.handle(req, async (p) => {
+        const code = String(p.tenantCode ?? '').trim().toLowerCase();
+        const kind = String(p.kind ?? '');
+        const version = String(p.version ?? '');
+        if (!code || !version || !isAppIconKind(kind)) return { icon: null };
+        const tenant =
+          (await this.cache.getOrSet(code, 'tenant', CACHE_TTL.tenantConfig, async () =>
+            (await this.repo.getTenant(code)) ?? undefined,
+          )) ?? null;
+        if (!tenant) return { icon: null };
+
+        const stored = await this.repo.getAppIcon(tenant.id, kind);
+        if (stored && stored.version === version) return { icon: stored.png.toString('base64') };
+
+        // A phone asks for several sizes at once: draw the set once per version.
+        const key = `${tenant.id}:${version}`;
+        let pending = this.appIconJobs.get(key);
+        if (!pending) {
+          pending = (async () => {
+            const icons = await generateAppIcons({
+              logoDataUri: tenant.logo_url,
+              color: String(p.color ?? ''),
+              initials: String(p.initials ?? ''),
+            });
+            if (icons) await this.repo.saveAppIcons(tenant.id, version, icons);
+            return icons;
+          })().finally(() => this.appIconJobs.delete(key));
+          this.appIconJobs.set(key, pending);
+        }
+        try {
+          const icons = await pending;
+          return { icon: icons ? icons[kind].toString('base64') : null };
+        } catch (err) {
+          this.log.warn('app icon generation failed', { tenantId: tenant.id, error: (err as Error).message });
+          return { icon: null };
+        }
       }),
     );
 
@@ -1314,7 +1373,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 87 });
+    this.log.info('control-plane RPC responders registered', { operations: 88 });
   }
 
   /**

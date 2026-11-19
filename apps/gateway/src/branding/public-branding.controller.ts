@@ -1,12 +1,24 @@
-import { Controller, Get, NotFoundException, Req, Res } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { Controller, Get, NotFoundException, Param, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
+  APP_BACKGROUND_DARK,
+  APP_BACKGROUND_LIGHT,
+  APP_ICON_GENERATOR_VERSION,
+  AppIconKind,
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_SECONDARY_COLOR,
+  PLATFORM_APP_NAME,
   PublicBrandingResponse,
+  WebAppManifest,
+  deriveAppInitials,
+  deriveAppShortName,
+  isAppIconKind,
+  manifestIcons,
+  platformAppIconPath,
 } from '@eduscola/contracts';
 import { Public } from '../auth/public.decorator';
-import { CoreClient } from '../core-client.service';
+import { CoreClient, TenantRecord } from '../core-client.service';
 import { resolvePublicTenant } from '../public/public-tenant';
 import { resolveTenantTheme } from '../theme/resolve-theme';
 
@@ -85,5 +97,143 @@ export class PublicBrandingController {
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(m[2], 'base64'));
+  }
+
+  // --- installable app (PWA) ------------------------------------------------
+
+  /**
+   * The school this PUBLIC request is for, or null when the host names none (the
+   * apex) or names one that does not exist. Unlike the branding read above, the
+   * two app routes below never fail on that: they answer with the platform's own
+   * EduScola app instead, so every host the SPA is served from is installable.
+   */
+  private async appTenant(req: unknown): Promise<TenantRecord | null> {
+    let code: string;
+    try {
+      code = resolvePublicTenant(req);
+    } catch {
+      return null;
+    }
+    return this.core.getPublicBranding(code);
+  }
+
+  /**
+   * What a school's icons are drawn from, and the fingerprint of it. The
+   * fingerprint is stamped on the icon URLs (so a phone refetches after a logo
+   * change and may otherwise cache forever) and tells core when a stored set is
+   * stale. It deliberately covers the generator version too.
+   */
+  private appIconSource(tenant: TenantRecord): { version: string; color: string; initials: string } {
+    const color = resolveTenantTheme(tenant).primaryColor ?? DEFAULT_PRIMARY_COLOR;
+    const initials = deriveAppInitials(tenant.name);
+    const version = createHash('sha256')
+      .update(`${APP_ICON_GENERATOR_VERSION}|${color}|${initials}|${tenant.logo_url ?? ''}`)
+      .digest('hex')
+      .slice(0, 16);
+    return { version, color, initials };
+  }
+
+  /**
+   * `GET /tenants/manifest.webmanifest` — the Web App Manifest of whichever
+   * school the host names. index.html links it with ONE static, relative URL
+   * (`/api/tenants/manifest.webmanifest`); the tenant comes from the Host header,
+   * so the same HTML file installs as a different app on every subdomain.
+   *
+   * `id`/`start_url`/`scope` are the origin root: each school is its own origin,
+   * hence its own app. Icon URLs are RELATIVE to this document, because the
+   * gateway does not know the prefix (`/api`) it is published under.
+   *
+   * Never long-cached: the name, colours and icon version must be current the
+   * next time a browser checks (a browser revalidates an installed app's
+   * manifest on its own schedule).
+   */
+  @Get('manifest.webmanifest')
+  @Public()
+  async manifest(@Req() req: unknown, @Res() res: Response): Promise<void> {
+    const tenant = await this.appTenant(req);
+    let manifest: WebAppManifest;
+    if (tenant) {
+      const resolved = resolveTenantTheme(tenant);
+      const { version } = this.appIconSource(tenant);
+      manifest = {
+        id: '/',
+        name: tenant.name,
+        short_name: deriveAppShortName(tenant.name),
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        theme_color: resolved.primaryColor ?? DEFAULT_PRIMARY_COLOR,
+        background_color: resolved.dark ? APP_BACKGROUND_DARK : APP_BACKGROUND_LIGHT,
+        icons: manifestIcons((kind) => `app-icon/${kind}.png?v=${version}`),
+      };
+    } else {
+      manifest = {
+        id: '/',
+        name: PLATFORM_APP_NAME,
+        short_name: PLATFORM_APP_NAME,
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        theme_color: DEFAULT_PRIMARY_COLOR,
+        background_color: APP_BACKGROUND_LIGHT,
+        icons: manifestIcons(platformAppIconPath),
+      };
+    }
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(JSON.stringify(manifest));
+  }
+
+  /**
+   * `GET /tenants/app-icon/:file` — one of the school's home-screen icons
+   * (`icon-192.png`, `icon-512.png`, `maskable-192.png`, `maskable-512.png`,
+   * `apple-touch-icon.png`), generated by core from its logo, or an initials
+   * tile when it has none.
+   *
+   * Whenever a tenant icon cannot be served — no school on this host, or core
+   * could not draw it — this REDIRECTS to the static EduScola icon in the web
+   * bundle rather than 404: a manifest with a missing icon is not installable.
+   *
+   * A request carrying the current `?v=` (what the manifest emits) is immutable;
+   * the bare URL (the static <link rel="apple-touch-icon"> in index.html, which
+   * cannot know the version) is cached for an hour.
+   */
+  @Get('app-icon/:file')
+  @Public()
+  async appIcon(
+    @Param('file') file: string,
+    @Query('v') v: string | undefined,
+    @Req() req: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    const kind = /^([a-z0-9-]+)\.png$/.exec(file)?.[1];
+    if (!isAppIconKind(kind)) throw new NotFoundException('unknown icon');
+
+    const toPlatformIcon = (k: AppIconKind) => {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.redirect(302, platformAppIconPath(k));
+    };
+
+    const tenant = await this.appTenant(req);
+    if (!tenant) return toPlatformIcon(kind);
+
+    const source = this.appIconSource(tenant);
+    const etag = `"${source.version}-${kind}"`;
+    const cacheControl = v === source.version ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+    if ((req as { headers?: Record<string, unknown> }).headers?.['if-none-match'] === etag) {
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', cacheControl);
+      res.status(304).end();
+      return;
+    }
+
+    const png = await this.core.getTenantAppIcon(tenant.id, kind, source);
+    if (!png) return toPlatformIcon(kind);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(png);
   }
 }

@@ -1267,4 +1267,26 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Teacher' AND is_default = true AND permissions IS NOT NULL
          AND NOT (COALESCE(permissions->'view', '[]'::jsonb) ? 'internships');`,
   },
+  {
+    /**
+     * Installable app (PWA): the home-screen icons generated from a school's logo.
+     *
+     * Kept OUT of the tenants row on purpose: that row is cached and re-marshalled
+     * over the bus on nearly every request, and five PNGs would ride along each
+     * time. `source_version` is the fingerprint (logo + colour + initials +
+     * generator version) the set was drawn for; a different current fingerprint
+     * means "regenerate", so no write path has to remember to refresh icons.
+     * Mirrored by prisma/control (TenantAppIcon) — keep the two idempotent.
+     */
+    id: '0054_tenant_app_icons',
+    up: `
+      CREATE TABLE IF NOT EXISTS tenant_app_icons (
+        tenant_id      TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        kind           TEXT NOT NULL,
+        png            BYTEA NOT NULL,
+        source_version TEXT NOT NULL,
+        generated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, kind)
+      );`,
+  },
 ];

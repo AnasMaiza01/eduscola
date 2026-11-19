@@ -38,6 +38,7 @@ export * from './cms';
 export * from './analytics-site';
 export * from './branding';
 export * from './theme';
+export * from './pwa';
 export * from './registration';
 export * from './membership';
 export * from './backoffice';

@@ -63,6 +63,43 @@ function applyFavicon(href: string): void {
   document.head.appendChild(link);
 }
 
+/** The static values index.html ships — restored whenever no school is being painted. */
+const DEFAULT_THEME_COLOR = '#4f46e5';
+const DEFAULT_TOUCH_ICON = '/apple-touch-icon.png';
+/**
+ * A school's generated home-screen icon. Same-origin and relative on purpose:
+ * the gateway resolves the school from the Host (see index.html's manifest link),
+ * which only works on the school's own host — hence the getTenantCode() guard below.
+ */
+const TENANT_TOUCH_ICON = '/api/tenants/app-icon/apple-touch-icon.png';
+
+function setMeta(name: string, content: string | null): void {
+  let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
+  if (content === null) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('meta');
+    el.name = name;
+    document.head.appendChild(el);
+  }
+  el.content = content;
+}
+
+/**
+ * What a phone reads when the page is added to the home screen, or shown in the
+ * installed app: the status-bar colour, and — on iOS, which takes these from the
+ * live DOM rather than the manifest — the label and icon. `name === null` means
+ * "no school on this surface": back to the EduScola defaults.
+ */
+function applyAppChrome(name: string | null, themeColor: string): void {
+  setMeta('theme-color', name ? themeColor : DEFAULT_THEME_COLOR);
+  setMeta('apple-mobile-web-app-title', name);
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+  if (icon) icon.href = name && getTenantCode() !== null ? TENANT_TOUCH_ICON : DEFAULT_TOUCH_ICON;
+}
+
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -147,6 +184,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       document.title = DEFAULT_TITLE;
       applyTenantTheme(null, null);
       document.documentElement.classList.remove('dark');
+      applyAppChrome(null, DEFAULT_THEME_COLOR);
     },
     [],
   );
@@ -209,6 +247,7 @@ function applyBrandingSideEffects(
   const p = primary ?? DEFAULT_PRIMARY_COLOR;
   const s = secondary ?? DEFAULT_SECONDARY_COLOR;
   applyTenantTheme(p, s);
+  applyAppChrome(name, p);
   // A dark theme toggles the `dark` class the whole component tree already keys
   // off (Tailwind darkMode:'class'); a light theme (incl. default) clears it.
   document.documentElement.classList.toggle('dark', dark);
@@ -225,6 +264,7 @@ function applyBrandingSideEffects(
     void extractLogoPalette(logoUrl).then((palette) => {
       if (!palette || generation !== themeGeneration) return; // superseded by newer branding
       applyTenantTheme(palette.primary, palette.secondary ?? DEFAULT_SECONDARY_COLOR);
+      applyAppChrome(name, palette.primary);
     });
   }
 }
