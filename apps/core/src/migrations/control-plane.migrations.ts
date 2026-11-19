@@ -1267,4 +1267,41 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Teacher' AND is_default = true AND permissions IS NOT NULL
          AND NOT (COALESCE(permissions->'view', '[]'::jsonb) ? 'internships');`,
   },
+  {
+    /**
+     * AI metering. One row per call to a language model (tokens, estimated cost,
+     * which feature, which school, which user) and an optional per-school monthly
+     * cap override. METADATA ONLY: no prompt and no answer is ever stored here.
+     *
+     * `tenant_id` is deliberately not a foreign key: usage is spend history and
+     * must survive the school that incurred it being purged. NULL = the platform
+     * itself (the backoffice assistant). Costs are micro-dollars (1e-6 USD).
+     * (0054 is taken by the tenant app icons on feature/pwa.)
+     */
+    id: '0055_ai_usage',
+    up: `
+      CREATE TABLE IF NOT EXISTS ai_usage (
+        id                 BIGSERIAL PRIMARY KEY,
+        tenant_id          TEXT,
+        user_id            TEXT,
+        feature            TEXT NOT NULL,
+        provider           TEXT NOT NULL,
+        model              TEXT NOT NULL,
+        input_tokens       INTEGER NOT NULL DEFAULT 0,
+        output_tokens      INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_micro_usd     BIGINT NOT NULL DEFAULT 0,
+        status             TEXT NOT NULL,
+        latency_ms         INTEGER NOT NULL DEFAULT 0,
+        created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS ai_usage_tenant_created_idx ON ai_usage (tenant_id, created_at);
+      CREATE TABLE IF NOT EXISTS ai_tenant_limits (
+        tenant_id                    TEXT PRIMARY KEY,
+        monthly_cap_micro_usd        BIGINT,
+        import_monthly_cap_micro_usd BIGINT,
+        updated_at                   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );`,
+  },
 ];

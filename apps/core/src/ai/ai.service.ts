@@ -10,6 +10,8 @@ import {
   PluginAi,
 } from '@eduscola/contracts';
 import { LoggerService } from '@eduscola/bus';
+import { Database } from '../database/database.service';
+import { estimateCostMicroUsd } from './pricing';
 import { AiProvider, ProviderRequest } from './ai-provider';
 import { AnthropicProvider } from './anthropic.provider';
 import { MistralProvider } from './mistral.provider';
@@ -28,8 +30,19 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
   return env(name) && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
 }
 
-/** What one call cost, handed to the meter whether it succeeded or not. */
-export interface AiCallRecord {
+/**
+ * A cap from the environment, in micro-dollars. Unset = the default; `off` = no
+ * cap (null). Anything unparseable falls back to the default, never to "no cap".
+ */
+function envCapMicroUsd(name: string, fallbackUsd: number): number | null {
+  const raw = env(name).toLowerCase();
+  if (raw === 'off') return null;
+  const n = Number(raw);
+  return Math.round((raw && Number.isFinite(n) && n >= 0 ? n : fallbackUsd) * 1_000_000);
+}
+
+/** One call's metadata, written to `ai_usage` whether it succeeded or not. */
+interface AiCallRecord {
   tenantId: string | null;
   userId: string | null;
   feature: AiFeature;
@@ -44,7 +57,14 @@ export interface AiCallRecord {
  * The single door to a language model. Resolves the provider from the
  * environment at call time (so a key added to the environment needs a restart,
  * not a code change, and tests can flip it), applies the timeout/retry policy,
- * and reports every call to the meter.
+ * enforces the monthly cap and writes one `ai_usage` row per call.
+ *
+ * Cap: estimated spend per school per calendar month. AI_MONTHLY_CAP_USD
+ * (default 5) covers every feature; AI_IMPORT_MONTHLY_CAP_USD (default 2) covers
+ * `data-import` alone; a row in `ai_tenant_limits` overrides either for one
+ * school. The check runs before the call, so a single call can overshoot by its
+ * own cost. Platform calls (no tenant) are logged but not capped here: the
+ * backoffice assistant has its own hourly budget.
  *
  * Provider resolution:
  *   AI_PROVIDER=anthropic|mistral   explicit choice, wins.
@@ -60,7 +80,10 @@ export class AiService {
   private readonly log;
   private cached: { signature: string; provider: AiProvider } | null = null;
 
-  constructor(logger: LoggerService) {
+  constructor(
+    logger: LoggerService,
+    private readonly db: Database,
+  ) {
     this.log = logger.forComponent('ai');
   }
 
@@ -92,10 +115,56 @@ export class AiService {
     });
   }
 
-  /** Hook for the meter: called before a call (may throw `cap_exceeded`). */
-  protected async beforeCall(_tenantId: string | null, _feature: AiFeature): Promise<void> {}
-  /** Hook for the meter: called after every call, successful or not. */
-  protected async afterCall(_record: AiCallRecord): Promise<void> {}
+  /** Estimated spend this calendar month, in micro-dollars (optionally one feature's). */
+  async monthSpendMicroUsd(tenantId: string, feature?: AiFeature): Promise<number> {
+    const rows = await this.db.controlQuery<{ spent: string }>(
+      `SELECT COALESCE(SUM(cost_micro_usd), 0)::text AS spent
+         FROM ai_usage
+        WHERE tenant_id = $1 AND created_at >= date_trunc('month', now())
+          AND ($2::text IS NULL OR feature = $2)`,
+      [tenantId, feature ?? null],
+    );
+    return Number(rows[0]?.spent ?? 0);
+  }
+
+  /** The caps that apply to a school right now (null = uncapped), in micro-dollars. */
+  async capsFor(tenantId: string): Promise<{ monthly: number | null; importMonthly: number | null }> {
+    const rows = await this.db.controlQuery<{ monthly: string | null; import_monthly: string | null }>(
+      `SELECT monthly_cap_micro_usd::text AS monthly, import_monthly_cap_micro_usd::text AS import_monthly
+         FROM ai_tenant_limits WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    const row = rows[0];
+    return {
+      monthly: row?.monthly != null ? Number(row.monthly) : envCapMicroUsd('AI_MONTHLY_CAP_USD', 5),
+      importMonthly: row?.import_monthly != null ? Number(row.import_monthly) : envCapMicroUsd('AI_IMPORT_MONTHLY_CAP_USD', 2),
+    };
+  }
+
+  private async assertUnderCap(tenantId: string | null, feature: AiFeature): Promise<void> {
+    if (tenantId === null) return;
+    const caps = await this.capsFor(tenantId);
+    if (caps.monthly !== null && (await this.monthSpendMicroUsd(tenantId)) >= caps.monthly) {
+      throw new AiError('cap_exceeded', "This school's monthly AI budget is used up.");
+    }
+    if (feature === 'data-import' && caps.importMonthly !== null && (await this.monthSpendMicroUsd(tenantId, feature)) >= caps.importMonthly) {
+      throw new AiError('cap_exceeded', "This school's monthly AI budget for data import is used up.");
+    }
+  }
+
+  private async store(r: AiCallRecord): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO ai_usage
+         (tenant_id, user_id, feature, provider, model, input_tokens, output_tokens,
+          cache_read_tokens, cache_write_tokens, cost_micro_usd, status, latency_ms)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        r.tenantId, r.userId, r.feature, r.provider, r.model,
+        r.usage.inputTokens, r.usage.outputTokens, r.usage.cacheReadTokens, r.usage.cacheWriteTokens,
+        estimateCostMicroUsd(r.provider, r.model, r.usage), r.status, r.latencyMs,
+      ],
+    );
+  }
 
   private async run<T>(
     tenantId: string | null,
@@ -104,7 +173,7 @@ export class AiService {
   ): Promise<T> {
     const provider = this.resolve();
     if (!provider) throw new AiError('not_configured', 'No AI provider is configured on the server.');
-    await this.beforeCall(tenantId, req.feature);
+    await this.assertUnderCap(tenantId, req.feature);
 
     const providerReq: ProviderRequest = {
       system: req.system,
@@ -142,7 +211,7 @@ export class AiService {
       latencyMs: record.latencyMs,
     });
     try {
-      await this.afterCall(record);
+      await this.store(record);
     } catch (err) {
       this.log.error('ai usage could not be recorded', { reason: (err as Error).name });
     }
