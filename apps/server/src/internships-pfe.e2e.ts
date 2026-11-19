@@ -320,7 +320,7 @@ async function main(): Promise<void> {
     const reqBobByMentor = await send('POST', `/internships/${bobStage.id}/supervision-requests`, mentorT, {});
     check('flow B: a teacher selects an unassigned student', reqBobByMentor.ok && reqBobByMentor.body.request?.initiator === 'teacher');
     const unassigned = await send('GET', '/internships/supervision/unassigned', otherT);
-    check('the unassigned list shows minimal fields only', unassigned.ok && (unassigned.body.internships as any[]).length === 3 && (unassigned.body.internships as any[]).every((i) => i.studentName && i.professionalSupervisorEmail === undefined && i.studentId === undefined));
+    check('the unassigned list shows minimal fields only', unassigned.ok && (unassigned.body.internships as any[]).filter((i) => [sid, bobStage.id, cydStage.id].map(String).includes(String(i.internshipId))).length === 3 && (unassigned.body.internships as any[]).every((i) => i.studentName && i.professionalSupervisorEmail === undefined && i.studentId === undefined));
     check('a teacher cannot decide a request addressed to someone else → 403', (await send('POST', `/internships/supervision-requests/${reqA.body.request.id}/decide`, otherT, { decision: 'validated' })).status === 403);
     check('a teacher cannot decide a request they filed themselves (flow B) → 403', (await send('POST', `/internships/supervision-requests/${reqBobByMentor.body.request.id}/decide`, mentorT, { decision: 'validated' })).status === 403);
     const okA = await send('POST', `/internships/supervision-requests/${reqA.body.request.id}/decide`, adminT, { decision: 'validated' });
@@ -400,6 +400,15 @@ async function main(): Promise<void> {
     const rej = await send('POST', `/internships/supervision-requests/${rejReq.body.request?.id}/decide`, adminT, { decision: 'rejected', reason: 'No room this term' });
     check('the administration rejects: no supervisor assigned', rej.ok && rej.body.request?.status === 'rejected'
       && !(await send('GET', `/internships/${plainStage2.id}`, adminT)).body.internship?.supervisorTeacherId);
+    // Flow B on a non-PFE stage (feedback #618): a school whose stages are PFA must see them.
+    const plainStage3 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'R Corp', subject: 'Plain 3', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
+    const otherList = (await send('GET', '/internships/supervision/unassigned', otherT)).body.internships as any[];
+    check('a non-PFE stage without a supervisor is offered to teachers', otherList?.some((i) => String(i.internshipId) === String(plainStage3?.id) && i.typeLabel === 'E2E plain'));
+    const byTeacher = await send('POST', `/internships/${plainStage3?.id}/supervision-requests`, otherT, {});
+    check('a teacher proposes to supervise it (pending, the administration decides)', byTeacher.ok && byTeacher.body.request?.initiator === 'teacher' && byTeacher.body.request?.status === 'pending');
+    check('…and the list marks it as requested by them', ((await send('GET', '/internships/supervision/unassigned', otherT)).body.internships as any[])
+      .some((i) => String(i.internshipId) === String(plainStage3?.id) && i.requestedByMe === true));
+    check('the teacher withdraws their own pending request', (await send('POST', `/internships/supervision-requests/${byTeacher.body.request?.id}/withdraw`, otherT, {})).ok);
     // A stage with NO type at all (feedback #493): the proposal must be saved and show on the student's file.
     const untyped = (await send('POST', '/internships', adminT, { studentId: bob.id, company: 'U Corp', subject: 'Untyped', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
     const untypedReq = await send('POST', `/internships/${untyped?.id}/supervision-requests`, bobT, { teacherId: other.id });

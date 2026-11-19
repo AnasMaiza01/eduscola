@@ -413,7 +413,7 @@ export class InternshipsPfeController {
       return res;
     }
     // A teacher cannot SEE an unassigned stage through the normal scope; the plugin only
-    // accepts the request for an unassigned PFE dossier, and only for the caller themself.
+    // accepts the request for a stage without a supervisor, and only for the caller themself.
     if (scope.kind === 'teacher' && scope.teacherId) {
       await this.access.policy.assertHas('stages.encadrement.propose');
       return this.access.call('pfe.supervision.request', { internshipId: id, teacherId: scope.teacherId, initiator: 'teacher' });

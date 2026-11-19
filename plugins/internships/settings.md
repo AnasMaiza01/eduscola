@@ -25,7 +25,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | `phases.assignmentLetter` | `true` | Issue the assignment letter once every required document's current version is validated. |
 | `phases.companyAccounts` | `true` | Create the company supervisor's account when the request is approved. |
 | `phases.matching` | `true` | Student↔teacher proposals. Off = staff assign the supervisor directly. On = the supervisor of a PFE stage changes **only** through a validated proposal. |
-| `matching.studentToTeacher` / `.teacherToStudent` | `true` / `true` | Flow A (a student proposes a teacher — on ANY stage, PFE or not) / flow B (a teacher selects an unassigned PFE student). |
+| `matching.studentToTeacher` / `.teacherToStudent` | `true` / `true` | Flow A (a student proposes a teacher — on ANY stage, PFE or not) / flow B (a teacher proposes to supervise a student without a supervisor — any stage too since feedback #618; the administration decides). |
 | ~~`matching.teacherDecides`~~ | removed 2026-11-19 | A teacher proposes and follows, never accepts: only the administration (`stages.encadrement.validate`) decides a supervision. A value a school stored earlier is ignored (stripped on read). |
 | `phases.journal` | `true` | Daily journal, tasks and progress. |
 | `journal.workingDays` | `[1,2,3,4,5]` | ISO weekdays (1 = Monday … 7 = Sunday). One entry per working day. |

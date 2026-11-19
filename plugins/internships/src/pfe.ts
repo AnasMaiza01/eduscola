@@ -1010,14 +1010,17 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     }));
   };
 
+  // Every stage still without an academic supervisor — PFE dossier, other type or no type
+  // at all (feedback #618: a school whose stages are PFA saw an empty list and had no
+  // way to propose). The administration still decides each proposal.
   reg.onRequest('pfe.supervision.unassigned', 1, async (payload, ctx) => {
     const teacherId = str(payload, 'teacherId');
-    const rows = await ctx.db.query<{ id: string; student_id: string; speciality: string | null; company: string; subject: string; start_date: string; end_date: string; label: string; mine: boolean }>(
+    const rows = await ctx.db.query<{ id: string; student_id: string; speciality: string | null; company: string; subject: string; start_date: string; end_date: string; label: string | null; mine: boolean }>(
       `SELECT i.id::text AS id, i.student_id, i.speciality, i.company, i.subject, i.start_date::text AS start_date,
               i.end_date::text AS end_date, ty.label,
               EXISTS (SELECT 1 FROM internships__supervision_request r WHERE r.internship_id = i.id AND r.teacher_id = $1 AND r.status = 'pending') AS mine
-         FROM internships__internship i JOIN internships__type ty ON ty.id = i.type_id
-        WHERE ty.pfe_workflow AND i.supervisor_teacher_id IS NULL AND i.status NOT IN ('draft','closed','cancelled','rejected')
+         FROM internships__internship i LEFT JOIN internships__type ty ON ty.id = i.type_id
+        WHERE i.supervisor_teacher_id IS NULL AND i.status NOT IN ('draft','closed','cancelled','rejected')
         ORDER BY i.start_date, i.id`,
       [teacherId],
     );
@@ -1079,9 +1082,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const id = await ctx.tx(async (t) => {
       await lockTeacher(t, teacherId);
       await lockRow(t, iid);
-      // Any stage may be matched (flow A / staff); flow B stays on PFE dossiers, the only
-      // ones a teacher can browse.
-      const row = initiator === 'teacher' ? (await pfeRow(t, iid)).row : await d.fetchRowDb(t, iid);
+      // Any stage may be matched, whoever proposes (feedback #492 for students, #618 for teachers).
+      const row = await d.fetchRowDb(t, iid);
       if (!row) throw new Error('internship not found');
       // A teacher selects only UNASSIGNED students; a change of supervisor is proposed by the
       // student or the administration and, like any proposal, validated explicitly.
