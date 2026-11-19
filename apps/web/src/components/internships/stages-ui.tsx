@@ -29,6 +29,65 @@ export function PageHeading({ eyebrow, title, lede, actions }: { eyebrow?: React
   );
 }
 
+/**
+ * Colour tones of the administration's screens: one per kind of thing (files,
+ * people, money-free counters…), so a screen can be scanned by colour. Class
+ * names are spelled out in full: Tailwind only ships what it can read.
+ */
+export const TONE = {
+  brand: { chip: 'bg-brand-500/10 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300', bar: 'bg-brand-500', edge: 'border-l-brand-500' },
+  sky: { chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', bar: 'bg-sky-500', edge: 'border-l-sky-500' },
+  emerald: { chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300', bar: 'bg-emerald-500', edge: 'border-l-emerald-500' },
+  amber: { chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', bar: 'bg-amber-500', edge: 'border-l-amber-500' },
+  violet: { chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', bar: 'bg-violet-500', edge: 'border-l-violet-500' },
+  rose: { chip: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300', bar: 'bg-rose-500', edge: 'border-l-rose-500' },
+} as const;
+export type Tone = keyof typeof TONE;
+
+/** The administration's page banner: brand gradient, the current screen as a chip, title and lede. */
+export function HeroBanner({ eyebrow, title, lede, icon, badge }: { eyebrow?: ReactNode; title: ReactNode; lede?: ReactNode; icon?: ReactNode; badge?: ReactNode }) {
+  return (
+    <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 px-6 py-6 text-white shadow-sm sm:px-8">
+      <span aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-white/5" />
+      <div className="relative flex flex-wrap items-center gap-5">
+        {icon && <span aria-hidden className="grid h-14 w-14 flex-none place-items-center rounded-2xl bg-white/15 ring-1 ring-white/25">{icon}</span>}
+        <div className="flex min-w-0 max-w-[760px] flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-white/85">
+            {eyebrow && <span>{eyebrow}</span>}
+            {badge && <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-white">{badge}</span>}
+          </div>
+          <h1 className="text-[30px] font-bold leading-tight tracking-[-0.8px]">{title}</h1>
+          {lede && <p className="text-[15px] leading-normal text-white/85">{lede}</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** A coloured figure tile: tinted icon, label, big number. */
+export function ColorStat({ icon, label, value, suffix, tone = 'brand' }: { icon: ReactNode; label: ReactNode; value: ReactNode; suffix?: ReactNode; tone?: Tone }) {
+  return (
+    <div className={`flex items-center gap-4 rounded-2xl border border-l-4 border-surface-200 bg-white px-5 py-4 dark:border-surface-800 dark:bg-surface-900 ${TONE[tone].edge}`}>
+      <span aria-hidden className={`grid h-11 w-11 flex-none place-items-center rounded-xl ${TONE[tone].chip}`}>{icon}</span>
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-[13.5px] font-medium text-surface-600 dark:text-surface-400">{label}</span>
+        <span className="text-[26px] font-bold leading-tight tracking-[-0.6px] tabular-nums">{value}{suffix && <span className="text-sm font-normal text-surface-500"> {suffix}</span>}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The centred "nothing here yet" state of a list, with its icon. */
+export function EmptyState({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 py-14 text-center text-[14.5px] text-surface-500 dark:text-surface-400">
+      <span aria-hidden className="grid h-14 w-14 place-items-center rounded-2xl bg-surface-100 text-surface-400 dark:bg-surface-800">{icon}</span>
+      {children}
+    </div>
+  );
+}
+
 /** A white section card with an optional heading row (title, description, aside). */
 export function Card({ title, description, aside, children, className = '', labelledBy }: {
   title?: ReactNode; description?: ReactNode; aside?: ReactNode; children?: ReactNode; className?: string; labelledBy?: string;

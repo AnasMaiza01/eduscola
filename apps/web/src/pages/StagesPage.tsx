@@ -14,6 +14,14 @@ import {
   PenLine,
   CheckCircle2,
   Building2,
+  Briefcase,
+  ClipboardList,
+  GraduationCap,
+  Megaphone,
+  Hourglass,
+  ThumbsUp,
+  ThumbsDown,
+  Send,
 } from 'lucide-react';
 import {
   apiListInternships,
@@ -53,14 +61,18 @@ import {
 import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
 import { ValidationsDesk } from '../components/internships/ValidationsDesk';
-import { PageHeading, StagesFrame } from '../components/internships/stages-ui';
+import { ColorStat, EmptyState, HeroBanner, Initials, StagesFrame, TONE, type Tone } from '../components/internships/stages-ui';
 import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
-import { SpaceMenu, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
+import { SECTION_LABEL, SpaceMenu, menuIcon, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
+
+/** Admin tables: a tinted header row and a hover tint on each line. */
+const TABLE_HEAD = 'border-b border-surface-200 bg-surface-50 text-left text-xs font-semibold uppercase tracking-wide text-surface-500 dark:border-surface-800 dark:bg-surface-800/50 dark:text-surface-400';
+const ROW = 'transition hover:bg-brand-500/5';
 
 const HEADING: Record<string, TranslationKey> = {
   queue: msg('Documents, supervision proposals, follow-up defense requests and reports waiting for the administration.'),
@@ -82,12 +94,15 @@ export function StagesPage({ section, menu }: SpaceScreenProps) {
   const isAdmin = has('stages.config.manage');
   const validates = has(['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate']);
   const quotasOpen = menu.some((e) => e.id === 'supervision');
+  const SectionIcon = menuIcon(menu.find((e) => e.id === section)?.icon);
+  const sectionLabel = SECTION_LABEL[`validations.${section}`];
   return (
     <StagesFrame>
-      <SpaceMenu space="validations" menu={menu} current={section} />
-      {/* Translated like every title: « Stages » in French. */}
-      <PageHeading eyebrow={t('Validations space')} title={t('Internships')}
+      {/* Translated like every title: « Stages » in French. The current screen is the chip beside the eyebrow. */}
+      <HeroBanner eyebrow={t('Validations space')} title={t('Internships')} icon={<SectionIcon size={26} />}
+        badge={sectionLabel ? t(sectionLabel) : undefined}
         lede={HEADING[section] ? t(HEADING[section]) : t('Documents, offers & applications: the internship lifecycle in one place.')} />
+      <SpaceMenu space="validations" menu={menu} current={section} />
       {section === 'queue' && validates && <ValidationsDesk onEditQuotas={quotasOpen ? () => navigate(spacePath('validations', 'supervision')) : undefined} />}
       {section === 'files' && <StaffManager />}
       {section === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
@@ -141,7 +156,7 @@ function DocumentsTab() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+              <tr className={TABLE_HEAD}>
                 <th className="px-4 py-2">{t('Student')}</th>
                 <th className="px-4 py-2">{t('Company')}</th>
                 <th className="px-4 py-2">{t('documents::Uploaded')}</th>
@@ -325,18 +340,39 @@ function readAsBase64(file: File): Promise<string> {
 function OffersTab() {
   const { t } = useI18n();
   const [section, setSection] = useState<'companies' | 'offers' | 'applications'>('offers');
+  // The figures above the tabs are a convenience: without them the tab still works.
+  const [figures, setFigures] = useState<InternshipDashboard | null>(null);
+  useEffect(() => { apiInternshipDashboard().then(setFigures).catch(() => undefined); }, [section]);
+  const tabs: Array<{ key: typeof section; label: string; icon: typeof Megaphone; tone: Tone; count?: number }> = [
+    { key: 'offers', label: t('Offers'), icon: Megaphone, tone: 'brand', count: figures?.offers.total },
+    { key: 'companies', label: t('Companies'), icon: Building2, tone: 'sky', count: figures?.companies },
+    { key: 'applications', label: t('Applications'), icon: ClipboardList, tone: 'amber', count: figures ? figures.applications.submitted + figures.applications.underReview : undefined },
+  ];
   return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        {(['offers', 'companies', 'applications'] as const).map((s) => (
-          <button
-            key={s}
-            onClick={() => setSection(s)}
-            className={'rounded-full px-4 py-1.5 text-sm font-semibold transition ' + (section === s ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')}
-          >
-            {s === 'offers' ? t('Offers') : s === 'companies' ? t('Companies') : t('Applications')}
-          </button>
-        ))}
+    <div className="space-y-5">
+      {figures && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <ColorStat tone="emerald" icon={<Megaphone size={20} />} label={t('Published offers')} value={figures.offers.published} suffix={`/ ${figures.offers.total}`} />
+          <ColorStat tone="sky" icon={<Building2 size={20} />} label={t('Companies')} value={figures.companies} />
+          <ColorStat tone="amber" icon={<Hourglass size={20} />} label={t('Pending applications')} value={figures.applications.submitted + figures.applications.underReview} />
+        </div>
+      )}
+      <div role="tablist" className="flex flex-wrap gap-2">
+        {tabs.map((tb) => {
+          const active = section === tb.key;
+          return (
+            <button key={tb.key} type="button" role="tab" aria-selected={active} onClick={() => setSection(tb.key)}
+              className={'inline-flex min-h-[44px] items-center gap-2.5 rounded-xl border px-4 text-[14.5px] transition ' + (active
+                ? 'border-brand-600 bg-brand-600 font-semibold text-white shadow-sm dark:border-brand-500 dark:bg-brand-500'
+                : 'border-surface-200 bg-white font-medium text-surface-700 hover:border-brand-300 hover:bg-brand-500/5 dark:border-surface-800 dark:bg-surface-900 dark:text-surface-300')}>
+              <tb.icon size={17} aria-hidden />
+              {tb.label}
+              {tb.count !== undefined && (
+                <span className={'rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ' + (active ? 'bg-white/20 text-white' : TONE[tb.tone].chip)}>{tb.count}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {section === 'companies' && <CompaniesSection />}
       {section === 'offers' && <OffersSection />}
@@ -366,18 +402,20 @@ function CompaniesSection() {
   return (
     <div className="card p-0 overflow-hidden">
       <div className="flex items-center justify-between border-b border-surface-200 p-4 dark:border-surface-800">
-        <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Companies')}</h3>
+        <h3 className="flex items-center gap-2.5 text-[15px] font-semibold text-surface-800 dark:text-surface-200">
+          <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-lg ${TONE.sky.chip}`}><Building2 size={16} /></span>{t('Companies')}
+        </h3>
         <button className="btn-primary" onClick={() => setEditing({ company: null })}><Plus size={16} className="mr-1.5" /> {t('New company')}</button>
       </div>
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : companies.length === 0 ? (
-        <div className="py-12 text-center text-sm text-surface-400">{t('No companies yet.')}</div>
+        <EmptyState icon={<Building2 size={24} />}>{t('No companies yet.')}</EmptyState>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+              <tr className={TABLE_HEAD}>
                 <th className="px-4 py-2">{t('Name')}</th>
                 <th className="px-4 py-2">{t('Contact')}</th>
                 <th className="px-4 py-2">{t('Sector')}</th>
@@ -386,10 +424,14 @@ function CompaniesSection() {
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {companies.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 font-medium">{c.name}{c.address && <span className="block text-xs font-normal text-surface-400">{c.address}</span>}</td>
+                <tr key={c.id} className={ROW}>
+                  <td className="px-4 py-3 font-medium">
+                    <span className="flex items-center gap-3"><Initials name={c.name} size={34} />
+                      <span>{c.name}{c.address && <span className="block text-xs font-normal text-surface-500">{c.address}</span>}</span>
+                    </span>
+                  </td>
                   <td className="px-4 py-2 text-surface-500">{c.contactPerson ?? '—'}{c.email && <span className="block text-xs">{c.email}</span>}</td>
-                  <td className="px-4 py-2 text-surface-500">{c.sector ?? '—'}</td>
+                  <td className="px-4 py-2">{c.sector ? <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE.violet.chip}`}>{c.sector}</span> : <span className="text-surface-400">—</span>}</td>
                   <td className="px-4 py-2">
                     <div className="flex justify-end gap-1">
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ company: c })}><Pencil size={15} /></button>
@@ -483,7 +525,7 @@ function CompanyModal({ company, onClose, onSaved }: { company: Company | null; 
 
 const OFFER_STATUS_LABEL: Record<OfferStatus, TranslationKey> = { draft: msg('Draft'), published: msg('offer::Published'), closed: msg('offer::Closed') };
 const OFFER_STATUS_CLS: Record<OfferStatus, string> = {
-  draft: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300',
+  draft: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   published: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   closed: 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400',
 };
@@ -520,7 +562,9 @@ function OffersSection() {
     <div className="card p-0 overflow-hidden">
       <div className="flex items-center justify-between border-b border-surface-200 p-4 dark:border-surface-800">
         <div>
-          <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Internship offers')}</h3>
+          <h3 className="flex items-center gap-2.5 text-[15px] font-semibold text-surface-800 dark:text-surface-200">
+            <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-lg ${TONE.brand.chip}`}><Megaphone size={16} /></span>{t('Internship offers')}
+          </h3>
           {companies.length === 0 && !loading && (
             <p className="mt-0.5 text-xs text-surface-400">{t('An offer belongs to a company, so creating your first offer will ask for one.')}</p>
           )}
@@ -532,12 +576,12 @@ function OffersSection() {
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : offers.length === 0 ? (
-        <div className="py-12 text-center text-sm text-surface-400">{t('No offers yet.')}</div>
+        <EmptyState icon={<Megaphone size={24} />}>{t('No offers yet.')}</EmptyState>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+              <tr className={TABLE_HEAD}>
                 <th className="px-4 py-2">{t('Title')}</th>
                 <th className="px-4 py-2">{t('Company')}</th>
                 <th className="px-4 py-2">{t('Positions')}</th>
@@ -548,11 +592,13 @@ function OffersSection() {
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {offers.map((o) => (
-                <tr key={o.id}>
-                  <td className="px-4 py-2 font-medium">{o.title}{o.deadline && <span className="block text-xs font-normal text-surface-400">{t('Deadline {date}', { date: formatDate(o.deadline) })}</span>}</td>
-                  <td className="px-4 py-2 text-surface-500">{o.companyName ?? '—'}</td>
-                  <td className="px-4 py-2">{o.positions}</td>
-                  <td className="px-4 py-2">{o.applicationCount}</td>
+                <tr key={o.id} className={ROW}>
+                  <td className="px-4 py-3 font-medium">{o.title}{o.deadline && <span className="block text-xs font-normal text-surface-500">{t('Deadline {date}', { date: formatDate(o.deadline) })}</span>}</td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
+                    {o.companyName ? <span className="flex items-center gap-2.5"><Initials name={o.companyName} size={30} />{o.companyName}</span> : '—'}
+                  </td>
+                  <td className="px-4 py-2"><span className={`inline-grid h-7 min-w-[28px] place-items-center rounded-lg px-2 text-xs font-semibold tabular-nums ${TONE.sky.chip}`}>{o.positions}</span></td>
+                  <td className="px-4 py-2"><span className={`inline-grid h-7 min-w-[28px] place-items-center rounded-lg px-2 text-xs font-semibold tabular-nums ${o.applicationCount > 0 ? TONE.amber.chip : 'bg-surface-100 text-surface-500 dark:bg-surface-800'}`}>{o.applicationCount}</span></td>
                   <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${OFFER_STATUS_CLS[o.status]}`}>{OFFER_STATUS_LABEL[o.status] ? t(OFFER_STATUS_LABEL[o.status]) : o.status}</span></td>
                   <td className="px-4 py-2">
                     <div className="flex justify-end gap-1">
@@ -726,12 +772,12 @@ function ApplicationsSection() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : applications.length === 0 ? (
-          <div className="py-12 text-center text-sm text-surface-400">{t('No applications yet.')}</div>
+          <EmptyState icon={<ClipboardList size={24} />}>{t('No applications yet.')}</EmptyState>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <tr className={TABLE_HEAD}>
                   <th className="px-4 py-2">{t('Student')}</th>
                   <th className="px-4 py-2">{t('Offer')}</th>
                   <th className="px-4 py-2">{t('Applied')}</th>
@@ -741,8 +787,8 @@ function ApplicationsSection() {
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
                 {applications.map((a) => (
-                  <tr key={a.id}>
-                    <td className="px-4 py-2 font-medium">{a.studentName ?? a.studentId}</td>
+                  <tr key={a.id} className={ROW}>
+                    <td className="px-4 py-3 font-medium"><span className="flex items-center gap-3"><Initials name={a.studentName} size={34} />{a.studentName ?? a.studentId}</span></td>
                     <td className="px-4 py-2 text-surface-500">{a.offerTitle ?? '—'}<span className="block text-xs">{a.companyName}</span></td>
                     <td className="px-4 py-2 text-xs text-surface-500">{formatDate(a.appliedAt)}</td>
                     <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${APPLICATION_STATUS_CLS[a.status]}`}>{APPLICATION_STATUS_LABEL[a.status] ? t(APPLICATION_STATUS_LABEL[a.status]) : a.status}</span></td>
@@ -848,16 +894,18 @@ function DashboardTab() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="card"><p className="text-sm text-surface-500">{t('Internships')}</p><p className="mt-2 text-2xl font-bold">{dashboard.internships.total}</p></div>
-        <div className="card"><p className="text-sm text-surface-500">{t('Companies')}</p><p className="mt-2 text-2xl font-bold">{dashboard.companies}</p></div>
-        <div className="card"><p className="text-sm text-surface-500">{t('Published offers')}</p><p className="mt-2 text-2xl font-bold">{dashboard.offers.published}<span className="text-sm font-normal text-surface-400"> / {dashboard.offers.total}</span></p></div>
-        <div className="card"><p className="text-sm text-surface-500">{t('Pending applications')}</p><p className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">{dashboard.applications.submitted + dashboard.applications.underReview}</p></div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <ColorStat tone="brand" icon={<GraduationCap size={20} />} label={t('Internships')} value={dashboard.internships.total} />
+        <ColorStat tone="sky" icon={<Building2 size={20} />} label={t('Companies')} value={dashboard.companies} />
+        <ColorStat tone="emerald" icon={<Megaphone size={20} />} label={t('Published offers')} value={dashboard.offers.published} suffix={`/ ${dashboard.offers.total}`} />
+        <ColorStat tone="amber" icon={<Hourglass size={20} />} label={t('Pending applications')} value={dashboard.applications.submitted + dashboard.applications.underReview} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card space-y-3">
-          <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Internships by status')}</h3>
+          <h3 className="flex items-center gap-2.5 text-[15px] font-semibold text-surface-800 dark:text-surface-200">
+            <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-lg ${TONE.brand.chip}`}><Briefcase size={16} /></span>{t('Internships by status')}
+          </h3>
           {statusRows.length === 0 && <p className="text-sm text-surface-400">{t('No internships yet.')}</p>}
           {statusRows.map((r) => (
             <div key={r.status}>
@@ -866,14 +914,16 @@ function DashboardTab() {
                 <span className="font-semibold">{r.value}</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
-                <div className={`h-full rounded-full ${r.status === 'rejected' || r.status === 'cancelled' || r.status === 'suspended' ? 'bg-red-500' : r.status === 'completed' || r.status === 'evaluated' || r.status === 'closed' ? 'bg-emerald-500' : r.status === 'in-progress' ? 'bg-brand-500' : 'bg-surface-400'}`} style={{ width: `${(r.value / maxStatus) * 100}%` }} />
+                <div className={`h-full rounded-full ${r.status === 'rejected' || r.status === 'cancelled' || r.status === 'suspended' ? 'bg-red-500' : r.status === 'completed' || r.status === 'evaluated' || r.status === 'closed' ? 'bg-emerald-500' : r.status === 'in-progress' ? 'bg-brand-500' : 'bg-amber-500'}`} style={{ width: `${(r.value / maxStatus) * 100}%` }} />
               </div>
             </div>
           ))}
         </div>
 
         <div className="card space-y-3">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-surface-800 dark:text-surface-200"><Building2 size={15} /> {t('Top companies')}</h3>
+          <h3 className="flex items-center gap-2.5 text-[15px] font-semibold text-surface-800 dark:text-surface-200">
+            <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-lg ${TONE.sky.chip}`}><Building2 size={16} /></span>{t('Top companies')}
+          </h3>
           {dashboard.topCompanies.length === 0 ? (
             <p className="text-sm text-surface-400">{t('No internships yet.')}</p>
           ) : dashboard.topCompanies.map((c) => (
@@ -883,7 +933,7 @@ function DashboardTab() {
                 <span className="font-semibold">{c.internshipCount}</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
-                <div className="h-full rounded-full bg-brand-500" style={{ width: `${(c.internshipCount / maxCompany) * 100}%` }} />
+                <div className="h-full rounded-full bg-sky-500" style={{ width: `${(c.internshipCount / maxCompany) * 100}%` }} />
               </div>
             </div>
           ))}
@@ -891,18 +941,17 @@ function DashboardTab() {
       </div>
 
       <div className="card space-y-3">
-        <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Applications funnel')}</h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <h3 className="flex items-center gap-2.5 text-[15px] font-semibold text-surface-800 dark:text-surface-200">
+          <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-lg ${TONE.amber.chip}`}><ClipboardList size={16} /></span>{t('Applications funnel')}
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {([
-            { label: msg('applications::Submitted'), value: dashboard.applications.submitted },
-            { label: msg('Under review'), value: dashboard.applications.underReview },
-            { label: msg('applications::Accepted'), value: dashboard.applications.accepted },
-            { label: msg('applications::Rejected'), value: dashboard.applications.rejected },
-          ]).map((c) => (
-            <div key={c.label} className="rounded-lg border border-surface-200 p-3 text-center dark:border-surface-700">
-              <p className="text-xs text-surface-500">{t(c.label)}</p>
-              <p className="mt-1 text-xl font-bold">{c.value}</p>
-            </div>
+            { label: msg('applications::Submitted'), value: dashboard.applications.submitted, tone: 'sky', icon: <Send size={20} /> },
+            { label: msg('Under review'), value: dashboard.applications.underReview, tone: 'amber', icon: <Hourglass size={20} /> },
+            { label: msg('applications::Accepted'), value: dashboard.applications.accepted, tone: 'emerald', icon: <ThumbsUp size={20} /> },
+            { label: msg('applications::Rejected'), value: dashboard.applications.rejected, tone: 'rose', icon: <ThumbsDown size={20} /> },
+          ] as Array<{ label: TranslationKey; value: number; tone: Tone; icon: JSX.Element }>).map((c) => (
+            <ColorStat key={c.label} tone={c.tone} icon={c.icon} label={t(c.label)} value={c.value} />
           ))}
         </div>
       </div>

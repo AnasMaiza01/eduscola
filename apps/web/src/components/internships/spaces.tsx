@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import type { StagesSpace } from '../../api';
+import { TONE, type Tone } from './stages-ui';
 
 /**
  * Role spaces of the internships module. Which spaces a viewer holds, and which
@@ -63,9 +64,15 @@ export const spacePath = (space: string, section?: string, item?: string) =>
   ['/dashboard/internships', space, section, item].filter(Boolean).join('/');
 
 const itemCls = (active: boolean) =>
-  `inline-flex min-h-[44px] items-center gap-2.5 rounded-[10px] px-3 text-[14.5px] transition ${active
-    ? 'bg-brand-500/10 font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300'
-    : 'font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'}`;
+  `inline-flex min-h-[44px] items-center gap-2.5 rounded-xl py-1.5 pl-1.5 pr-3.5 text-[14.5px] transition ${active
+    ? 'bg-brand-600 font-semibold text-white shadow-sm dark:bg-brand-500'
+    : 'font-medium text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'}`;
+
+/** One colour per menu entry, so a screen is found by its colour as much as by its name. */
+const MENU_TONES: Tone[] = ['amber', 'sky', 'violet', 'emerald', 'brand', 'rose'];
+export const menuTone = (index: number): Tone => MENU_TONES[index % MENU_TONES.length];
+/** The icon of a menu entry (`icon` name from the server's manifest). */
+export const menuIcon = (name?: string) => icon(name);
 
 /**
  * Switch between the viewer's spaces (only when they hold several). Each space
@@ -99,12 +106,13 @@ export function SpaceMenu({ space, menu, current }: { space: string; menu: Space
   if (menu.length < 2) return null;
   return (
     <nav aria-label={t(SPACE_LABEL[space] ?? msg('Internships'))} className="flex flex-wrap gap-1 rounded-2xl border border-surface-200 bg-white p-1.5 dark:border-surface-800 dark:bg-surface-900">
-      {menu.map((e) => {
+      {menu.map((e, i) => {
         const Icon = icon(e.icon);
         const active = e.id === current;
         return (
           <NavLink key={e.id} to={spacePath(space, e.id)} aria-current={active ? 'page' : undefined} className={itemCls(active)}>
-            <Icon size={18} aria-hidden />{t(SECTION_LABEL[`${space}.${e.id}`])}
+            <span aria-hidden className={`grid h-8 w-8 flex-none place-items-center rounded-lg ${active ? 'bg-white/20 text-white' : TONE[menuTone(i)].chip}`}><Icon size={17} /></span>
+            {t(SECTION_LABEL[`${space}.${e.id}`])}
           </NavLink>
         );
       })}
