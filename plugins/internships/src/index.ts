@@ -1776,7 +1776,7 @@ const internships: PluginModule = {
     reg.onRequest('listDocuments', 1, async (payload, ctx) => {
       const internshipId = parseId((payload ?? {}).internshipId);
       if (!internshipId) return { documents: [] };
-      const rows = await ctx.db.query<InternshipDocRow>(`SELECT ${DOC_COLUMNS} FROM internships__document WHERE internship_id = $1 ORDER BY created_at ASC`, [internshipId]);
+      const rows = await ctx.db.query<InternshipDocRow>(`SELECT ${DOC_COLUMNS} FROM internships__document WHERE internship_id = $1 ORDER BY created_at DESC, id DESC`, [internshipId]);
       return { documents: rows.map(mapDoc) };
     });
 
