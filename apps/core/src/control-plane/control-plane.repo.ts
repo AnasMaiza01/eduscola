@@ -1322,9 +1322,32 @@ export class ControlPlaneRepo {
     limit: number,
     offset: number,
     excludeTechnical = true,
+    filters: { actor?: string; action?: string; target?: string; from?: string; to?: string } = {},
   ): Promise<{ rows: SuperAdminAuditRow[]; total: number }> {
     const params: unknown[] = [];
     const conds: string[] = [];
+    // "contains" match with the user's own %, _ and \ taken literally.
+    const contains = (v: string) => `%${v.replace(/[\\%_]/g, '\\$&')}%`;
+    if (filters.actor) {
+      params.push(contains(filters.actor));
+      conds.push(`actor_email ILIKE $${params.length}`);
+    }
+    if (filters.action) {
+      params.push(contains(filters.action));
+      conds.push(`action ILIKE $${params.length}`);
+    }
+    if (filters.target) {
+      params.push(contains(filters.target));
+      conds.push(`(target_type ILIKE $${params.length} OR target_id ILIKE $${params.length})`);
+    }
+    if (filters.from) {
+      params.push(filters.from);
+      conds.push(`created_at >= $${params.length}::date`);
+    }
+    if (filters.to) {
+      params.push(filters.to);
+      conds.push(`created_at < ($${params.length}::date + INTERVAL '1 day')`);
+    }
     if (excludeTechnical) {
       const tech: string[] = [];
       for (const p of TECHNICAL_ACTION_PATTERNS) {

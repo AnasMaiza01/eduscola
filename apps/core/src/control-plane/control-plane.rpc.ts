@@ -908,7 +908,14 @@ export class ControlPlaneRpc implements OnModuleInit {
         const limit = Number(p.limit ?? 100);
         const offset = Number(p.offset ?? 0);
         const excludeTechnical = p.excludeTechnical !== 'false';
-        const { rows, total } = await this.repo.listSuperAdminAudit(limit, offset, excludeTechnical);
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+        const { rows, total } = await this.repo.listSuperAdminAudit(limit, offset, excludeTechnical, {
+          actor: str(p.actor),
+          action: str(p.action),
+          target: str(p.target),
+          from: str(p.from),
+          to: str(p.to),
+        });
         return { entries: rows.map(toAuditEntry), total, limit, offset };
       }),
     );

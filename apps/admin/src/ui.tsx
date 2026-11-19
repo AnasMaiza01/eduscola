@@ -1,7 +1,7 @@
-import { ReactNode, useEffect, useRef, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
-import { clearSession, getAdminEmail } from './api';
+import { api, clearSession, getAdminEmail } from './api';
 import { AssistantWidget } from './AssistantWidget';
 import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
 
@@ -23,7 +23,40 @@ const NAV = [
   { to: '/security', label: 'Security', icon: ShieldCheck },
 ];
 
+/** Work waiting for an operator, keyed by the nav route that handles it. A key is
+ *  absent when its count could not be read (e.g. the admin profile has no access). */
+export type PendingCounts = Partial<Record<'/plan-requests' | '/leads' | '/feedback', number>>;
+const PendingContext = createContext<PendingCounts>({});
+export const usePendingCounts = () => useContext(PendingContext);
+
+const REFRESH_MS = 60_000;
+
+/** Counts via the existing list endpoints (limit=1: only `total` is read). Each
+ *  call fails on its own; a failure just leaves that badge out. */
+function useFetchPending(): PendingCounts {
+  const [counts, setCounts] = useState<PendingCounts>({});
+  const { pathname } = useLocation();
+  useEffect(() => {
+    let live = true;
+    const set = (k: keyof PendingCounts) => (n: number) => live && setCounts((c) => ({ ...c, [k]: n }));
+    const run = () => {
+      if (document.hidden) return;
+      api.get<{ total: number }>('/admin/subscription-requests?status=pending&limit=1').then((r) => set('/plan-requests')(r.total), () => {});
+      api.get<{ total: number }>('/admin/leads?status=new&limit=1').then((r) => set('/leads')(r.total), () => {});
+      api.get<{ total: number }>('/admin/feedback?status=pending&limit=1&offset=0').then((r) => set('/feedback')(r.total), () => {});
+    };
+    run(); // also on every navigation, so handling an item updates its badge
+    const t = setInterval(run, REFRESH_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [pathname]);
+  return counts;
+}
+
 export function Layout({ children }: { children: ReactNode }) {
+  const pending = useFetchPending();
   const navigate = useNavigate();
   const email = getAdminEmail();
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -64,6 +97,14 @@ export function Layout({ children }: { children: ReactNode }) {
               }
             >
               <Icon size={18} /> {label}
+              {(pending as Record<string, number | undefined>)[to] ? (
+                <span
+                  className="ml-auto rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-bold leading-none text-white"
+                  aria-label={`${(pending as Record<string, number>)[to]} pending`}
+                >
+                  {(pending as Record<string, number>)[to]}
+                </span>
+              ) : null}
             </NavLink>
           ))}
         </nav>
@@ -94,7 +135,9 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* pb-28 reserves an empty strip at the bottom of every page so the
             floating assistant launcher (fixed bottom-6, ~80px tall) never
             overlaps page content when scrolled to the end. */}
-        <div className="mx-auto max-w-6xl px-6 pt-8 pb-28">{children}</div>
+        <div className="mx-auto max-w-6xl px-6 pt-8 pb-28">
+          <PendingContext.Provider value={pending}>{children}</PendingContext.Provider>
+        </div>
       </main>
       <AssistantWidget />
 

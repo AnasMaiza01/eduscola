@@ -209,6 +209,20 @@ async function main(): Promise<void> {
     check('audit records user.suspend + user.reset_password', actions.includes('user.suspend') && actions.includes('user.reset_password'));
     check('audit attributes the acting super admin (email + who/when)', (audit.body.entries ?? []).some((e: any) => e.actorEmail === SUPER_EMAIL && e.createdAt && e.targetId));
     check('reset_password audit detail carries NO password', (audit.body.entries ?? []).filter((e: any) => e.action === 'user.reset_password').every((e: any) => JSON.stringify(e.detail ?? {}).toLowerCase().indexOf('password') === -1 && !JSON.stringify(e.detail ?? {}).includes(VICTIM_PW)));
+    // Audit filters (actor / action / target / date range).
+    const byAction = await send('GET', '/admin/audit?action=tenant.susp', superToken);
+    check('audit filter: action matches by substring', byAction.status === 200 && byAction.body.entries.length > 0 && byAction.body.entries.every((e: any) => /tenant\.susp/i.test(e.action)));
+    const byActor = await send('GET', `/admin/audit?actor=${encodeURIComponent(SUPER_EMAIL.slice(0, 6).toUpperCase())}`, superToken);
+    check('audit filter: actor is case-insensitive', byActor.status === 200 && byActor.body.entries.length > 0 && byActor.body.entries.every((e: any) => (e.actorEmail ?? '').toLowerCase().includes(SUPER_EMAIL.slice(0, 6).toLowerCase())));
+    const byNothing = await send('GET', '/admin/audit?action=%25', superToken);
+    check('audit filter: a literal % is not a wildcard', byNothing.status === 200 && byNothing.body.entries.length === 0);
+    const today = new Date().toISOString().slice(0, 10);
+    const inRange = await send('GET', `/admin/audit?from=${today}&to=${today}`, superToken);
+    check('audit filter: today..today includes this run', inRange.status === 200 && inRange.body.entries.length > 0);
+    const past = await send('GET', '/admin/audit?to=2000-01-01', superToken);
+    check('audit filter: a range before the platform existed is empty', past.status === 200 && past.body.total === 0);
+    const badDate = await send('GET', '/admin/audit?from=2026-13-45', superToken);
+    check('audit filter: an invalid date is a 400, not a 500', badDate.status === 400);
 
     // ========================================================================
     banner('12. Tenant isolation');

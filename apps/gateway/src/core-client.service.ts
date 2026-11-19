@@ -474,7 +474,7 @@ export class CoreClient {
     return (await this.call('adminGetSystemStats', {})).stats as SystemStatsResponse;
   }
   async adminGetAuditLogs(q: ListAuditDto): Promise<ListAuditResult> {
-    return (await this.call('adminGetAuditLogs', { limit: q.limit, offset: q.offset, excludeTechnical: q.excludeTechnical })) as unknown as ListAuditResult;
+    return (await this.call('adminGetAuditLogs', { limit: q.limit, offset: q.offset, excludeTechnical: q.excludeTechnical, actor: q.actor, action: q.action, target: q.target, from: q.from, to: q.to })) as unknown as ListAuditResult;
   }
 
   // Cross-tenant feedback triage.

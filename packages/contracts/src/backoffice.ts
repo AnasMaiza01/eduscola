@@ -245,12 +245,25 @@ export interface SuperAdminAuditEntry {
   createdAt: string;
 }
 
+const AuditDayFilter = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'dates must be YYYY-MM-DD')
+  .refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v), 'not a valid date')
+  .optional();
+
 export const ListAuditSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
   offset: z.coerce.number().int().min(0).default(0),
   // Query params arrive as strings; z.coerce.boolean() would treat 'false' as
   // true, so parse the literal and test against 'false' at the boundary.
   excludeTechnical: z.enum(['true', 'false']).default('true'),
+  // Optional filters. Text ones are case-insensitive "contains" matches; the
+  // dates are calendar days (inclusive) in YYYY-MM-DD.
+  actor: z.string().trim().max(120).optional(),
+  action: z.string().trim().max(120).optional(),
+  target: z.string().trim().max(120).optional(),
+  from: AuditDayFilter,
+  to: AuditDayFilter,
 });
 export type ListAuditDto = z.infer<typeof ListAuditSchema>;
 

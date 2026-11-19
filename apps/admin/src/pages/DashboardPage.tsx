@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, Users, ShieldAlert, Activity } from 'lucide-react';
 import { api, SystemStatsResponse, SystemHealthResponse, ListAuditResult } from '../api';
-import { ErrorNote, PageHeader, Spinner, fmtDate } from '../ui';
+import { ErrorNote, PageHeader, Spinner, fmtDate, usePendingCounts } from '../ui';
 
 export function DashboardPage() {
   const [stats, setStats] = useState<SystemStatsResponse | null>(null);
@@ -12,6 +12,7 @@ export function DashboardPage() {
   // profile) must not blank the sections that did load.
   const [errors, setErrors] = useState<{ stats?: string; health?: string; audit?: string }>({});
   const [done, setDone] = useState(false);
+  const pending = usePendingCounts();
 
   useEffect(() => {
     const fail = (key: 'stats' | 'health' | 'audit') => (e: Error) =>
@@ -60,6 +61,25 @@ export function DashboardPage() {
     <div>
       <PageHeader title="Overview" subtitle="Platform-wide status at a glance." />
       {errors.health && <div className="mb-4"><ErrorNote message={`System health: ${errors.health}`} /></div>}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {[
+          { to: '/plan-requests', label: 'Plan requests to review', n: pending['/plan-requests'] },
+          { to: '/leads', label: 'New leads', n: pending['/leads'] },
+          { to: '/feedback', label: 'Open feedback', n: pending['/feedback'] },
+        ]
+          .filter((x) => x.n !== undefined)
+          .map((x) => (
+            <Link
+              key={x.to}
+              to={x.to}
+              className={'card flex items-center justify-between transition hover:border-brand-300 ' + (x.n ? 'border-brand-200' : '')}
+            >
+              <span className="text-sm font-medium text-surface-600">{x.label}</span>
+              <span className={'text-2xl font-bold ' + (x.n ? 'text-brand-700' : 'text-surface-300')}>{x.n}</span>
+            </Link>
+          ))}
+      </div>
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {cards.map((c) => (
           <div key={c.label} className="card">

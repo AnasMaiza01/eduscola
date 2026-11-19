@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ListAuditResult } from '../api';
-import { ErrorNote, PageHeader, Spinner } from '../ui';
+import { ErrorNote, PageHeader, Spinner, useDebounced } from '../ui';
 
 const PAGE = 50;
 
@@ -9,15 +9,35 @@ export function AuditPage() {
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [showTechnical, setShowTechnical] = useState(false);
+  const [actor, setActor] = useState('');
+  const [action, setAction] = useState('');
+  const [target, setTarget] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  // Typed filters wait for a pause before querying; the page resets in the same tick.
+  const resetPage = () => setOffset(0);
+  const actorQ = useDebounced(actor, resetPage);
+  const actionQ = useDebounced(action, resetPage);
+  const targetQ = useDebounced(target, resetPage);
+  const latest = useRef(0);
+  const filtered = Boolean(actor || action || target || from || to);
 
   const load = useCallback(() => {
     setData(null);
     setError(null);
+    const id = ++latest.current;
+    const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+    if (showTechnical) q.set('excludeTechnical', 'false');
+    if (actorQ.trim()) q.set('actor', actorQ.trim());
+    if (actionQ.trim()) q.set('action', actionQ.trim());
+    if (targetQ.trim()) q.set('target', targetQ.trim());
+    if (from) q.set('from', from);
+    if (to) q.set('to', to);
     api
-      .get<ListAuditResult>(`/admin/audit?limit=${PAGE}&offset=${offset}${showTechnical ? '&excludeTechnical=false' : ''}`)
-      .then(setData)
-      .catch((e) => setError(e.message));
-  }, [offset, showTechnical]);
+      .get<ListAuditResult>(`/admin/audit?${q.toString()}`)
+      .then((d) => { if (id === latest.current) setData(d); })
+      .catch((e) => { if (id === latest.current) setError(e.message); });
+  }, [offset, showTechnical, actorQ, actionQ, targetQ, from, to]);
 
   useEffect(() => {
     load();
@@ -26,8 +46,27 @@ export function AuditPage() {
   return (
     <div>
       <PageHeader title="Audit Log" subtitle="Every super-admin action — who, what, when, and the target." />
-      <div className="mb-4 flex items-center justify-end">
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-surface-500">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <input className="field max-w-[13rem]" placeholder="Actor email…" value={actor} onChange={(e) => setActor(e.target.value)} />
+        <input className="field max-w-[13rem]" placeholder="Action…" value={action} onChange={(e) => setAction(e.target.value)} />
+        <input className="field max-w-[13rem]" placeholder="Target type or id…" value={target} onChange={(e) => setTarget(e.target.value)} />
+        <label className="text-xs text-surface-500">
+          From
+          <input type="date" className="field mt-0.5 block" value={from} max={to || undefined} onChange={(e) => { setOffset(0); setFrom(e.target.value); }} />
+        </label>
+        <label className="text-xs text-surface-500">
+          To
+          <input type="date" className="field mt-0.5 block" value={to} min={from || undefined} onChange={(e) => { setOffset(0); setTo(e.target.value); }} />
+        </label>
+        {filtered && (
+          <button
+            className="btn-secondary"
+            onClick={() => { setOffset(0); setActor(''); setAction(''); setTarget(''); setFrom(''); setTo(''); }}
+          >
+            Clear filters
+          </button>
+        )}
+        <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-surface-500">
           <input
             type="checkbox"
             checked={showTechnical}
@@ -74,7 +113,7 @@ export function AuditPage() {
               {data.entries.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-surface-500">
-                    No audit entries yet.
+                    {filtered ? 'No audit entries match these filters.' : 'No audit entries yet.'}
                   </td>
                 </tr>
               )}
