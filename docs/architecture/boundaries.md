@@ -53,7 +53,7 @@ them.
 | `apps/core` → `apps/gateway` | Not forbidden. Doesn't happen today |
 | `apps/gateway` → `apps/server` | Not forbidden. Doesn't happen today |
 | `plugins/*` → `packages/bus` | Not forbidden. Doesn't happen today |
-| `plugins/*` → npm packages | Not forbidden. Today every plugin imports only `@eduscola/contracts`, except `ai-assistant`, which also imports `@mistralai/mistralai` |
+| `plugins/*` → npm packages | Not forbidden. Today every plugin imports only `@eduscola/contracts`; AI goes through `ctx.ai` (core owns the vendor SDKs) |
 | `plugins/*` → `prisma/generated/*` | Not forbidden by any rule (the old `prisma/README.md` claimed "the boundaries gate still restricts plugins to `@eduscola/contracts`"; the gate has no such rule). No plugin imports it today |
 | `apps/web`, `apps/admin` → `@eduscola/contracts` | Not checked. Both SPAs deliberately hand-mirror the contract constants they need instead (e.g. `registration-options.ts`, `utils/moduleLabels.ts`, `marketing/offers.ts`), so no build step ties them to the backend |
 

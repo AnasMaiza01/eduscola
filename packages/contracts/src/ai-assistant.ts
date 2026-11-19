@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * AI Assistant contracts. A natural-language question, optionally scoped to a
  * data context; the plugin fetches the relevant data over the bus, builds a
- * prompt, and asks an LLM (Mistral by default). Enterprise-gated (@Feature('ai')).
+ * prompt, and asks the platform's language model. Enterprise-gated (@Feature('ai')).
  */
 
 export const AI_CONTEXTS = ['general', 'students', 'teachers', 'classes', 'grades', 'attendance', 'payments'] as const;

@@ -11,12 +11,11 @@ import { actorOf, RequestWithUser } from './admin.util';
  * A READ-ONLY natural-language Q&A over PLATFORM METADATA only: the tenant list,
  * system stats, health, and recent audit — never any tenant's business data
  * (students/grades/etc.), preserving the backoffice's isolation guarantee. It
- * calls Mistral directly (same pattern as the i18n translator), so it needs no
- * tenant-scoped ai-assistant plugin. Guarded by SuperAdminGuard; per-actor hourly
- * budget; unconfigured (no MISTRAL_API_KEY) → a friendly message, never an error.
+ * asks core's AI service over the bus (`core.aiComplete`, logged with no tenant),
+ * so it needs no tenant-scoped ai-assistant plugin and the gateway holds no AI
+ * key. Guarded by SuperAdminGuard; per-actor hourly budget; no provider key on
+ * the server → a friendly message, never an error.
  */
-const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions';
-
 const SYSTEM_PROMPT = `You are the EduScola platform operations assistant for a super administrator.
 Answer ONLY from the platform data provided in the user message (tenant list, stats, health, recent audit).
 Rules:
@@ -39,24 +38,6 @@ function overBudget(userId: string): boolean {
   return b.count > limit;
 }
 
-async function callMistral(apiKey: string, userPrompt: string): Promise<string> {
-  const res = await fetch(MISTRAL_URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: (process.env.MISTRAL_MODEL ?? '').trim() || 'mistral-small-latest',
-      temperature: 0.2, // grounded in the data, not creative
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-  });
-  if (!res.ok) throw new Error(`mistral ${res.status}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return (data.choices?.[0]?.message?.content ?? '').trim() || 'I could not generate an answer.';
-}
-
 @Controller('admin/assistant')
 @UseGuards(AuthGuard, SuperAdminGuard)
 export class AdminAssistantController {
@@ -71,13 +52,12 @@ export class AdminAssistantController {
     const actor = actorOf(req);
     if (overBudget(actor.userId)) throw new HttpException('AI request budget exceeded for this hour.', 429);
 
-    const apiKey = (process.env.MISTRAL_API_KEY ?? '').trim();
-    if (!apiKey) {
-      return {
-        answer: "The assistant isn't configured yet — set MISTRAL_API_KEY on the server to enable it.",
-        configured: false,
-      };
-    }
+    const unconfigured = {
+      answer: "The assistant isn't configured yet — set an AI provider key on the server to enable it.",
+      configured: false,
+    };
+    // Asked first so an unconfigured server does not gather platform data for nothing.
+    if (!(await this.core.aiStatus()).configured) return unconfigured;
 
     // Gather PLATFORM metadata only. Tenant list is capped to bound the prompt.
     const [stats, tenants, health, audit] = await Promise.all([
@@ -106,10 +86,11 @@ export class AdminAssistantController {
     };
     const userPrompt = `PLATFORM DATA (JSON):\n${JSON.stringify(context)}\n\nQUESTION: ${parsed.data.question}`;
 
-    try {
-      return { answer: await callMistral(apiKey, userPrompt), configured: true };
-    } catch {
-      throw new HttpException('The assistant is temporarily unavailable. Please try again.', 502);
-    }
+    const res = await this.core
+      .aiCompleteForPlatform({ feature: 'admin-assistant', system: SYSTEM_PROMPT, prompt: userPrompt, userId: actor.userId })
+      .catch(() => ({ status: 'error' as const, text: '' }));
+    if (res.status === 'not_configured') return unconfigured;
+    if (res.status !== 'ok') throw new HttpException('The assistant is temporarily unavailable. Please try again.', 502);
+    return { answer: res.text || 'I could not generate an answer.', configured: true };
   }
 }

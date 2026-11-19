@@ -77,7 +77,6 @@ import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
 import { AdministrationController } from './administration/administration.controller';
-import { I18nController } from './i18n/i18n.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 import { AdminSystemController } from './admin/admin-system.controller';
@@ -180,7 +179,6 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     AdministrationController,
     MarketplaceController,
     HealthInternshipsController,
-    I18nController,
     AdminTenantsController,
     AdminUsersController,
     AdminSystemController,

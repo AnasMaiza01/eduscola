@@ -154,8 +154,10 @@ async function main(): Promise<void> {
   // caught by the interceptor as entity_type 'i18n') must be HIDDEN from the
   // audit UI by default but still STORED. The filter is server-side: default
   // excludeTechnical=true, opt out with ?excludeTechnical=false.
-  const translated = await send('POST', '/i18n/translate', admin, { texts: ['Save', 'Cancel'], target: 'en' });
-  check('translation endpoint succeeds (target=en needs no LLM key)', translated.ok);
+  // (The /i18n/translate endpoint that used to produce such rows is gone; legacy
+  // rows of that shape still exist in real tenants, so one is stored directly.)
+  await db.tenantQueryForTenant('acme', `INSERT INTO audit__log (user_email, action, entity_type, entity_id, details) VALUES ($1, 'create', 'i18n', 'translate', '{}'::jsonb)`, ['e2e-admin@acme.test']);
+  check('the translate endpoint no longer exists', (await send('POST', '/i18n/translate', admin, { texts: ['Save'], target: 'en' })).status === 404);
   const techStored = await waitFor(async () => {
     const { logs } = (await send('GET', '/audit?excludeTechnical=false', admin)).body;
     return Array.isArray(logs) && logs.some((l: any) => l.entityType === 'i18n' && l.entityId === 'translate');

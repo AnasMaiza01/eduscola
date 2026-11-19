@@ -2,17 +2,21 @@ import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AiError } from '@eduscola/contracts';
-import { PlatformModule, loadDotenv, MigrationRunner, Database, AiService, MockAiProvider } from '@eduscola/core';
+import { PlatformModule, loadDotenv, MigrationRunner, Database, AiService, MockAiProvider, ControlPlaneRepo, EventBus } from '@eduscola/core';
+import * as jwt from 'jsonwebtoken';
+import { v4 as uuid } from 'uuid';
+import { GatewayModule } from '../../gateway/src/gateway.module';
+import { AuthService } from '../../gateway/src/auth/auth.service';
 import { estimateCostMicroUsd } from '../../core/src/ai/pricing';
 
 /* eslint-disable no-console */
 /**
  * AI provider layer e2e (core `AiService`). Runs OFFLINE: an API key of
  * `test-mock` selects the mock provider, `test-invalid` simulates a provider
- * failure. Covers provider resolution, the usage log, the monthly caps and the
- * price estimate. Uses tenant ids that exist nowhere else and removes its rows.
+ * failure. Covers provider resolution, the usage log, the monthly caps, the
+ * price estimate, the `core.ai*` RPCs and the backoffice assistant that uses them. Uses tenant ids that exist nowhere else and removes its rows.
  */
-@Module({ imports: [PlatformModule] })
+@Module({ imports: [PlatformModule, GatewayModule] })
 class TestBackendModule {}
 
 const T1 = 'ai_e2e_one';
@@ -41,13 +45,24 @@ async function main(): Promise<void> {
   // "defined", so nothing from .env leaks back in) and set them per scenario.
   for (const k of AI_ENV) process.env[k] = '';
 
-  const app = await NestFactory.createApplicationContext(TestBackendModule, { logger: false });
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET must be set');
+  process.env.ADMIN_AI_BUDGET = '1000';
+
+  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  await app.init(); // RPC responders register on init; the HTTP listener starts later
   const db = app.get(Database);
   const ai = app.get(AiService);
   await app.get(MigrationRunner).runControlPlane();
+  const repo = app.get(ControlPlaneRepo);
+  const bus = app.get(EventBus);
+  const SUPER_EMAIL = 'ai-e2e-super@platform.test';
+  const superId = uuid();
   const cleanup = async () => {
     await db.controlQuery(`DELETE FROM ai_usage WHERE tenant_id = ANY($1::text[])`, [[T1, T2]]);
     await db.controlQuery(`DELETE FROM ai_tenant_limits WHERE tenant_id = ANY($1::text[])`, [[T1, T2]]);
+    await db.controlQuery(`DELETE FROM ai_usage WHERE user_id IN (SELECT id::text FROM users WHERE email = $1)`, [SUPER_EMAIL]);
+    await db.controlQuery(`DELETE FROM users WHERE email = $1`, [SUPER_EMAIL]);
   };
   await cleanup();
   const rows = (tenant: string) =>
@@ -137,6 +152,43 @@ async function main(): Promise<void> {
     check('cache read is a tenth of input', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(0, 0, 50_000)) === 500);
     check('a prompt over 100K tokens is billed 5x', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(200_000, 0)) === 100_000);
     check('an unknown model is never free', estimateCostMicroUsd('anthropic', 'some-future-model', u(1_000, 1_000)) > 0);
+
+    banner('7. core.ai* RPCs (the door the gateway uses)');
+    const rpc = (tenantId: string, operation: string, payload: Record<string, unknown>) =>
+      bus.request({ targetPlugin: 'core', operation, version: 1, tenantId, source: 'gateway', payload });
+    const before = (await rows(T2)).length;
+    const viaRpc = await rpc(T2, 'aiComplete', { feature: 'assistant', system: 'S', prompt: 'P', userId: 'rpc-user', tenantId: T1 });
+    check('aiComplete → status ok with the answer', viaRpc.ok && viaRpc.payload?.status === 'ok' && String(viaRpc.payload?.text).includes('P'));
+    const afterRows = await rows(T2);
+    check('the call is billed to the ENVELOPE tenant, not a tenantId in the payload', afterRows.length === before + 1 && afterRows[afterRows.length - 1]?.user_id === 'rpc-user');
+    check('unknown feature is rejected', !(await rpc(T2, 'aiComplete', { feature: 'whatever', system: 'S', prompt: 'P' })).ok);
+    const status = await rpc('platform', 'aiStatus', {});
+    check('aiStatus reports the active provider without calling it', status.ok && status.payload?.configured === true && status.payload?.provider === 'mock');
+
+    banner('8. Backoffice assistant (POST /admin/assistant) through core');
+    await repo.insertUser(superId, SUPER_EMAIL, await app.get(AuthService).hashPassword('SuperOwnerPassword-1'), 'acme');
+    await repo.setSuperAdmin(superId, true);
+    await db.controlQuery(`UPDATE users SET email_verified = true WHERE id = $1`, [superId]);
+    const sign = (claims: Record<string, unknown>) => jwt.sign(claims, secret, { algorithm: 'HS256', expiresIn: 3600 });
+    const superToken = sign({ userId: superId, email: SUPER_EMAIL, tenantId: 'acme', role: 'Admin', isSuperAdmin: true });
+    const PORT = Number(process.env.E2E_AI_PROVIDER_PORT ?? 4191);
+    await app.listen(PORT);
+    const post = async (tok: string, body: unknown) => {
+      const r = await fetch(`http://localhost:${PORT}/admin/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify(body) });
+      return { status: r.status, body: (await r.json().catch(() => ({}))) as { answer?: string; configured?: boolean } };
+    };
+    check('a school admin (not super admin) is refused', (await post(sign({ userId: 'x', email: 'a@acme.test', tenantId: 'acme', role: 'Admin' }), { question: 'hi' })).status === 403);
+    const answered = await post(superToken, { question: 'How many schools are there?' });
+    check('super admin gets an answer built from platform data + the question', answered.status === 200 && answered.body.configured === true && String(answered.body.answer).includes('PLATFORM DATA') && String(answered.body.answer).includes('How many schools are there?'));
+    const platformRows = await db.controlQuery<{ tenant_id: string | null; feature: string }>(`SELECT tenant_id, feature FROM ai_usage WHERE user_id = $1`, [superId]);
+    check('logged as admin-assistant with NO tenant, under the super admin', platformRows.length === 1 && platformRows[0]?.tenant_id === null && platformRows[0]?.feature === 'admin-assistant');
+    process.env.ANTHROPIC_API_KEY = 'test-invalid';
+    check('provider failure → 502, not a crash', (await post(superToken, { question: 'hi' })).status === 502);
+    process.env.ANTHROPIC_API_KEY = '';
+    const off = await post(superToken, { question: 'hi' });
+    check('no provider key → friendly "not configured" answer', off.status === 200 && off.body.configured === false && /isn't configured/.test(String(off.body.answer)));
+    process.env.ANTHROPIC_API_KEY = 'test-mock';
+    check('the removed /i18n/translate endpoint is gone', (await fetch(`http://localhost:${PORT}/i18n/translate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` }, body: '{"texts":["Save"],"target":"fr"}' })).status === 404);
   } finally {
     MockAiProvider.setExtractHandler(null);
     await db.controlQuery(`DELETE FROM ai_usage WHERE tenant_id IS NULL AND user_id = 'user-7' AND provider = 'mock'`);

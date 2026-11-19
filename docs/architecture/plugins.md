@@ -20,9 +20,8 @@ plugins/<name>/
 └── src/index.ts     manifest + migrations + SQL + handlers, all in one file (56–1 839 lines)
 ```
 
-The one exception is `ai-assistant`, which also has `src/llm.ts` and imports
-`@mistralai/mistralai`. Every other plugin's only import is
-`@eduscola/contracts`.
+Every plugin's only import is `@eduscola/contracts`. `ai-assistant` used to
+import a vendor SDK; it now asks the platform's AI service through `ctx.ai`.
 
 ## The contract
 
@@ -156,7 +155,7 @@ migrations, `rpc`/`evt` count `onRequest`/`onEvent` registrations in
 | Plugin | Loaded at runtime | migr | rpc | evt | Notes |
 |---|---|---|---|---|---|
 | admissions | yes | 2 | 8 | 1 | |
-| ai-assistant | yes | 0 | 1 | 0 | read-only; calls Mistral; extra file `llm.ts` |
+| ai-assistant | yes | 0 | 1 | 0 | read-only; asks the model through `ctx.ai` (core picks the provider) |
 | analytics | yes | 0 | 3 | 0 | read-only aggregation over the bus |
 | attendance | yes | 3 | 9 | 1 | |
 | audit | yes | 1 | 7 | 0 | written to by the gateway `AuditInterceptor` |

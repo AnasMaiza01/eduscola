@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventBus } from '@eduscola/bus';
 import {
+  AiCompleteRpcStatus,
   ListTenantsDto,
   ListTenantsResult,
   TenantResponse,
@@ -469,6 +470,20 @@ export class CoreClient {
       nats: ServiceStatus;
       redis?: ServiceStatus;
     };
+  }
+  /** Whether core has an AI provider configured (no call is made, nothing is billed). */
+  async aiStatus(): Promise<{ configured: boolean; provider: string | null; model: string | null }> {
+    const p = await this.call('aiStatus', {});
+    return { configured: p.configured === true, provider: (p.provider as string | null) ?? null, model: (p.model as string | null) ?? null };
+  }
+  /**
+   * Ask the platform's language model on behalf of the PLATFORM (no school): the
+   * call is logged in ai_usage with no tenant. Never throws for a missing key or
+   * a provider failure — the status says which.
+   */
+  async aiCompleteForPlatform(req: { feature: 'admin-assistant'; system: string; prompt: string; userId: string }): Promise<{ status: AiCompleteRpcStatus; text: string }> {
+    const p = await this.call('aiComplete', { feature: req.feature, system: req.system, prompt: req.prompt, userId: req.userId });
+    return { status: p.status as AiCompleteRpcStatus, text: typeof p.text === 'string' ? p.text : '' };
   }
   async adminGetSystemStats(): Promise<SystemStatsResponse> {
     return (await this.call('adminGetSystemStats', {})).stats as SystemStatsResponse;
