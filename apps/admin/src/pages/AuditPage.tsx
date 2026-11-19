@@ -12,6 +12,7 @@ export function AuditPage() {
 
   const load = useCallback(() => {
     setData(null);
+    setError(null);
     api
       .get<ListAuditResult>(`/admin/audit?limit=${PAGE}&offset=${offset}${showTechnical ? '&excludeTechnical=false' : ''}`)
       .then(setData)

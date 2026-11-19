@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api, ListTenantsResult, SUBSCRIPTION_TIERS, TenantResponse } from '../api';
-import { ErrorNote, Modal, PageHeader, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate, schoolCode } from '../ui';
+import { ErrorNote, useDebounced, Modal, PageHeader, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate, schoolCode } from '../ui';
 import { CreateTenantModal } from '../components/CreateTenantModal';
 
 const PAGE = 20;
@@ -11,6 +11,9 @@ export function TenantsPage() {
   const [data, setData] = useState<ListTenantsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const query = useDebounced(search, () => setOffset(0));
+  // Only the latest request may update the table (a slow earlier one must not overwrite it).
+  const latest = useRef(0);
   const [status, setStatus] = useState('');
   const [tier, setTier] = useState('');
   const [offset, setOffset] = useState(0);
@@ -22,15 +25,16 @@ export function TenantsPage() {
   const load = useCallback(() => {
     setData(null);
     setError(null);
+    const id = ++latest.current;
     const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
-    if (search.trim()) q.set('search', search.trim());
+    if (query.trim()) q.set('search', query.trim());
     if (status) q.set('status', status);
     if (tier) q.set('tier', tier);
     api
       .get<ListTenantsResult>(`/admin/tenants?${q.toString()}`)
-      .then(setData)
-      .catch((e) => setError(e.message));
-  }, [search, status, tier, offset]);
+      .then((d) => { if (id === latest.current) setData(d); })
+      .catch((e) => { if (id === latest.current) setError(e.message); });
+  }, [query, status, tier, offset]);
 
   useEffect(() => {
     load();
@@ -63,10 +67,7 @@ export function TenantsPage() {
           className="field max-w-xs"
           placeholder="Search code or name…"
           value={search}
-          onChange={(e) => {
-            setOffset(0);
-            setSearch(e.target.value);
-          }}
+          onChange={(e) => setSearch(e.target.value)}
         />
         <select className="field max-w-[10rem]" value={status} onChange={(e) => { setOffset(0); setStatus(e.target.value); }}>
           <option value="">All statuses</option>

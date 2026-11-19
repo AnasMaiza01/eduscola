@@ -5,6 +5,7 @@ import {
 import {
   ApiError, CMS_KINDS, CMS_LOCALES, CmsDocument, CmsMedia, CmsRevision, cms,
 } from '../api';
+import { ConfirmModal, Modal } from '../ui';
 
 /**
  * Editorial administration of the public site — the CMS of cahier des charges
@@ -228,6 +229,7 @@ function Editor({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const data = useMemo(() => {
     const out: Record<string, string | string[]> = {};
@@ -276,15 +278,8 @@ function Editor({
   }
 
   async function remove() {
-    if (!confirm(`Delete "${doc.title}" and its entire history? This cannot be undone.`)) return;
-    setBusy(true);
-    try {
-      await cms.remove(doc.id);
-      onDeleted();
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
+    await cms.remove(doc.id);
+    onDeleted();
   }
 
   /**
@@ -377,7 +372,7 @@ function Editor({
             <button className="btn-primary" onClick={save} disabled={busy}>
               {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save
             </button>
-            <button className="btn-secondary text-red-600" onClick={remove} disabled={busy}>
+            <button className="btn-secondary text-red-600" aria-label="Delete document" onClick={() => setConfirmDelete(true)} disabled={busy}>
               <Trash2 size={16} />
             </button>
           </div>
@@ -385,29 +380,32 @@ function Editor({
         {saved && <p className="mt-3 text-sm text-emerald-700">Saved. {doc.status === 'published' ? 'The change is live.' : 'Publish it to make it live.'}</p>}
         {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       </div>
+      {confirmDelete && (
+        <ConfirmModal
+          title={`Delete "${doc.title}"`}
+          message="This deletes the document and its entire history. It cannot be undone."
+          confirmLabel="Delete document"
+          onConfirm={remove}
+          onClose={() => setConfirmDelete(false)}
+        />
+      )}
     </div>
   );
 }
 
 function RevisionList({ documentId, onRestored }: { documentId: string; onRestored: (d: CmsDocument) => void }) {
   const [revs, setRevs] = useState<CmsRevision[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pendingVersion, setPendingVersion] = useState<number | null>(null);
 
   useEffect(() => {
     cms.revisions(documentId).then(({ revisions }) => setRevs(revisions)).catch(() => setRevs([]));
   }, [documentId]);
 
   async function restore(version: number) {
-    if (!confirm(`Restore version ${version}? It is applied as a new version — nothing in the history is lost.`)) return;
-    setBusy(true);
-    try {
-      const { document } = await cms.restore(documentId, version);
-      onRestored(document);
-      const { revisions } = await cms.revisions(documentId);
-      setRevs(revisions);
-    } finally {
-      setBusy(false);
-    }
+    const { document } = await cms.restore(documentId, version);
+    onRestored(document);
+    const { revisions } = await cms.revisions(documentId);
+    setRevs(revisions);
   }
 
   return (
@@ -427,12 +425,22 @@ function RevisionList({ documentId, onRestored }: { documentId: string; onRestor
                 {new Date(r.createdAt).toLocaleString()} {r.authorEmail && `· ${r.authorEmail}`}
               </div>
             </div>
-            <button className="btn-secondary shrink-0" disabled={busy} onClick={() => restore(r.version)}>
+            <button className="btn-secondary shrink-0" onClick={() => setPendingVersion(r.version)}>
               <RotateCcw size={14} /> Restore
             </button>
           </li>
         ))}
       </ul>
+      {pendingVersion !== null && (
+        <ConfirmModal
+          title={`Restore version ${pendingVersion}`}
+          message="It is applied as a new version — nothing in the history is lost."
+          confirmLabel="Restore"
+          danger={false}
+          onConfirm={() => restore(pendingVersion)}
+          onClose={() => setPendingVersion(null)}
+        />
+      )}
     </div>
   );
 }
@@ -443,13 +451,15 @@ function MediaTab() {
   const [media, setMedia] = useState<CmsMedia[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<CmsMedia | null>(null);
 
   const load = useCallback(() => {
     cms.media().then(({ media: m }) => setMedia(m)).catch((e) => { setError((e as Error).message); setMedia([]); });
   }, []);
   useEffect(load, [load]);
 
-  async function upload(file: File) {
+  async function upload(file: File, alt: string) {
     setBusy(true);
     setError(null);
     try {
@@ -460,10 +470,8 @@ function MediaTab() {
         r.readAsDataURL(file);
       });
       // Alt text is REQUIRED by the contract, because §15 requires it on every
-      // published image. Asking at upload time is the only moment anyone knows
-      // what the picture shows.
-      const alt = prompt(`Describe "${file.name}" for screen readers and search engines:`)?.trim();
-      if (!alt) { setError('Alt text is required for every image.'); return; }
+      // published image; the upload is only started from AltTextModal, which asks
+      // at the one moment anyone knows what the picture shows.
       await cms.upload({ filename: file.name, mimeType: file.type, dataUri, alt });
       load();
     } catch (e) {
@@ -482,7 +490,7 @@ function MediaTab() {
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
             className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) setPendingFile(f); e.target.value = ''; }}
           />
         </label>
         {busy && <Loader2 size={16} className="animate-spin text-surface-400" />}
@@ -506,11 +514,7 @@ function MediaTab() {
               <button
                 className="text-surface-400 hover:text-red-600"
                 aria-label="Delete"
-                onClick={async () => {
-                  if (!confirm(`Delete ${m.filename}? Any content block referencing it will lose its image.`)) return;
-                  await cms.removeMedia(m.id);
-                  load();
-                }}
+                onClick={() => setPendingDelete(m)}
               >
                 <Trash2 size={15} />
               </button>
@@ -518,7 +522,43 @@ function MediaTab() {
           </div>
         ))}
       </div>
+      {pendingFile && (
+        <AltTextModal
+          file={pendingFile}
+          onCancel={() => setPendingFile(null)}
+          onSubmit={(alt) => { const f = pendingFile; setPendingFile(null); void upload(f, alt); }}
+        />
+      )}
+      {pendingDelete && (
+        <ConfirmModal
+          title={`Delete ${pendingDelete.filename}`}
+          message="Any content block referencing it will lose its image."
+          confirmLabel="Delete image"
+          onConfirm={async () => { await cms.removeMedia(pendingDelete.id); load(); }}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function AltTextModal({ file, onCancel, onSubmit }: { file: File; onCancel: () => void; onSubmit: (alt: string) => void }) {
+  const [alt, setAlt] = useState('');
+  const trimmed = alt.trim();
+  return (
+    <Modal title="Describe this image" onClose={onCancel}>
+      <form onSubmit={(e) => { e.preventDefault(); if (trimmed) onSubmit(trimmed); }}>
+        <p className="mb-3 text-sm text-surface-600">
+          Describe <span className="font-medium">{file.name}</span> for screen readers and search engines. Alt text is
+          required for every image.
+        </p>
+        <input className="field mb-4" autoFocus value={alt} onChange={(e) => setAlt(e.target.value)} placeholder="e.g. Students in a lecture hall" />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
+          <button className="btn-primary" disabled={!trimmed}>Upload</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

@@ -8,40 +8,58 @@ export function DashboardPage() {
   const [stats, setStats] = useState<SystemStatsResponse | null>(null);
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
   const [audit, setAudit] = useState<ListAuditResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Each call fails on its own: one error (e.g. a 403 for a restricted admin
+  // profile) must not blank the sections that did load.
+  const [errors, setErrors] = useState<{ stats?: string; health?: string; audit?: string }>({});
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
+    const fail = (key: 'stats' | 'health' | 'audit') => (e: Error) =>
+      setErrors((prev) => ({ ...prev, [key]: e.message }));
     Promise.all([
-      api.get<{ stats: SystemStatsResponse }>('/admin/stats'),
-      api.get<SystemHealthResponse>('/admin/health'),
-      api.get<ListAuditResult>('/admin/audit?limit=8'),
-    ])
-      .then(([s, h, a]) => {
-        setStats(s.stats);
-        setHealth(h);
-        setAudit(a);
-      })
-      .catch((e) => setError(e.message));
+      api.get<{ stats: SystemStatsResponse }>('/admin/stats').then((r) => setStats(r.stats), fail('stats')),
+      api.get<SystemHealthResponse>('/admin/health').then(setHealth, fail('health')),
+      api.get<ListAuditResult>('/admin/audit?limit=8').then(setAudit, fail('audit')),
+    ]).then(() => setDone(true));
   }, []);
 
-  if (error) return <ErrorNote message={error} />;
-  if (!stats || !health || !audit) return <Spinner />;
+  if (!done) return <Spinner />;
 
   const cards = [
-    { label: 'Clients', value: stats.totalTenants, sub: `${stats.suspendedTenants} suspended`, icon: Building2 },
-    { label: 'Users', value: stats.totalUsers, sub: `${stats.suspendedUsers} suspended`, icon: Users },
-    { label: 'Super admins', value: stats.superAdmins, sub: 'platform owners', icon: ShieldAlert },
+    {
+      label: 'Clients',
+      value: stats?.totalTenants,
+      sub: stats ? `${stats.suspendedTenants} suspended` : '',
+      icon: Building2,
+      error: errors.stats,
+    },
+    {
+      label: 'Users',
+      value: stats?.totalUsers,
+      sub: stats ? `${stats.suspendedUsers} suspended` : '',
+      icon: Users,
+      error: errors.stats,
+    },
+    {
+      label: 'Super admins',
+      value: stats?.superAdmins,
+      sub: stats ? 'platform owners' : '',
+      icon: ShieldAlert,
+      error: errors.stats,
+    },
     {
       label: 'System',
-      value: health.status.toUpperCase(),
-      sub: `db ${health.services.database}`,
+      value: health?.status.toUpperCase(),
+      sub: health ? `db ${health.services.database}` : '',
       icon: Activity,
+      error: errors.health,
     },
   ];
 
   return (
     <div>
       <PageHeader title="Overview" subtitle="Platform-wide status at a glance." />
+      {errors.health && <div className="mb-4"><ErrorNote message={`System health: ${errors.health}`} /></div>}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {cards.map((c) => (
           <div key={c.label} className="card">
@@ -49,8 +67,14 @@ export function DashboardPage() {
               <span className="text-sm font-medium text-surface-500">{c.label}</span>
               <c.icon size={18} className="text-brand-500" />
             </div>
-            <div className="mt-2 text-2xl font-bold text-surface-900">{c.value}</div>
-            <div className="text-xs text-surface-500">{c.sub}</div>
+            {c.error ? (
+              <div className="mt-2 text-sm text-red-700" title={c.error}>Unavailable</div>
+            ) : (
+              <>
+                <div className="mt-2 text-2xl font-bold text-surface-900">{c.value}</div>
+                <div className="text-xs text-surface-500">{c.sub}</div>
+              </>
+            )}
           </div>
         ))}
       </div>
@@ -63,8 +87,9 @@ export function DashboardPage() {
               View all
             </Link>
           </div>
+          {errors.stats && <ErrorNote message={errors.stats} />}
           <div className="space-y-2">
-            {Object.entries(stats.tenantsByTier).map(([tier, count]) => (
+            {Object.entries(stats?.tenantsByTier ?? {}).map(([tier, count]) => (
               <div key={tier} className="flex items-center justify-between text-sm">
                 <span className="capitalize text-surface-600">{tier}</span>
                 <span className="font-semibold text-surface-900">{count}</span>
@@ -80,9 +105,10 @@ export function DashboardPage() {
               View log
             </Link>
           </div>
+          {errors.audit && <ErrorNote message={errors.audit} />}
           <ul className="space-y-2 text-sm">
-            {audit.entries.length === 0 && <li className="text-surface-500">No activity yet.</li>}
-            {audit.entries.map((e) => (
+            {audit && audit.entries.length === 0 && <li className="text-surface-500">No activity yet.</li>}
+            {audit?.entries.map((e) => (
               <li key={e.id} className="flex items-center justify-between gap-3">
                 <span className="truncate text-surface-700">
                   <span className="font-medium">{e.action}</span>

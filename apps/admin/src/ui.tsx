@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
 import { clearSession, getAdminEmail } from './api';
@@ -238,6 +238,76 @@ export function Modal({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * Debounces a search box: returns the value to query with, which trails `value`
+ * by `ms`. `onSettle` runs in the same tick the debounced value changes, so a
+ * caller can reset its page offset without triggering a second request.
+ */
+export function useDebounced(value: string, onSettle?: () => void, ms = 300): string {
+  const [settled, setSettled] = useState(value);
+  const cb = useRef(onSettle);
+  cb.current = onSettle;
+  useEffect(() => {
+    if (value === settled) return;
+    const t = setTimeout(() => {
+      setSettled(value);
+      cb.current?.();
+    }, ms);
+    return () => clearTimeout(t);
+  }, [value, settled, ms]);
+  return settled;
+}
+
+/**
+ * Confirmation dialog for a destructive or hard-to-undo action — the app's own
+ * replacement for window.confirm. `onConfirm` may throw: the message is shown in
+ * the dialog, which stays open so the action can be retried or cancelled.
+ */
+export function ConfirmModal({
+  title,
+  message,
+  confirmLabel,
+  danger = true,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  message: ReactNode;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal title={title} onClose={busy ? () => {} : onClose}>
+      <p className="mb-4 text-sm text-surface-600">{message}</p>
+      {error && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button
+          className={danger ? 'btn-danger' : 'btn-primary'}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await onConfirm();
+              onClose();
+            } catch (e) {
+              setError((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
