@@ -9,6 +9,7 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   Database,
+  TenantCacheService,
 } from '@eduscola/core';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
@@ -106,7 +107,7 @@ async function main(): Promise<void> {
   // fails alongside the missing-email row.
   check('execute → 2 created, 2 failed (duplicate + missing email)', executed.ok && executed.body.created === 2 && executed.body.failed.length === 2);
   check('failures carry row numbers + reasons', (executed.body.failed as any[]).every((f) => f.row > 0 && typeof f.error === 'string'));
-  check('duplicate-email failure is a friendly message, not a raw constraint name', (executed.body.failed as any[]).some((f) => f.row === 3 && /already exists/.test(f.error)));
+  check('duplicate-email failure is a friendly message, not a raw constraint name', (executed.body.failed as any[]).some((f) => f.row === 3 && /already exists|existe déjà/.test(f.error)));
   const inDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c);
   check('rows actually landed in the students table', inDb === 2);
   check('missing required mapping → 400', (await send('POST', '/import/execute', admin, { contentBase64: csvB64, entityType: 'students', mapping: { name: 'Nom' } })).status === 400);
@@ -134,6 +135,37 @@ async function main(): Promise<void> {
   banner('4. RBAC + auth');
   check('non-admin → 403', (await send('POST', '/import/analyze', plain, { contentBase64: csvB64 })).status === 403);
   check('no token → 401', (await send('POST', '/import/analyze', undefined, { contentBase64: csvB64 })).status === 401);
+
+  // ==========================================================================
+  banner('5. Plan limits apply to imports (they used to be bypassed)');
+  // acme holds 2 students and 2 teachers here. Cap the plan just above / at that.
+  const cache = app.get(TenantCacheService);
+  const setCaps = async (students: number | null, teachers: number | null) => {
+    await db.controlQuery(`UPDATE tenants SET max_students = $1, max_teachers = $2 WHERE id = 'acme'`, [students, teachers]);
+    cache.invalidateAll('acme');
+  };
+  try {
+    await setCaps(3, 2);
+    const capCsv = Buffer.from(['Nom,E-mail', 'Cap One,cap1@import.test', 'Cap Two,cap2@import.test', 'Cap Three,cap3@import.test'].join('\n')).toString('base64');
+    const capped = await send('POST', '/import/execute', admin, { contentBase64: capCsv, entityType: 'students', mapping: { name: 'Nom', email: 'E-mail' } });
+    check('students: only the 1 remaining seat is filled, the other 2 rows fail', capped.ok && capped.body.created === 1 && capped.body.failed.length === 2);
+    check('the failure says to upgrade the subscription', (capped.body.failed as any[]).every((f) => /Upgrade your subscription to add more students/.test(f.error)));
+    const afterCap = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c);
+    check('the table holds exactly the plan maximum', afterCap === 3);
+    const upCsv = Buffer.from(['Nom,E-mail', 'Ada L. Renamed,ada@import.test', 'Cap Four,cap4@import.test'].join('\n')).toString('base64');
+    const upserted = await send('POST', '/import/execute', admin, { contentBase64: upCsv, entityType: 'students', mapping: { name: 'Nom', email: 'E-mail' }, mode: 'upsert', upsertKey: 'email' });
+    check('at the cap an upsert still UPDATES existing rows, and refuses the new one', upserted.ok && upserted.body.updated === 1 && upserted.body.created === 0 && upserted.body.failed.length === 1);
+    const tCsv = Buffer.from(['Enseignant,Email', 'Dr Over,drover@import.test'].join('\n')).toString('base64');
+    const tCapped = await send('POST', '/import/execute', admin, { contentBase64: tCsv, entityType: 'teachers', mapping: { name: 'Enseignant', email: 'Email' } });
+    check('teachers: at the cap nothing is created', tCapped.ok && tCapped.body.created === 0 && /more teachers/.test(String(tCapped.body.failed?.[0]?.error)));
+    await setCaps(null, null);
+    const free = await send('POST', '/import/execute', admin, { contentBase64: tCsv, entityType: 'teachers', mapping: { name: 'Enseignant', email: 'Email' } });
+    check('an uncapped plan imports as before', free.ok && free.body.created === 1);
+  } finally {
+    // acme is the shared demo tenant: put its plan back exactly as the suite set it.
+    await repo.updateSubscription('acme', 'enterprise');
+    cache.invalidateAll('acme');
+  }
 
   banner('Bulk import — E2E');
   const allPass = Object.values(results).every(Boolean);
