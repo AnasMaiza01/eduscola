@@ -97,8 +97,8 @@ export class InternshipsPfeService {
   }
 
   /**
-   * A student proposed a supervisor: an in-app notification to that teacher (who may
-   * accept or reject it when the school lets them) and to the staff who validate
+   * A student proposed a supervisor: an in-app notification to that teacher (for
+   * information: only the administration decides) and to the staff who validate
    * supervisions. In the school's mail language; best-effort, never throws.
    */
   async notifySupervisionProposal(request: { teacherId: string; studentName: string | null }, internship: { subject?: string | null }): Promise<void> {
@@ -114,8 +114,8 @@ export class InternshipsPfeService {
           userEmail: teacher.email, kind: 'internship.update',
           title: fr ? 'Demande d’encadrement' : 'Supervision request',
           message: fr
-            ? `${student} vous propose comme encadrant académique du stage${subject}.${settings.matching.teacherDecides ? ' Acceptez ou refusez la demande.' : ''}`
-            : `${student} proposes you as academic supervisor of the internship${subject}.${settings.matching.teacherDecides ? ' Accept or reject the request.' : ''}`,
+            ? `${student} vous propose comme encadrant académique du stage${subject}. L’administration valide l’affectation.`
+            : `${student} proposes you as academic supervisor of the internship${subject}. The administration validates the assignment.`,
           link: '/dashboard/internships/supervision',
         });
       }

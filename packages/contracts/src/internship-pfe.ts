@@ -212,10 +212,11 @@ export const InternshipSettingsSchema = z
     defaultTeacherQuota: z.number().int().min(0).max(500),
     phases: PhasesSchema,
     /**
-     * `teacherDecides`: the teacher a STUDENT proposed may accept or reject that proposal
-     * themselves (an acceptance assigns them at once, under the quota); staff can always decide.
+     * Who may PROPOSE a supervision. Nobody but the administration (`stages.encadrement.validate`)
+     * ever decides one: a teacher proposes and follows, never accepts (a `teacherDecides` key a
+     * school stored earlier is stripped on read).
      */
-    matching: z.object({ studentToTeacher: z.boolean(), teacherToStudent: z.boolean(), teacherDecides: z.boolean() }),
+    matching: z.object({ studentToTeacher: z.boolean(), teacherToStudent: z.boolean() }),
     /** See INTERNSHIP_PROGRESS_FORMULAS. With `weighted`, tasksPct + journalPct must total 100. */
     progress: z
       .object({
@@ -296,7 +297,7 @@ export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
     midTermDefense: true,
     pv: true,
   },
-  matching: { studentToTeacher: true, teacherToStudent: true, teacherDecides: true },
+  matching: { studentToTeacher: true, teacherToStudent: true },
   // `weighted` stays the default so no school's figures change silently; an admin switches formula in Settings.
   progress: { formula: 'weighted', tasksPct: 50, journalPct: 50 },
   journal: { defaultDailyHours: 8, companyMayValidate: false, editWindowHours: 48, dailyReminder: true, workingDays: [1, 2, 3, 4, 5] },

@@ -1,14 +1,14 @@
 import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Briefcase, Search, UserPlus } from 'lucide-react';
+import { Briefcase, Inbox, Search, Send, UserPlus } from 'lucide-react';
 import {
-  apiDecideSupervision,
   apiInternshipOverview,
   apiListInternships,
   apiMySupervisionRequests,
   apiRequestSupervision,
   apiSupervisionCapacity,
   apiUnassignedInternships,
+  apiWithdrawSupervision,
   Internship,
   InternshipOverview,
   SupervisionRequest,
@@ -22,19 +22,25 @@ import type { BadgeTone } from '../ui/Badge';
 import { useI18n } from '../../i18n';
 import { STATUS_TONE, TERMINAL, explainInternshipError, statusText } from './labels';
 import { studentLabel } from './Modals';
-import { ReasonModal } from './PfePanel';
+import { INITIATOR, REQ_STATUS } from './PfePanel';
 import { spacePath, SpaceMenu, type SpaceScreenProps } from './spaces';
 import { btn, Card, Initials, Meter, PageHeading, Pill, type PillTone, StagesFrame } from './stages-ui';
 
 /**
  * The academic supervisor's space (design "Enseignant · Mes encadrements"), with
- * its own screens: overview (quota + what is waiting), my students, and the
- * students still without a supervisor. Juries are a separate space. The server
+ * its own screens: overview (quota + what is waiting), my students, the
+ * supervision requests (read-only: the proposals naming the teacher and the ones
+ * they filed — only the administration assigns a supervisor) and the students
+ * still without a supervisor. Juries are a separate space. The server
  * only ever returns — and only ever lets them act on — the files they supervise.
  */
 
 type View = 'active' | 'toDo' | 'all';
 const PILL_OF: Record<BadgeTone, PillTone> = { success: 'success', warning: 'warning', danger: 'danger', info: 'accent', neutral: 'neutral', accent: 'accent' };
+const REQ_TONE: Record<SupervisionRequest['status'], PillTone> = { pending: 'warning', validated: 'success', rejected: 'danger', withdrawn: 'neutral', replaced: 'neutral' };
+/** Pending first, then the most recent. */
+const byPendingThenRecent = (a: SupervisionRequest, b: SupervisionRequest) =>
+  Number(b.status === 'pending') - Number(a.status === 'pending') || b.createdAt.localeCompare(a.createdAt);
 
 export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   const { t, formatDate } = useI18n();
@@ -49,10 +55,8 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   const [unassigned, setUnassigned] = useState<UnassignedInternship[]>([]);
   const [capacity, setCapacity] = useState<TeacherCapacity | null>(null);
   const [myRequests, setMyRequests] = useState<SupervisionRequest[]>([]);
-  const [teacherDecides, setTeacherDecides] = useState(false);
   const [proposing, setProposing] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<SupervisionRequest | null>(null);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
   const toast = useToast();
   const offersUnassigned = menu.some((e) => e.id === 'unassigned');
 
@@ -66,9 +70,8 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       // PFE workflow: students still looking for a supervisor (if this space offers them), my own quota.
       setUnassigned(offersUnassigned ? await apiUnassignedInternships().catch(() => []) : []);
       setCapacity((await apiSupervisionCapacity().catch(() => []))[0] ?? null);
-      const mine = await apiMySupervisionRequests({ status: 'pending' }).catch(() => ({ requests: [] as SupervisionRequest[], teacherDecides: false }));
-      setMyRequests(mine.requests);
-      setTeacherDecides(mine.teacherDecides);
+      // Every status: the teacher follows what became of each proposal (the administration decides).
+      setMyRequests(await apiMySupervisionRequests().catch(() => [] as SupervisionRequest[]));
       setError(null);
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
@@ -100,23 +103,43 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
   if (rows === null) return <StagesFrame>{nav}{error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}</StagesFrame>;
 
   const waiting = rows.filter((r) => toReview(r.id) > 0 || toEvaluate(r));
-  // Students' proposals this teacher answers themselves (when the school allows it); the rest await the administration.
-  const toAnswer = myRequests.filter((r) => r.status === 'pending' && r.initiator === 'student');
-  const pendingMine = myRequests.filter((r) => r.status === 'pending' && !(teacherDecides && r.initiator === 'student')).length;
+  // Proposals naming this teacher (from a student or the administration) vs the ones the teacher filed.
+  const proposedToMe = myRequests.filter((r) => r.initiator !== 'teacher' && r.status !== 'replaced').sort(byPendingThenRecent);
+  const requestedByMe = myRequests.filter((r) => r.initiator === 'teacher' && r.status !== 'replaced').sort(byPendingThenRecent);
+  const pendingMine = myRequests.filter((r) => r.status === 'pending').length;
 
-  const decide = async (r: SupervisionRequest, decision: 'validated' | 'rejected', reason?: string) => {
-    setDeciding(r.id);
+  const withdraw = async (r: SupervisionRequest) => {
+    setWithdrawing(r.id);
     try {
-      await apiDecideSupervision(r.id, decision, reason);
-      toast(decision === 'validated' ? t('Supervision accepted: the student is now assigned to you') : t('Supervision request rejected'), 'success');
-      setRejecting(null);
+      await apiWithdrawSupervision(r.id);
+      toast(t('Request withdrawn'), 'success');
       await load();
     } catch (e) {
       toast(explainInternshipError(t, (e as Error).message), 'error');
     } finally {
-      setDeciding(null);
+      setWithdrawing(null);
     }
   };
+
+  const requestRow = (r: SupervisionRequest, n: number, withdrawable: boolean) => (
+    <div key={r.id} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
+      <Initials name={r.studentName} />
+      <div className="flex min-w-[12rem] flex-1 flex-col gap-0.5">
+        <span className="text-[14.5px] font-semibold">{r.studentName ?? '—'}</span>
+        <span className="text-[13.5px] text-surface-600 dark:text-surface-400">
+          {t('Proposed on {date}', { date: formatDate(r.createdAt.slice(0, 10)) })} · {t(INITIATOR[r.initiator])}
+        </span>
+        {r.status === 'rejected' && r.reason && <span className="text-[13px] text-surface-600 dark:text-surface-400">{t('Reason: {reason}', { reason: r.reason })}</span>}
+      </div>
+      <span className="flex flex-wrap items-center gap-2">
+        <Pill tone={REQ_TONE[r.status]}>{r.status === 'pending' ? t('Awaiting the administration') : t(REQ_STATUS[r.status])}</Pill>
+        {withdrawable && r.status === 'pending' && (
+          <button type="button" className={btn('secondary', true)} disabled={withdrawing === r.id} onClick={() => void withdraw(r)}>{t('Withdraw')}</button>
+        )}
+        {r.status === 'validated' && <button type="button" className={btn('secondary', true)} onClick={() => setOpen(r.internshipId)}>{t('action::Open')}</button>}
+      </span>
+    </div>
+  );
 
   const propose = async (u: UnassignedInternship) => {
     setProposing(u.internshipId);
@@ -156,31 +179,36 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
         </Card>
       )}
 
-      {section === 'overview' && toAnswer.length > 0 && (
-        <Card title={t('Supervision requests')} description={teacherDecides
-          ? t('Students proposed you as their academic supervisor. Accepting assigns the student to you at once, within your quota.')
-          : t('Students proposed you as their academic supervisor. The administration validates the proposal.')}
-          aside={<Pill tone="warning">{t('{n} waiting', { n: toAnswer.length })}</Pill>} className="gap-1.5">
-          <div>
-            {toAnswer.map((r, n) => (
-              <div key={r.id} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>
-                <Initials name={r.studentName} />
-                <div className="flex min-w-[12rem] flex-1 flex-col gap-0.5">
-                  <span className="text-[14.5px] font-semibold">{r.studentName ?? '—'}</span>
-                  <span className="text-[13.5px] text-surface-600 dark:text-surface-400">{t('Proposed on {date}', { date: formatDate(r.createdAt) })}</span>
-                </div>
-                {teacherDecides ? (
-                  <span className="flex flex-wrap gap-2">
-                    <button type="button" className={btn('secondary', true)} disabled={deciding === r.id} onClick={() => setRejecting(r)}>{t('Reject')}</button>
-                    <button type="button" className={btn('primary', true)} disabled={deciding === r.id || (capacity?.remaining ?? 1) <= 0}
-                      title={(capacity?.remaining ?? 1) <= 0 ? t('Your supervision quota is full') : undefined}
-                      onClick={() => void decide(r, 'validated')}>{t('Accept')}</button>
-                  </span>
-                ) : <Pill tone="warning">{t('Awaiting the administration')}</Pill>}
-              </div>
-            ))}
+      {section === 'overview' && pendingMine > 0 && (
+        <Card title={t('Supervision requests')} description={t('The administration assigns supervisors: it validates or refuses each proposal.')}
+          aside={<Pill tone="warning">{t('{n} waiting', { n: pendingMine })}</Pill>}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex-1 text-[14px] text-surface-600 dark:text-surface-400">
+              {t('{n} proposed to you · {m} requested by you', {
+                n: proposedToMe.filter((r) => r.status === 'pending').length,
+                m: requestedByMe.filter((r) => r.status === 'pending').length,
+              })}
+            </span>
+            <button type="button" className={btn('secondary', true)} onClick={() => navigate(spacePath('supervision', 'requests'))}>{t('See the requests')}</button>
           </div>
         </Card>
+      )}
+
+      {section === 'requests' && (
+        <>
+          <Card title={t('Students proposed to you')} description={t('A student or the administration proposed you as academic supervisor. The administration decides the assignment.')}
+            aside={<Pill tone="accent" icon={false}>{proposedToMe.length}</Pill>} className="gap-1.5">
+            {proposedToMe.length === 0
+              ? <EmptyState icon={<Inbox size={26} />} title={t('Nobody proposed you yet')} />
+              : <div>{proposedToMe.map((r, n) => requestRow(r, n, false))}</div>}
+          </Card>
+          <Card title={t('Students you asked to supervise')} description={t('Your requests go to the administration, which assigns the supervisor. You can withdraw a request while it is pending.')}
+            aside={<Pill tone="accent" icon={false}>{requestedByMe.length}</Pill>} className="gap-1.5">
+            {requestedByMe.length === 0
+              ? <EmptyState icon={<Send size={26} />} title={t('You have not asked to supervise anyone yet')} />
+              : <div>{requestedByMe.map((r, n) => requestRow(r, n, true))}</div>}
+          </Card>
+        </>
       )}
 
       {section === 'overview' && <Card title={t('Waiting for you')} description={t('Your students need your review to move forward.')}
@@ -288,7 +316,6 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
         </Card>
       )}
 
-      {rejecting && <ReasonModal title={t('Why is this supervision refused?')} onClose={() => setRejecting(null)} onSubmit={(reason) => void decide(rejecting, 'rejected', reason)} />}
     </StagesFrame>
   );
 }

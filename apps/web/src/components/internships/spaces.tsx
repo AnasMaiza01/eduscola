@@ -37,6 +37,7 @@ export const SECTION_LABEL: Record<string, TranslationKey> = {
   'validations.permissions': msg('Permissions'),
   'supervision.overview': msg('Overview'),
   'supervision.students': msg('My students'),
+  'supervision.requests': msg('Supervision requests'),
   'supervision.unassigned': msg('Students without a supervisor'),
   'jury.defenses': msg('My defenses'),
   'company.interns': msg('My interns'),

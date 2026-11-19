@@ -213,7 +213,6 @@ export function PfeSettingsAdmin() {
           <div className="grid gap-1">
             <Check checked={s.matching.studentToTeacher} onChange={(v) => setS({ ...s, matching: { ...s.matching, studentToTeacher: v } })}>{t('Students may propose a supervisor')}</Check>
             <Check checked={s.matching.teacherToStudent} onChange={(v) => setS({ ...s, matching: { ...s.matching, teacherToStudent: v } })}>{t('Teachers may select students')}</Check>
-            <Check checked={s.matching.teacherDecides} onChange={(v) => setS({ ...s, matching: { ...s.matching, teacherDecides: v } })}>{t('The proposed teacher accepts or rejects a student’s proposal')}</Check>
           </div>
         </Section>
 

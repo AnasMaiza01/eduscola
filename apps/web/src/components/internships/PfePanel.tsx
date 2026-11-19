@@ -132,9 +132,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
   // Matching exists for every stage; only the rest of this panel is PFE-specific.
   const supervisionBlock = (
     <Block title={t('Academic supervision')} icon={<ShieldCheck size={15} aria-hidden />}
-      hint={pfe.matching.teacherDecides
-        ? t('One validated academic supervisor per internship. The proposed teacher accepts or rejects the proposal; the administration can decide too.')
-        : t('One validated academic supervisor per internship. Any change is a new proposal validated by the administration.')}>
+      hint={t('One validated academic supervisor per internship. Any change is a new proposal validated by the administration.')}>
       <p className="text-sm">{internship.supervisorTeacherName ? t('Supervised by {name}', { name: internship.supervisorTeacherName }) : t('No academic supervisor yet')}</p>
       {pfe.supervisionRequests.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm">
@@ -366,10 +364,10 @@ export function PfePanel({ internship, viewer, onChanged }: {
   );
 }
 
-const REQ_STATUS: Record<SupervisionRequest['status'], TranslationKey> = {
+export const REQ_STATUS: Record<SupervisionRequest['status'], TranslationKey> = {
   pending: msg('Pending'), validated: msg('Validated'), rejected: msg('Rejected'), withdrawn: msg('Withdrawn'), replaced: msg('Replaced'),
 };
-const INITIATOR: Record<SupervisionRequest['initiator'], TranslationKey> = {
+export const INITIATOR: Record<SupervisionRequest['initiator'], TranslationKey> = {
   student: msg('proposed by the student'), teacher: msg('selected by the teacher'), staff: msg('proposed by the administration'),
 };
 const DEF_STATUS: Record<PfeDefense['status'], TranslationKey> = {

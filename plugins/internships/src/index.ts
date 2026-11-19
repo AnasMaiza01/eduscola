@@ -384,6 +384,8 @@ const internships: PluginModule = {
           menu: [
             { id: 'overview', label: 'Overview', icon: 'home' },
             { id: 'students', label: 'My students', icon: 'users' },
+            // Read-only: the proposals naming the teacher and the ones they filed; the administration decides.
+            { id: 'requests', label: 'Supervision requests', icon: 'clipboard-check' },
             { id: 'unassigned', label: 'Students without a supervisor', icon: 'user-plus', can: ['stages.encadrement.propose'] },
           ],
         },
