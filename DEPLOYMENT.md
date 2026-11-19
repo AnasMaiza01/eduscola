@@ -420,9 +420,19 @@ Deploy runbook additions:
 `./deploy.sh` at the repo root is the ONE deploy script. It targets this
 host's live layout — nginx serving the SPA from `/var/www/test.admin.iteam.courses`,
 pm2 running the gateway as `eduscola2-prod` on 127.0.0.1:4020, system Postgres —
-and does: config check -> `npm install` -> prisma migrate (control plane + every
-tenant) -> typecheck -> build web + backoffice -> rsync -> `pm2 restart` -> wait
-for `/health`. It is idempotent; run it after every change.
+and does: config check -> `npm install` -> prisma migrate of the DEV database
+(`.env`) -> typecheck -> build web + backoffice -> **migrate the PROD database**
+-> rsync -> `pm2 restart` -> wait for `/health`. It is idempotent; run it after every change.
+
+The prod migration (step 4d) runs `npm run prisma:migrate` and then
+`npm run years:sync`, using the `MIGRATOR_DATABASE_URL` from the PM2 ecosystem
+file (the `app_migrator` role, which owns every prod table). It refuses to go
+on, and so does not restart, if that URL is missing, is the app's own URL, or
+is dev's. It then checks that every active prod tenant records the newest
+tenant migration as applied. It runs after the typecheck, so a broken tree never
+touches prod, and before the restart, so new code never meets an old schema.
+Before this step existed (2026-11-09 to 2026-11-19), nothing migrated prod, and
+each deploy that shipped a migration broke a page ("column … does not exist").
 
 `scripts/redeploy.sh` (called by the AI Fixer watcher) forwards to it, so there
 is exactly one deploy path.

@@ -139,6 +139,55 @@ echo "▶ 4b/7 Build the Super Admin backoffice"
 # exposes no data — an ordinary tenant Admin gets 403 on every route.
 ADMIN_BASE=/ npm run build --workspace @eduscola/admin
 
+echo "▶ 4d/7 Migrate the PROD database"
+# Step 3 migrates the database in .env, which is DEV's. Since 4104ba5 (2026-11-09) a pm2
+# restart no longer migrates anything, so without this step prod restarts on code that
+# reads columns its database lacks ("column … does not exist": feedback #604, #605, #613).
+# Placed after the typecheck, so a broken tree never touches prod, and before the
+# restart, so the new code never runs against the old schema. Migrations are additive
+# and idempotent, and the code still running tolerates them.
+#
+# It must run as app_migrator: that role owns every prod table. The app role
+# (eduscola2_user) gets "permission denied for schema" and leaves a failed row in
+# _prisma_migrations. Both URLs come from the PM2 ecosystem file, never from .env.
+# NEVER `export` them: `pm2 restart --update-env` (step 5) pushes this shell's environment
+# into the app, which would then run as app_migrator on prod.
+read_pm2_env() {
+  node -e 'const a=(require(process.argv[1]).apps||[]).find((x)=>x.name===process.argv[2]);process.stdout.write(((a&&a.env)||{})[process.argv[3]]||"")' "$PM2_CONF" "$PM2_APP" "$1"
+}
+PROD_MIGRATOR_URL=$(read_pm2_env MIGRATOR_DATABASE_URL)
+PROD_APP_URL=$(read_pm2_env DATABASE_URL)
+DEV_URL=$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
+if [ -z "$PROD_MIGRATOR_URL" ]; then
+  echo "❌ $PM2_CONF sets no MIGRATOR_DATABASE_URL for $PM2_APP; prod cannot be migrated, so it is not restarted"; exit 1
+elif [ "$PROD_MIGRATOR_URL" = "$PROD_APP_URL" ]; then
+  echo "❌ MIGRATOR_DATABASE_URL is the app's own DATABASE_URL; it must be the app_migrator role"; exit 1
+elif [ -n "$DEV_URL" ] && [ "$PROD_MIGRATOR_URL" = "$DEV_URL" ]; then
+  echo "❌ MIGRATOR_DATABASE_URL points at the DEV database (.env); refusing to treat it as prod"; exit 1
+fi
+DATABASE_URL="$PROD_MIGRATOR_URL" MIGRATOR_DATABASE_URL="$PROD_MIGRATOR_URL" npm run prisma:migrate
+# Year-split tenants (prod: iteam_university, y6..y8) need a new PER-YEAR table in every
+# year schema too. Run it before the restart: until it has run, writes land in the base table
+# and become invisible once the year table exists. Additive; a no-op for unsplit tenants.
+DATABASE_URL="$PROD_MIGRATOR_URL" MIGRATOR_DATABASE_URL="$PROD_MIGRATOR_URL" npm run years:sync
+# Prove that the migration reached prod. The Prisma configs prefer process.env over .env, but a
+# PRISMA_*_DATABASE_URL in .env would silently send it elsewhere. So check the prod ledger
+# itself: every active tenant must have the newest tenant migration recorded as finished.
+LATEST_TENANT_MIGRATION=$(find prisma/tenant/migrations -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tail -1)
+source scripts/lib/tenant-schema.sh
+mapfile -t PROD_SCHEMAS < <(psql "$PROD_MIGRATOR_URL" -Atc "SELECT schema_name FROM control_plane.tenants WHERE status = 'active' ORDER BY id")
+for schema in "${PROD_SCHEMAS[@]}"; do
+  validate_tenant_schema "$schema"
+  applied=$(psql "$PROD_MIGRATOR_URL" -At -v s="$schema" -v m="$LATEST_TENANT_MIGRATION" <<'SQL'
+SELECT count(*) FROM :"s"._prisma_migrations
+ WHERE migration_name = :'m' AND finished_at IS NOT NULL AND rolled_back_at IS NULL;
+SQL
+)
+  [ "$applied" = "1" ] || { echo "❌ prod $schema does not record $LATEST_TENANT_MIGRATION as applied; not restarting"; exit 1; }
+done
+echo "   prod: ${#PROD_SCHEMAS[@]} tenant schema(s) at $LATEST_TENANT_MIGRATION"
+unset PROD_MIGRATOR_URL PROD_APP_URL DEV_URL
+
 echo "▶ 5/7  Publish + restart"
 rsync -a --delete apps/web/dist/ "$WEB_ROOT"/
 # Backoffice goes to its OWN loopback-only root, never under $WEB_ROOT.
