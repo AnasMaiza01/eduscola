@@ -36,9 +36,10 @@ export const SECTION_LABEL: Record<string, TranslationKey> = {
   'validations.settings': msg('Internship configuration'),
   'validations.permissions': msg('Permissions'),
   'supervision.overview': msg('Overview'),
-  'supervision.students': msg('My students'),
-  'supervision.requests': msg('Supervision requests'),
-  'supervision.unassigned': msg('Students without a supervisor'),
+  // Named by what the teacher DOES there (feedback #621: the tabs were unclear).
+  'supervision.students': msg('Students I supervise'),
+  'supervision.unassigned': msg('Offer to supervise'),
+  'supervision.requests': msg('Track my requests'),
   'jury.defenses': msg('My defenses'),
   'company.interns': msg('My interns'),
   'student.overview': msg('Dashboard'),

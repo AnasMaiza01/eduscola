@@ -180,7 +180,7 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       )}
 
       {section === 'overview' && pendingMine > 0 && (
-        <Card title={t('Supervision requests')} description={t('The administration assigns supervisors: it validates or refuses each proposal.')}
+        <Card title={t('Track my requests')} description={t('The administration assigns supervisors: it validates or refuses each proposal.')}
           aside={<Pill tone="warning">{t('{n} waiting', { n: pendingMine })}</Pill>}>
           <div className="flex flex-wrap items-center gap-3">
             <span className="flex-1 text-[14px] text-surface-600 dark:text-surface-400">
@@ -229,7 +229,7 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
         )}
       </Card>}
 
-      {section === 'students' && <Card title={t('My students')} aside={
+      {section === 'students' && <Card title={t('Students I supervise')} aside={
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative">
             <span className="sr-only">{t('Search')}</span>
@@ -298,7 +298,7 @@ export function SupervisorHome({ section, menu }: SpaceScreenProps) {
       </Card>}
 
       {section === 'unassigned' && (
-        <Card title={t('Students without a supervisor')} description={t('Your proposal goes to the administration for validation.')} className="gap-1.5">
+        <Card title={t('Students without a supervisor')} description={t('Choose the students you want to supervise. Your proposal goes to the administration for validation; follow it in « Track my requests ».')} className="gap-1.5">
           {unassigned.length === 0 ? <EmptyState icon={<UserPlus size={26} />} title={t('Every student has a supervisor')} /> : <div>
             {unassigned.map((u, n) => (
               <div key={u.internshipId} className={`flex flex-wrap items-center gap-3 py-3.5 ${n ? 'border-t border-surface-200 dark:border-surface-800' : ''}`}>

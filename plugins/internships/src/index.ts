@@ -383,10 +383,10 @@ const internships: PluginModule = {
           can: ['stages.encadrement.manage'],
           menu: [
             { id: 'overview', label: 'Overview', icon: 'home' },
-            { id: 'students', label: 'My students', icon: 'users' },
+            { id: 'students', label: 'Students I supervise', icon: 'users' },
+            { id: 'unassigned', label: 'Offer to supervise', icon: 'user-plus', can: ['stages.encadrement.propose'] },
             // Read-only: the proposals naming the teacher and the ones they filed; the administration decides.
-            { id: 'requests', label: 'Supervision requests', icon: 'clipboard-check' },
-            { id: 'unassigned', label: 'Students without a supervisor', icon: 'user-plus', can: ['stages.encadrement.propose'] },
+            { id: 'requests', label: 'Track my requests', icon: 'clipboard-check' },
           ],
         },
         {
