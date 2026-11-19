@@ -84,6 +84,17 @@ export interface UserResponse {
   isSuspended: boolean;
   createdAt: string;
   updatedAt: string | null;
+  /** Schools the account belongs to (the list columns show only the home one). */
+  schoolCount?: number;
+  /** Every school, home first — only on GET /admin/users/:id. */
+  memberships?: UserMembership[];
+}
+export interface UserMembership {
+  tenantId: string;
+  tenantName: string;
+  role: string | null;
+  isHome: boolean;
+  joinedAt: string;
 }
 export interface ListUsersResult {
   users: UserResponse[];
@@ -193,8 +204,23 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     if (!location.pathname.endsWith('/login')) location.assign('/login');
     throw new ApiError(401, data.message ?? 'Session expired');
   }
-  if (!res.ok) throw new ApiError(res.status, data.message ?? `Request failed (${res.status})`);
+  if (!res.ok) {
+    sendToMfaSetup(res.status, data.message);
+    throw new ApiError(res.status, data.message ?? `Request failed (${res.status})`);
+  }
   return data as T;
+}
+
+/**
+ * When the platform requires MFA (ADMIN_REQUIRE_MFA) the gateway answers every
+ * /admin call from an account without it with this 403. Security is the one page
+ * that still works, so take the operator there rather than leaving every screen
+ * on an unexplained error. Never from Security itself (it would loop).
+ */
+function sendToMfaSetup(status: number, message?: string): void {
+  if (status !== 403 || !/requires MFA/i.test(message ?? '')) return;
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+  if (!location.pathname.endsWith('/security')) location.assign(`${base}/security`);
 }
 
 export const api = {
@@ -204,6 +230,59 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
 };
+
+/** GET /admin/me — the operator's administration profile (capabilities null = unrestricted). */
+export interface AdminMeResponse {
+  profile: string | null;
+  capabilities: string[] | null;
+  mfaEnabled: boolean;
+}
+export function adminMe(): Promise<AdminMeResponse> {
+  return api.get<AdminMeResponse>('/admin/me');
+}
+/**
+ * Mirror of adminProfileAllows (packages/contracts): a plain `foo` grant also
+ * satisfies `foo:read`; a `foo:read` grant does not satisfy `foo`.
+ */
+export function profileAllows(capabilities: string[] | null, capability: string): boolean {
+  if (capabilities === null) return true;
+  if (capabilities.includes(capability)) return true;
+  return capability.endsWith(':read') ? capabilities.includes(capability.split(':')[0]) : false;
+}
+
+/**
+ * Download the audit log as CSV under the given filters. The file is built by
+ * the gateway (same filters as the list); a download needs the bearer header, so
+ * it goes through fetch + a blob rather than a plain link. Returns the number of
+ * rows written and the number that matched, so the caller can say if it was cut.
+ */
+export async function downloadAuditCsv(params: URLSearchParams): Promise<{ rows: number; total: number }> {
+  const token = getToken();
+  const res = await fetch(`${BASE}/admin/audit/export?${params.toString()}`, {
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    if (res.status === 401) {
+      clearSession();
+      if (!location.pathname.endsWith('/login')) location.assign('/login');
+    }
+    sendToMfaSetup(res.status, data.message);
+    throw new ApiError(res.status, data.message ?? `Export failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'audit-log.csv';
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return { rows: Number(res.headers.get('x-export-rows') ?? 0), total: Number(res.headers.get('x-export-total') ?? 0) };
+}
 
 // --- MFA for the signed-in super admin --------------------------------------
 // The gateway's /auth/mfa/* endpoints are generic (any authenticated account);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, ListUsersResult, ResetPasswordResponse, UserResponse } from '../api';
 import { ErrorNote, useDebounced, Modal, PageHeader, Spinner, StatusBadge, fmtDate } from '../ui';
 
@@ -64,8 +65,8 @@ export function UsersPage() {
       {!data ? (
         <Spinner />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500">
               <tr>
                 <th className="px-4 py-3">Email</th>
@@ -81,7 +82,7 @@ export function UsersPage() {
               {data.users.map((u) => (
                 <tr key={u.id} className="hover:bg-surface-50">
                   <td className="px-4 py-3">
-                    <span className="font-medium text-surface-800">{u.email}</span>
+                    <Link to={`/users/${u.id}`} className="font-medium text-brand-700 hover:underline">{u.email}</Link>
                     {u.isSuperAdmin && (
                       <span className="ml-2 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-brand-700">
                         Owner
@@ -89,7 +90,18 @@ export function UsersPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-surface-600">{u.fullName ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600">{u.tenantName ?? u.tenantId ?? '—'}</td>
+                  <td className="px-4 py-3 text-surface-600">
+                    {u.tenantName ?? u.tenantId ?? '—'}
+                    {(u.schoolCount ?? 0) > 1 && (
+                      <Link
+                        to={`/users/${u.id}`}
+                        className="ml-2 rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-semibold text-surface-600 hover:bg-surface-200"
+                        title="Belongs to several schools"
+                      >
+                        +{(u.schoolCount ?? 1) - 1} more
+                      </Link>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-surface-600">{u.role ?? '—'}</td>
                   <td className="px-4 py-3"><StatusBadge suspended={u.isSuspended} /></td>
                   <td className="px-4 py-3 text-surface-500">{fmtDate(u.createdAt)}</td>

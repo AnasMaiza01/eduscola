@@ -959,6 +959,7 @@ export class ControlPlaneRepo {
             u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
             u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
             u.admin_profile,
+            (SELECT count(*)::int FROM user_tenants m WHERE m.user_id = u.id) AS school_count,
             r.name AS role, t.name AS tenant_name
        FROM users u
        LEFT JOIN roles r ON r.id = u.role_id
@@ -981,16 +982,20 @@ export class ControlPlaneRepo {
    */
   async listTenantsForAdmin(opts: {
     search?: string;
-    suspended?: boolean | null;
+    /** Lifecycle filter. 'active'/'suspended' exclude a deleted organisation; 'deleted' = pending undo or purge. */
+    status?: 'active' | 'suspended' | 'deleted';
     tier?: string;
     limit: number;
     offset: number;
   }): Promise<{ rows: Array<TenantRow & { user_count: number }>; total: number }> {
     // The id is matched on its hyphen form too: people type "iteam-university", the id is iteam_university.
     const where = `WHERE ($1::text IS NULL OR t.id ILIKE '%'||replace($1, '-', '_')||'%' OR t.name ILIKE '%'||$1||'%')
-                     AND ($2::boolean IS NULL OR t.is_suspended = $2)
+                     AND ($2::text IS NULL
+                          OR ($2 = 'deleted'   AND t.deleted_at IS NOT NULL)
+                          OR ($2 = 'active'    AND t.deleted_at IS NULL AND NOT t.is_suspended)
+                          OR ($2 = 'suspended' AND t.deleted_at IS NULL AND t.is_suspended))
                      AND ($3::text IS NULL OR t.subscription_tier = $3)`;
-    const filter = [opts.search ?? null, opts.suspended ?? null, opts.tier ?? null];
+    const filter = [opts.search ?? null, opts.status ?? null, opts.tier ?? null];
     const rows = await this.db.controlQuery<TenantRow & { user_count: number }>(
       `SELECT t.*, (SELECT count(*)::int FROM user_tenants m WHERE m.tenant_id = t.id) AS user_count
          FROM tenants t ${where}
@@ -1191,12 +1196,31 @@ export class ControlPlaneRepo {
   }
 
   /** One admin-shaped user row (includes tenant name); null if absent. */
-  async getUserForAdmin(id: string): Promise<(UserRow & { tenant_name: string | null }) | null> {
-    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(
+  /** Every school an account belongs to, home school first, for the backoffice user page. */
+  async listMembershipsForAdmin(
+    userId: string,
+  ): Promise<Array<{ tenant_id: string; tenant_name: string; role: string | null; is_home: boolean; created_at: string | Date }>> {
+    return this.db.controlQuery(
+      `SELECT m.tenant_id, t.name AS tenant_name, r.name AS role,
+              (u.tenant_id = m.tenant_id) AS is_home, m.created_at
+         FROM user_tenants m
+         JOIN users u   ON u.id = m.user_id
+         JOIN tenants t ON t.id = m.tenant_id
+         LEFT JOIN roles r ON r.id = m.role_id
+        WHERE m.user_id = $1
+        ORDER BY is_home DESC, t.name`,
+      [userId],
+    );
+  }
+
+  async getUserForAdmin(id: string): Promise<(UserRow & { tenant_name: string | null; school_count?: number }) | null> {
+    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null; school_count?: number }>(
       `${ControlPlaneRepo.ADMIN_USER_SELECT} WHERE u.id=$1`,
       [id],
     );
-    return rows[0] ? { ...ControlPlaneRepo.mapUser(rows[0]), tenant_name: rows[0].tenant_name } : null;
+    return rows[0]
+      ? { ...ControlPlaneRepo.mapUser(rows[0]), tenant_name: rows[0].tenant_name, school_count: rows[0].school_count }
+      : null;
   }
 
   /**
@@ -1210,7 +1234,7 @@ export class ControlPlaneRepo {
     suspended?: boolean | null;
     limit: number;
     offset: number;
-  }): Promise<{ rows: Array<UserRow & { tenant_name: string | null }>; total: number }> {
+  }): Promise<{ rows: Array<UserRow & { tenant_name: string | null; school_count?: number }>; total: number }> {
     // Filtering by tenant matches MEMBERSHIP (0036), so a person enrolled here
     // from another home school appears in this school's list. tenant_name still
     // names their HOME school — that is the account's own school, not a claim
@@ -1220,7 +1244,7 @@ export class ControlPlaneRepo {
                            SELECT 1 FROM user_tenants m WHERE m.user_id = u.id AND m.tenant_id = $2))
                      AND ($3::boolean IS NULL OR u.is_suspended = $3)`;
     const filter = [opts.search ?? null, opts.tenantId ?? null, opts.suspended ?? null];
-    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(
+    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null; school_count?: number }>(
       `${ControlPlaneRepo.ADMIN_USER_SELECT} ${where} ORDER BY u.created_at DESC LIMIT $4 OFFSET $5`,
       [...filter, opts.limit, opts.offset],
     );
@@ -1229,7 +1253,7 @@ export class ControlPlaneRepo {
       filter,
     );
     return {
-      rows: rows.map((r) => ({ ...ControlPlaneRepo.mapUser(r), tenant_name: r.tenant_name })),
+      rows: rows.map((r) => ({ ...ControlPlaneRepo.mapUser(r), tenant_name: r.tenant_name, school_count: r.school_count })),
       total: totalRows[0]?.c ?? 0,
     };
   }

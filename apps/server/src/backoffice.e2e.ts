@@ -224,6 +224,34 @@ async function main(): Promise<void> {
     const badDate = await send('GET', '/admin/audit?from=2026-13-45', superToken);
     check('audit filter: an invalid date is a 400, not a 500', badDate.status === 400);
 
+    // Audit export, operator profile, user memberships, deleted-tenant filter.
+    const csv = await fetch(`${B}/admin/audit/export?action=tenant.susp`, { headers: { Authorization: `Bearer ${superToken}` } });
+    const csvText = await csv.text();
+    check('audit export: 200 text/csv attachment', csv.status === 200 && (csv.headers.get('content-type') ?? '').startsWith('text/csv') && (csv.headers.get('content-disposition') ?? '').includes('attachment'));
+    check('audit export: header row + filtered rows only', csvText.replace(/^\uFEFF/, '').split('\r\n')[0] === 'when,actor,action,target_type,target_id,tenant_id,detail' && csvText.includes('tenant.suspend'));
+    check('audit export: honours the filter (no user.* rows)', !csvText.includes('user.suspend'));
+    check('audit export: needs a super admin', (await send('GET', '/admin/audit/export')).status === 401);
+    const me = await send('GET', '/admin/me', superToken);
+    check('GET /admin/me: unrestricted operator → capabilities null', me.status === 200 && me.body.capabilities === null && me.body.profile === null);
+    const userDetail = await send('GET', `/admin/users/${victimId}`, superToken);
+    check('user detail lists memberships with the home school', Array.isArray(userDetail.body.user?.memberships) && userDetail.body.user.memberships.some((m: any) => m.tenantId === 'globex' && m.isHome === true && m.tenantName === 'Globex Academy'));
+    check('user detail carries schoolCount', typeof userDetail.body.user?.schoolCount === 'number' && userDetail.body.user.schoolCount >= 1);
+    const listed = await send('GET', '/admin/users?search=boffice-victim', superToken);
+    check('user list carries schoolCount', listed.body.users?.[0]?.schoolCount >= 1);
+    try {
+      check('DELETE globex (soft) → 200', (await send('DELETE', '/admin/tenants/globex', superToken)).ok);
+      const del = await send('GET', '/admin/tenants?status=deleted', superToken);
+      check('status=deleted lists the deleted organisation', del.body.tenants?.some((t: any) => t.id === 'globex'));
+      const act = await send('GET', '/admin/tenants?status=active&limit=200', superToken);
+      check('status=active excludes a deleted organisation', !act.body.tenants?.some((t: any) => t.id === 'globex'));
+      const sus = await send('GET', '/admin/tenants?status=suspended&limit=200', superToken);
+      check('status=suspended excludes a deleted organisation', !sus.body.tenants?.some((t: any) => t.id === 'globex'));
+    } finally {
+      await send('POST', '/admin/tenants/globex/restore', superToken);
+    }
+    const back = await send('GET', '/admin/tenants?status=active&limit=200', superToken);
+    check('restored organisation is active again', back.body.tenants?.some((t: any) => t.id === 'globex'));
+
     // ========================================================================
     banner('12. Tenant isolation');
     await send('POST', '/admin/tenants/acme/suspend', superToken, { reason: 'isolation check' });

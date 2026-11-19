@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ListAuditResult } from '../api';
+import { Download } from 'lucide-react';
+import { api, downloadAuditCsv, ListAuditResult } from '../api';
 import { ErrorNote, PageHeader, Spinner, useDebounced } from '../ui';
 
 const PAGE = 50;
@@ -21,18 +22,46 @@ export function AuditPage() {
   const targetQ = useDebounced(target, resetPage);
   const latest = useRef(0);
   const filtered = Boolean(actor || action || target || from || to);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setData(null);
-    setError(null);
-    const id = ++latest.current;
-    const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+  /** The filters currently applied (typed ones as settled), shared by the list and the export. */
+  function filterParams(): URLSearchParams {
+    const q = new URLSearchParams();
     if (showTechnical) q.set('excludeTechnical', 'false');
     if (actorQ.trim()) q.set('actor', actorQ.trim());
     if (actionQ.trim()) q.set('action', actionQ.trim());
     if (targetQ.trim()) q.set('target', targetQ.trim());
     if (from) q.set('from', from);
     if (to) q.set('to', to);
+    return q;
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    setExportNote(null);
+    setError(null);
+    try {
+      const { rows, total } = await downloadAuditCsv(filterParams());
+      setExportNote(
+        rows < total
+          ? `Exported the ${rows} most recent of ${total} matching entries — narrow the filters to get the rest.`
+          : `Exported ${rows} ${rows === 1 ? 'entry' : 'entries'}.`,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const load = useCallback(() => {
+    setData(null);
+    setError(null);
+    const id = ++latest.current;
+    const q = filterParams();
+    q.set('limit', String(PAGE));
+    q.set('offset', String(offset));
     api
       .get<ListAuditResult>(`/admin/audit?${q.toString()}`)
       .then((d) => { if (id === latest.current) setData(d); })
@@ -66,7 +95,10 @@ export function AuditPage() {
             Clear filters
           </button>
         )}
-        <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-surface-500">
+        <button className="btn-secondary ml-auto" onClick={exportCsv} disabled={exporting}>
+          <Download size={16} /> {exporting ? 'Exporting…' : 'Export CSV'}
+        </button>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-surface-500">
           <input
             type="checkbox"
             checked={showTechnical}
@@ -79,12 +111,13 @@ export function AuditPage() {
           Show technical logs
         </label>
       </div>
+      {exportNote && <p className="mb-3 text-sm text-surface-500">{exportNote}</p>}
       {error && <ErrorNote message={error} />}
       {!data ? (
         <Spinner />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500">
               <tr>
                 <th className="px-4 py-3">When</th>
@@ -105,8 +138,8 @@ export function AuditPage() {
                   <td className="px-4 py-3 text-surface-600">
                     {e.targetType ? `${e.targetType}: ${e.targetId ?? '—'}` : '—'}
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-surface-500">
-                    {e.detail && Object.keys(e.detail).length ? JSON.stringify(e.detail) : '—'}
+                  <td className="px-4 py-3 text-xs text-surface-600">
+                    <AuditDetail detail={e.detail} />
                   </td>
                 </tr>
               ))}
@@ -133,5 +166,23 @@ export function AuditPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** "key: value" pairs instead of a JSON blob; nested values stay compact JSON. */
+function AuditDetail({ detail }: { detail: Record<string, unknown> | null }) {
+  const entries = detail ? Object.entries(detail).filter(([, v]) => v !== null && v !== undefined && v !== '') : [];
+  if (entries.length === 0) return <span className="text-surface-400">—</span>;
+  return (
+    <dl className="space-y-0.5">
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex gap-1.5">
+          <dt className="shrink-0 text-surface-400">{k.replace(/_/g, ' ')}:</dt>
+          <dd className="min-w-0 break-words text-surface-700">
+            {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

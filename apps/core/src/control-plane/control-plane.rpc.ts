@@ -99,7 +99,7 @@ function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
     logoUrl: row.logo_url,
   };
 }
-function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResponse {
+function toUserResponse(row: UserRow & { tenant_name: string | null; school_count?: number }): UserResponse {
   return {
     id: row.id,
     email: row.email,
@@ -114,6 +114,7 @@ function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResp
     isSuspended: row.is_suspended,
     createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: latestOf(row.suspended_at),
+    ...(row.school_count !== undefined ? { schoolCount: row.school_count } : {}),
   };
 }
 /** A `leads` row → the LeadResponse wire shape (name/phone already decrypted). */
@@ -708,7 +709,7 @@ export class ControlPlaneRpc implements OnModuleInit {
         const offset = Number(p.offset ?? 0);
         const { rows, total } = await this.repo.listTenantsForAdmin({
           search: p.search ? String(p.search) : undefined,
-          suspended: p.suspended === undefined || p.suspended === null ? null : Boolean(p.suspended),
+          status: p.status === 'active' || p.status === 'suspended' || p.status === 'deleted' ? p.status : undefined,
           tier: p.tier ? String(p.tier) : undefined,
           limit,
           offset,
@@ -810,7 +811,20 @@ export class ControlPlaneRpc implements OnModuleInit {
     await this.bus.respond('core', 'adminGetUser', 1, (req) =>
       this.handle(req, async (p) => {
         const u = await this.repo.getUserForAdmin(String(p.id));
-        return { user: u ? toUserResponse(u) : null };
+        if (!u) return { user: null };
+        const memberships = await this.repo.listMembershipsForAdmin(u.id);
+        return {
+          user: {
+            ...toUserResponse(u),
+            memberships: memberships.map((m) => ({
+              tenantId: m.tenant_id,
+              tenantName: m.tenant_name,
+              role: m.role,
+              isHome: m.is_home,
+              joinedAt: toIso(m.created_at),
+            })),
+          },
+        };
       }),
     );
     await this.bus.respond('core', 'adminSuspendUser', 1, (req) =>

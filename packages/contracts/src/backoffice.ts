@@ -22,7 +22,9 @@ import { ISO_COUNTRY_CODES, ORG_TYPES, REGISTRATION_LANGUAGES, tenantCodeInput }
 
 export const ListTenantsSchema = z.object({
   search: z.string().trim().max(200).optional(),
-  status: z.enum(['active', 'suspended']).optional(),
+  // 'deleted' = inside the 15-day undo window or awaiting purge; 'active' and
+  // 'suspended' never include a deleted organisation.
+  status: z.enum(['active', 'suspended', 'deleted']).optional(),
   tier: z.enum(SUBSCRIPTION_TIERS).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -179,6 +181,18 @@ export interface UserResponse {
   isSuspended: boolean;
   createdAt: string;
   updatedAt: string | null;
+  /** How many schools this account belongs to (the list shows only the home one). */
+  schoolCount?: number;
+  /** Every school the account belongs to — only on GET /admin/users/:id. */
+  memberships?: UserMembership[];
+}
+
+export interface UserMembership {
+  tenantId: string;
+  tenantName: string;
+  role: string | null;
+  isHome: boolean;
+  joinedAt: string;
 }
 
 export interface ListUsersResult {

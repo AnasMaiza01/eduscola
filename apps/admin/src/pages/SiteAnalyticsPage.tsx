@@ -191,7 +191,8 @@ function Table({
       {rows.length === 0 ? (
         <p className="mt-3 text-sm text-surface-400">{empty}</p>
       ) : (
-        <table className="mt-3 w-full text-sm">
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[20rem] text-sm">
           <thead>
             <tr className="text-left text-xs uppercase tracking-wide text-surface-400">
               {cols.map((c) => <th key={c} className="pb-2 font-medium">{c}</th>)}
@@ -207,6 +208,7 @@ function Table({
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

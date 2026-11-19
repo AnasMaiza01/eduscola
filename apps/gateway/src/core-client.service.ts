@@ -382,7 +382,7 @@ export class CoreClient {
 
   async adminListTenants(q: ListTenantsDto): Promise<ListTenantsResult> {
     return (await this.call('adminListTenants', {
-      search: q.search, suspended: suspendedFilter(q.status), tier: q.tier, limit: q.limit, offset: q.offset,
+      search: q.search, status: q.status, tier: q.tier, limit: q.limit, offset: q.offset,
     })) as unknown as ListTenantsResult;
   }
   async adminGetTenant(id: string): Promise<TenantResponse | null> {

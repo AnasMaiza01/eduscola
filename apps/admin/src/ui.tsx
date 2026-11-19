@@ -1,25 +1,29 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
-import { api, clearSession, getAdminEmail } from './api';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Menu, ShieldAlert, Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
+import { AdminMeResponse, adminMe, api, clearSession, getAdminEmail, profileAllows } from './api';
 import { AssistantWidget } from './AssistantWidget';
 import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
 
-const NAV = [
+// `cap` is the administration-profile capability the entry needs (see
+// ADMIN_PROFILE_CAPABILITIES in packages/contracts); entries without one are open
+// to every operator. The server decides what is actually allowed — this only
+// stops the menu offering pages the profile cannot open.
+const NAV: { to: string; label: string; icon: typeof Users; cap?: string }[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/tenants', label: 'Clients', icon: Building2 },
-  { to: '/users', label: 'Users', icon: Users },
-  { to: '/leads', label: 'Leads', icon: Inbox },
+  { to: '/tenants', label: 'Clients', icon: Building2, cap: 'tenants:read' },
+  { to: '/users', label: 'Users', icon: Users, cap: 'users:read' },
+  { to: '/leads', label: 'Leads', icon: Inbox, cap: 'leads' },
   // Organizations create themselves; only the PLAN they pay for is reviewed here.
-  { to: '/plan-requests', label: 'Plan Requests', icon: CreditCard },
-  { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning },
+  { to: '/plan-requests', label: 'Plan Requests', icon: CreditCard, cap: 'tenants:read' },
+  { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning, cap: 'feedback' },
   // Site content and analytics (CDC §10 and §16). §9 places both in the Neivos
   // administration space; what an operator can actually reach is decided
   // server-side by their administration profile.
-  { to: '/cms', label: 'Site Content', icon: FileEdit },
-  { to: '/analytics', label: 'Site Analytics', icon: BarChart3 },
-  { to: '/audit', label: 'Audit Log', icon: ScrollText },
-  { to: '/health', label: 'System Health', icon: Activity },
+  { to: '/cms', label: 'Site Content', icon: FileEdit, cap: 'cms' },
+  { to: '/analytics', label: 'Site Analytics', icon: BarChart3, cap: 'analytics' },
+  { to: '/audit', label: 'Audit Log', icon: ScrollText, cap: 'audit' },
+  { to: '/health', label: 'System Health', icon: Activity, cap: 'health' },
   { to: '/security', label: 'Security', icon: ShieldCheck },
 ];
 
@@ -60,9 +64,26 @@ export function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const email = getAdminEmail();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [navOpen, setNavOpen] = useState(false); // off-canvas menu on small screens
+  const [me, setMe] = useState<AdminMeResponse | null>(null);
+  const { pathname } = useLocation();
+
+  // Unknown (still loading, or the call failed) → show everything; the server enforces.
+  useEffect(() => {
+    adminMe().then(setMe, () => {});
+  }, []);
+  useEffect(() => setNavOpen(false), [pathname]);
+  const nav = NAV.filter((n) => !n.cap || !me || profileAllows(me.capabilities, n.cap));
+
   return (
     <div className="flex min-h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-surface-200 bg-white">
+      {navOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setNavOpen(false)} />}
+      <aside
+        className={
+          'fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col overflow-y-auto border-r border-surface-200 bg-white transition-transform md:static md:translate-x-0 md:overflow-visible ' +
+          (navOpen ? 'translate-x-0' : '-translate-x-full')
+        }
+      >
         <div className="border-b border-surface-200 px-5 py-4">
           <div className="flex items-center gap-3">
             <img src="/assets/images/svg/eduscola_logo_img.svg" alt="EduScola" className="h-9 w-auto" draggable={false} />
@@ -85,7 +106,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </a>
         </div>
         <nav className="flex-1 space-y-1 p-3">
-          {NAV.map(({ to, label, icon: Icon }) => (
+          {nav.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -131,11 +152,26 @@ export function Layout({ children }: { children: ReactNode }) {
           </p>
         </div>
       </aside>
-      <main className="flex-1 overflow-x-hidden">
+      <main className="min-w-0 flex-1 overflow-x-hidden">
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-surface-200 bg-white px-4 py-3 md:hidden">
+          <button className="btn-secondary px-2" aria-label="Open menu" onClick={() => setNavOpen(true)}>
+            <Menu size={18} />
+          </button>
+          <span className="text-sm font-bold text-surface-900">EduScola · Platform Admin</span>
+        </header>
         {/* pb-28 reserves an empty strip at the bottom of every page so the
             floating assistant launcher (fixed bottom-6, ~80px tall) never
             overlaps page content when scrolled to the end. */}
-        <div className="mx-auto max-w-6xl px-6 pt-8 pb-28">
+        <div className="mx-auto max-w-6xl px-4 pb-28 pt-6 md:px-6 md:pt-8">
+          {me && !me.mfaEnabled && (
+            <div className="mb-6 flex items-start gap-2 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <ShieldAlert size={16} className="mt-0.5 shrink-0" />
+              <span>
+                Two-factor authentication is not enabled on your account. This console controls every school —{' '}
+                <Link to="/security" className="font-semibold underline">turn it on in Security</Link>.
+              </span>
+            </div>
+          )}
           <PendingContext.Provider value={pending}>{children}</PendingContext.Provider>
         </div>
       </main>

@@ -74,6 +74,7 @@ export function TenantsPage() {
           <option value="">All statuses</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
+          <option value="deleted">Deleted (undo window)</option>
         </select>
         <select className="field max-w-[10rem]" value={tier} onChange={(e) => { setOffset(0); setTier(e.target.value); }}>
           <option value="">All tiers</option>
@@ -89,8 +90,8 @@ export function TenantsPage() {
       {!data ? (
         <Spinner />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500">
               <tr>
                 <th className="px-4 py-3">Code</th>
