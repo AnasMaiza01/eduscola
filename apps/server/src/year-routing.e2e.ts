@@ -124,6 +124,15 @@ async function main(): Promise<void> {
     check('year "*" reads the base schema alone', (await names('*')).join() === 'legacy-base-row');
     check('a year with no schema is refused, not silently routed to base', !!unknown && /does not exist|no schema/.test(unknown));
 
+    // A burst wider than the pool, on a cold routing cache: each query resolves its year while it
+    // already holds a client, so the lookup must not need a client from that same pool (prod outage 2026-11-19).
+    db.yearSchemas.invalidate(TENANT);
+    const burst = await Promise.race([
+      Promise.all(Array.from({ length: 40 }, () => names())).then((r) => r.every((n) => n.join() === 'sara-2025')),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000).unref()),
+    ]);
+    check('40 concurrent tenant queries on a cold year cache do not starve the pool', burst);
+
     banner('Ambient context + forYear');
     const viaCtx = (year: string | undefined) =>
       ctx.run({ tenantId: TENANT, correlationId: uuid(), academicYearId: year }, async () =>

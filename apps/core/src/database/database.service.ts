@@ -26,6 +26,13 @@ export class Database implements OnModuleDestroy {
   private readonly pool: Pool;
   /** Schema-owner pool for DDL (MIGRATOR_DATABASE_URL); the app pool when that is unset. */
   private readonly ddlPool: Pool;
+  /**
+   * Year-routing lookups only (YearSchemaRegistry). A tenant query resolves its year schema
+   * WHILE it holds a client, so these reads must never queue behind the pool that client came
+   * from: ten concurrent tenant queries each holding one and waiting for an eleventh is a
+   * deadlock that never clears. Lazy, so it opens nothing when YEAR_SCHEMAS is off.
+   */
+  private readonly routingPool: Pool;
   private appRoleName?: Promise<string>;
   private readonly tenantPools = new Map<string, PgPool<Client>>();
   private readonly tenantPoolingEnabled: boolean;
@@ -48,9 +55,10 @@ export class Database implements OnModuleDestroy {
     this.tenantPoolMax = Math.max(1, Number(process.env.TENANT_POOL_MAX ?? 5) || 5);
     this.controlSchema = config.controlPlaneSchema;
     this.validateSchemaName(this.controlSchema);
+    this.routingPool = new Pool({ connectionString: this.connectionString, max: 2 });
     this.yearSchemas = new YearSchemaRegistry(
       config.yearSchemas,
-      (sql, params) => this.controlQuery(sql, params),
+      (sql, params) => this.routingQuery(this.controlSchema, sql, params),
       (tenantId, sql) => this.baseQuery(tenantId, sql),
     );
   }
@@ -188,10 +196,15 @@ export class Database implements OnModuleDestroy {
   /** Read the tenant's BASE schema only - used to resolve the year, so it must never recurse into year routing. */
   private async baseQuery(tenantId: string, sql: string): Promise<Record<string, unknown>[]> {
     this.assertTenantContext(tenantId);
-    const client = await this.connectFor(tenantId);
+    return this.routingQuery(this.schemaFor(tenantId), sql);
+  }
+
+  /** One read on the routing pool, pinned to a single schema. See `routingPool`. */
+  private async routingQuery(schema: string, sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
+    const client = await this.routingPool.connect();
     try {
-      await this.applySearchPath(client, [this.schemaFor(tenantId)]);
-      return (await client.query(sql)).rows;
+      await this.applySearchPath(client, [schema]);
+      return (await client.query(sql, params)).rows;
     } finally {
       client.release();
     }
@@ -366,6 +379,6 @@ export class Database implements OnModuleDestroy {
     const tenantPools = [...this.tenantPools.values()];
     this.tenantPools.clear();
     const ddl = this.ddlPool !== this.pool ? [this.ddlPool.end()] : [];
-    await Promise.all([this.pool.end(), ...ddl, ...tenantPools.map((pool) => pool.end())]);
+    await Promise.all([this.pool.end(), this.routingPool.end(), ...ddl, ...tenantPools.map((pool) => pool.end())]);
   }
 }
