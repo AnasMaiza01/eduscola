@@ -45,6 +45,9 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-eduscola2_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-eduscola2}
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
       JWT_EXPIRY: ${JWT_EXPIRY:-28800}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-small-latest}
       # AI Fixer runs as a standalone watcher on the HOST (automation/ + PM2),

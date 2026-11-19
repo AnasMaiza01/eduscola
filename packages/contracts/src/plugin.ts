@@ -1,5 +1,6 @@
 import type { PluginManifest } from './plugin-manifest';
 import type { ResponseEnvelope } from './event-envelope';
+import type { PluginAi } from './ai';
 
 /**
  * Runtime plugin surface. A plugin depends ONLY on these contract types (never
@@ -69,6 +70,12 @@ export interface PluginExecutionContext {
   readonly configuration: Readonly<Record<string, unknown>>;
   readonly logger: PluginLogger;
   readonly db: TenantQuery;
+  /**
+   * Language-model access, bound to this tenant: metered, capped and served by
+   * whichever provider the platform runs. Throws `AiError` only. A plugin never
+   * imports a vendor SDK.
+   */
+  readonly ai: PluginAi;
 
   /** Emit an event. tenantId, source, correlationId, causationId are auto-filled. */
   publish(type: string, version: number, payload: Record<string, unknown>): Promise<void>;

@@ -23,6 +23,7 @@ import { MigrationRunner } from '../migrations/migration-runner.service';
 import { Database } from '../database/database.service';
 import { OutboxService } from '../events/outbox.service';
 import { TenantDbService } from '../database/tenant-db.service';
+import { AiService } from '../ai/ai.service';
 const DEFAULT_TENANT_PLUGIN_IDS = new Set(['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'payments']);
 const LEGACY_PLUGIN_CATEGORIES: Record<string, PluginMarketplacePlugin['category']> = {
   admissions: 'academic', attendance: 'academic', classes: 'academic', complaints: 'academic',
@@ -90,6 +91,7 @@ export class PluginRuntime {
     private readonly bus: EventBus,
     private readonly database: Database,
     private readonly outbox: OutboxService,
+    private readonly ai: AiService,
     private readonly tenantDb: TenantDbService,
     private readonly context: RequestContextService,
     private readonly logger: LoggerService,
@@ -447,6 +449,7 @@ export class PluginRuntime {
       configuration,
       logger,
       db,
+      ai: this.ai.forTenant(tenantId),
       async tx<T>(fn: (t: PluginTransaction) => Promise<T>, opts?: { allYears?: boolean }): Promise<T> {
         const staged: { subject: string; envelope: EventEnvelope }[] = [];
         const txYear = opts?.allYears ? ALL_YEARS : academicYearId;

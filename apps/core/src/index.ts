@@ -28,5 +28,7 @@ export * from './mail/email-verification.rpc';
 export * from './mail/password-reset.rpc';
 export * from './teams/teams-provisioning.service';
 export * from './plugins/plugin-runtime.service';
+export * from './ai/ai.service';
+export * from './ai/mock.provider';
 export * from './database/year-schema.registry';
 export * from './jobs/internship-reminders.job';
