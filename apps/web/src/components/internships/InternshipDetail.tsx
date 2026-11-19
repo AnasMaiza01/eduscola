@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   Circle,
   FileText,
@@ -421,26 +422,35 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
   const needs = requirements.filter((r) => r.requiredFor.some((s) => step.statuses.includes(s as InternshipStatus)));
   return (
     <section aria-label={t('Internship progress')} className="space-y-3">
-      <ol className="flex items-start gap-1 overflow-x-auto pb-1">
+      {/* One line, joined by a rail: passed steps are green with a check, the current one is the
+          filled brand dot, the next ones are outlined. Each step says its state in words. */}
+      <ol className="flex items-start overflow-x-auto pb-1">
         {LIFECYCLE_STEPS.map((s, n) => {
           const done = index >= 0 && n < index;
           const current = n === index;
+          const rail = n === 0 ? null : index >= 0 && n <= index ? 'bg-emerald-500' : 'bg-surface-200 dark:bg-surface-700';
           return (
-            <li key={s.key} aria-current={current ? 'step' : undefined} className="flex min-w-[4.5rem] flex-1">
+            <li key={s.key} aria-current={current ? 'step' : undefined} className="relative flex min-w-[6.5rem] flex-1">
+              {rail && <span aria-hidden className={`absolute right-1/2 top-[26px] h-[3px] w-full rounded-full ${rail}`} />}
               <button type="button" onClick={() => setViewed(n)} aria-pressed={viewed === n}
-                className={'flex w-full flex-col items-center gap-1 rounded-lg px-1 py-1 text-center transition hover:bg-surface-100 dark:hover:bg-surface-800 ' + (viewed === n ? 'bg-surface-100 dark:bg-surface-800' : '')}>
+                className={'relative flex w-full flex-col items-center gap-1.5 rounded-xl px-1.5 py-2 text-center transition hover:bg-surface-100/70 dark:hover:bg-surface-800/70 ' + (viewed === n ? 'bg-brand-500/5 ring-1 ring-brand-500/30' : '')}>
                 <span
                   className={
-                    'grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ' +
-                    (current ? (stopped ? 'bg-red-500 text-white' : 'bg-brand-600 text-white ring-4 ring-brand-100 dark:ring-brand-500/20')
+                    'relative z-10 grid h-9 w-9 place-items-center rounded-full text-sm font-bold ' +
+                    (current ? (stopped ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-brand-600 text-white ring-4 ring-brand-500/25')
                       : done ? 'bg-emerald-500 text-white'
-                        : 'bg-surface-200 text-surface-500 dark:bg-surface-700 dark:text-surface-300')
+                        : 'border-2 border-surface-300 bg-white text-surface-500 dark:border-surface-600 dark:bg-surface-900 dark:text-surface-400')
                   }
                 >
-                  {done ? <CheckCircle2 size={14} /> : n + 1}
+                  {done ? <Check size={18} strokeWidth={3} aria-hidden /> : n + 1}
                 </span>
-                <span className={'text-[11px] leading-tight ' + (current ? 'font-semibold text-surface-900 dark:text-surface-100' : 'text-surface-500')}>{t(s.label)}</span>
-                {current && s.statuses.length > 1 && <span className="text-[10px] leading-tight text-surface-500">{statusText(t, status)}</span>}
+                <span className={'text-[13px] leading-tight ' + (current ? 'font-bold text-surface-900 dark:text-surface-50' : done ? 'font-semibold text-surface-700 dark:text-surface-200' : 'font-medium text-surface-500 dark:text-surface-400')}>{t(s.label)}</span>
+                <span className={'rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ' + (current
+                  ? (stopped ? 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' : 'bg-brand-500/10 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300')
+                  : done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400')}>
+                  {current ? statusText(t, status) : done ? t('Done') : t('Upcoming')}
+                </span>
               </button>
             </li>
           );
