@@ -74,6 +74,7 @@
     "e2e:statistics": "ts-node -r tsconfig-paths/register apps/server/src/statistics.e2e.ts",
     "e2e:ai-assistant": "ts-node -r tsconfig-paths/register apps/server/src/ai-assistant.e2e.ts",
     "e2e:ai-provider": "ts-node -r tsconfig-paths/register apps/server/src/ai-provider.e2e.ts",
+    "ai:live": "ts-node -r tsconfig-paths/register apps/server/src/ai-live.check.ts",
     "e2e:iso-competency": "ts-node -r tsconfig-paths/register apps/server/src/iso-competency.e2e.ts",
     "e2e:subdomain": "ts-node -r tsconfig-paths/register apps/server/src/subdomain.e2e.ts",
     "e2e:marketing": "ts-node -r tsconfig-paths/register apps/server/src/marketing.e2e.ts",

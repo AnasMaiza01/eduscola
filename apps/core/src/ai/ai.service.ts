@@ -12,6 +12,7 @@ import {
 import { LoggerService } from '@eduscola/bus';
 import { Database } from '../database/database.service';
 import { estimateCostMicroUsd } from './pricing';
+import { schemaViolation } from './schema-check';
 import { AiProvider, ProviderRequest } from './ai-provider';
 import { AnthropicProvider } from './anthropic.provider';
 import { MistralProvider } from './mistral.provider';
@@ -111,6 +112,13 @@ export class AiService {
   async extract(tenantId: string | null, req: AiExtractRequest): Promise<AiExtractResult> {
     return this.run(tenantId, req, async (provider, providerReq) => {
       const res = await provider.extract(providerReq, req.tool);
+      // Verified here, for every provider alike: `strict` is a vendor promise.
+      const violation = schemaViolation(res.input, req.tool.inputSchema);
+      if (violation) {
+        this.log.warn('ai structured answer rejected', { feature: req.feature, provider: provider.name, violation });
+        // The tokens were spent: keep them on the usage row.
+        throw Object.assign(new AiError('invalid_output', 'The AI returned data that does not match the expected structure.'), { usage: res.usage });
+      }
       return { result: { input: res.input, provider: provider.name, model: provider.model, usage: res.usage }, usage: res.usage };
     });
   }
@@ -191,7 +199,7 @@ export class AiService {
       const aiErr = err instanceof AiError ? err : new AiError('provider_error', 'The AI request failed.');
       await this.record({
         ...base,
-        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        usage: (aiErr as AiError & { usage?: AiUsage }).usage ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
         status: aiErr.code,
         latencyMs: Date.now() - started,
       });

@@ -29,7 +29,8 @@ function aiOverBudget(tenantId: string): number {
  * AI Assistant — POST /ai/ask { question, context? }. Enterprise-gated
  * (@Feature('ai')). Forwards to the ai-assistant plugin, which fetches context
  * over the bus and asks the platform AI service. The school's monthly AI budget
- * being spent is a 429; any other provider/API error surfaces as 500.
+ * being spent, or the provider rate-limiting the platform, is a 429; any other
+ * provider/API error surfaces as 500.
  */
 @Controller('ai')
 @UseGuards(AuthGuard, FeatureGuard)
@@ -61,6 +62,8 @@ export class AiController {
     if (!res.ok) {
       const message = res.error?.message ?? 'AI assistant failed';
       if (/monthly AI budget/i.test(message)) throw new HttpException(message, 429);
+      // The provider's own limit (a low-tier key allows very few requests per minute).
+      if (/rate limiting/i.test(message)) throw new HttpException('The assistant is busy right now. Please try again in a minute.', 429);
       throw new InternalServerErrorException(message);
     }
     return (res.payload as { assistant: unknown }).assistant; // { answer, sources }

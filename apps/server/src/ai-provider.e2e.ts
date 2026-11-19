@@ -116,6 +116,30 @@ async function main(): Promise<void> {
     MockAiProvider.setExtractHandler((_req, tool) => ({ tool: tool.name, rows: 2 }));
     const ex = await ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: { name: 'submit', description: 'd', inputSchema: { type: 'object' } } });
     check('extract returns the tool input as an object', ex.input.tool === 'submit' && ex.input.rows === 2);
+    const strictTool = {
+      name: 'submit',
+      description: 'd',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['rows', 'kind'],
+        properties: {
+          kind: { type: 'string', enum: ['students', 'teachers'] },
+          rows: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'email'], properties: { name: { type: 'string' }, email: { type: ['string', 'null'] } } } },
+        },
+      },
+    };
+    const extractWith = (answer: Record<string, unknown>) => {
+      MockAiProvider.setExtractHandler(() => answer);
+      return codeOf(() => ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: strictTool }));
+    };
+    check('an answer matching the schema is accepted (null allowed where the schema says so)', (await extractWith({ kind: 'students', rows: [{ name: 'A', email: null }] })) === 'ok');
+    check('missing required field → invalid_output', (await extractWith({ kind: 'students' })) === 'invalid_output');
+    check('wrong type in a nested row → invalid_output', (await extractWith({ kind: 'students', rows: [{ name: 7, email: null }] })) === 'invalid_output');
+    check('value outside the enum → invalid_output', (await extractWith({ kind: 'spaceships', rows: [] })) === 'invalid_output');
+    check('invented extra property → invalid_output', (await extractWith({ kind: 'students', rows: [{ name: 'A', email: null, phone: '1' }] })) === 'invalid_output');
+    const rejected = (await rows(T1)).filter((r) => r.status === 'invalid_output');
+    check('a rejected answer is logged WITH the tokens it cost', rejected.length === 4 && rejected.every((r) => r.input_tokens > 0 && Number(r.cost_micro_usd) > 0));
     MockAiProvider.setExtractHandler(null);
 
     banner('4. A provider failure is typed and logged');
@@ -129,8 +153,9 @@ async function main(): Promise<void> {
     const spent = await ai.monthSpendMicroUsd(T1);
     check('month spend sums the tenant rows', spent > 0);
     await db.controlQuery(`INSERT INTO ai_tenant_limits (tenant_id, monthly_cap_micro_usd) VALUES ($1, $2)`, [T1, spent]);
+    const rowsAtCap = (await rows(T1)).length;
     check('at the cap → cap_exceeded', (await codeOf(() => ask(T1))) === 'cap_exceeded');
-    check('a refused call is not billed (no new row)', (await rows(T1)).length === 3);
+    check('a refused call is not billed (no new row)', (await rows(T1)).length === rowsAtCap);
     check('the cap is per tenant: another school still answers', (await codeOf(() => ask(T2))) === 'ok');
     await db.controlQuery(`UPDATE ai_tenant_limits SET monthly_cap_micro_usd = NULL, import_monthly_cap_micro_usd = 1 WHERE tenant_id = $1`, [T1]);
     check('import cap blocks data-import…', (await codeOf(() => ask(T1, 'data-import'))) === 'cap_exceeded');
@@ -151,6 +176,9 @@ async function main(): Promise<void> {
     check('100K output tokens = $0.05', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(0, 100_000)) === 50_000);
     check('cache read is a tenth of input', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(0, 0, 50_000)) === 500);
     check('a prompt over 100K tokens is billed 5x', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(200_000, 0)) === 100_000);
+    check('Mistral Small: 1M in + 1M out = $0.15 + $0.60', estimateCostMicroUsd('mistral', 'mistral-small-latest', u(1_000_000, 1_000_000)) === 750_000);
+    check('Ministral 8B (and the retired nemo id it now serves): $0.15 + $0.15', estimateCostMicroUsd('mistral', 'ministral-8b-2512', u(1_000_000, 1_000_000)) === 300_000 && estimateCostMicroUsd('mistral', 'open-mistral-nemo', u(1_000_000, 1_000_000)) === 300_000);
+    check('an unlisted Mistral model is priced as Large, never free', estimateCostMicroUsd('mistral', 'mistral-future', u(1_000_000, 1_000_000)) === 2_000_000);
     check('an unknown model is never free', estimateCostMicroUsd('anthropic', 'some-future-model', u(1_000, 1_000)) > 0);
 
     banner('7. core.ai* RPCs (the door the gateway uses)');

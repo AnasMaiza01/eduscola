@@ -73,6 +73,8 @@ export type AiErrorCode =
   | 'truncated'
   /** A structured call came back without the tool call. */
   | 'no_tool_call'
+  /** The structured answer does not match the tool's schema. */
+  | 'invalid_output'
   | 'auth'
   | 'rate_limited'
   | 'timeout'

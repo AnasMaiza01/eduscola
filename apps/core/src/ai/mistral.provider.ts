@@ -13,9 +13,11 @@ function statusOf(err: unknown): number | undefined {
 }
 
 /**
- * Mistral behind the same interface: the fallback while the Claude switch is
- * being proven (`AI_PROVIDER=mistral`). Same request as before the provider
- * layer existed (system + user message, temperature 0.2), plus a timeout and
+ * Mistral behind the same interface (`AI_PROVIDER=mistral`). Free text is the
+ * same request as before the provider layer existed (system + user message,
+ * temperature 0.2). Structured answers use function calling with `strict`, one
+ * forced call (`tool_choice: any`, no parallel calls); the service then checks
+ * the result against the schema, as it does for every provider. Timeout, and
  * retries with exponential backoff on 429/5xx.
  */
 export class MistralProvider implements AiProvider {
@@ -42,6 +44,7 @@ export class MistralProvider implements AiProvider {
         ],
       }),
     );
+    assertComplete(res.choices?.[0]?.finishReason);
     const content = res.choices?.[0]?.message?.content;
     // A content chunk is a string, a text chunk, or a non-text chunk (image,
     // reference); only the first two carry answer text.
@@ -64,10 +67,13 @@ export class MistralProvider implements AiProvider {
           { role: 'system', content: req.system },
           { role: 'user', content: req.prompt },
         ],
-        tools: [{ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } }],
+        tools: [{ type: 'function', function: { name: tool.name, description: tool.description, strict: true, parameters: tool.inputSchema } }],
         toolChoice: 'any',
+        parallelToolCalls: false,
       }),
     );
+    // A cut-off call carries half a JSON document: report it as truncated, not malformed.
+    assertComplete(res.choices?.[0]?.finishReason);
     const call = res.choices?.[0]?.message?.toolCalls?.find((c) => c.function.name === tool.name);
     if (!call) throw new AiError('no_tool_call', 'The AI did not return structured data.');
     const args = call.function.arguments;
@@ -92,12 +98,31 @@ export class MistralProvider implements AiProvider {
       } catch (err) {
         const status = statusOf(err);
         if (attempt < this.opts.maxRetries && (retryable(status) || isNetwork(err))) {
-          await new Promise((resolve) => setTimeout(resolve, Math.min(8000, 500 * 2 ** attempt)));
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs(err, attempt)));
           continue;
         }
         throw toAiError(err, status);
       }
     }
+  }
+}
+
+/**
+ * The provider's own `Retry-After` when it sends one (capped, so a request never
+ * hangs on a header), otherwise exponential backoff: 1 s, 2 s, 4 s, 8 s. Low-tier
+ * Mistral keys are limited to about a request per second, which a shorter
+ * backoff does not clear.
+ */
+function retryDelayMs(err: unknown, attempt: number): number {
+  const headers = (err as { headers?: { get?: (name: string) => string | null } })?.headers;
+  const retryAfter = Number(typeof headers?.get === 'function' ? headers.get('retry-after') : NaN);
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(20_000, retryAfter * 1000);
+  return Math.min(8000, 1000 * 2 ** attempt);
+}
+
+function assertComplete(finishReason: string | undefined): void {
+  if (finishReason === 'length' || finishReason === 'model_length') {
+    throw new AiError('truncated', 'The AI answer was cut off before it was complete.');
   }
 }
 
