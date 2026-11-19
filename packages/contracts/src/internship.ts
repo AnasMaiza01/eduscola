@@ -176,6 +176,11 @@ export interface InternshipResponse {
   id: string;
   studentId: string;
   studentName: string | null;
+  /** The student's filière (programme) and class / cohort, named over the bus; null when unknown. */
+  programId: string | null;
+  programName: string | null;
+  classId: string | null;
+  className: string | null;
   supervisorTeacherId: string | null;
   supervisorTeacherName: string | null;
   /** The company-side "maître de stage" — structured, unlike the free-text `company` field. */

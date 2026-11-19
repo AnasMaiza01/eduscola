@@ -727,15 +727,34 @@ const internships: PluginModule = {
     const fetchRow = (ctx: PluginExecutionContext, id: string): Promise<InternshipRow | null> => fetchRowDb(ctx.db, id);
 
     const resolve = async (ctx: PluginExecutionContext, rows: InternshipRow[]): Promise<InternshipResponse[]> => {
-      const studentsById = new Map<string, { name?: string }>();
+      const studentsById = new Map<string, { name?: string; program_id?: unknown; class_id?: unknown }>();
       if (rows.length) {
         const sres = await ctx.request('students', 'getBasics', 1, { ids: rows.map((r) => r.student_id) });
         if (sres.ok) {
-          for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
+          for (const s of ((sres.payload as { students?: Array<{ id: string; name: string; program_id?: unknown; class_id?: unknown }> }).students ?? [])) {
             studentsById.set(String(s.id), s);
           }
         }
       }
+      // Filière and class names: ONE request each, only when some student has one (best-effort: a name stays null if the other plugin is down).
+      const idOf = (v: unknown) => (v == null || String(v).trim() === '' ? null : String(v));
+      const nameMap = async (plugin: string, op: string, key: string, wanted: Set<string>): Promise<Map<string, string>> => {
+        const out = new Map<string, string>();
+        if (wanted.size === 0) return out;
+        const res = await ctx.request(plugin, op, 1, {});
+        if (res.ok) {
+          for (const x of (((res.payload as Record<string, Array<{ id: unknown; name?: unknown }>>)[key]) ?? [])) {
+            if (x.name != null) out.set(String(x.id), String(x.name));
+          }
+        }
+        return out;
+      };
+      const programIds = new Set([...studentsById.values()].map((s) => idOf(s.program_id)).filter((x): x is string => !!x));
+      const classIds = new Set([...studentsById.values()].map((s) => idOf(s.class_id)).filter((x): x is string => !!x));
+      const programNames = await nameMap('programs', 'list', 'programs', programIds);
+      // A class id is a cohort on cohort-mode tenants (iteam_university), a class elsewhere: the class list wins, cohorts fill the gaps.
+      const cohortNames = await nameMap('classes', 'listCohorts', 'cohorts', classIds);
+      const classNames = await nameMap('classes', 'list', 'classes', classIds);
       const teacherIds = [...new Set(rows.map((r) => r.supervisor_teacher_id).filter(Boolean))] as string[];
       const teachersById = new Map<string, { name?: string }>();
       for (const tid of teacherIds) {
@@ -757,6 +776,10 @@ const internships: PluginModule = {
         id: r.id,
         studentId: r.student_id,
         studentName: studentsById.get(String(r.student_id))?.name ?? null,
+        programId: idOf(studentsById.get(String(r.student_id))?.program_id),
+        programName: programNames.get(idOf(studentsById.get(String(r.student_id))?.program_id) ?? '') ?? null,
+        classId: idOf(studentsById.get(String(r.student_id))?.class_id),
+        className: classNames.get(idOf(studentsById.get(String(r.student_id))?.class_id) ?? '') ?? cohortNames.get(idOf(studentsById.get(String(r.student_id))?.class_id) ?? '') ?? null,
         supervisorTeacherId: r.supervisor_teacher_id,
         supervisorTeacherName: r.supervisor_teacher_id ? (teachersById.get(r.supervisor_teacher_id)?.name ?? null) : null,
         professionalSupervisorName: r.professional_supervisor_name,

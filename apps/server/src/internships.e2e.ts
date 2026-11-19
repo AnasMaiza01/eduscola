@@ -16,6 +16,7 @@ import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import internshipsPlugin from '@eduscola/plugin-internships';
 import documentsPlugin from '@eduscola/plugin-documents';
+import programsPlugin from '@eduscola/plugin-programs';
 import { PDFDocument } from 'pdf-lib';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
@@ -69,7 +70,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, documentsPlugin];
+  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, documentsPlugin, programsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['documents__generated_template', 'internships__external_token', 'internships__logbook_entry', 'internships__document', 'internships__application', 'internships__internship', 'internships__offer', 'internships__company', 'students__student', 'teachers__teacher']) {
+    for (const tbl of ['documents__generated_template', 'internships__external_token', 'internships__logbook_entry', 'internships__document', 'internships__application', 'internships__internship', 'internships__offer', 'internships__company', 'students__student', 'teachers__teacher', 'programs__program']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -165,6 +166,16 @@ async function main(): Promise<void> {
   check('getByTeacher returns supervised internships', byTeacher.length === 1 && byTeacher[0].id === stage.id);
   const stats = (await send('GET', '/internships/stats', acme)).body.stats;
   check('stats: total=1, completed=1, validated=1', stats.total === 1 && stats.byStatus.completed === 1 && stats.validated === 1);
+
+  // The admin's files screen filters on the student's filière: the list must carry its id and name.
+  const suffix = String(Date.now()).slice(-6);
+  const progRes = await send('POST', '/programs', acme, { name: `E2E Filière ${suffix}`, code: `E2E-${suffix}`, durationYears: 2 });
+  const prog = progRes.body.program;
+  const grace = (await send('POST', '/students', acme, { name: 'Grace Hopper', email: `grace${suffix}@acme.test`, programId: prog?.id })).body.student;
+  const graceStage = (await send('POST', '/internships', acme, { studentId: grace.id, company: 'NavyCorp', subject: 'Compilers', startDate: '2026-06-01', endDate: '2026-08-31' })).body.internship;
+  const listed = (await send('GET', '/internships', acme)).body.internships?.find((i: { id: string }) => i.id === graceStage?.id);
+  check('internship list names the student\'s filière (programId + programName)', !!prog?.id && listed?.programId === String(prog.id) && listed?.programName === `E2E Filière ${suffix}`);
+  check('a student without a filière/class gets nulls, not a failure', stage.programName === null && stage.className === null);
 
   // ==========================================================================
   banner('5. Portal self-views (identity by JWT email)');

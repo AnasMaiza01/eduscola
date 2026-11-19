@@ -6393,6 +6393,11 @@ export interface Internship {
   id: string;
   studentId: string;
   studentName: string | null;
+  /** The student's filière and class / cohort, named by the server (null when unknown). */
+  programId: string | null;
+  programName: string | null;
+  classId: string | null;
+  className: string | null;
   supervisorTeacherId: string | null;
   supervisorTeacherName: string | null;
   professionalSupervisorName: string | null;

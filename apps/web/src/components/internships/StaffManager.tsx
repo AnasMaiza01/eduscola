@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, RotateCcw, Search, X } from 'lucide-react';
 import {
   apiInternshipAttention,
   apiInternshipStats,
@@ -42,6 +42,12 @@ import { spacePath } from './spaces';
 
 type Sort = { key: 'student' | 'company' | 'start' | 'status'; dir: 'asc' | 'desc' };
 
+/** Nature of a stage (set on its type): obligatoire, optionnel or PFE. */
+const NATURE_LABEL: Record<'mandatory' | 'optional' | 'pfe', TranslationKey> = {
+  mandatory: msg('Mandatory'), optional: msg('Optional'), pfe: msg('PFE'),
+};
+type Nature = keyof typeof NATURE_LABEL;
+
 /** Quick views: groups of statuses a person actually thinks in. */
 const VIEWS: Array<{ key: string; label: TranslationKey; statuses: InternshipStatus[] | null }> = [
   { key: 'all', label: msg('All'), statuses: null },
@@ -51,6 +57,13 @@ const VIEWS: Array<{ key: string; label: TranslationKey; statuses: InternshipSta
   { key: 'finished', label: msg('Finished'), statuses: ['completed', 'evaluated', 'closed'] },
   { key: 'stopped', label: msg('Stopped'), statuses: ['rejected', 'cancelled', 'draft'] },
 ];
+
+/** Distinct (id, name) pairs, named ones only, sorted by name. */
+function distinctOptions(pairs: Array<[string | null, string | null]>): Array<{ id: string; name: string }> {
+  const out = new Map<string, string>();
+  for (const [id, name] of pairs) if (id && name) out.set(id, name);
+  return [...out].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export function StaffManager() {
   const { t, formatDate } = useI18n();
@@ -70,6 +83,9 @@ export function StaffManager() {
   const [status, setStatus] = useState<InternshipStatus | ''>('');
   const [typeId, setTypeId] = useState('');
   const [teacherId, setTeacherId] = useState('');
+  const [nature, setNature] = useState<Nature | ''>('');
+  const [programId, setProgramId] = useState('');
+  const [classId, setClassId] = useState('');
   const [flag, setFlag] = useState<InternshipAttentionFlag | ''>('');
   const [sort, setSort] = useState<Sort>({ key: 'start', dir: 'desc' });
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -104,6 +120,10 @@ export function StaffManager() {
 
   const flagsById = useMemo(() => new Map((attention?.items ?? []).map((it) => [it.internshipId, it.flags])), [attention]);
   const viewStatuses = VIEWS.find((v) => v.key === view)?.statuses ?? null;
+  const natureByType = useMemo(() => new Map(types.map((ty) => [ty.id, ty.nature ?? (ty.pfeWorkflow ? 'pfe' : 'mandatory')] as const)), [types]);
+  // Filière and class options come from the internships themselves: only values that can match something.
+  const programOptions = useMemo(() => distinctOptions(rows.map((r) => [r.programId, r.programName])), [rows]);
+  const classOptions = useMemo(() => distinctOptions(rows.map((r) => [r.classId, r.className])), [rows]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -112,9 +132,12 @@ export function StaffManager() {
       if (status && r.status !== status) return false;
       if (typeId && r.typeId !== typeId) return false;
       if (teacherId && r.supervisorTeacherId !== teacherId) return false;
+      if (nature && (r.typeId ? natureByType.get(r.typeId) : undefined) !== nature) return false;
+      if (programId && r.programId !== programId) return false;
+      if (classId && r.classId !== classId) return false;
       if (flag && !(flagsById.get(r.id) ?? []).includes(flag)) return false;
       if (needle) {
-        const hay = `${r.studentName ?? ''} ${r.company} ${r.subject} ${r.typeLabel ?? ''} ${r.supervisorTeacherName ?? ''} ${r.professionalSupervisorName ?? ''}`.toLowerCase();
+        const hay = `${r.studentName ?? ''} ${r.company} ${r.subject} ${r.typeLabel ?? ''} ${r.supervisorTeacherName ?? ''} ${r.professionalSupervisorName ?? ''} ${r.programName ?? ''} ${r.className ?? ''}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
@@ -129,10 +152,14 @@ export function StaffManager() {
         default: return dir * a.startDate.localeCompare(b.startDate);
       }
     });
-  }, [rows, viewStatuses, status, typeId, teacherId, flag, q, sort, flagsById]);
+  }, [rows, viewStatuses, status, typeId, teacherId, nature, programId, classId, natureByType, flag, q, sort, flagsById]);
 
   const paged = usePaged(filtered, 20);
   const pickedRows = filtered.filter((r) => picked.has(r.id));
+  const activeFilters = [status, typeId, teacherId, nature, programId, classId, flag, q.trim()].filter(Boolean).length + (view !== 'all' ? 1 : 0);
+  function resetFilters() {
+    setQ(''); setView('all'); setStatus(''); setTypeId(''); setTeacherId(''); setNature(''); setProgramId(''); setClassId(''); setFlag('');
+  }
 
   function toggleSort(key: Sort['key']) {
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
@@ -190,7 +217,7 @@ export function StaffManager() {
 
   const ATTENTION_ORDER: InternshipAttentionFlag[] = ['pending_review', 'start_overdue', 'end_overdue', 'missing_requirements', 'report_missing', 'logbook_to_review', 'supervisor_missing', 'starting_soon', 'ending_soon'];
   const allSelected = paged.rows.length > 0 && paged.rows.every((r) => picked.has(r.id));
-  const input = 'rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800';
+  const input = 'h-11 w-full rounded-xl border border-surface-200 bg-white px-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-surface-700 dark:bg-surface-800';
   const th = 'px-3 py-3 font-medium';
 
   return (
@@ -237,24 +264,48 @@ export function StaffManager() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[14rem] flex-1">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search a student, company, subject…')} aria-label={t('Search')} className={input + ' w-full pl-9'} />
+      <section aria-label={t('Search')} className="flex flex-col gap-3 rounded-2xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+        <div className="relative">
+          <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-600 dark:text-brand-300" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search a student, company, subject, programme or class…')} aria-label={t('Search')}
+            className="h-12 w-full rounded-xl border border-surface-200 bg-surface-50 pl-11 pr-11 text-[15px] outline-none transition placeholder:text-surface-400 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20 dark:border-surface-700 dark:bg-surface-800 dark:focus:bg-surface-900" />
+          {q && (
+            <button type="button" onClick={() => setQ('')} aria-label={t('Clear search')} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-surface-500 hover:bg-surface-200/70 dark:hover:bg-surface-700"><X size={16} /></button>
+          )}
         </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value as InternshipStatus | '')} className={input} aria-label={t('Status')}>
-          <option value="">{t('All statuses')}</option>
-          {INTERNSHIP_STATUSES.map((s) => <option key={s} value={s}>{statusText(t, s)}</option>)}
-        </select>
-        <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className={input} aria-label={t('Internship type')}>
-          <option value="">{t('All types')}</option>
-          {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}</option>)}
-        </select>
-        <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} className={input} aria-label={t('Academic supervisor')}>
-          <option value="">{t('All supervisors')}</option>
-          {teachers.map((tc) => <option key={tc.id} value={String(tc.id)}>{tc.name}</option>)}
-        </select>
-      </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <select value={programId} onChange={(e) => setProgramId(e.target.value)} className={input} aria-label={t('Program')}>
+            <option value="">{t('All programmes')}</option>
+            {programOptions.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+          <select value={classId} onChange={(e) => setClassId(e.target.value)} className={input} aria-label={t('Class')}>
+            <option value="">{t('All classes')}</option>
+            {classOptions.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+          <select value={nature} onChange={(e) => setNature(e.target.value as Nature | '')} className={input} aria-label={t('Nature')}>
+            <option value="">{t('All natures')}</option>
+            {(Object.keys(NATURE_LABEL) as Nature[]).map((n) => <option key={n} value={n}>{t(NATURE_LABEL[n])}</option>)}
+          </select>
+          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className={input} aria-label={t('Internship type')}>
+            <option value="">{t('All types')}</option>
+            {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}</option>)}
+          </select>
+          <select value={status} onChange={(e) => setStatus(e.target.value as InternshipStatus | '')} className={input} aria-label={t('Status')}>
+            <option value="">{t('All statuses')}</option>
+            {INTERNSHIP_STATUSES.map((s) => <option key={s} value={s}>{statusText(t, s)}</option>)}
+          </select>
+          <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} className={input} aria-label={t('Academic supervisor')}>
+            <option value="">{t('All supervisors')}</option>
+            {teachers.map((tc) => <option key={tc.id} value={String(tc.id)}>{tc.name}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-surface-600 dark:text-surface-400">
+          <span role="status">{t('Showing {shown} of {total}', { shown: filtered.length, total: rows.length })}</span>
+          {activeFilters > 0 && (
+            <button type="button" onClick={resetFilters} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"><RotateCcw size={14} /> {t('Reset filters')}</button>
+          )}
+        </div>
+      </section>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('Views')}>
         {VIEWS.map((v) => (
