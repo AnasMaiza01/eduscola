@@ -14,7 +14,6 @@ import { Database } from '../database/database.service';
 import { estimateCostMicroUsd } from './pricing';
 import { schemaViolation } from './schema-check';
 import { AiProvider, ProviderRequest } from './ai-provider';
-import { AnthropicProvider } from './anthropic.provider';
 import { MistralProvider } from './mistral.provider';
 import { MockAiProvider } from './mock.provider';
 
@@ -243,8 +242,12 @@ export class AiService {
 
     let provider: AiProvider;
     if (key === 'test-mock' || key === 'test-invalid') provider = new MockAiProvider(key === 'test-invalid');
-    else if (name === 'anthropic') provider = new AnthropicProvider(key, model, { timeoutMs, maxRetries });
-    else provider = new MistralProvider(key, model, { timeoutMs, maxRetries });
+    else if (name === 'anthropic') {
+      // Loaded on first use, not at import: a server that runs on Mistral must
+      // start even where the Claude SDK package is not installed.
+      const { AnthropicProvider } = require('./anthropic.provider') as typeof import('./anthropic.provider');
+      provider = new AnthropicProvider(key, model, { timeoutMs, maxRetries });
+    } else provider = new MistralProvider(key, model, { timeoutMs, maxRetries });
     this.cached = { signature, provider };
     this.log.info('ai provider selected', { provider: provider.name, model: provider.model });
     return provider;
