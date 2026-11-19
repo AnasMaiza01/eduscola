@@ -110,6 +110,10 @@ async function main(): Promise<void> {
   await send('POST', '/teachers', plain, { name: 'Other Teacher', email: 'other@acme.test' });
 
   // ==========================================================================
+  // The period rule (default 4-6 months, every stage) is covered by e2e:internships and e2e:internships-pfe.
+  // This suite drives the lifecycle with short stages, so the school widens its bounds for the run.
+  await send('PUT', '/internships/settings', adminT, { durationMonths: { min: 0, max: 36 } });
+
   banner('1. Internship types (configuration)');
   const typesList = await send('GET', '/internships/types', adminT);
   const seeded = (typesList.body.types as any[]) ?? [];

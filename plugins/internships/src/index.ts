@@ -59,7 +59,7 @@ import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertPfePeriod, docTypeByCode, isPfeType, loadSettings,
+  PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
   readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -951,8 +951,8 @@ const internships: PluginModule = {
         throw new Error(`a reason is required to move an internship to ${to}`);
       }
       const { requirements, typeRow } = await loadWorkflow(t, row);
+      if (to === 'submitted' || to === 'approved') assertInternshipPeriod(typeRow, await loadSettings(t), row.start_date, row.end_date);
       if (isPfeType(typeRow) && (to === 'submitted' || to === 'approved')) {
-        assertPfePeriod(typeRow, await loadSettings(t), row.start_date, row.end_date);
         // Frozen from the academic record at submission; never taken from a request body.
         if (to === 'submitted') {
           await t.query(`UPDATE internships__internship SET speciality = $2 WHERE id = $1`, [id, await readSpeciality(ctx, row.student_id)]);
@@ -1135,11 +1135,11 @@ const internships: PluginModule = {
           ORDER BY sort_order, label`,
         [activeOnly, programId],
       );
-      const settings = rows.some((r) => r.pfe_workflow) ? await loadSettings(ctx.db) : null;
+      const settings = await loadSettings(ctx.db);
       return {
         types: rows.map((r) => ({
           ...mapType(r, r.cnt),
-          periodMonths: settings && r.pfe_workflow ? effectiveDuration({ minMonths: r.min_months, maxMonths: r.max_months }, settings.durationMonths) : null,
+          periodMonths: effectiveDuration({ minMonths: r.min_months, maxMonths: r.max_months }, settings.durationMonths),
         })),
       };
     });
@@ -1486,7 +1486,7 @@ const internships: PluginModule = {
       await assertStudent(ctx, p.studentId);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
       const typeRow = p.typeId ? await assertType(ctx.db, p.typeId, p.studentId, ctx) : null;
-      assertPfePeriod(typeRow, await loadSettings(ctx.db), p.startDate, p.endDate);
+      assertInternshipPeriod(typeRow, await loadSettings(ctx.db), p.startDate, p.endDate);
       const speciality = isPfeType(typeRow) ? await readSpeciality(ctx, p.studentId) : null;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
@@ -1548,7 +1548,7 @@ const internships: PluginModule = {
         if (p.defenseDate && Number.isNaN(Date.parse(p.defenseDate))) throw new Error('defenseDate must be a valid date');
         const effType = await loadTypeRow(t, p.typeId !== undefined ? (p.typeId ?? null) : cur.type_id);
         if (effStart !== cur.start_date || effEnd !== cur.end_date || p.typeId !== undefined) {
-          assertPfePeriod(effType, await loadSettings(t), effStart, effEnd);
+          assertInternshipPeriod(effType, await loadSettings(t), effStart, effEnd);
         }
         // On a PFE dossier with matching, the academic supervisor is set ONLY by a validated
         // supervision proposal: that is where the quota is enforced and the change audited.
@@ -2416,6 +2416,8 @@ const internships: PluginModule = {
         if (app.status === 'accepted') throw new Error('this application has already been accepted');
         if (!p.startDate || !p.endDate) throw new Error('startDate and endDate are required to accept an application');
         if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
+        // The stage created from an application has no type: the school's default period applies.
+        assertInternshipPeriod(null, await loadSettings(ctx.db), p.startDate, p.endDate);
         const offerRows = await ctx.db.query<{ company_id: string; title: string; description: string | null; positions: number }>(`SELECT company_id, title, description, positions FROM internships__offer WHERE id = $1`, [app.offer_id]);
         const offer = offerRows[0];
         if (!offer) throw new Error('offer not found');

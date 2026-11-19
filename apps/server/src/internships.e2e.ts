@@ -120,6 +120,11 @@ async function main(): Promise<void> {
   const adminToken = jwt.sign({ userId: 'e2e-admin', email: 'admin@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const studentToken = jwt.sign({ userId: 'e2e-ada', email: 'ada@acme.test', tenantId: 'acme', role: 'Student' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
 
+  // The lifecycle below uses short stages: the school widens its period bounds for the run.
+  // Section 1b restores the default (4-6 months) to test the rule itself.
+  await send('PUT', '/internships/settings', acme, { durationMonths: { min: 0, max: 36 } });
+  await send('PUT', '/internships/settings', globex, { durationMonths: { min: 0, max: 36 } });
+
   const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
   const mentor = (await send('POST', '/teachers', acme, { name: 'Mentor One', email: 'mentor@acme.test' })).body.teacher;
 
@@ -176,6 +181,27 @@ async function main(): Promise<void> {
   const listed = (await send('GET', '/internships', acme)).body.internships?.find((i: { id: string }) => i.id === graceStage?.id);
   check('internship list names the student\'s filière (programId + programName)', !!prog?.id && listed?.programId === String(prog.id) && listed?.programName === `E2E Filière ${suffix}`);
   check('a student without a filière/class gets nulls, not a failure', stage.programName === null && stage.className === null);
+
+  // ==========================================================================
+  banner('1b. Period rule: EVERY stage (type-less included) lasts 4-6 months unless the school or its type says otherwise');
+  await send('PUT', '/internships/settings', acme, { durationMonths: { min: 4, max: 6 } });
+  const mkStage = (extra: Record<string, unknown>) => send('POST', '/internships', acme, { studentId: ada.id, company: 'PeriodCorp', subject: 'Period', ...extra });
+  const oneWeek = await mkStage({ startDate: '2026-06-01', endDate: '2026-06-08' });
+  check('a type-less stage of one week is refused (default minimum 4 months) → 400', oneWeek.status === 400 && /at least 4 months/.test(JSON.stringify(oneWeek.body)));
+  const nineMonths = await mkStage({ startDate: '2026-06-01', endDate: '2027-02-28' });
+  check('a type-less stage of nine months is refused (default maximum 6 months) → 400', nineMonths.status === 400 && /at most 6 months/.test(JSON.stringify(nineMonths.body)));
+  const fiveMonths = await mkStage({ startDate: '2026-06-01', endDate: '2026-10-31' });
+  check('a type-less stage of five months is accepted', fiveMonths.ok);
+  const shrink = await send('PATCH', `/internships/${fiveMonths.body.internship?.id}`, acme, { endDate: '2026-06-08' });
+  check('shortening an existing stage below the minimum is refused → 400', shrink.status === 400 && /at least 4 months/.test(JSON.stringify(shrink.body)));
+  const shortType = (await send('POST', '/internships/types', acme, { code: 'e2e-short', label: 'E2E short stage', minMonths: 0, maxMonths: 2 })).body.type;
+  const typedShort = await mkStage({ typeId: shortType?.id, startDate: '2026-06-01', endDate: '2026-06-20' });
+  check('a type can set its own bounds: 3 weeks accepted on a 0-2 month type', !!shortType?.id && typedShort.ok);
+  const typedLong = await mkStage({ typeId: shortType?.id, startDate: '2026-06-01', endDate: '2026-10-31' });
+  check('... and 5 months is refused by that type (max 2) → 400', typedLong.status === 400 && /at most 2 months/.test(JSON.stringify(typedLong.body)));
+  const typeList = (await send('GET', '/internships/types', acme)).body.types as Array<{ code: string; periodMonths?: { min: number; max: number } | null }>;
+  check('the type list reports each type\'s effective period', JSON.stringify(typeList.find((x) => x.code === 'e2e-short')?.periodMonths) === JSON.stringify({ min: 0, max: 2 }));
+  await send('PUT', '/internships/settings', acme, { durationMonths: { min: 0, max: 36 } });
 
   // ==========================================================================
   banner('5. Portal self-views (identity by JWT email)');

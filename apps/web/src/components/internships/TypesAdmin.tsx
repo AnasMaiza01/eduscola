@@ -119,6 +119,7 @@ export function TypesAdmin() {
                       {ty.requiresLogbook && <Badge>{t('Logbook')}</Badge>}
                       {ty.requiresReport && <Badge>{t('Report')}</Badge>}
                       {ty.requiresDefense && <Badge>{t('Defense')}</Badge>}
+                      {ty.periodMonths && <Badge tone="info">{t('{min}–{max} months', { min: ty.periodMonths.min, max: ty.periodMonths.max })}</Badge>}
                       {ty.minWeeks && <Badge tone="info">{t('{count} weeks min.', { count: ty.minWeeks })}</Badge>}
                       {ty.minHours && <Badge tone="info">{t('{count} h min.', { count: ty.minHours })}</Badge>}
                       {ty.requiredDocuments.length + ty.completionDocuments.length > 0 && <Badge tone="info">{t('{count} document(s)', { count: ty.requiredDocuments.length + ty.completionDocuments.length })}</Badge>}
@@ -159,7 +160,9 @@ export function TypesAdmin() {
 
 // ---------------------------------------------------------------------------------------
 
-type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'description' | 'legalReference' | 'programId'> & {
+type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'minMonths' | 'maxMonths' | 'description' | 'legalReference' | 'programId'> & {
+  minMonths: string;
+  maxMonths: string;
   minWeeks: string;
   minHours: string;
   description: string;
@@ -180,6 +183,8 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
     requiresLogbook: type?.requiresLogbook ?? false,
     requiresReport: type?.requiresReport ?? false,
     requiresDefense: type?.requiresDefense ?? false,
+    minMonths: type?.minMonths != null ? String(type.minMonths) : '',
+    maxMonths: type?.maxMonths != null ? String(type.maxMonths) : '',
     minWeeks: type?.minWeeks != null ? String(type.minWeeks) : '',
     minHours: type?.minHours != null ? String(type.minHours) : '',
     requiredDocuments: type?.requiredDocuments ?? [],
@@ -204,6 +209,8 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
       code: f.code.trim().toLowerCase(),
       label: f.label.trim(),
       description: f.description.trim() || null,
+      minMonths: f.minMonths === '' ? null : Number(f.minMonths),
+      maxMonths: f.maxMonths === '' ? null : Number(f.maxMonths),
       minWeeks: f.minWeeks === '' ? null : Number(f.minWeeks),
       minHours: f.minHours === '' ? null : Number(f.minHours),
       legalReference: f.legalReference.trim() || null,
@@ -269,6 +276,11 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
             <label className="text-sm font-medium">{t('Minimum validated hours')}<input type="number" min={1} step="0.5" value={f.minHours} onChange={(e) => setF({ ...f, minHours: e.target.value })} className={input} placeholder={t('No minimum')} /></label>
           </div>
           <p className="mt-2 text-xs text-surface-500">{t('Leave a length empty if your institution sets none for this type.')}</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">{t('Minimum length (months)')}<input type="number" min={0} max={36} value={f.minMonths} onChange={(e) => setF({ ...f, minMonths: e.target.value })} className={input} placeholder={t('School default')} /></label>
+            <label className="text-sm font-medium">{t('Maximum length (months)')}<input type="number" min={1} max={36} value={f.maxMonths} onChange={(e) => setF({ ...f, maxMonths: e.target.value })} className={input} placeholder={t('School default')} /></label>
+          </div>
+          <p className="mt-2 text-xs text-surface-500">{t('Every internship of this type must last between these two lengths. Left empty, the school default applies (Internship configuration).')}</p>
         </fieldset>
 
         <div className="grid gap-4 md:grid-cols-2">

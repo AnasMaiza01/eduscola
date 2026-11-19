@@ -553,10 +553,14 @@ export async function assertDocumentCodes(db: Queryable, codes: string[]): Promi
 
 export const isPfeType = (t: TypeRow | null | undefined): boolean => !!t?.pfe_workflow;
 
-/** The hard period rule for PFE-workflow types. */
-export function assertPfePeriod(type: TypeRow | null, settings: InternshipSettings, start: string, end: string): void {
-  if (!isPfeType(type)) return;
-  const bounds = effectiveDuration({ minMonths: type!.min_months, maxMonths: type!.max_months }, settings.durationMonths);
+/**
+ * The hard period rule, for EVERY stage (a type-less one included): its length lies within the
+ * type's own bounds, and each side the type leaves unset falls back to the school's
+ * `durationMonths` setting (default 4–6 months). Nothing is hardcoded here: an admin changes the
+ * school-wide default in the internship configuration and overrides it per type in the Types screen.
+ */
+export function assertInternshipPeriod(type: TypeRow | null, settings: InternshipSettings, start: string, end: string): void {
+  const bounds = effectiveDuration({ minMonths: type?.min_months ?? null, maxMonths: type?.max_months ?? null }, settings.durationMonths);
   const err = checkPeriod(start, end, bounds);
   if (err) throw new Error(PERIOD_MESSAGES[err](bounds));
 }
@@ -841,7 +845,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await lockRow(t, id);
       const { row, type } = await pfeRow(t, id);
       if (!['draft', 'rejected'].includes(row.status)) throw new Error(`the PFE form can no longer be changed: the internship is ${row.status}`);
-      assertPfePeriod(type, settings, p.startDate, p.endDate);
+      assertInternshipPeriod(type, settings, p.startDate, p.endDate);
       const speciality = await readSpeciality(ctx, row.student_id);
       const s = p.companySupervisor;
       await t.query(

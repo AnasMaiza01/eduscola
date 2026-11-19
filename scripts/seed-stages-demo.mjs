@@ -202,7 +202,7 @@ async function seed() {
     },
     {
       student: 'yassine', type: normalType, company: 'Telnet', subject: `${MARK} Stage d’été — tests automatisés`,
-      start: addDays(today, -7), months: 2,
+      start: addDays(today, -7), months: 4, // the school's default period is 4-6 months, for every type
     },
   ];
   const existing = (await call('GET', '/internships')).internships ?? [];

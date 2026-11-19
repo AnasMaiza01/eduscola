@@ -124,7 +124,7 @@ export const InternshipTypeFieldsSchema = z.object({
   pfeWorkflow: z.boolean().default(false),
   /** Omitted on create = `pfe` for a PFE-workflow type, else `mandatory`. */
   nature: z.enum(INTERNSHIP_NATURES).optional(),
-  /** Allowed length in calendar months; null = the tenant setting (PFE workflow types only). */
+  /** Allowed length in calendar months; null = the school's default (`durationMonths`, 4-6). Applies to every type. */
   minMonths: z.number().int().min(0).max(36).nullable().optional(),
   maxMonths: z.number().int().min(1).max(36).nullable().optional(),
   /** Free-text citation the school chooses to attach (e.g. the decree it follows). Informational only. */

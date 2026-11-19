@@ -17,7 +17,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. |
+| `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. Applies to EVERY stage, a type-less one included (feedback #499); a type overrides it with its own bounds. |
 | `defaultTeacherQuota` | `6` | Live stages one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab): every PFE dossier, plus any other stage whose supervisor came through a validated proposal (a supervisor staff set directly on a non-PFE stage does not count). `0` = nobody. |
 | `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **strictly above** this value (0–100). |
 | `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
@@ -73,7 +73,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | Field | Default | Meaning |
 |---|---|---|
 | `pfeWorkflow` | `false` | Stages of this type follow the five-phase workflow. Adding a new kind of stage (alternance, a second PFE track…) means creating a type with this flag set: configuration, not code. |
-| `minMonths` / `maxMonths` | `null` | Period bounds for this type. Each side falls back separately to `durationMonths`. |
+| `minMonths` / `maxMonths` | `null` | Period bounds for this type, on ANY type (not only PFE), set in the Types screen. Each side falls back separately to `durationMonths`. |
 | `requiredDocuments` | `[]` | Phase 1 documents. All must be validated before the letter is issued and before the stage can be `ready`. |
 | `completionDocuments` | `[]` | Must be validated before `completed` (e.g. `fiche-eval-scan`). |
 | `requiresReport`, `requiresDefense`, … | see v2 | The v2 requirement flags still apply on top. |

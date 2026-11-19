@@ -584,7 +584,7 @@ async function stepInternships() {
   if (s) {
     const it = await attempt('internships', () => call('POST', '/internships', {
       studentId: s.id, company: `${MARK} Atlas Digital`, ...(companies[0] ? { companyId: companies[0] } : {}),
-      subject: `${MARK} Refonte d’un portail étudiant`, startDate: shiftDays(-100), endDate: shiftDays(-40), status: 'completed', compensation: 400,
+      subject: `${MARK} Refonte d’un portail étudiant`, startDate: shiftDays(-170), endDate: shiftDays(-35), status: 'completed', compensation: 400,
       ...(world.teachers[0] ? { supervisorTeacherId: world.teachers[0].id } : {}), professionalSupervisorName: 'Encadrant fictif',
       professionalSupervisorEmail: `encadrant@atlas-digital.${DOMAIN}`, description: 'Stage fictif, terminé et évalué.',
     }));

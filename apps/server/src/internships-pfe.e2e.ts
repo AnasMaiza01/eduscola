@@ -364,7 +364,7 @@ async function main(): Promise<void> {
     // ========================================================================
     banner('6b. Matching on a stage that does NOT follow the PFE workflow (feedback #492)');
     const plainType = (await send('POST', '/internships/types', adminT, { code: 'e2e-plain', label: 'E2E plain', pfeWorkflow: false })).body.type;
-    const plainStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 2), status: 'approved' })).body.internship;
+    const plainStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     check('a non-PFE stage exists for the scenario', !!plainStage?.id);
     await db.tenantQueryForTenant('acme', `DELETE FROM notifications__notification WHERE user_email = 'third@acme.test'`).catch(() => undefined);
     const plainReq = await send('POST', `/internships/${plainStage.id}/supervision-requests`, bobT, { teacherId: third.teacherId });
@@ -385,7 +385,7 @@ async function main(): Promise<void> {
       && String((await send('GET', `/internships/${plainStage.id}`, adminT)).body.internship?.supervisorTeacherId) === String(third.teacherId));
     const thirdCap = (await send('GET', '/internships/supervision/teachers', thirdT)).body.teachers?.[0];
     check('the accepted non-PFE supervision counts against the quota', thirdCap?.active === 1 && thirdCap?.remaining === 0);
-    const plainStage2 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'Q Corp', subject: 'Plain 2', startDate: start, endDate: endAfterMonths(start, 2), status: 'approved' })).body.internship;
+    const plainStage2 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'Q Corp', subject: 'Plain 2', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     check('a full teacher cannot be proposed again → 409', (await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: third.teacherId })).status === 409);
     await send('PUT', `/internships/teachers/${other.id}/quota`, adminT, { maxStudents: 5 });
     const rejReq = await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: other.id });
@@ -394,7 +394,7 @@ async function main(): Promise<void> {
     check('the proposed teacher rejects: no supervisor assigned', rej.ok && rej.body.request?.status === 'rejected'
       && !(await send('GET', `/internships/${plainStage2.id}`, adminT)).body.internship?.supervisorTeacherId);
     // A stage with NO type at all (feedback #493): the proposal must be saved and show on the student's file.
-    const untyped = (await send('POST', '/internships', adminT, { studentId: bob.id, company: 'U Corp', subject: 'Untyped', startDate: start, endDate: endAfterMonths(start, 2), status: 'submitted' })).body.internship;
+    const untyped = (await send('POST', '/internships', adminT, { studentId: bob.id, company: 'U Corp', subject: 'Untyped', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
     const untypedReq = await send('POST', `/internships/${untyped?.id}/supervision-requests`, bobT, { teacherId: other.id });
     const untypedOv = await send('GET', `/internships/${untyped?.id}/pfe`, bobT);
     check('a proposal on a type-less stage is saved and listed on the student\'s file', untypedReq.ok && untypedOv.ok
