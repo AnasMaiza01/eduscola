@@ -47,6 +47,8 @@ export interface OutgoingMail {
 }
 
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+/** Longest we wait for the mail provider before giving up (the mail is then reported as not sent). */
+const MAIL_TIMEOUT_MS = 8000;
 
 @Injectable()
 export class MailService {
@@ -74,6 +76,10 @@ export class MailService {
         port: Number(process.env.MAIL_PORT ?? 587),
         secure: Number(process.env.MAIL_PORT ?? 587) === 465,
         auth: process.env.MAIL_USER ? { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS ?? '' } : undefined,
+        // Bounded like the Brevo call: a send runs inside user requests and must not hang on a slow mail server.
+        connectionTimeout: MAIL_TIMEOUT_MS,
+        greetingTimeout: MAIL_TIMEOUT_MS,
+        socketTimeout: MAIL_TIMEOUT_MS,
       });
       this.log.info('SMTP transport configured', { host });
     }
@@ -187,6 +193,8 @@ export class MailService {
     try {
       const res = await fetch(BREVO_ENDPOINT, {
         method: 'POST',
+        // Bounded: this runs inside user requests (e.g. approving an internship), which must not hang on a slow mail API.
+        signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
         headers: {
           'api-key': this.brevoKey as string,
           'content-type': 'application/json',
