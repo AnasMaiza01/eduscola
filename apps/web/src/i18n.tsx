@@ -1,5 +1,5 @@
-import { Fragment, ReactNode, useMemo, useSyncExternalStore } from 'react';
-import { Globe, Loader2 } from 'lucide-react';
+import { Fragment, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { LANGUAGES, Lang, Surface, languagesFor } from './i18n/config';
 import {
   Params, PluralForms, changeLanguage, formatCurrency, formatDate, formatDateTime, formatNumber, getContentVersion,
@@ -118,7 +118,6 @@ export function LanguageSwitcher({ surface = 'app', className = '' }: { surface?
         error ? 'border-red-300 dark:border-red-500/40' : 'border-surface-200 dark:border-surface-700'
       } ${className}`}
     >
-      {surface === 'site' && <Globe size={14} className="ms-1.5 text-surface-400" aria-hidden="true" />}
       {offered.map((l) => (
         <button
           key={l}
@@ -136,9 +135,102 @@ export function LanguageSwitcher({ surface = 'app', className = '' }: { surface?
           }
         >
           {pending === l && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}
+          {surface === 'site' && <span className="text-sm leading-none" aria-hidden="true">{LANGUAGES[l].flag}</span>}
           {l}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * The public header's language menu: the current language as flag + code, opening a list of
+ * flag + native name. A menu rather than the segmented control because it stays the same width
+ * however many languages the site offers, which is what lets it sit in the header's first row
+ * at 1024 px. `compact` drops the code from the trigger (flag + chevron) where even that is tight.
+ */
+export function LanguageMenu({ className = '', compactBelowXl = false }: { className?: string; compactBelowXl?: boolean }) {
+  const { lang, t } = useI18n();
+  useSyncExternalStore(subscribe, getStatusVersion, getStatusVersion);
+  const pending = getPendingLanguage();
+  const error = getLastError();
+  const offered = languagesFor('site');
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (offered.length < 2) return null;
+  const shown = pending ?? lang;
+  return (
+    <div ref={rootRef} className={`relative ${className}`}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={`${t('Language')} · ${LANGUAGES[lang].nativeName}`}
+        title={error ? t('That language could not be loaded. Check your connection and try again.') : undefined}
+        className={
+          'inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-bold uppercase text-surface-700 transition hover:border-brand-400 dark:text-surface-200 dark:hover:border-brand-500 ' +
+          (error ? 'border-red-300 dark:border-red-500/40' : 'border-surface-300 dark:border-surface-700')
+        }
+      >
+        {pending ? (
+          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+        ) : (
+          <span className="text-base leading-none" aria-hidden="true">{LANGUAGES[shown].flag}</span>
+        )}
+        <span className={compactBelowXl ? 'hidden xl:inline' : ''}>{shown}</span>
+        <ChevronDown size={13} className={'text-surface-400 transition ' + (open ? 'rotate-180' : '')} aria-hidden="true" />
+      </button>
+
+      {open && (
+        <div className="absolute end-0 top-full z-50 mt-2 min-w-[11rem] overflow-hidden rounded-xl border border-surface-200 bg-white p-1 shadow-elevated dark:border-surface-800 dark:bg-surface-900">
+          {offered.map((l) => (
+            <button
+              key={l}
+              type="button"
+              lang={l}
+              aria-pressed={lang === l}
+              disabled={pending !== null}
+              onClick={() => {
+                setLang(l);
+                setOpen(false);
+              }}
+              className={
+                'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-sm transition disabled:cursor-wait ' +
+                (lang === l
+                  ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+                  : 'text-surface-700 hover:bg-surface-50 dark:text-surface-200 dark:hover:bg-surface-800')
+              }
+            >
+              <span className="text-lg leading-none" aria-hidden="true">{LANGUAGES[l].flag}</span>
+              <span className="flex-1">{LANGUAGES[l].nativeName}</span>
+              <span className="text-xs font-bold uppercase text-surface-400">{l}</span>
+              {lang === l && <Check size={14} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
 import { NeivosLogo, NEIVOS_URL } from '../NeivosLogo';
-import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
+import { LocaleMenu, LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
@@ -112,7 +112,7 @@ export function SiteHeader() {
       >
         {t('Skip to content')}
       </a>
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 lg:h-[4.5rem] lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 lg:h-[4.5rem] lg:gap-3 lg:px-8 xl:gap-4">
         {/* shrink-0: flex children shrink by default, and with `w-auto` the
             wordmark was compressed to zero width at 1024 px — the header lost
             its logo entirely before anything else gave way. */}
@@ -123,7 +123,7 @@ export function SiteHeader() {
               primary mark — this is a divider + a subtle credit, not a second
               logo competing for attention. Hidden below `sm` where the bar is
               already tight for the wordmark alone. */}
-          <span className="hidden h-6 w-px bg-surface-200 md:block dark:bg-surface-700" aria-hidden="true" />
+          <span className="hidden h-6 w-px bg-surface-200 md:block lg:hidden xl:block dark:bg-surface-700" aria-hidden="true" />
           <a
             href={NEIVOS_URL}
             target="_blank"
@@ -135,11 +135,9 @@ export function SiteHeader() {
           </a>
         </div>
 
-        {/* Desktop navigation from `lg`. Three links and the toggle measure
-            ~270 px in French, which leaves room at 1024 px for everything but
-            the language switcher — that one moves to the end of the second bar
-            below xl. */}
-        <nav className="hidden items-center gap-5 lg:flex" aria-label={t('Main')}>
+        {/* Desktop navigation from `lg`: three links and the toggle, short
+            enough that the whole first row fits at 1024 px in French. */}
+        <nav className="hidden items-center gap-3.5 lg:flex xl:gap-5" aria-label={t('Main')}>
           {PRIMARY.map((p) => (
             <NavLink key={p.to} to={p.to} className={leafClass}>
               {t(p.label)}
@@ -165,30 +163,31 @@ export function SiteHeader() {
           </button>
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2.5">
-          {/* A separator before the language toggle. Without it the last nav
-              label sat flush against the switcher and read as one word — the
-              reported "Contact@FR", where the @ was the switcher's globe icon. */}
-          <span className="hidden h-5 w-px bg-surface-200 xl:block dark:bg-surface-700" aria-hidden="true" />
-          <LocaleSwitcher className="hidden xl:flex" />
+        <div className="flex shrink-0 items-center gap-2.5 lg:gap-2 xl:gap-2.5">
+          {/* The language menu is in the first row from 380 px (narrower
+              phones keep it in the drawer only). Below xl its
+              trigger is the flag alone, and every lg:/xl: spacing pair in this
+              row exists for the same reason: the French row measures 955 of
+              the 960 px available at 1024. Re-measure before adding to it. */}
+          <LocaleMenu className="hidden min-[380px]:block" compactBelowXl />
           {/* The sign-in button is in the bar at EVERY width — it used to exist
               only from xl, so a laptop or a phone had to open the menu to find
-              it. Below md it is its icon alone (the bar has ~50 px to spare on
+              it. Below lg it is its icon alone (the bar has ~50 px to spare on
               a phone); it stays outlined so the demonstration button remains
               the only filled one (§6). */}
           <Link
             to="/acceder"
             aria-label={t('Sign in')}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-surface-300 px-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-400 hover:text-brand-700 md:px-3.5 dark:border-surface-700 dark:text-surface-200 dark:hover:border-brand-500 dark:hover:text-brand-300"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-surface-300 px-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-400 hover:text-brand-700 lg:px-3 xl:px-3.5 dark:border-surface-700 dark:text-surface-200 dark:hover:border-brand-500 dark:hover:text-brand-300"
           >
             <LogIn size={16} />
-            <span className="hidden md:inline">{t('Sign in')}</span>
+            <span className="hidden lg:inline">{t('Sign in')}</span>
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
               access. It is the only filled button in the bar. */}
           <Link
             to="/demo"
-            className="hidden h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:inline-flex"
+            className="hidden h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:inline-flex lg:px-3 xl:px-4"
           >
             {t('Request a demonstration')}
           </Link>
@@ -220,7 +219,6 @@ export function SiteHeader() {
                 {t(p.label)}
               </NavLink>
             ))}
-            <LocaleSwitcher className="xl:hidden" />
           </div>
         </nav>
       )}

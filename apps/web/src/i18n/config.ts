@@ -12,14 +12,15 @@
  * `msg()` mapping tables, never by passing an API string to `t()`.
  */
 
+/** `flag` is drawn by the self-hosted Twemoji flag font (index.css), so it renders on Windows too. */
 export const LANGUAGES = {
-  fr: { nativeName: 'Français', dir: 'ltr', intl: 'fr-FR', surfaces: ['app', 'site'] },
-  en: { nativeName: 'English', dir: 'ltr', intl: 'en-GB', surfaces: ['app', 'site'] },
+  fr: { nativeName: 'Français', flag: '🇫🇷', dir: 'ltr', intl: 'fr-FR', surfaces: ['app', 'site'] },
+  en: { nativeName: 'English', flag: '🇬🇧', dir: 'ltr', intl: 'en-GB', surfaces: ['app', 'site'] },
   // §12 of the cahier des charges: the ARCHITECTURE must allow Arabic (right-to-left). The
   // public-site copy exists only as a partial catalogue awaiting native review, so it is
   // offered nowhere unless VITE_LANG_AR=true, and never in the dashboard.
-  ar: { nativeName: 'العربية', dir: 'rtl', intl: 'ar-TN', surfaces: ['site'] },
-} as const satisfies Record<string, { nativeName: string; dir: 'ltr' | 'rtl'; intl: string; surfaces: readonly Surface[] }>;
+  ar: { nativeName: 'العربية', flag: '🇹🇳', dir: 'rtl', intl: 'ar-TN', surfaces: ['site'] },
+} as const satisfies Record<string, { nativeName: string; flag: string; dir: 'ltr' | 'rtl'; intl: string; surfaces: readonly Surface[] }>;
 
 /** `app` = the authenticated dashboard (`/dashboard/*`), `site` = every public route. */
 export type Surface = 'app' | 'site';

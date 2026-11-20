@@ -3,7 +3,7 @@ import { Helmet } from 'react-helmet-async';
 import { useLocation } from 'react-router-dom';
 import { Lang, dirOf, languagesFor } from './config';
 import { enterSurface } from './runtime';
-import { LanguageSwitcher, useI18n } from '../i18n';
+import { LanguageMenu, LanguageSwitcher, useI18n } from '../i18n';
 
 /**
  * The public site's language concerns (cahier des charges §12) on top of the shared i18n
@@ -65,4 +65,9 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
 /** The language switcher shown in the public header. */
 export function LocaleSwitcher({ className = '' }: { className?: string }) {
   return <LanguageSwitcher surface="site" className={className} />;
+}
+
+/** The header's own, flag-led language menu (see `LanguageMenu`). */
+export function LocaleMenu(props: { className?: string; compactBelowXl?: boolean }) {
+  return <LanguageMenu {...props} />;
 }
