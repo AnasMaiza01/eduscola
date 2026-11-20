@@ -479,6 +479,44 @@ export const STAGES_SPEC_MIGRATION = {
           ALTER TABLE internships__type DROP COLUMN IF EXISTS nature;`,
 };
 
+/**
+ * 0016 (feedback #632, the internship office's own document list):
+ *  - « Autorisation PFE » is really the authorization to FILE the PFE report
+ *    (« Autorisation de dépôt PFE »), the internship certificate is filed as a
+ *    certified copy, and the evaluation form is the COMPANY's;
+ *  - a payment certificate (« Attestation de paiement ») is part of the file;
+ *  - there is no insurance certificate, and the « livret de stage » is not used:
+ *    both are switched off and no type requires the insurance certificate any more.
+ * Only rows still carrying the shipped label / state are touched, so a school
+ * that already renamed or re-enabled one keeps its choice. An admin can switch
+ * either back on in the document configuration. Idempotent.
+ */
+export const DOCUMENT_LIST_MIGRATION = {
+  id: '0016_document_list_632',
+  up: `
+          UPDATE internships__document_type SET label = 'Autorisation de dépôt PFE', label_en = 'PFE report submission authorization', updated_at = now()
+           WHERE code = 'autorisation-pfe' AND label = 'Autorisation PFE';
+          UPDATE internships__document_type SET label = 'Attestation de stage (copie conforme)', label_en = 'Internship certificate (certified copy)', updated_at = now()
+           WHERE code = 'attestation-stage' AND label = 'Attestation de stage';
+          UPDATE internships__document_type SET label = 'Fiche d’évaluation entreprise', label_en = 'Company evaluation form', updated_at = now()
+           WHERE code = 'fiche-evaluation' AND label = 'Fiche d’évaluation';
+          INSERT INTO internships__document_type (code, label, label_en, formats, phase, built_in, generated, sort_order) VALUES
+            ('attestation-paiement', 'Attestation de paiement', 'Payment certificate', '["pdf","png","jpg","docx"]', 5, true, false, 135)
+          ON CONFLICT (code) DO NOTHING;
+          UPDATE internships__document_type SET is_active = false, updated_at = now()
+           WHERE code IN ('attestation-assurance', 'livret') AND built_in AND is_active
+             AND updated_at = created_at;
+          UPDATE internships__type
+             SET required_documents = required_documents - 'attestation-assurance',
+                 completion_documents = completion_documents - 'attestation-assurance',
+                 updated_at = now()
+           WHERE (required_documents ? 'attestation-assurance' OR completion_documents ? 'attestation-assurance')
+             AND EXISTS (SELECT 1 FROM internships__document_type WHERE code = 'attestation-assurance' AND NOT is_active);`,
+  down: `
+          DELETE FROM internships__document_type WHERE code = 'attestation-paiement' AND built_in
+            AND NOT EXISTS (SELECT 1 FROM internships__document WHERE kind = 'attestation-paiement');`,
+};
+
 export const PFE_RPC = [
   'pfe.settings.get', 'pfe.settings.update',
   'pfe.docTypes.list', 'pfe.docTypes.get', 'pfe.docTypes.create', 'pfe.docTypes.update', 'pfe.docTypes.delete',

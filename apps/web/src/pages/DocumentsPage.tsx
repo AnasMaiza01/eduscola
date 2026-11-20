@@ -290,8 +290,8 @@ const GENERATED_KIND_LABEL: Record<GeneratedDocumentTemplateKind, TranslationKey
   'internship-attestation-assurance': msg('Internship insurance certificate'),
   'internship-livret': msg('Internship logbook'),
   'internship-journal': msg('Internship journal'),
-  'internship-fiche-evaluation': msg('Internship evaluation form'),
-  'internship-autorisation-pfe': msg('Final-project authorization'),
+  'internship-fiche-evaluation': msg('Company evaluation form'),
+  'internship-autorisation-pfe': msg('PFE report submission authorization'),
   'internship-charte': msg('Internship charter'),
   'internship-cahier-charges': msg('Internship specifications'),
 };

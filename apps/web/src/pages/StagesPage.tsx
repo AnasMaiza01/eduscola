@@ -32,6 +32,7 @@ import {
   apiDownloadInternshipDocument,
   apiDeleteInternshipDocument,
   apiInternshipDashboard,
+  apiInternshipDocTypes,
   apiListCompanies,
   apiCreateCompany,
   apiUpdateCompany,
@@ -43,11 +44,11 @@ import {
   apiListApplications,
   apiUpdateApplicationStatus,
   INTERNSHIP_DOCUMENT_KINDS,
-  INTERNSHIP_DOCUMENT_LABELS,
   OFFER_STATUSES,
   Internship,
   InternshipDocument,
   InternshipDocumentKind,
+  InternshipDocType,
   Company,
   CompanyInput,
   Offer,
@@ -171,7 +172,7 @@ function DocumentsTab() {
                   <tr key={i.id}>
                     <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}</td>
                     <td className="px-4 py-2 text-surface-500">{i.company}</td>
-                    <td className="px-4 py-2">{c.uploaded}/{INTERNSHIP_DOCUMENT_KINDS.length}</td>
+                    <td className="px-4 py-2">{c.uploaded}</td>
                     <td className="px-4 py-2">
                       {c.signed > 0 ? (
                         <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={13} /> {c.signed}</span>
@@ -207,7 +208,22 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
   const toast = useToast();
   const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
   const [docs, setDocs] = useState<InternshipDocument[] | null>(null);
-  const [uploadKind, setUploadKind] = useState<InternshipDocumentKind>('convention');
+  // Feedback #632: the lists follow the school's document configuration (active types), not a
+  // fixed set of nine. Until it loads — or if it cannot — the printable forms are all offered.
+  const [docTypes, setDocTypes] = useState<InternshipDocType[] | null>(null);
+  const [uploadKind, setUploadKind] = useState<string>('');
+  useEffect(() => {
+    apiInternshipDocTypes().then((list) => setDocTypes(list.filter((d) => d.isActive))).catch(() => setDocTypes(null));
+  }, []);
+  const activeCodes = docTypes ? new Set(docTypes.map((d) => d.code)) : null;
+  const printable = INTERNSHIP_DOCUMENT_KINDS.filter((k) => !activeCodes || activeCodes.has(k));
+  // Generated documents (assignment letter, PV, notice) are produced by the workflow, never uploaded here.
+  const uploadable: Array<{ code: string; label: string }> = docTypes ? docTypes.filter((d) => !d.generated) : printable.map((code) => ({ code, label: code }));
+  const kindLabel = (code: string, fallback?: string) => {
+    const known = documentKindText(t, code);
+    return known !== code ? known : fallback ?? code;
+  };
+  const selectedUpload = uploadable.some((d) => d.code === uploadKind) ? uploadKind : uploadable[0]?.code ?? '';
   const [uploading, setUploading] = useState(false);
   const [signingId, setSigningId] = useState<string | null>(null);
 
@@ -226,11 +242,11 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
   }
 
   async function onPickFile(file: File | undefined) {
-    if (!file) return;
+    if (!file || !selectedUpload) return;
     setUploading(true);
     try {
       const base64 = await readAsBase64(file);
-      await apiUploadInternshipDocument(internship.id, uploadKind, file.name, base64);
+      await apiUploadInternshipDocument(internship.id, selectedUpload, file.name, base64);
       await reloadDocs();
       onChanged();
     } catch (e) {
@@ -274,20 +290,20 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
         <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}</p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Generate a form')}</div>
-          {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
+          {printable.map((kind) => (
             <button
               key={kind}
               onClick={() => open(kind)}
               disabled={generating === kind}
               className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
             >
-              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {t(INTERNSHIP_DOCUMENT_LABELS[kind])}</span>
+              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {kindLabel(kind)}</span>
               {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
             </button>
           ))}
           <div className="mt-2 flex items-center gap-2">
-            <select value={uploadKind} onChange={(e) => setUploadKind(e.target.value as InternshipDocumentKind)} className="flex-1 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
-              {INTERNSHIP_DOCUMENT_KINDS.map((kind) => <option key={kind} value={kind}>{t(INTERNSHIP_DOCUMENT_LABELS[kind])}</option>)}
+            <select value={selectedUpload} onChange={(e) => setUploadKind(e.target.value)} className="flex-1 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
+              {uploadable.map((d) => <option key={d.code} value={d.code}>{kindLabel(d.code, d.label)}</option>)}
             </select>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700">
               {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}

@@ -6888,8 +6888,8 @@ export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, Translat
   'attestation-assurance': msg('Insurance certificate'),
   livret: msg('Internship logbook'),
   journal: msg('Internship journal'),
-  'fiche-evaluation': msg('Evaluation form'),
-  'autorisation-pfe': msg('PFE authorization'),
+  'fiche-evaluation': msg('Company evaluation form'),
+  'autorisation-pfe': msg('PFE report submission authorization'),
   charte: msg('Internship charter'),
   'cahier-charges': msg('Specifications'),
 };
@@ -6956,7 +6956,7 @@ export async function apiListInternshipDocuments(id: string): Promise<Internship
   return body.documents;
 }
 
-export async function apiUploadInternshipDocument(id: string, kind: InternshipDocumentKind | InternshipUploadOnlyKind, filename: string, base64: string): Promise<InternshipDocument> {
+export async function apiUploadInternshipDocument(id: string, kind: string, filename: string, base64: string): Promise<InternshipDocument> {
   const res = await fetch(`${BASE}/internships/${id}/documents`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },

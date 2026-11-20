@@ -1006,7 +1006,7 @@ export class PdfService {
   }
 
   private async internshipEvaluationForm(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
-    const { doc, done } = this.start(header, 'FICHE D’ÉVALUATION DE STAGE / INTERNSHIP EVALUATION FORM');
+    const { doc, done } = this.start(header, 'FICHE D’ÉVALUATION ENTREPRISE / COMPANY EVALUATION FORM');
     doc.font('Helvetica').fontSize(11);
     this.internshipBlock(doc, d);
     doc.text('Le/la maître de stage attribue une note sur 20 à chacun des critères suivants :');
@@ -1045,25 +1045,25 @@ export class PdfService {
     return done;
   }
 
+  /**
+   * Feedback #632: the document the internship office uses is the authorization to FILE the
+   * PFE report for the defence (« autorisation de dépôt »), given by the supervisors once the
+   * work is ready — not a request to start the project.
+   */
   private async internshipPfeAuthorization(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
-    const { doc, done } = this.start(header, 'AUTORISATION DE PROJET DE FIN D’ÉTUDES / FINAL-PROJECT AUTHORIZATION');
+    const { doc, done } = this.start(header, 'AUTORISATION DE DÉPÔT DU RAPPORT DE PFE / PFE REPORT SUBMISSION AUTHORIZATION');
     doc.font('Helvetica').fontSize(11);
-    doc.text(`Je soussigné(e) ${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''} à ${header.schoolName}, demande à effectuer mon projet de fin d’études (PFE) dans les conditions suivantes :`);
+    doc.text(`Nous soussignés, encadrants du projet de fin d’études de ${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''} à ${header.schoolName}, autorisons le dépôt de son rapport de PFE en vue de la soutenance.`);
     doc.moveDown(0.8);
     this.internshipBlock(doc, d);
-    const section = (title: string, body: string) => {
-      doc.font('Helvetica-Bold').fontSize(11).text(title);
-      doc.font('Helvetica').text(body);
-      doc.moveDown(0.5);
-    };
-    section('Sujet du projet', d.subject);
-    section('Description', d.description || 'À préciser avec l’entreprise d’accueil.');
-    doc.moveDown(0.5);
-    doc.text('L’Établissement autorise le/la stagiaire à réaliser ce projet dans les conditions définies ci-dessus.');
+    doc.font('Helvetica-Bold').fontSize(11).text('Sujet du projet');
+    doc.font('Helvetica').text(d.subject);
+    doc.moveDown(0.8);
+    doc.text('Les encadrants attestent que le travail réalisé et le rapport sont en état d’être présentés devant le jury.');
     this.signatureColumns(doc, [
-      { title: 'Le/la Stagiaire', role: d.studentName },
-      { title: 'Le représentant légal', role: '(si mineur)' },
-      { title: 'L’Établissement', role: 'Signature et cachet' },
+      { title: 'L’encadrant(e) académique', role: d.supervisorTeacherName ?? 'Nom, date et signature' },
+      { title: 'L’encadrant(e) professionnel(le)', role: `${d.company} — cachet` },
+      { title: 'Le service des stages', role: 'Visa' },
     ]);
     this.footer(doc);
     doc.end();

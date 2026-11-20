@@ -52,7 +52,7 @@ export async function seedInternshipsDemo(opts: {
     code: `e2e-demo-pfe-${run}`, label: 'PFE (démo)', isDiploma: true, pfeWorkflow: true,
     requiresConvention: true, requiresAcademicSupervisor: true, requiresCompanySupervisor: true,
     requiresLogbook: false, requiresReport: false, requiresDefense: false,
-    requiredDocuments: ['demande', 'convention', 'attestation-assurance'], completionDocuments: [],
+    requiredDocuments: ['demande', 'convention', 'attestation-paiement'], completionDocuments: [],
   }));
   const typeId = String(type.type.id);
 
@@ -88,7 +88,7 @@ export async function seedInternshipsDemo(opts: {
     company: 'Entreprise Démo', subject: 'Application mobile', startDate: futureStart, endDate: endAfterMonths(futureStart, 5), companySupervisor: supervisor,
   }));
   await must('submit', send('POST', `/internships/${internships.submitted}/transition`, stuTok('submitted'), { status: 'submitted' }));
-  for (const k of ['demande', 'convention', 'attestation-assurance']) {
+  for (const k of ['demande', 'convention', 'attestation-paiement']) {
     await must(`upload ${k}`, send('POST', `/internships/${internships.submitted}/documents`, stuTok('submitted'), { kind: k, filename: `${k}.pdf`, base64: pdf(`${k}-2`) }));
   }
 
@@ -101,7 +101,7 @@ export async function seedInternshipsDemo(opts: {
     await must(`supervisor contact ${k}`, send('PATCH', `/internships/${id}`, admin, {
       professionalSupervisorName: `${supervisor.firstName} ${supervisor.lastName}`, professionalSupervisorEmail: supervisor.email, professionalSupervisorPhone: supervisor.phone,
     }));
-    for (const doc of ['demande', 'convention', 'attestation-assurance']) {
+    for (const doc of ['demande', 'convention', 'attestation-paiement']) {
       await must(`staff upload ${doc}`, send('POST', `/internships/${id}/documents`, admin, { kind: doc, filename: `${doc}.pdf`, base64: pdf(`${doc}-${k}`) }));
     }
     const req = await must('proposal', send('POST', `/internships/${id}/supervision-requests`, admin, { teacherId: teachers[teacher].id }));
