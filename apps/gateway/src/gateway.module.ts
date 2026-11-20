@@ -76,6 +76,8 @@ import { TeacherSessionsController, TeacherAttendanceController } from './teache
 import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
+import { AssistedImportController } from './import/assisted-import.controller';
+import { AssistedImportService } from './import/assisted-import.service';
 import { AdministrationController } from './administration/administration.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
@@ -176,6 +178,7 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     AuditController,
     ErrorsController,
     ImportController,
+    AssistedImportController,
     AdministrationController,
     MarketplaceController,
     HealthInternshipsController,
@@ -193,6 +196,7 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     NotificationsController,
   ],
   providers: [
+    AssistedImportService,
     AuthService,
     AuthGuard,
     RolesGuard,

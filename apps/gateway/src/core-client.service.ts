@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventBus } from '@eduscola/bus';
 import {
   AiCompleteRpcStatus,
+  AiErrorCode,
   ListTenantsDto,
   ListTenantsResult,
   TenantResponse,
@@ -484,6 +485,20 @@ export class CoreClient {
   async aiCompleteForPlatform(req: { feature: 'admin-assistant'; system: string; prompt: string; userId: string }): Promise<{ status: AiCompleteRpcStatus; text: string }> {
     const p = await this.call('aiComplete', { feature: req.feature, system: req.system, prompt: req.prompt, userId: req.userId });
     return { status: p.status as AiCompleteRpcStatus, text: typeof p.text === 'string' ? p.text : '' };
+  }
+  /**
+   * Structured AI answer for ONE school (metered and capped in core under
+   * `data-import`). Never throws for a provider state: `status` is 'ok' or the
+   * AiError code ('rate_limited', 'cap_exceeded', 'not_configured', …).
+   */
+  async aiExtractForTenant(
+    tenantId: string,
+    req: { system: string; prompt: string; tool: { name: string; description: string; inputSchema: Record<string, unknown> }; userId?: string | null; maxTokens?: number },
+  ): Promise<{ status: 'ok' | AiErrorCode; input: Record<string, unknown> | null }> {
+    const p = await this.callTenant('aiExtract', tenantId, {
+      feature: 'data-import', system: req.system, prompt: req.prompt, tool: req.tool, userId: req.userId ?? null, maxTokens: req.maxTokens,
+    });
+    return { status: p.status as 'ok' | AiErrorCode, input: (p.input as Record<string, unknown> | null) ?? null };
   }
   async adminGetSystemStats(): Promise<SystemStatsResponse> {
     return (await this.call('adminGetSystemStats', {})).stats as SystemStatsResponse;

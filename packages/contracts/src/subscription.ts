@@ -28,7 +28,10 @@ export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
 // `cash` (Caisse — expenses, register, instalment plans) remain ENTERPRISE.
 // Starter therefore gets "what did this student pay?", not the institution's
 // full accounting.
-const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'student-payments'] as const;
+// `ai-import` (assisted import on /dashboard/import) is on every tier by product
+// decision: the per-school AI budget is the protection, not the plan. It is a key
+// of its own so it can be moved to a paid tier later without touching the route.
+const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'student-payments', 'ai-import'] as const;
 // `statistics` (the Statistiques module) starts at PROFESSIONAL: it is the
 // institution-level read of the data a Starter school mostly does not have
 // yet (grades, attendance). Its Évaluations / Assiduité / Finances views also

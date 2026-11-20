@@ -12,6 +12,8 @@ const PLATFORM_TENANT = 'platform';
  *
  *   core.aiStatus({})                                     → { configured, provider, model }
  *   core.aiComplete({ feature, system, prompt, userId? }) → { status, text }
+ *   core.aiExtract({ feature, system, prompt, tool, userId?, maxTokens? })
+ *                                                         → { status, input }
  *
  * The school is the envelope's tenant — the one whose token reached the gateway —
  * never a value from the payload; the `platform` pseudo-tenant is the backoffice
@@ -62,7 +64,38 @@ export class AiRpc implements OnModuleInit {
         }
       }),
     );
-    this.log.info('ai RPC responders registered', { operations: 2 });
+    // Structured answer for a SCHOOL (never the platform): the assisted import.
+    // `status` is 'ok' or the AiError code, so the caller can tell "wait and
+    // retry" (rate_limited) from "stop" (cap_exceeded, not_configured).
+    await this.bus.respond('core', 'aiExtract', 1, (req) =>
+      this.handle(req, async (p) => {
+        const feature = String(p.feature ?? '') as AiFeature;
+        if (!AI_FEATURES.includes(feature)) throw new Error('unknown AI feature');
+        if (req.tenantId === PLATFORM_TENANT) throw new Error('aiExtract needs a school');
+        const system = typeof p.system === 'string' ? p.system : '';
+        const prompt = typeof p.prompt === 'string' ? p.prompt : '';
+        const tool = (p.tool ?? {}) as { name?: unknown; description?: unknown; inputSchema?: unknown };
+        if (!system || !prompt) throw new Error('system and prompt are required');
+        if (typeof tool.name !== 'string' || typeof tool.description !== 'string' || !tool.inputSchema || typeof tool.inputSchema !== 'object') {
+          throw new Error('tool { name, description, inputSchema } is required');
+        }
+        try {
+          const res = await this.ai.extract(req.tenantId, {
+            feature,
+            system,
+            prompt,
+            tool: { name: tool.name, description: tool.description, inputSchema: tool.inputSchema as Record<string, unknown> },
+            userId: typeof p.userId === 'string' ? p.userId : null,
+            maxTokens: typeof p.maxTokens === 'number' ? p.maxTokens : undefined,
+            cacheSystem: true,
+          });
+          return { status: 'ok', input: res.input };
+        } catch (err) {
+          return { status: err instanceof AiError ? err.code : 'provider_error', input: null };
+        }
+      }),
+    );
+    this.log.info('ai RPC responders registered', { operations: 3 });
   }
 
   private async handle(
