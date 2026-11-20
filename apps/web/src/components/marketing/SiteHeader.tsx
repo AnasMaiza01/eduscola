@@ -125,6 +125,30 @@ export function SiteHeader() {
     };
   }, [openGroup]);
 
+  // The open drawer covers the page, so the page must not scroll behind it (a
+  // swipe moved the content under the menu), Escape must close it, and it must
+  // not survive a rotation into the desktop bar's width.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    const onWide = () => {
+      if (desktop.matches) setMobileOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    desktop.addEventListener('change', onWide);
+    return () => {
+      root.style.overflow = previous;
+      document.removeEventListener('keydown', onKey);
+      desktop.removeEventListener('change', onWide);
+    };
+  }, [mobileOpen]);
+
   return (
     <header className="site-ui sticky top-0 z-40 border-b border-navy-100 bg-white/85 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/85">
       {/* First focusable element of every public page: jump past the navigation. */}
@@ -157,11 +181,12 @@ export function SiteHeader() {
           </a>
         </div>
 
-        {/* Desktop navigation appears at `xl` (1280 px), not `lg`. Measured: at
-            1024 px the labels and the right-hand cluster fit only by crushing
-            something, and the first casualty was the logo. Narrower gets the
-            drawer, which is the honest answer for a tablet. */}
-        <nav ref={navRef} className="hidden items-center gap-5 lg:flex xl:gap-7" aria-label={t('Main')}>
+        {/* Desktop navigation appears at `xl` (1280 px), not `lg`. Measured: the
+            French bar needs 1253 px, so at 1024 px it pushed the demonstration
+            button off-screen and made the whole page scroll sideways. Narrower
+            gets the drawer, which is the honest answer for a tablet. Every
+            `xl:` in this file is that one breakpoint — move them together. */}
+        <nav ref={navRef} className="hidden items-center gap-7 xl:flex" aria-label={t('Main')}>
           {NAV.map((entry) =>
             isGroup(entry) ? (
               <NavGroupMenu
@@ -183,11 +208,11 @@ export function SiteHeader() {
           {/* A separator before the language toggle. Without it the last nav
               label sat flush against the switcher and read as one word — the
               reported "Contact@FR", where the @ was the switcher's globe icon. */}
-          <span className="hidden h-5 w-px bg-surface-200 lg:block dark:bg-surface-700" aria-hidden="true" />
-          <LocaleSwitcher className="hidden lg:flex" />
+          <span className="hidden h-5 w-px bg-surface-200 xl:block dark:bg-surface-700" aria-hidden="true" />
+          <LocaleSwitcher className="hidden xl:flex" />
           <Link
             to="/acceder"
-            className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 lg:inline-flex dark:text-surface-300 dark:hover:text-white"
+            className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 xl:inline-flex dark:text-surface-300 dark:hover:text-white"
           >
             <LogIn size={16} />
             {t('Sign in')}
@@ -206,7 +231,8 @@ export function SiteHeader() {
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={t('Menu')}
             aria-expanded={mobileOpen}
-            className="grid h-10 w-10 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 lg:hidden dark:text-surface-300 dark:hover:bg-surface-800"
+            aria-controls="site-menu"
+            className="-me-2 grid h-11 w-11 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 xl:hidden dark:text-surface-300 dark:hover:bg-surface-800"
           >
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -214,11 +240,13 @@ export function SiteHeader() {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-surface-200 bg-white lg:hidden dark:border-surface-800 dark:bg-surface-900">
+        <div id="site-menu" className="border-t border-surface-200 bg-white xl:hidden dark:border-surface-800 dark:bg-surface-900">
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
-          <nav className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto px-5 py-3" aria-label={t('Main')}>
+          <nav
+            className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 lg:max-h-[calc(100dvh-4.5rem)] lg:px-8"
+            aria-label={t('Main')}>
             <NavLink to="/" end className={mobileLink}>
               {t('Home')}
             </NavLink>
@@ -231,7 +259,7 @@ export function SiteHeader() {
             <NavLink to="/acceder" className={mobileLink}>
               {t('Sign in')}
             </NavLink>
-            <div className="flex items-center justify-between gap-3 px-3 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3 pt-3">
               <LocaleSwitcher />
               <Link
                 to="/demo"

@@ -62,7 +62,7 @@ export function Definition() {
   const { t } = useI18n();
   return (
     <section id="what-is-eduscola" className="scroll-mt-20 py-20 sm:py-28">
-      <div className={`${WRAP} grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-20`}>
         <div className="reveal">
           <p className="site-eyebrow">{t('In one sentence')}</p>
           <h2 className="mt-3 text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">{t('What is EduScola?')}</h2>
@@ -75,7 +75,7 @@ export function Definition() {
         </div>
         <dl className="reveal divide-y divide-navy-100 border-y border-navy-100">
           {DEFINITION_FACTS.map((f) => (
-            <div key={f.term} className="grid gap-1 py-5 sm:grid-cols-[11rem_1fr] sm:gap-6">
+            <div key={f.term} className="grid grid-cols-1 gap-1 py-5 sm:grid-cols-[11rem_1fr] sm:gap-6">
               <dt className="text-sm font-semibold text-navy-900">{t(f.term)}</dt>
               <dd className="text-navy-600">{t(f.answer)}</dd>
             </div>
@@ -91,7 +91,7 @@ export function Problems() {
   const { t } = useI18n();
   return (
     <section id="problems" className="site-dark scroll-mt-20 bg-navy-950 py-20 text-white sm:py-28">
-      <div className={`${WRAP} grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:gap-20`}>
         <SectionHead
           className="lg:sticky lg:top-28 lg:self-start"
           eyebrow={t('The starting point')}
@@ -192,7 +192,7 @@ export function ProductTour() {
           </Link>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-10">
+        <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-10">
           <div
             role="tablist"
             aria-label={t('Product tour')}
@@ -271,7 +271,7 @@ function GroupPanel({ group, tone, className = '' }: { group: ModuleGroup; tone:
     <article className={`reveal flex flex-col overflow-hidden rounded-3xl ${surface} ${className}`}>
       <div className="p-8 sm:p-10">
         <h3 className="text-xl font-semibold tracking-[-0.01em] sm:text-2xl">{t(group.title)}</h3>
-        <ul className={'mt-7 grid gap-x-10 gap-y-6 ' + (group.modules.length > 2 ? 'sm:grid-cols-2' : '')}>
+        <ul className={'mt-7 grid grid-cols-1 gap-x-10 gap-y-6 ' + (group.modules.length > 2 ? 'sm:grid-cols-2' : '')}>
           {group.modules.map((m) => (
             <li key={m.title} className="flex gap-3.5">
               <m.icon size={20} aria-hidden="true" className={'mt-0.5 shrink-0 ' + (dark ? 'text-brand-400' : 'text-brand-600')} />
@@ -399,7 +399,7 @@ export function Roles() {
             hidden={i !== active}
             className="mt-8 rounded-3xl bg-white p-8 shadow-[0_0_0_1px_rgb(var(--brand-200)/0.7),0_24px_48px_-28px_rgb(13_24_38/0.3)] sm:p-12"
           >
-            <div className="grid gap-10 lg:grid-cols-2 lg:gap-16">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-16">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-500">{t(a.expects)}</p>
                 <h3 className="mt-3 text-balance text-3xl font-semibold leading-tight tracking-[-0.02em] sm:text-4xl">{t(a.message)}</h3>
@@ -432,7 +432,7 @@ function IsolationDiagram() {
   const { t } = useI18n();
   return (
     <figure className="reveal">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {DIAGRAM_TENANTS.map((tenant) => (
           <div key={tenant.host} className="rounded-2xl bg-white/[0.04] p-5 ring-1 ring-white/10">
             <p className="text-sm font-semibold text-white">{t(tenant.label)}</p>
@@ -471,7 +471,7 @@ export function Platform() {
     <section id="multitenancy" className="site-dark relative isolate scroll-mt-20 overflow-hidden bg-navy-950 py-20 text-white sm:py-28">
       <div aria-hidden="true" className="absolute -start-40 top-0 -z-10 h-96 w-96 rounded-full bg-brand-500/15 blur-3xl" />
       <div className={WRAP}>
-        <div className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-20">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:items-center lg:gap-20">
           <SectionHead
             eyebrow={t('Built for multi-tenancy')}
             title={t('Designed for scale & isolation')}
@@ -479,7 +479,7 @@ export function Platform() {
           />
           <IsolationDiagram />
         </div>
-        <dl className="mt-16 grid gap-10 border-t border-white/10 pt-12 md:grid-cols-3">
+        <dl className="mt-16 grid grid-cols-1 gap-10 border-t border-white/10 pt-12 md:grid-cols-3">
           {TENANCY.map((f) => (
             <div key={f.title} className="reveal">
               <dt className="flex items-center gap-3 text-lg font-semibold">
@@ -499,7 +499,7 @@ export function Institutions() {
   const { t } = useI18n();
   return (
     <section id="institutions" className="scroll-mt-20 py-20 sm:py-28">
-      <div className={`${WRAP} grid gap-14 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-20`}>
         <div>
           <SectionHead
             eyebrow={t('Who it is built for')}
@@ -577,7 +577,7 @@ export function Mobile() {
   const { t } = useI18n();
   return (
     <section id="mobile" className="scroll-mt-20 overflow-hidden bg-navy-50 py-20 sm:py-28">
-      <div className={`${WRAP} grid items-center gap-14 lg:grid-cols-2 lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 items-center gap-14 lg:grid-cols-2 lg:gap-20`}>
         <div>
           <SectionHead
             eyebrow={t('On every screen')}
@@ -602,7 +602,7 @@ export function Security() {
   const { t } = useI18n();
   return (
     <section id="security" className="scroll-mt-20 py-20 sm:py-28">
-      <div className={`${WRAP} grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-20`}>
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHead
             eyebrow={t('Trust')}
@@ -614,7 +614,7 @@ export function Security() {
             {t('EduScola claims no security certification and publishes no availability figure it does not measure. What is described here is what the platform implements, and it can be reviewed in detail with your technical teams.')}
           </p>
         </div>
-        <dl className="grid gap-x-12 sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-x-12 sm:grid-cols-2">
           {SECURITY.map((s) => (
             <div key={s.title} className="reveal border-t border-navy-100 py-7">
               <dt className="flex items-center gap-3 font-semibold">
@@ -634,7 +634,7 @@ export function Migration() {
   const { t } = useI18n();
   return (
     <section id="migration" className="scroll-mt-20 bg-brand-50 py-20 sm:py-28">
-      <div className={`${WRAP} grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-12 lg:grid-cols-2 lg:items-center lg:gap-20`}>
         <div className="reveal">
           <p className="site-eyebrow">{t('Migration')}</p>
           <h2 className="mt-3 text-balance text-3xl font-semibold leading-[1.1] tracking-[-0.02em] sm:text-4xl">
@@ -647,7 +647,7 @@ export function Migration() {
             {t('See the migration journey')} <ArrowRight size={18} aria-hidden="true" />
           </Link>
         </div>
-        <ol className="reveal grid gap-px overflow-hidden rounded-3xl bg-brand-200 ring-1 ring-brand-200 sm:grid-cols-2">
+        <ol className="reveal grid grid-cols-1 gap-px overflow-hidden rounded-3xl bg-brand-200 ring-1 ring-brand-200 sm:grid-cols-2">
           {MIGRATION_STEPS.map((step, i) => (
             <li key={step} className="flex items-center gap-4 bg-white px-6 py-5">
               <span className="font-mono text-sm tabular-nums text-brand-700" aria-hidden="true">
@@ -674,7 +674,7 @@ export function Offers() {
           title={t('An offer for every size of institution')}
           lead={t('Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote.')}
         />
-        <div className="mt-12 grid gap-5 lg:grid-cols-3">
+        <div className="mt-12 grid grid-cols-1 gap-5 lg:grid-cols-3">
           {PLANS.map((p) => (
             <article
               key={p.name}
@@ -720,7 +720,7 @@ export function Faq() {
   return (
     <section id="faq" className="scroll-mt-20 bg-navy-50 py-20 sm:py-28">
       <FaqStructuredData items={FAQS.map((f) => ({ question: t(f.q), answer: t(f.a) }))} />
-      <div className={`${WRAP} grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-20`}>
+      <div className={`${WRAP} grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-20`}>
         <SectionHead
           className="lg:sticky lg:top-28 lg:self-start"
           eyebrow={t('FAQ')}

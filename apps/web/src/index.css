@@ -266,7 +266,9 @@ body {
 @layer components {
   /* Public-site buttons. Links styled as buttons — never a <button> inside an <a>. */
   .site-btn {
-    @apply inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full px-6 text-[0.95rem] font-semibold transition duration-200;
+    /* A long French label wraps on a phone instead of pushing its card (and
+       the page) wider than the screen; from `sm` up it stays on one line. */
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 py-2 text-center text-[0.95rem] font-semibold transition duration-200 sm:whitespace-nowrap;
   }
   .site-btn-primary {
     @apply site-btn bg-brand-600 text-white shadow-[0_1px_0_0_rgb(255_255_255/0.25)_inset,0_8px_24px_-8px_rgb(var(--brand-600)/0.6)] hover:bg-brand-700 active:bg-brand-800;
