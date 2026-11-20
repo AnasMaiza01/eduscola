@@ -46,6 +46,7 @@ const marketing = {
   // Header group triggers. Short on purpose: they sit in a tight bar, and
   // each must predict its contents (see SiteHeader.tsx).
   About: 'À propos',
+  More: 'Plus',
   Overview: 'Présentation',
   Explore: 'Explorer',
   'Get started': 'Commencer',
