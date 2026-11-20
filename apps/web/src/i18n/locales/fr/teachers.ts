@@ -150,6 +150,9 @@ const teachers = {
   'No pay recorded.': 'Aucun honoraire enregistré.',
   'Portal sections': 'Sections du portail',
   'This portal shows data for the account whose email matches a teacher, student or parent record.': 'Ce portail affiche les données du compte dont l’adresse e-mail correspond à une fiche enseignant, étudiant ou parent.',
+  // Archive a teacher (feedback #630)
+  "Archive this teacher": "Archiver cet enseignant",
+  "Restore this teacher to the active list": "Restaurer cet enseignant dans la liste active",
 } satisfies Record<string, string>;
 
 export default teachers;
