@@ -101,7 +101,7 @@ export const RULES = [
     'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'components/internships/.*', 'utils/html2canvas\\.ts'),
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
-    'components/(MfaCard|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal)\\.tsx',
+    'components/(MfaCard|AssistedImport|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal)\\.tsx',
     'utils/(exportCsv|generatePassword)\\.ts'),
 ];
 

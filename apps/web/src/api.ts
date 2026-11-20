@@ -7852,6 +7852,60 @@ export async function apiDownloadImportTemplate(entityType: string): Promise<str
   return res.text();
 }
 
+// --- AI-assisted import (Admin, feature `ai-import`) -------------------------------
+// Mirrors apps/gateway/src/import/assisted-import.service.ts (hand-mirrored: the web app
+// does not import @eduscola/contracts).
+
+export type AssistEntity = 'students' | 'teachers';
+export type AssistIssue = 'missing_name' | 'missing_email' | 'exists' | 'duplicate_in_file' | 'class_not_found' | 'class_ambiguous';
+export interface AssistRecord {
+  key: string;
+  entity: AssistEntity;
+  fields: Record<string, string>;
+  source: { sheet?: string; row?: number; part?: number };
+  issues: AssistIssue[];
+  matchedClass: string | null;
+}
+export type AssistWarning =
+  | { code: 'sheet_not_recognised' | 'sheet_unreadable' | 'sheet_skipped'; sheet: string }
+  | { code: 'part_unreadable'; part: number }
+  | { code: 'too_many_records' };
+export interface AssistJob {
+  id: string;
+  filename: string;
+  status: 'queued' | 'running' | 'waiting' | 'done' | 'failed';
+  waiting: 'pace' | 'capacity' | null;
+  totalCalls: number;
+  doneCalls: number;
+  error: 'cap_exceeded' | 'not_configured' | 'ai_busy' | 'ai_failed' | null;
+  warnings: AssistWarning[];
+  records: AssistRecord[];
+}
+export interface AssistApplyResult {
+  created: { students: number; teachers: number; parents: number };
+  classAssigned: number;
+  failed: Array<{ key: string; name: string; issue: AssistIssue | null; error: string | null }>;
+}
+
+export async function apiStartAssistedImport(filename: string, contentBase64: string): Promise<AssistJob> {
+  const res = await fetch(`${BASE}/import/assist`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ filename, contentBase64 }) });
+  if (!res.ok) return importApiError(res, msg('Failed to analyze the file'));
+  return res.json();
+}
+export async function apiGetAssistedImport(id: string): Promise<AssistJob> {
+  const res = await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}`, { headers: authHeader() });
+  if (!res.ok) return importApiError(res, msg('Failed to analyze the file'));
+  return res.json();
+}
+export async function apiApplyAssistedImport(id: string, records: Array<{ key: string; fields: Record<string, string> }>): Promise<AssistApplyResult> {
+  const res = await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ records }) });
+  if (!res.ok) return importApiError(res, msg('Import failed'));
+  return res.json();
+}
+export async function apiCancelAssistedImport(id: string): Promise<void> {
+  await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() }).catch(() => undefined);
+}
+
 // --- Daily planning ---------------------------------------------------------------
 
 export interface DailyPlanning {
