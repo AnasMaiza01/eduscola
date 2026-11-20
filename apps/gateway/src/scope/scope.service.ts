@@ -74,6 +74,11 @@ export class ScopeService {
 
   /** Call a plugin over the bus, stamped with the request tenant; returns its payload ({} on error). */
   private async ask(plugin: string, operation: string, payload: Record<string, unknown>): Promise<any> {
+    return (await this.askRaw(plugin, operation, payload)).payload;
+  }
+
+  /** Same as `ask`, but tells a failed call apart from an empty answer. */
+  private async askRaw(plugin: string, operation: string, payload: Record<string, unknown>): Promise<{ ok: boolean; payload: any }> {
     const ctx = this.context.get();
     const res = await this.bus.request({
       targetPlugin: plugin,
@@ -84,7 +89,31 @@ export class ScopeService {
       correlationId: ctx.correlationId,
       payload,
     });
-    return res.ok ? (res.payload ?? {}) : {};
+    return { ok: res.ok, payload: res.ok ? (res.payload ?? {}) : {} };
+  }
+
+  /**
+   * The caller's own record by e-mail. Performance pass 2026-11-20: this used to
+   * pull the plugin's WHOLE list (2 000 students at one school, every Student
+   * request) and search it here; the plugin now answers with one indexed-size
+   * query in the same order. If the plugin is older and lacks the operation, the
+   * original list-and-search path runs, so the answer never changes.
+   */
+  private async findByEmail(plugin: 'students' | 'teachers', email: string): Promise<any | null> {
+    const key = plugin === 'students' ? 'student' : 'teacher';
+    const direct = await this.askRaw(plugin, 'findByEmail', { email });
+    if (direct.ok) return direct.payload?.[key] ?? null;
+    const all = (await this.ask(plugin, 'list', {}))?.[plugin] as any[] | undefined;
+    return all?.find((x) => String(x.email).toLowerCase() === email) ?? null;
+  }
+
+  /** Run `fn` over items with at most `limit` in flight; independent bus reads only. */
+  private static async eachLimited<T>(items: Iterable<T>, limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+    const list = [...items];
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+      while (next < list.length) await fn(list[next++]);
+    }));
   }
 
   private static base(kind: ScopeKind, scoped: boolean, email: string | null = null): CallerScope {
@@ -139,18 +168,21 @@ export class ScopeService {
   }
 
   private async resolveTeacher(email: string): Promise<CallerScope> {
-    const { teachers } = await this.ask('teachers', 'list', {});
-    const t = (teachers as any[] | undefined)?.find((x) => String(x.email).toLowerCase() === email);
+    const t = await this.findByEmail('teachers', email);
     if (!t) return ScopeService.empty('teacher', email);
     const scope = ScopeService.base('teacher', true, email);
     scope.teacherId = String(t.id);
-    // `list` is the narrow, widely-reused directory shape (id/name/email/subject)
-    // — `type` (permanent/vacataire/contractuel) lives only on the full record,
-    // so one extra single-row lookup here avoids widening `list` for every other
-    // caller (pickers, other roles' roster reads) that has no use for it.
-    const { teacher } = await this.ask('teachers', 'getById', { id: t.id });
+    // findByEmail returns the FULL record, so `type` (permanent/vacataire/
+    // contractuel) is on it; the list fallback carries only the directory shape,
+    // so that path still needs the single-row lookup.
+    const teacher = 'type' in t ? t : (await this.ask('teachers', 'getById', { id: t.id })).teacher;
     scope.teacherType = (teacher as { type?: string | null } | null)?.type ?? null;
-    const { classes } = await this.ask('classes', 'getByTeacher', { teacherId: t.id });
+    // The three authority sources are independent reads: fetched together.
+    const [{ classes }, { courses }, { assignments }] = await Promise.all([
+      this.ask('classes', 'getByTeacher', { teacherId: t.id }),
+      this.ask('courses', 'list', { teacherId: t.id }),
+      this.ask('classes', 'listCourseTeachers', { teacherId: t.id }),
+    ]);
     ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
     // A course can be assigned to a teacher directly (Pédagogiques → Affectation,
     // PATCH /courses/:id {teacherId}) with no class/cohort link at all — that
@@ -158,7 +190,6 @@ export class ScopeService {
     // since only classIds/courseIds derived FROM a class ever populated
     // courseIds. courses.teacher_id is a second, independent course-authority
     // source; it only ever ADDS course ids, never removes class-derived ones.
-    const { courses } = await this.ask('courses', 'list', { teacherId: t.id });
     for (const c of (courses as any[] | undefined) ?? []) scope.courseIds.add(String(c.id));
     /*
      * A third source, and the one a programme-shaped class relies on: the
@@ -170,21 +201,21 @@ export class ScopeService {
      * the assignment granted no authority at all: `assertCourse` refused the
      * very teacher the class named. Only ever ADDS ids.
      */
-    const { assignments } = await this.ask('classes', 'listCourseTeachers', { teacherId: t.id });
     for (const a of (assignments as any[] | undefined) ?? []) {
       if (a?.courseId != null) scope.courseIds.add(String(a.courseId));
       if (a?.classId != null) scope.classIds.add(String(a.classId));
     }
-    for (const classId of scope.classIds) {
+    // One roster per class, independent of each other: a few in flight at once
+    // rather than strictly one after another (a set union, so order is irrelevant).
+    await ScopeService.eachLimited(scope.classIds, 4, async (classId) => {
       const { students } = await this.ask('classes', 'getStudents', { id: classId });
       for (const s of (students as any[] | undefined) ?? []) scope.studentIds.add(String(s.id));
-    }
+    });
     return scope;
   }
 
   private async resolveStudent(email: string): Promise<CallerScope> {
-    const { students } = await this.ask('students', 'list', {});
-    const s = (students as any[] | undefined)?.find((x) => String(x.email).toLowerCase() === email);
+    const s = await this.findByEmail('students', email);
     if (!s) return ScopeService.empty('student', email);
     const scope = ScopeService.base('student', true, email);
     scope.studentId = String(s.id);
@@ -205,12 +236,12 @@ export class ScopeService {
    * best-effort (a failed lookup leaves the scope as it was, fail-closed).
    */
   private async addClassSubjects(scope: CallerScope): Promise<void> {
-    for (const classId of scope.classIds) {
+    await ScopeService.eachLimited(scope.classIds, 4, async (classId) => {
       const { assignments } = await this.ask('classes', 'listCourseTeachers', { classId });
       for (const a of (assignments as any[] | undefined) ?? []) {
         if (a?.courseId != null) scope.courseIds.add(String(a.courseId));
       }
-    }
+    });
   }
 
   private async resolveParent(email: string): Promise<CallerScope> {
@@ -220,10 +251,10 @@ export class ScopeService {
     scope.parentId = String((parent as any).id);
     const { children } = await this.ask('parents', 'getStudentsForParent', { parentId: (parent as any).id });
     for (const c of (children as any[] | undefined) ?? []) scope.studentIds.add(String(c.id));
-    for (const studentId of scope.studentIds) {
+    await ScopeService.eachLimited(scope.studentIds, 4, async (studentId) => {
       const { classes } = await this.ask('classes', 'getByStudent', { studentId });
       ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
-    }
+    });
     await this.addClassSubjects(scope);
     return scope;
   }

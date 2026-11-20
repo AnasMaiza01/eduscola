@@ -750,6 +750,21 @@ export class CoreClient {
   async getRoleById(tenantId: string, id: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleById', tenantId, { id })).role as RoleRecord | null) ?? null;
   }
+  /**
+   * A role's permissions only (FeatureGuard, every non-Admin request) — core
+   * caches it and skips the member count getRoleByName carries. Falls back to
+   * getRoleByName if core predates the operation, so the answer never changes.
+   */
+  async getRolePermissions(tenantId: string, name: string): Promise<{ found: boolean; permissions: RolePermissions | null }> {
+    try {
+      const res = await this.callTenant('getRolePermissions', tenantId, { name });
+      if (res && typeof res.found === 'boolean') return { found: res.found, permissions: (res.permissions as RolePermissions | null) ?? null };
+    } catch {
+      /* older core: fall through */
+    }
+    const role = await this.getRoleByName(tenantId, name);
+    return { found: !!role, permissions: role?.permissions ?? null };
+  }
   async getRoleByName(tenantId: string, name: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleByName', tenantId, { name })).role as RoleRecord | null) ?? null;
   }

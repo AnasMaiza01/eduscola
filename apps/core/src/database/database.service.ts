@@ -116,7 +116,32 @@ export class Database implements OnModuleDestroy {
     }
   }
 
+  /**
+   * The SESSION search_path that `ensureSessionPath` last applied AND verified on
+   * a pooled connection (performance pass 2026-11-20). Each routed autocommit
+   * query used to cost three round trips — set_config, verify, query — and a bus
+   * request makes several; on this host one round trip is ~0.8 ms.
+   *
+   * Why trusting it is safe: tenant SQL may not mention search_path
+   * (assertTenantSql), so a session path changes only through applySearchPath —
+   * which forgets the connection first — or on a raw client handed out by
+   * withPoolClient, which forgets it before and after. A transaction's SET LOCAL
+   * ends with the transaction, restoring the session value recorded here (and
+   * applySearchPath forgets the entry anyway). A connection that breaks is
+   * discarded by the pool, and a new one has no entry.
+   */
+  private readonly sessionPath = new WeakMap<PoolClient, string>();
+
+  /** Pin the session search_path for an autocommit query, skipping the round trips when it is already pinned. */
+  private async ensureSessionPath(client: PoolClient, schemas: string[]): Promise<void> {
+    const key = schemas.join(',');
+    if (this.sessionPath.get(client) === key) return;
+    await this.applySearchPath(client, schemas, false);
+    this.sessionPath.set(client, key);
+  }
+
   private async applySearchPath(client: PoolClient, schemas: string[], local = false): Promise<void> {
+    this.sessionPath.delete(client);
     if (schemas.length === 0) throw new Error('Refusing to set an empty search_path');
     for (const schema of schemas) this.validateSchemaName(schema);
     const quotedPath = schemas.map(quoteSqlIdentifier).join(', ');
@@ -154,13 +179,18 @@ export class Database implements OnModuleDestroy {
     yearId?: string,
     options: { includeControl?: boolean; local?: boolean } = {},
   ): Promise<void> {
+    const path = await this.resolvedTenantPath(tenantId, yearId);
+    if (options.includeControl) path.push(this.controlSchema);
+    await this.applySearchPath(client, path, options.local);
+  }
+
+  /** Validated tenant (+ year) path — the single place both path setters derive it from. */
+  private async resolvedTenantPath(tenantId: string, yearId?: string): Promise<string[]> {
     this.assertTenantContext(tenantId);
     if (yearId !== undefined && yearId !== ALL_YEARS && !isYearId(yearId)) {
       throw new Error(`Invalid academic year id "${yearId}"`);
     }
-    const path = await this.tenantPath(tenantId, yearId);
-    if (options.includeControl) path.push(this.controlSchema);
-    await this.applySearchPath(client, path, options.local);
+    return this.tenantPath(tenantId, yearId);
   }
 
   /** Isolate schema-introspection DDL from every application schema. */
@@ -173,7 +203,7 @@ export class Database implements OnModuleDestroy {
     const client = await this.pool.connect();
     const start = Date.now();
     try {
-      await this.setControlSearchPath(client);
+      await this.ensureSessionPath(client, [this.controlSchema]);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
@@ -222,7 +252,7 @@ export class Database implements OnModuleDestroy {
     const client = await this.connectFor(tenantId);
     const start = Date.now();
     try {
-      await this.setTenantSearchPathForTenant(client, tenantId, yearId);
+      await this.ensureSessionPath(client, await this.resolvedTenantPath(tenantId, yearId));
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
@@ -367,10 +397,14 @@ export class Database implements OnModuleDestroy {
 
   private async withPoolClient<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
+    // A raw client may run anything, path changes included: forget what this
+    // connection was pinned to, before and after (see sessionPath).
+    this.sessionPath.delete(client);
     try {
       await client.query('RESET search_path');
       return await fn(client);
     } finally {
+      this.sessionPath.delete(client);
       client.release();
     }
   }

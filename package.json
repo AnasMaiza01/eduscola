@@ -151,7 +151,8 @@
     "test:tenant-schema": "node --test scripts/tenant-schema.test.mjs",
     "migrate": "ts-node -r tsconfig-paths/register apps/server/src/migrate-control.ts",
     "start:core": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/server/src/main.ts",
-    "start:gateway": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/gateway/src/main.ts"
+    "start:gateway": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/gateway/src/main.ts",
+    "bench:scope": "ts-node -r tsconfig-paths/register apps/server/src/perf-scope.bench.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.11.0",

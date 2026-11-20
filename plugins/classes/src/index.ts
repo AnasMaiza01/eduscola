@@ -916,10 +916,12 @@ const classes: PluginModule = {
          */
         const rows = yearId ? all.filter((r) => !r.academic_year_id || r.academic_year_id === yearId) : all;
         // Resolve each unique course/teacher/programme once.
-        const courseNames = new Map<string, string | null>();
-        const teacherNames = new Map<string, string | null>();
-        for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
-        for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+        // Batched (one list call per plugin past two ids), not one bus round trip
+        // per distinct course/teacher — that N+1 was ~85% of GET /classes.
+        const [courseNames, teacherNames] = await Promise.all([
+          resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
+          resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
+        ]);
         const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
         return {
           classes: rows.map((r) =>
@@ -960,10 +962,10 @@ const classes: PluginModule = {
     // Resolve course/teacher names for a set of class rows (deduped) — used by the
     // teacher/student "my classes" views.
     const resolveMany = async (ctx: PluginExecutionContext, rows: ClassRow[]): Promise<ClassResponse[]> => {
-      const courseNames = new Map<string, string | null>();
-      const teacherNames = new Map<string, string | null>();
-      for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
-      for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+      const [courseNames, teacherNames] = await Promise.all([
+        resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
+        resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
+      ]);
       const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
       return rows.map((r) =>
         toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, r.program_id ? programNames.get(r.program_id) ?? null : null),

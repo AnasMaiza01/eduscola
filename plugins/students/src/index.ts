@@ -466,6 +466,7 @@ const students: PluginModule = {
       { operation: 'preEnroll', version: 1 },
       { operation: 'register', version: 1 },
       { operation: 'list', version: 1 },
+      { operation: 'findByEmail', version: 1 },
       { operation: 'get', version: 1 },
       { operation: 'listFull', version: 1 },
       { operation: 'getPhoto', version: 1 },
@@ -1263,6 +1264,13 @@ const students: PluginModule = {
         params.push(`%${search}%`);
         where.push(`(s.name ILIKE $${params.length} OR s.email ILIKE $${params.length} OR s.first_name ILIKE $${params.length} OR s.last_name ILIKE $${params.length})`);
       }
+      // Optional id allow-list: the gateway passes a scoped caller's own students
+      // so the plugin reads those rows instead of the whole school (it still
+      // filters the answer itself). Absent = no restriction, as before.
+      if (Array.isArray(p.ids)) {
+        params.push(p.ids.map((x) => String(x)));
+        where.push(`s.id::text = ANY($${params.length}::text[])`);
+      }
       // `has_photo` rather than the bytes: this list is unbounded (2 032 rows in
       // iteam_university), so it tells a caller WHICH rows are worth asking
       // `listPhotos` for and leaves the transfer to that bounded call.
@@ -1272,6 +1280,25 @@ const students: PluginModule = {
         params,
       );
       return { students };
+    });
+
+    /**
+     * The ONE student row whose e-mail matches (case-insensitive) — what the
+     * gateway's ScopeService needs on every Student request. It used to call
+     * `list` (every student of the school, enrolment join included: 2 000 rows
+     * at iteam_university) and search it in JS. Same schema routing, join and
+     * ordering as `list`, so the first match is the very row it would have
+     * picked; only the id/email/name come back.
+     */
+    reg.onRequest('findByEmail', 1, async (payload, ctx) => {
+      const email = String((payload as { email?: unknown })?.email ?? '').trim().toLowerCase();
+      if (!email) return { student: null };
+      const rows = await readDb(ctx, undefined).query(
+        `SELECT ${withEnrollment('id, name, email, class_id')} FROM students__student s ${ENROLLMENT_JOIN}
+          WHERE lower(s.email) = $1 ORDER BY ${nameOrderSql(undefined)} LIMIT 1`,
+        [email],
+      );
+      return { student: rows[0] ?? null };
     });
 
     /**

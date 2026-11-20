@@ -51,8 +51,8 @@ export class FeatureGuard implements CanActivate {
     // other role with non-null permissions may only reach granted features, with
     // reads and writes checked against the `view` / `write` lists respectively.
     if (user.role && user.role !== 'Admin') {
-      const role = await this.core.getRoleByName(user.tenantId, user.role);
-      const perms = normalizeRolePermissions(role?.permissions);
+      const role = await this.core.getRolePermissions(user.tenantId, user.role);
+      const perms = normalizeRolePermissions(role.permissions);
       if (perms !== null) {
         const isWrite = !READ_METHODS.has((req.method ?? 'GET').toUpperCase());
         for (const feature of features) {

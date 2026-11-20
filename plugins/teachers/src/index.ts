@@ -101,6 +101,7 @@ const teachers: PluginModule = {
       { operation: 'listFull', version: 1 },
       { operation: 'create', version: 1 },
       { operation: 'getById', version: 1 },
+      { operation: 'findByEmail', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
       { operation: 'enrollInYear', version: 1 },
@@ -382,6 +383,22 @@ const teachers: PluginModule = {
       const rows = await ctx.db.query(
         `SELECT ${FULL_COLUMNS} FROM teachers__teacher WHERE id = $1`,
         [id],
+      );
+      return { teacher: rows[0] ?? null };
+    });
+
+    /**
+     * The full record of the teacher whose e-mail matches (case-insensitive), in
+     * `list`'s order — what ScopeService resolves on every Teacher request. It
+     * replaces `list` (every teacher) + a JS search + `getById`: one query, one
+     * bus round trip instead of two.
+     */
+    reg.onRequest('findByEmail', 1, async (payload, ctx) => {
+      const email = String((payload as { email?: unknown })?.email ?? '').trim().toLowerCase();
+      if (!email) return { teacher: null };
+      const rows = await ctx.db.query(
+        `SELECT ${FULL_COLUMNS} FROM teachers__teacher WHERE lower(email) = $1 ORDER BY ${nameOrderSql(undefined)} LIMIT 1`,
+        [email],
       );
       return { teacher: rows[0] ?? null };
     });

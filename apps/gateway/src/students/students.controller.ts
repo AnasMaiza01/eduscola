@@ -111,6 +111,12 @@ export class StudentsController {
     @Query('excludeStatus') excludeStatus?: string,
   ) {
     const ctx = this.context.get();
+    // Scope first: a scoped caller (Student/Parent/Teacher) can only ever see
+    // their own students, so the plugin is asked for those rows alone rather
+    // than the whole school (2 000 rows at one tenant) to be filtered here.
+    // The filter below still runs — the id list narrows, it never authorizes.
+    const scope = await this.scope.resolve();
+    if (scope.scoped && scope.studentIds.size === 0) return { students: [] };
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'list',
@@ -119,6 +125,7 @@ export class StudentsController {
       source: 'gateway',
       correlationId: ctx.correlationId,
       payload: {
+        ...(scope.scoped ? { ids: [...scope.studentIds] } : {}),
         ...(academicYearId ? { academicYearId } : {}),
         ...(classId ? { classId } : {}),
         ...(programId ? { programId } : {}),
@@ -130,7 +137,6 @@ export class StudentsController {
       },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    const scope = await this.scope.resolve();
     const students = this.scope.filterByStudent(scope, ((res.payload as any)?.students ?? []) as any[], 'id');
     return { students }; // scoped roles see only their own students
   }

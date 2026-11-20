@@ -10,6 +10,14 @@ export const CACHE_TTL = {
   feature: 60,
   /** tenant row (name, timezone, branding, domain) */
   tenantConfig: 300,
+  /**
+   * "is plugin X enabled for this tenant" — asked by the plugin runtime before
+   * EVERY bus request. Every status write in this process invalidates the
+   * tenant; the short TTL bounds what a write from ANOTHER process can leave.
+   */
+  pluginEnabled: 15,
+  /** a role's view/write grants (FeatureGuard, every non-Admin request); flushed by every role write */
+  rolePermissions: 15,
 } as const;
 
 /**
@@ -31,6 +39,12 @@ export const CACHE_TTL = {
 @Injectable()
 export class TenantCacheService implements OnModuleDestroy {
   private readonly cache = new NodeCache({ useClones: false, checkperiod: 60 });
+  /**
+   * Bumped by every invalidation of a tenant. A read-through that started
+   * BEFORE an invalidation must not store the value it read, or the write it
+   * raced would be hidden for a whole TTL.
+   */
+  private readonly generation = new Map<string, number>();
   private readonly log;
 
   constructor(logger: LoggerService) {
@@ -46,19 +60,22 @@ export class TenantCacheService implements OnModuleDestroy {
     const cacheKey = this.k(tenantId, key);
     const hit = this.cache.get<T>(cacheKey);
     if (hit !== undefined) return hit;
+    const gen = this.generation.get(tenantId) ?? 0;
     const value = await asyncFn();
     // undefined is node-cache's "miss" sentinel — never store it.
-    if (value !== undefined) this.cache.set(cacheKey, value, ttlSeconds);
+    if (value !== undefined && (this.generation.get(tenantId) ?? 0) === gen) this.cache.set(cacheKey, value, ttlSeconds);
     return value;
   }
 
   /** Drop one entry for a tenant. */
   invalidate(tenantId: string, key: string): void {
+    this.generation.set(tenantId, (this.generation.get(tenantId) ?? 0) + 1);
     this.cache.del(this.k(tenantId, key));
   }
 
   /** Flush EVERY entry for a tenant (after subscription/config writes, deprovision). */
   invalidateAll(tenantId: string): void {
+    this.generation.set(tenantId, (this.generation.get(tenantId) ?? 0) + 1);
     const prefix = `${tenantId}:`;
     const keys = this.cache.keys().filter((k) => k.startsWith(prefix));
     if (keys.length) this.cache.del(keys);
