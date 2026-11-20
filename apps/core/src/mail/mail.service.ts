@@ -304,6 +304,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.recipientEmail,
         subject: 'You have a new message',
         text: `You received a new internal message${p.senderEmail ? ` from ${p.senderEmail}` : ''}. Log in to read it.`,
+        schoolCode: env.tenantId,
         lang: 'en',
       });
     });
@@ -314,6 +315,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.signerEmail,
         subject: 'Document signed',
         text: `Your electronic signature on document request #${p.id ?? ''} has been recorded.`,
+        schoolCode: env.tenantId,
         lang: 'en',
       });
     });

@@ -113,6 +113,26 @@ async function main(): Promise<void> {
   check('plain mails are sent exactly as given (no signature)', !!plain && plain.text === 'internal alert' && plain.html === undefined);
   check('a data: URI logo is never put in an email (text wordmark instead)', !!data?.html && !data.html.includes('data:image') && data.html.includes('>Data<'));
 
+  banner('4. EduScola logo beside the school\'s (only when the app is published over https)');
+  const LOGO = 'https://app.example/assets/images/png/eduscola_logo_transparent.png';
+  check('no EduScola image without an https app URL', !/eduscola_logo/.test(fr?.html ?? '') || /^https:/i.test(process.env.PUBLIC_APP_URL ?? ''));
+  const savedUrl = process.env.PUBLIC_APP_URL;
+  process.env.PUBLIC_APP_URL = 'https://app.example/';
+  const pre2 = mail.sentLog.length;
+  await mail.send({ to: 'e@acme.test', subject: 'S', text: 'x', school: { name: 'Both', logoUrl: 'https://school.example/api/tenants/logo' } });
+  await mail.send({ to: 'f@acme.test', subject: 'S', text: 'x', school: { name: 'NoLogo' } });
+  await mail.send({ to: 'g@acme.test', subject: 'S', text: 'x' });
+  process.env.PUBLIC_APP_URL = 'http://insecure.example';
+  await mail.send({ to: 'h@acme.test', subject: 'S', text: 'x', school: { name: 'Plain' } });
+  if (savedUrl === undefined) delete process.env.PUBLIC_APP_URL; else process.env.PUBLIC_APP_URL = savedUrl;
+  const sent = (to: string) => mail.sentLog.slice(pre2).find((m) => m.to === to);
+  const both = sent('e@acme.test'), noLogo = sent('f@acme.test'), platform = sent('g@acme.test'), insecure = sent('h@acme.test');
+  check('a school with a logo: its logo AND the EduScola logo', !!both?.html && both.html.includes('<img src="https://school.example/api/tenants/logo"') && both.html.includes(`<img src="${LOGO}"`));
+  check('a school without a logo: its name, plus the EduScola logo', !!noLogo?.html && noLogo.html.includes('>NoLogo<') && noLogo.html.includes(`<img src="${LOGO}"`) && (noLogo.html.match(/<img /g) ?? []).length === 1);
+  check('platform mail: the EduScola logo heads the mail, once', !!platform?.html && (platform.html.match(/<img /g) ?? []).length === 1 && platform.html.includes(`<img src="${LOGO}"`));
+  check('the text version still says "Envoyé via EduScola"', !!both && both.text.includes('Envoyé via EduScola'));
+  check('an http app URL never yields an image', !!insecure?.html && !insecure.html.includes('<img '));
+
   banner('Mail + notifications — E2E');
   const allPass = Object.values(results).every(Boolean);
   console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');

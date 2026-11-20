@@ -62,6 +62,16 @@ export function schoolLogoUrl(code: string): string | null {
   return `https://${tenantSlugFromCode(code)}.${domain}/api/tenants/logo`;
 }
 
+/**
+ * Public URL of the EduScola logo (a PNG shipped with the web app — mail clients
+ * do not render SVG). Only when the app is published over https; otherwise the
+ * mail falls back to the name in text.
+ */
+export function platformLogoUrl(): string | null {
+  const base = process.env.PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+  return base && /^https:\/\//i.test(base) ? `${base}/assets/images/png/eduscola_logo_transparent.png` : null;
+}
+
 export function renderEmail(input: {
   text: string;
   html?: string;
@@ -75,11 +85,24 @@ export function renderEmail(input: {
   const name = input.school?.name?.trim() || PLATFORM;
   const accent = safeColor(input.school?.color);
 
-  const header = input.school?.logoUrl && /^https:\/\//i.test(input.school.logoUrl)
-    ? `<img src="${escapeHtml(input.school.logoUrl)}" alt="${escapeHtml(name)}" height="40" style="display:block;max-height:40px;width:auto;border:0">`
-    : `<span style="font-size:18px;font-weight:700;color:#111827">${escapeHtml(name)}</span>`;
+  const platformLogo = platformLogoUrl();
+  const title = `<span style="font-size:18px;font-weight:700;color:#111827">${escapeHtml(name)}</span>`;
+  const img = (src: string, alt: string, height: number) =>
+    `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${height}" style="display:block;height:${height}px;max-height:${height}px;width:auto;border:0">`;
+  // A school's mail: its logo (when it has one a mail client can fetch), else its name,
+  // and the EduScola logo at the foot of the card. Platform mail: the EduScola logo on top.
+  const header = input.school
+    ? input.school.logoUrl && /^https:\/\//i.test(input.school.logoUrl)
+      ? img(input.school.logoUrl, name, 48)
+      : title
+    : platformLogo ? img(platformLogo, PLATFORM, 44) : title;
+  const poweredBy = input.school && platformLogo
+    ? `<tr><td style="padding:14px 28px 18px;border-top:1px solid #e5e7eb"><table role="presentation" cellpadding="0" cellspacing="0"><tr>` +
+      `<td style="padding-right:10px;font-size:12px;color:#9ca3af;vertical-align:middle">${escapeHtml(c.via)}</td>` +
+      `<td style="vertical-align:middle">${img(platformLogo, PLATFORM, 26)}</td></tr></table></td></tr>`
+    : '';
 
-  const footer = [input.replyable ? null : c.noReply, input.school ? c.via : null].filter(Boolean).join(' · ');
+  const footer = [input.replyable ? null : c.noReply, input.school && !poweredBy ? c.via : null].filter(Boolean).join(' · ');
 
   const html =
     `<!doctype html><html><body style="margin:0;padding:0;background:#f3f4f6">` +
@@ -89,10 +112,12 @@ export function renderEmail(input: {
     `<tr><td style="padding:8px 28px 4px;font-size:15px;line-height:1.55">${input.html ?? textToHtml(input.text)}</td></tr>` +
     `<tr><td style="padding:8px 28px 24px;font-size:15px;line-height:1.5">` +
     `<p style="margin:18px 0 0;color:#374151">${c.regards}<br><strong>${escapeHtml(c.team(name))}</strong></p></td></tr>` +
+    poweredBy +
     `</table>` +
     (footer ? `<p style="max-width:560px;margin:12px auto 0;font-family:system-ui,Segoe UI,Arial,sans-serif;font-size:12px;color:#9ca3af;text-align:center">${escapeHtml(footer)}</p>` : '') +
     `</td></tr></table></body></html>`;
 
-  const text = `${input.text.trimEnd()}\n\n${c.regards}\n${c.team(name)}` + (footer ? `\n\n${footer}` : '');
+  const textFooter = [footer, poweredBy ? c.via : null].filter(Boolean).join(' · ');
+  const text = `${input.text.trimEnd()}\n\n${c.regards}\n${c.team(name)}` + (textFooter ? `\n\n${textFooter}` : '');
   return { text, html };
 }

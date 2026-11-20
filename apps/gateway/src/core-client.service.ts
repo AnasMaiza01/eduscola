@@ -559,8 +559,9 @@ export class CoreClient {
     email: string,
     appUrl: string,
     schoolName?: string | null,
+    schoolCode?: string | null,
   ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
-    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null })) as {
+    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null, schoolCode: schoolCode ?? null })) as {
       issued: boolean;
       throttled: boolean;
       sent: boolean;

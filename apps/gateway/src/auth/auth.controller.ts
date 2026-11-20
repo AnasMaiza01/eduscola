@@ -802,7 +802,7 @@ export class AuthController {
         if (memberships.some((m) => m.tenant_id === asked && !m.deleted_at)) tenantId = asked;
       }
       const tenant = tenantId ? await this.core.getTenant(tenantId).catch(() => null) : null;
-      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null);
+      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null, tenant ? tenantId : null);
     } catch (e) {
       // A core/mail failure must not become a signal either.
       this.log.warn(`password reset request failed: ${(e as Error).message}`);
