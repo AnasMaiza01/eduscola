@@ -186,7 +186,7 @@ export function SiteHeader() {
             button off-screen and made the whole page scroll sideways. Narrower
             gets the drawer, which is the honest answer for a tablet. Every
             `xl:` in this file is that one breakpoint — move them together. */}
-        <nav ref={navRef} className="hidden items-center gap-7 xl:flex" aria-label={t('Main')}>
+        <nav ref={navRef} className="hidden items-center gap-5 xl:flex" aria-label={t('Main')}>
           {NAV.map((entry) =>
             isGroup(entry) ? (
               <NavGroupMenu
@@ -204,18 +204,24 @@ export function SiteHeader() {
           )}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2.5">
           {/* A separator before the language toggle. Without it the last nav
               label sat flush against the switcher and read as one word — the
               reported "Contact@FR", where the @ was the switcher's globe icon. */}
           <span className="hidden h-5 w-px bg-surface-200 xl:block dark:bg-surface-700" aria-hidden="true" />
           <LocaleSwitcher className="hidden xl:flex" />
+          {/* The sign-in button is in the bar at EVERY width — it used to exist
+              only from xl, so a laptop or a phone had to open the menu to find
+              it. Below md it is its icon alone (the bar has ~50 px to spare on
+              a phone); it stays outlined so the demonstration button remains
+              the only filled one (§6). */}
           <Link
             to="/acceder"
-            className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 xl:inline-flex dark:text-surface-300 dark:hover:text-white"
+            aria-label={t('Sign in')}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-surface-300 px-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-400 hover:text-brand-700 md:px-3.5 dark:border-surface-700 dark:text-surface-200 dark:hover:border-brand-500 dark:hover:text-brand-300"
           >
             <LogIn size={16} />
-            {t('Sign in')}
+            <span className="hidden md:inline">{t('Sign in')}</span>
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
               access. It is the only filled button in the bar. */}
