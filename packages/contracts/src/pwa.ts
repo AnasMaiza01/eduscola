@@ -121,6 +121,13 @@ export interface WebAppManifest {
   start_url: string;
   scope: string;
   display: 'standalone';
+  /** Tried in order by browsers that know them; `display` is the fallback. */
+  display_override: Array<'standalone' | 'minimal-ui'>;
+  description: string;
+  lang: string;
+  categories: string[];
+  /** Long-press / right-click entries. Root-relative, inside `scope`; each is an authenticated page. */
+  shortcuts: Array<{ name: string; url: string }>;
   theme_color: string;
   background_color: string;
   icons: WebAppManifestIcon[];
@@ -134,4 +141,35 @@ export function manifestIcons(src: (kind: AppIconKind) => string): WebAppManifes
     type: 'image/png' as const,
     purpose: APP_ICON_FILES[k].purpose as 'any' | 'maskable',
   }));
+}
+
+/**
+ * The parts of a manifest that do not depend on the school. The shortcuts are
+ * pages every role can open (each role sees its own version of them); a page a
+ * role cannot reach simply lands on its dashboard, as it does in a browser tab.
+ */
+export function manifestCommon(appName: string): Pick<
+  WebAppManifest,
+  'id' | 'start_url' | 'scope' | 'display' | 'display_override' | 'description' | 'lang' | 'categories' | 'shortcuts'
+> {
+  return {
+    // `id` is the installed app's identity. It is resolved against the manifest's
+    // ORIGIN, so "/" on iteam.eduscola.net and "/" on another school's host are
+    // two different apps — and it must never change, or a browser treats an
+    // update as a second application.
+    id: '/',
+    // `?source=pwa` is not read by the app: it lets server logs tell a launch of
+    // the installed app from a visit. start_url must stay inside `scope`.
+    start_url: '/dashboard?source=pwa',
+    scope: '/',
+    display: 'standalone',
+    display_override: ['standalone', 'minimal-ui'],
+    description: `${appName} — espace numérique de l'établissement : cours, notes, emploi du temps, documents et messages.`,
+    lang: 'fr',
+    categories: ['education', 'productivity'],
+    shortcuts: [
+      { name: 'Tableau de bord', url: '/dashboard' },
+      { name: 'Messages', url: '/dashboard/messages' },
+    ],
+  };
 }

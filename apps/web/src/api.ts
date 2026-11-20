@@ -9,6 +9,8 @@ import { msg, translate } from './i18n/runtime';
 import type { TranslationKey } from './i18n';
 import { showPdfPreview } from './utils/pdfPreview';
 
+import { forgetPushOnThisBrowser } from './pwa/runtime';
+
 const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
 const TOKEN_KEY = 'eduscola.token';
 const USER_KEY = 'eduscola.user';
@@ -66,6 +68,9 @@ export function clearSession(): void {
   // Logging out while "logged in as" someone drops the parked Admin session too:
   // a token left behind in storage is a session nobody is watching.
   localStorage.removeItem(IMPERSONATOR_KEY);
+  // However the session ended (sign-out, expiry, forced sign-out), this browser
+  // must stop receiving the account's push notifications.
+  void forgetPushOnThisBrowser();
 }
 
 // ---------------------------------------------------------------------------
@@ -260,9 +265,9 @@ export async function apiMfaDisable(otp: string): Promise<void> {
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? translate('Invalid code'));
 }
 /** POST /auth/logout — revoke the session server-side and clear the cookie. */
-export async function apiLogout(): Promise<void> {
+export async function apiLogout(headers: Record<string, string> = authHeader()): Promise<void> {
   try {
-    await fetch(`${BASE}/auth/logout`, { method: 'POST', headers: authHeader(), credentials: 'include' });
+    await fetch(`${BASE}/auth/logout`, { method: 'POST', headers, credentials: 'include' });
   } catch {
     /* best-effort; the client clears local state regardless */
   }
@@ -8691,3 +8696,51 @@ export const apiCreateInternshipDocType = (input: { code: string; label: string;
   pfeJson<{ documentType: InternshipDocType }>('/document-types', msg('Failed to save the document type'), { method: 'POST', body: input });
 export const apiUpdateInternshipDocType = (code: string, patch: Partial<Omit<InternshipDocType, 'code' | 'builtIn' | 'generated'>>) =>
   pfeJson<{ documentType: InternshipDocType }>(`/document-types/${encodeURIComponent(code)}`, msg('Failed to save the document type'), { method: 'PATCH', body: patch });
+
+// ---------------------------------------------------------------------------
+// Web push (installable app). The caller's OWN devices in the current school:
+// the server reads who and which school from the session, never from a body.
+// ---------------------------------------------------------------------------
+export interface PushDevice { id: string; label: string; createdAt: string; lastSuccessAt: string | null; current: boolean }
+
+/** The session's headers, captured BEFORE it is cleared, for the calls that close it. */
+export function sessionHeaders(): Record<string, string> {
+  return authHeaderAnyYear();
+}
+export async function apiPushConfig(): Promise<{ enabled: boolean; publicKey: string | null }> {
+  const res = await fetch(`${BASE}/push/config`, { headers: authHeaderAnyYear() });
+  if (!res.ok) return { enabled: false, publicKey: null };
+  return (await res.json()) as { enabled: boolean; publicKey: string | null };
+}
+export async function apiPushDevices(endpoint?: string): Promise<PushDevice[]> {
+  const q = endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : '';
+  const res = await fetch(`${BASE}/push/devices${q}`, { headers: authHeaderAnyYear() });
+  if (!res.ok) return messageError(res, msg('Failed to load your devices'));
+  return ((await res.json()).devices as PushDevice[]) ?? [];
+}
+export async function apiPushSubscribe(subscription: PushSubscriptionJSON): Promise<void> {
+  const res = await fetch(`${BASE}/push/subscriptions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaderAnyYear() },
+    body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.keys }),
+  });
+  if (!res.ok) return messageError(res, msg('Failed to turn notifications on'));
+}
+/** Best-effort by design (also used while signing out): never throws, never redirects. */
+export async function apiPushUnsubscribe(by: { endpoint?: string; id?: string }, headers: Record<string, string> = authHeaderAnyYear()): Promise<void> {
+  try {
+    await fetch(`${BASE}/push/subscriptions${by.id ? `?id=${encodeURIComponent(by.id)}` : ''}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(by.endpoint ? { endpoint: by.endpoint } : {}),
+      keepalive: true,
+    });
+  } catch {
+    /* the row is removed when the push service next reports the device gone */
+  }
+}
+export async function apiPushTest(): Promise<number> {
+  const res = await fetch(`${BASE}/push/test`, { method: 'POST', headers: authHeaderAnyYear() });
+  if (!res.ok) return messageError(res, msg('Failed to send the test notification'));
+  return Number((await res.json()).sent ?? 0);
+}

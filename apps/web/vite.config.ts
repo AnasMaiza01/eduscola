@@ -1,4 +1,7 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'crypto';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
@@ -7,12 +10,34 @@ import { sentryVitePlugin } from '@sentry/vite-plugin';
 // upload, no sourcemap emission.
 const sentryUpload = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
+/**
+ * Emit /sw.js from sw.template.js with a build id stamped in.
+ *
+ * A browser decides "there is a new version" by comparing the worker file byte
+ * for byte, and the template itself rarely changes — so without a stamp a deploy
+ * would ship new bundles behind a worker that never updates (and never clears
+ * the previous build's cache). Build-only: the dev server serves no worker, and
+ * the app only registers one in production (src/pwa/register.ts).
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: 'eduscola-service-worker',
+    apply: 'build',
+    generateBundle() {
+      const template = readFileSync(resolve(__dirname, 'sw.template.js'), 'utf8');
+      const buildId = createHash('sha256').update(template).update(String(Date.now())).digest('hex').slice(0, 12);
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.split('__BUILD_ID__').join(buildId) });
+    },
+  };
+}
+
 // Dev server for the shell. Bound to loopback; reach it through an SSH tunnel (see Stage B report).
 export default defineConfig({
   // Port 5180 is ours (5173 is taken by the old eduscola app on this box).
   // strictPort: fail loudly instead of silently drifting to another port.
   plugins: [
     react(),
+    serviceWorker(),
     ...(sentryUpload
       ? [
           sentryVitePlugin({

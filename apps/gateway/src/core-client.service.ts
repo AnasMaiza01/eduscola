@@ -865,6 +865,25 @@ export class CoreClient {
     const icon = (await this.callTenant('getTenantAppIcon', tenantCode, { tenantCode, kind, ...source })).icon;
     return typeof icon === 'string' && icon ? Buffer.from(icon, 'base64') : null;
   }
+  // --- web push (installable app) -------------------------------------------
+  // tenantId and userId are ALWAYS the session's (PushController); core checks
+  // the membership again before touching a subscription.
+  async pushConfig(): Promise<{ enabled: boolean; publicKey: string | null }> {
+    const r = await this.call('pushConfig', {});
+    return { enabled: r.enabled === true, publicKey: typeof r.publicKey === 'string' ? r.publicKey : null };
+  }
+  async pushSubscribe(tenantId: string, userId: string, subscription: unknown, userAgent: string): Promise<void> {
+    await this.callTenant('pushSubscribe', tenantId, { tenantId, userId, subscription, userAgent });
+  }
+  async pushUnsubscribe(tenantId: string, userId: string, by: { endpoint?: string; id?: string }): Promise<number> {
+    return Number((await this.callTenant('pushUnsubscribe', tenantId, { tenantId, userId, ...by })).removed ?? 0);
+  }
+  async pushDevices(tenantId: string, userId: string, endpoint?: string): Promise<unknown[]> {
+    return ((await this.callTenant('pushDevices', tenantId, { tenantId, userId, endpoint })).devices as unknown[]) ?? [];
+  }
+  async pushTest(tenantId: string, userId: string): Promise<number> {
+    return Number((await this.callTenant('pushTest', tenantId, { tenantId, userId })).sent ?? 0);
+  }
   /** Set the tenant's selected theme id (Phase 24). `null` clears to default. */
   async updateTenantTheme(tenantId: string, themeId: string | null): Promise<TenantRecord> {
     return (await this.callTenant('updateTenantTheme', tenantId, { themeId })).tenant as TenantRecord;

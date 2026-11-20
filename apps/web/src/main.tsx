@@ -8,6 +8,7 @@ import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, E
 import { captureUtm } from './utm';
 import { initI18n } from './i18n/runtime';
 import { installAnalytics } from './analytics';
+import { installPwa } from './pwa/runtime';
 import './index.css';
 
 /**
@@ -35,6 +36,10 @@ if (sentryDsn) {
     tracesSampleRate: 0.1,
   });
 }
+
+// Installable app: capture the browser's install offer (it fires once, early)
+// and register the service worker (production builds only).
+installPwa();
 
 // Snapshot the landing URL's utm_* parameters BEFORE the router runs and rewrites
 // the location. Read at submit time instead, every lead from a visitor who

@@ -158,6 +158,7 @@ model Tenant {
   subscriptionRequests    SubscriptionRequest[]
   yearSchemas             TenantYearSchema[]
   appIcons                TenantAppIcon[]
+  pushSubscriptions       PushSubscription[]
 
   @@index([delete_expires_at], map: "tenants_delete_expires_idx")
   @@map("tenants")
@@ -170,6 +171,25 @@ model Tenant {
 /// Home-screen icons of a school's installable app (PWA), generated from its
 /// logo. `source_version` fingerprints what they were drawn from; a different
 /// current fingerprint means "regenerate" (runtime migration 0054).
+/// Web push: one browser that asked for notifications, for one member of one school.
+model PushSubscription {
+  id              BigInt    @id @default(autoincrement())
+  tenant_id       String
+  user_id         String    @db.Uuid
+  endpoint        String    @unique
+  p256dh          String
+  auth            String
+  label           String    @default("")
+  failures        Int       @default(0)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  last_success_at DateTime? @db.Timestamptz(6)
+  tenants         Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, user_id], map: "push_subscriptions_owner_idx")
+  @@map("push_subscriptions")
+}
+
 model TenantAppIcon {
   tenant_id      String
   kind           String
@@ -262,6 +282,7 @@ model User {
   roles                         Role?     @relation(fields: [role_id], references: [id], onUpdate: NoAction)
   tenants                       Tenant?   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   memberships                   UserTenant[]
+  pushSubscriptions             PushSubscription[]
 
   @@map("users")
 }

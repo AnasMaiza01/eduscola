@@ -1344,4 +1344,28 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       UPDATE tenants SET primary_color   = '#078359' WHERE upper(primary_color)   = '#4F46E5';
       UPDATE tenants SET secondary_color = '#14B8A6' WHERE upper(secondary_color) = '#06B6D4';`,
   },
+  {
+    /**
+     * Web push (installable app): one row per browser that asked for
+     * notifications. Scoped to a school AND a member, both cascading, so removing
+     * either removes the device. `endpoint` is unique — see savePushSubscription
+     * for why a second sign-in on the same browser takes the row over.
+     * Mirrored by prisma/control (PushSubscription) — keep the two idempotent.
+     */
+    id: '0057_push_subscriptions',
+    up: `
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id              BIGSERIAL PRIMARY KEY,
+        tenant_id       TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint        TEXT NOT NULL UNIQUE,
+        p256dh          TEXT NOT NULL,
+        auth            TEXT NOT NULL,
+        label           TEXT NOT NULL DEFAULT '',
+        failures        INTEGER NOT NULL DEFAULT 0,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+        last_success_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS push_subscriptions_owner_idx ON push_subscriptions (tenant_id, user_id);`,
+  },
 ];

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck,
   Users, KeyRound, Building2, Home, ArrowRightLeft, CalendarDays, Settings, Lock, Info, Mail, GraduationCap, Briefcase,
-  LucideIcon,
+  LucideIcon, Smartphone,
 } from 'lucide-react';
 import {
   apiProfile, apiStudentMe, apiTeacherMe, apiParentMe, apiGetStudentPhoto, apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch,
@@ -13,6 +13,7 @@ import { useAuth } from '../auth';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { MfaCard } from '../components/MfaCard';
+import { AppInstallCard } from '../components/AppInstallCard';
 import { Badge, BadgeTone } from '../components/ui/Badge';
 import { ErrorState } from '../components/ui/States';
 import { Skeleton } from '../components/Skeleton';
@@ -22,7 +23,7 @@ import {
   HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, ProfileTab, ProfileTabs, SectionTitle,
 } from '../components/ProfileLayout';
 
-type ProfileTabId = 'info' | 'security';
+type ProfileTabId = 'info' | 'security' | 'app';
 /** The person RECORD behind the account (student/teacher/parent), best-effort. */
 type LinkedRecord = { title: TranslationKey; icon: LucideIcon; rows: Array<{ label: TranslationKey; value: string }> };
 
@@ -65,7 +66,11 @@ export function ProfilePage() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [tab, setTab] = useState<ProfileTabId>('info');
+  // `?tab=app` is how the shell's install suggestion lands on the right tab.
+  const [tab, setTab] = useState<ProfileTabId>(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    return asked === 'app' || asked === 'security' ? asked : 'info';
+  });
   const [record, setRecord] = useState<LinkedRecord | null>(null);
 
   useEffect(() => {
@@ -138,6 +143,7 @@ export function ProfilePage() {
   const tabs: ProfileTab<ProfileTabId>[] = [
     { id: 'info', label: t('Information'), icon: Info },
     { id: 'security', label: t('Security'), icon: Lock },
+    { id: 'app', label: t('Application'), icon: Smartphone },
   ];
   const facts = [
     { icon: BadgeCheck, label: t('Role'), value: roleLabel(profile?.role), raw: !(profile?.role && BUILTIN_ROLE_LABEL[profile.role]) },
@@ -207,6 +213,8 @@ export function ProfilePage() {
           <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
           <TeamsCard profile={profile} />
         </div>
+      ) : tab === 'app' ? (
+        <AppInstallCard />
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="card space-y-4">

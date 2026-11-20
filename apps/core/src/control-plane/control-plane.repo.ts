@@ -456,6 +456,84 @@ export class ControlPlaneRepo {
     return rows[0] ? { png: rows[0].png, version: rows[0].source_version } : null;
   }
 
+  // --- web push subscriptions (0057) ----------------------------------------
+  /**
+   * Remember one browser for one member of one school. The endpoint is unique:
+   * a browser profile has ONE subscription per origin, so when a second account
+   * signs in on the same device and turns notifications on, the row changes
+   * owner instead of leaving the first account's notifications arriving there.
+   */
+  async savePushSubscription(s: {
+    tenantId: string; userId: string; endpoint: string; p256dh: string; auth: string; label: string;
+  }): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO push_subscriptions (tenant_id, user_id, endpoint, p256dh, auth, label)
+            VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (endpoint) DO UPDATE
+               SET tenant_id = EXCLUDED.tenant_id, user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
+                   auth = EXCLUDED.auth, label = EXCLUDED.label, failures = 0`,
+      [s.tenantId, s.userId, s.endpoint, s.p256dh, s.auth, s.label],
+    );
+  }
+
+  /** The caller's own devices in this school. Keys never leave the server. */
+  async listPushSubscriptions(tenantId: string, userId: string): Promise<
+    Array<{ id: string; label: string; created_at: Date; last_success_at: Date | null; endpoint: string }>
+  > {
+    return this.db.controlQuery(
+      `SELECT id::text AS id, label, created_at, last_success_at, endpoint
+         FROM push_subscriptions WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC`,
+      [tenantId, userId],
+    );
+  }
+
+  /** Remove one of the caller's devices — by endpoint (this browser) or by id (the list). Owner-scoped. */
+  async deletePushSubscription(tenantId: string, userId: string, by: { endpoint?: string; id?: string }): Promise<number> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `DELETE FROM push_subscriptions
+        WHERE tenant_id = $1 AND user_id = $2 AND (endpoint = $3 OR id::text = $4) RETURNING id::text AS id`,
+      [tenantId, userId, by.endpoint ?? null, by.id ?? null],
+    );
+    return rows.length;
+  }
+
+  /**
+   * Where to deliver for these people IN THIS SCHOOL. Joined through the
+   * membership table, so an address that is not (or no longer) a member of the
+   * school receives nothing, whatever a subscription row says.
+   */
+  async pushTargets(tenantId: string, emails: string[]): Promise<
+    Array<{ id: string; endpoint: string; p256dh: string; auth: string }>
+  > {
+    if (emails.length === 0) return [];
+    return this.db.controlQuery(
+      `SELECT s.id::text AS id, s.endpoint, s.p256dh, s.auth
+         FROM push_subscriptions s
+         JOIN users u ON u.id = s.user_id
+         JOIN user_tenants m ON m.user_id = s.user_id AND m.tenant_id = s.tenant_id
+        WHERE s.tenant_id = $1 AND lower(u.email) = ANY($2::text[])`,
+      [tenantId, emails.map((e) => e.trim().toLowerCase())],
+    );
+  }
+
+  async markPushDelivered(id: string): Promise<void> {
+    await this.db.controlQuery(`UPDATE push_subscriptions SET last_success_at = now(), failures = 0 WHERE id::text = $1`, [id]);
+  }
+
+  /** A subscription the push service no longer knows, or one that has failed too often. */
+  async dropPushSubscription(id: string): Promise<void> {
+    await this.db.controlQuery(`DELETE FROM push_subscriptions WHERE id::text = $1`, [id]);
+  }
+
+  /** Count a transient failure; returns the running total so the caller can give up. */
+  async markPushFailed(id: string): Promise<number> {
+    const rows = await this.db.controlQuery<{ failures: number }>(
+      `UPDATE push_subscriptions SET failures = failures + 1 WHERE id::text = $1 RETURNING failures`,
+      [id],
+    );
+    return rows[0]?.failures ?? 0;
+  }
+
   /** Store a freshly generated icon set, replacing whatever was drawn before. */
   async saveAppIcons(tenantId: string, version: string, icons: Record<string, Buffer>): Promise<void> {
     for (const [kind, png] of Object.entries(icons)) {

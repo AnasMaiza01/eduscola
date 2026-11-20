@@ -5,6 +5,7 @@ import { ConfigModule } from 'nestjs-config';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { TenantSettingsService } from './config/tenant-settings.service';
 import { MailService, NotificationsService, MailRpc } from './mail/mail.service';
+import { PushService } from './push/push.service';
 import { EmailVerificationRpc } from './mail/email-verification.rpc';
 import { PasswordResetRpc } from './mail/password-reset.rpc';
 import { Database } from './database/database.service';
@@ -61,6 +62,7 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     TenantSettingsService,
     MailService,
     NotificationsService,
+    PushService,
     MailRpc,
     EmailVerificationRpc,
     PasswordResetRpc,

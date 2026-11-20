@@ -1,8 +1,12 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo } from '@eduscola/core';
+import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, PluginRuntime, Database } from '@eduscola/core';
+import notificationsPlugin from '@eduscola/plugin-notifications';
 import { loadSharp } from '@eduscola/core/branding/app-icons';
+import { generateVapidKeys } from '@eduscola/core/push/webpush';
+import { EventBus } from '@eduscola/bus';
+import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, randomUUID } from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { APP_ICON_FILES, APP_ICON_KINDS, deriveAppInitials, deriveAppShortName } from '@eduscola/contracts';
@@ -48,8 +52,52 @@ function pngSize(buf: Buffer): { width: number; height: number } | null {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
+// ── the browser's half of Web Push, for the round-trip checks ────────────────
+const b64u = (b: Buffer) => b.toString('base64url');
+const hm = (k: Buffer, d: Buffer) => createHmac('sha256', k).update(d).digest();
+/** A browser's push subscription: its key pair, its auth secret, and how it decrypts (RFC 8291). */
+function fakeBrowser(endpoint: string) {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const auth = randomBytes(16);
+  return {
+    endpoint,
+    json: { endpoint, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: b64u(auth) } },
+    decrypt(body: Buffer): string {
+      const salt = body.subarray(0, 16);
+      const idLen = body[20];
+      const asPublic = body.subarray(21, 21 + idLen);
+      const data = body.subarray(21 + idLen);
+      const shared = ecdh.computeSecret(asPublic);
+      const ikm = hm(hm(auth, shared), Buffer.concat([Buffer.from('WebPush: info\0'), ecdh.getPublicKey(), asPublic, Buffer.from([1])]));
+      const prk = hm(salt, ikm);
+      const cek = hm(prk, Buffer.concat([Buffer.from('Content-Encoding: aes128gcm\0'), Buffer.from([1])])).subarray(0, 16);
+      const nonce = hm(prk, Buffer.concat([Buffer.from('Content-Encoding: nonce\0'), Buffer.from([1])])).subarray(0, 12);
+      const d = createDecipheriv('aes-128-gcm', cek, nonce);
+      d.setAuthTag(data.subarray(data.length - 16));
+      const plain = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()]);
+      return plain.subarray(0, plain.lastIndexOf(2)).toString('utf8'); // strip the 0x02 delimiter
+    },
+  };
+}
+
+/** Stand-in for the push services: nothing in this suite leaves the machine. */
+const pushed: Array<{ url: string; headers: Record<string, string>; body: Buffer }> = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = typeof input === 'string' ? input : String(input?.url ?? input);
+  if (!url.startsWith('https://fcm.googleapis.com/')) return realFetch(input, init);
+  pushed.push({ url, headers: Object.fromEntries(Object.entries(init?.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)])), body: Buffer.from(init?.body ?? '') });
+  return new Response(null, { status: url.includes('/gone-') ? 410 : 201 });
+}) as typeof fetch;
+
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
+  // A throwaway sender identity for this run (the dev stack's own keys, if any, are not used).
+  const vapid = generateVapidKeys();
+  process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+  process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+  process.env.VAPID_SUBJECT = 'mailto:push-e2e@example.invalid';
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set');
 
@@ -110,12 +158,12 @@ async function main(): Promise<void> {
     const m = await manifestOf(asTenant('acme'));
     check('manifest → 200 with NO Authorization header', m.status === 200);
     check('served as application/manifest+json', (m.headers.get('content-type') ?? '').startsWith('application/manifest+json'));
-    check('never long-cached (no-cache)', m.headers.get('cache-control') === 'no-cache');
+    check('never long-cached (no-cache)', /no-cache/.test(m.headers.get('cache-control') ?? ''));
     check('name is the school name', !!acmeName && m.body.name === acmeName);
     check('short_name is derived and fits a home screen', m.body.short_name === deriveAppShortName(acmeName) && [...String(m.body.short_name)].length <= 12);
     check('display: standalone', m.body.display === 'standalone');
-    check('id / start_url / scope are the origin root', m.body.id === '/' && m.body.start_url === '/' && m.body.scope === '/');
-    check('theme_color falls back to the default palette', m.body.theme_color === '#4F46E5');
+    check('id / start_url / scope are the origin root', m.body.id === '/' && m.body.start_url === '/dashboard?source=pwa' && m.body.scope === '/');
+    check('theme_color falls back to the default palette', m.body.theme_color === '#078359');
     check('background_color is set', /^#[0-9A-F]{6}$/i.test(String(m.body.background_color)));
     const icons: Array<{ src: string; sizes: string; type: string; purpose: string }> = m.body.icons ?? [];
     const has = (sizes: string, purpose: string) => icons.some((i) => i.sizes === sizes && i.purpose === purpose && i.type === 'image/png');
@@ -192,7 +240,7 @@ async function main(): Promise<void> {
     const g = await manifestOf(asTenant('globex'));
     const globexRow = await repo.getTenant('globex');
     check('globex manifest carries its own name', !!globexRow?.name && g.body.name === globexRow.name && g.body.name !== acmeName);
-    check('globex did NOT inherit acme\'s colour', g.body.theme_color === '#4F46E5');
+    check('globex did NOT inherit acme\'s colour', g.body.theme_color === '#078359');
     const m3 = await manifestOf(asTenant('acme'));
     check('globex icon version differs from acme\'s', !!versionOf(g.body) && versionOf(g.body) !== versionOf(m3.body));
     if (hasSharp) {
@@ -207,7 +255,163 @@ async function main(): Promise<void> {
     check('clear logo → 200', (await put('acme', { logoUrl: null, primaryColor: null })) === 200);
     const m4 = await manifestOf(asTenant('acme'));
     check('version returns to the no-logo fingerprint', versionOf(m4.body) === v1);
-    check('theme_color returns to the default', m4.body.theme_color === '#4F46E5');
+    check('theme_color returns to the default', m4.body.theme_color === '#078359');
+
+    // ========================================================================
+    banner('7. Manifest — identity fields and the caching contract');
+    const pm = await manifestOf(asTenant('acme'));
+    check('manifest carries description, lang, display_override', typeof pm.body.description === 'string' && pm.body.description.includes(acmeName) && pm.body.lang === 'fr' && pm.body.display_override?.[0] === 'standalone');
+    check('shortcuts stay inside the scope', Array.isArray(pm.body.shortcuts) && pm.body.shortcuts.length > 0 && pm.body.shortcuts.every((x: any) => String(x.url).startsWith('/dashboard')));
+    check('manifest is private + revalidated (no shared cache may keep it)', /private/.test(pm.headers.get('cache-control') ?? '') && /no-cache/.test(pm.headers.get('cache-control') ?? ''));
+    check('manifest varies on the host', /host/i.test(pm.headers.get('vary') ?? ''));
+    const unknownHost = await manifestOf(asTenant('no-such-school-xyz'));
+    check('unknown host → EduScola manifest, never another school\'s', unknownHost.status === 200 && unknownHost.body.name === 'EduScola');
+    const spoof = await manifestOf({ ...asTenant('globex') });
+    check('a manifest never mixes schools', spoof.body.name !== acmeName);
+
+    // ========================================================================
+    banner('8. Push — a member manages only their own devices');
+    const db = (repo as unknown as { db: { controlQuery: (sql: string, p: unknown[]) => Promise<any[]> } }).db;
+    const wipe = () => db.controlQuery(`DELETE FROM users WHERE email LIKE $1`, ['%@pwa-e2e.test']);
+    await wipe();
+    const mk = async (name: string, tenantId: string) => {
+      const id = randomUUID();
+      const email = `${name}@pwa-e2e.test`;
+      await repo.insertUser(id, email, 'x', tenantId);
+      const tok = jwt.sign({ userId: id, email, tenantId, role: null }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+      return { id, email, tenantId, tok };
+    };
+    const alice = await mk('alice', 'acme');
+    const bob = await mk('bob', 'acme');
+    const carol = await mk('carol', 'globex');
+    type U = typeof alice;
+    const api = async (u: U | null, method: string, path: string, body?: unknown, tokenOverride?: string) => {
+      const r = await fetch(`${B}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile Safari/537.36', ...(u || tokenOverride ? { Authorization: `Bearer ${tokenOverride ?? u!.tok}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      let json: any = null;
+      try { json = await r.json(); } catch { /* 204 */ }
+      return { status: r.status, json };
+    };
+    const devicesOf = async (u: U, endpoint?: string) => ((await api(u, 'GET', `/push/devices${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''}`)).json?.devices ?? []) as any[];
+
+    try {
+      check('push routes need a session', (await api(null, 'GET', '/push/config')).status === 401 && (await api(null, 'POST', '/push/subscriptions', {})).status === 401);
+      const cfg = await api(alice, 'GET', '/push/config');
+      check('config returns the public key only', cfg.json?.enabled === true && cfg.json?.publicKey === vapid.publicKey && !JSON.stringify(cfg.json).includes(vapid.privateKey));
+
+      const aliceDev = fakeBrowser(`https://fcm.googleapis.com/fcm/send/alice-${randomUUID()}`);
+      const evil = fakeBrowser('https://attacker.example/collect');
+      check('an endpoint outside the known push services is refused (no SSRF)', (await api(alice, 'POST', '/push/subscriptions', evil.json)).status === 400);
+      check('plain http, a lookalike host and a private address are refused',
+        (await api(alice, 'POST', '/push/subscriptions', { ...aliceDev.json, endpoint: 'http://fcm.googleapis.com/fcm/send/x' })).status === 400 &&
+        (await api(alice, 'POST', '/push/subscriptions', { ...aliceDev.json, endpoint: 'https://fcm.googleapis.com.attacker.example/x' })).status === 400 &&
+        (await api(alice, 'POST', '/push/subscriptions', { ...aliceDev.json, endpoint: 'https://127.0.0.1/x' })).status === 400);
+      check('malformed keys are refused', (await api(alice, 'POST', '/push/subscriptions', { endpoint: aliceDev.endpoint, keys: { p256dh: 'nope', auth: '!' } })).status === 400);
+
+      // Claims in the BODY must count for nothing: the session decides who and where.
+      check('subscribe → 204', (await api(alice, 'POST', '/push/subscriptions', { ...aliceDev.json, tenantId: 'globex', userId: carol.id })).status === 204);
+      const mine = await devicesOf(alice, aliceDev.endpoint);
+      check('alice sees her device, flagged as this one, with a readable label', mine.length === 1 && mine[0].current === true && mine[0].label === 'Chrome · Android');
+      check('the device list never exposes keys or the endpoint', !JSON.stringify(mine).includes(aliceDev.json.keys.auth) && !JSON.stringify(mine).includes('fcm.googleapis.com'));
+      check('a tenantId/userId in the body did not move the row', (await devicesOf(carol)).length === 0 && (await devicesOf(bob)).length === 0);
+      check('subscribing twice is idempotent', (await api(alice, 'POST', '/push/subscriptions', aliceDev.json)).status === 204 && (await devicesOf(alice)).length === 1);
+
+      check('bob cannot remove alice\'s device by endpoint', (await api(bob, 'DELETE', '/push/subscriptions', { endpoint: aliceDev.endpoint })).json?.removed === 0);
+      check('bob cannot remove alice\'s device by id', (await api(bob, 'DELETE', `/push/subscriptions?id=${mine[0].id}`, {})).json?.removed === 0);
+      check('carol (another school) cannot remove it either', (await api(carol, 'DELETE', `/push/subscriptions?id=${mine[0].id}`, {})).json?.removed === 0 && (await devicesOf(alice)).length === 1);
+
+      // A session naming a school the account does not belong to gets nothing.
+      const forged = jwt.sign({ userId: alice.id, email: alice.email, tenantId: 'globex', role: null }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+      const forgedSub = await api(null, 'POST', '/push/subscriptions', fakeBrowser(`https://fcm.googleapis.com/fcm/send/forged-${randomUUID()}`).json, forged);
+      check('a session for a school the account is not a member of cannot subscribe', forgedSub.status >= 400);
+      const globexRows = await db.controlQuery(`SELECT 1 FROM push_subscriptions WHERE tenant_id = 'globex' AND user_id = $1`, [alice.id]);
+      check('…and no row was written for it', globexRows.length === 0);
+
+      // ======================================================================
+      banner('9. Push — delivery: encrypted, signed, generic');
+      pushed.length = 0;
+      const test = await api(alice, 'POST', '/push/test');
+      check('"send me a test" reaches her one device', test.json?.sent === 1 && pushed.length === 1 && pushed[0].url === aliceDev.endpoint);
+      const req1 = pushed[0];
+      check('request is aes128gcm with a TTL', req1?.headers['content-encoding'] === 'aes128gcm' && Number(req1?.headers.ttl) > 0);
+      const m9 = /^vapid t=([^,]+), k=(.+)$/.exec(req1?.headers.authorization ?? '');
+      let claims: any = null;
+      try {
+        const pub = Buffer.from(vapid.publicKey, 'base64url');
+        const key = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33, 65)) } });
+        claims = jwt.verify(m9?.[1] ?? '', key, { algorithms: ['ES256'] });
+      } catch { /* asserted below */ }
+      check('VAPID token verifies with the public key and names the push service + a contact', m9?.[2] === vapid.publicKey && claims?.aud === 'https://fcm.googleapis.com' && String(claims?.sub).startsWith('mailto:') && claims?.exp > Date.now() / 1000);
+      let plain: any = null;
+      try { plain = JSON.parse(aliceDev.decrypt(req1.body)); } catch { /* asserted below */ }
+      check('the browser can decrypt it (RFC 8291 round trip)', plain?.title === acmeName && plain?.url === '/dashboard' && plain?.tag === 'test');
+      check('the ciphertext does not contain the plaintext', !req1.body.toString('latin1').includes(acmeName));
+      let foreign = 'decrypted';
+      try { fakeBrowser(aliceDev.endpoint).decrypt(req1.body); } catch { foreign = 'refused'; }
+      check('another key pair cannot decrypt it', foreign === 'refused');
+
+      // A real notification, through the existing notifications plugin (already
+      // enabled on a provisioned school; made sure of here, as notifications.e2e does).
+      const runtime = app.get(PluginRuntime);
+      await runtime.register(notificationsPlugin);
+      await repo.grantEntitlement('acme', notificationsPlugin.manifest.entitlement);
+      await runtime.enableForTenant('acme', notificationsPlugin.manifest.id);
+      const carolDev = fakeBrowser(`https://fcm.googleapis.com/fcm/send/carol-${randomUUID()}`);
+      const bobDev = fakeBrowser(`https://fcm.googleapis.com/fcm/send/bob-${randomUUID()}`);
+      await api(carol, 'POST', '/push/subscriptions', carolDev.json);
+      await api(bob, 'POST', '/push/subscriptions', bobDev.json);
+      pushed.length = 0;
+      const SECRET_TITLE = 'Note de rattrapage: 03/20';
+      const created = await app.get(EventBus).request({
+        targetPlugin: 'notifications', operation: 'create', version: 1, tenantId: 'acme', source: 'gateway',
+        payload: { userEmail: alice.email, kind: 'results.published', title: SECRET_TITLE, message: 'Mathématiques — ajourné', link: '/dashboard/grades' },
+      } as any);
+      if (!created.ok) console.log(`   (notifications.create answered: ${created.error?.message})`);
+      check('the notifications plugin accepted the notification', created.ok === true);
+      for (let i = 0; i < 60 && pushed.length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 500));
+      check('an in-app notification becomes ONE push, to its recipient only', pushed.length === 1 && pushed[0]?.url === aliceDev.endpoint);
+      let np: any = null;
+      try { np = JSON.parse(aliceDev.decrypt(pushed[0].body)); } catch { /* asserted below */ }
+      check('the push carries the school and the page to open', np?.title === acmeName && np?.url === '/dashboard/grades');
+      check('the push does NOT carry the notification\'s title or text', !!np && !JSON.stringify(np).includes('rattrapage') && !JSON.stringify(np).includes('ajourn') && np.body === undefined);
+      check('bob (same school) and carol (other school) received nothing', !pushed.some((p) => p.url === bobDev.endpoint || p.url === carolDev.endpoint));
+
+      // ======================================================================
+      banner('10. Push — expired devices, account change on one browser');
+      const goneDev = fakeBrowser(`https://fcm.googleapis.com/fcm/send/gone-${randomUUID()}`);
+      await api(bob, 'POST', '/push/subscriptions', goneDev.json);
+      check('bob has two devices', (await devicesOf(bob)).length === 2);
+      const t2 = await api(bob, 'POST', '/push/test');
+      const left = await devicesOf(bob);
+      check('a device the push service reports gone (410) is deleted, the other is kept', t2.json?.sent === 1 && left.length === 1);
+      check('…and the live one is stamped as delivered', !!left[0]?.lastSuccessAt);
+
+      // The same browser (same endpoint), now used by bob: the row changes owner.
+      check('bob subscribes from alice\'s browser → 204', (await api(bob, 'POST', '/push/subscriptions', aliceDev.json)).status === 204);
+      check('alice no longer receives on that browser', (await devicesOf(alice)).length === 0);
+      pushed.length = 0;
+      check('her test now reaches nothing', (await api(alice, 'POST', '/push/test')).json?.sent === 0 && pushed.length === 0);
+
+      check('unsubscribe by endpoint removes it', (await api(bob, 'DELETE', '/push/subscriptions', { endpoint: aliceDev.endpoint })).json?.removed === 1);
+      // Leaving the school removes the member's devices' reach.
+      await db.controlQuery(`DELETE FROM user_tenants WHERE user_id = $1 AND tenant_id = 'acme'`, [bob.id]);
+      pushed.length = 0;
+      await app.get(EventBus).request({
+        targetPlugin: 'notifications', operation: 'create', version: 1, tenantId: 'acme', source: 'gateway',
+        payload: { userEmail: bob.email, kind: 'announcement', title: 'x', message: '', link: null },
+      } as any);
+      await new Promise((r) => setTimeout(r, 4000));
+      check('someone who left the school receives nothing, even with a row left behind', pushed.length === 0);
+      await db.controlQuery(`DELETE FROM users WHERE id = $1`, [carol.id]);
+      check('deleting an account deletes its devices', (await db.controlQuery(`SELECT 1 FROM push_subscriptions WHERE user_id = $1`, [carol.id])).length === 0);
+    } finally {
+      await wipe();
+      await app.get(Database).tenantQueryForTenant('acme', `DELETE FROM notifications__notification WHERE user_email LIKE $1`, ['%@pwa-e2e.test']).catch(() => undefined);
+    }
   } finally {
     // ALWAYS leave the shared dev tenants wearing what they wore before.
     for (const t of ['acme', 'globex']) await put(t, { logoUrl: before[t].logoUrl, primaryColor: before[t].primaryColor });
@@ -216,7 +420,7 @@ async function main(): Promise<void> {
   banner('Installable app (PWA) — E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);
-  console.log(`\n${allPass ? '✅ PWA MANIFEST + ICONS E2E VERIFIED' : '❌ SOME CHECKS FAILED'}\n`);
+  console.log(`\n${allPass ? '✅ PWA MANIFEST + ICONS + PUSH E2E VERIFIED' : '❌ SOME CHECKS FAILED'}\n`);
   await app.close();
   process.exit(allPass ? 0 : 1);
 }

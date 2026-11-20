@@ -18,6 +18,9 @@
       DOM when the user taps "Add to Home Screen").
     -->
     <link rel="manifest" href="/api/tenants/manifest.webmanifest" />
+    <!-- Older iOS/Android read these instead of the manifest's "display"; the app title is set per school at runtime. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!--
       POSITIONING — load-bearing, do not soften back towards "LMS".
       This static markup is what every crawler and every non-JS client reads

@@ -41,6 +41,22 @@ echo "   $PUB/favicon.ico  16+32+48"
 # icon is OPAQUE white with the mark inside a ~17% safe area.
 shot "$PUB/apple-touch-icon.png" 180 180 "$(centered "$(img eduscola-mark.svg "width:118px;height:118px;object-fit:contain")")" "#ffffff"
 
+# Installable app (PWA) — the PLATFORM icons: what the apex host installs, and what
+# a school falls back to until icons are drawn from its own logo. Opaque white
+# (a transparent icon is composited onto whatever the launcher likes).
+#   icon-*      purpose "any": the mark fills ~64% of the tile.
+#   maskable-*  purpose "maskable": launchers crop to a circle/squircle, so the
+#               mark stays inside the central 80% safe zone (here ~50%).
+#   badge-96    Android status-bar glyph for notifications: ALPHA ONLY is used,
+#               so it is the mark as a white silhouette on transparent.
+mkdir -p "$PUB/pwa"
+for s in 192 512; do
+  shot "$PUB/pwa/icon-$s.png" $s $s "$(centered "$(img eduscola-mark.svg "width:64%;height:64%;object-fit:contain")")" "#ffffff"
+  shot "$PUB/pwa/maskable-$s.png" $s $s "$(centered "$(img eduscola-mark.svg "width:50%;height:50%;object-fit:contain")")" "#ffffff"
+done
+cp "$PUB/apple-touch-icon.png" "$PUB/pwa/apple-touch-icon.png"
+shot "$PUB/pwa/badge-96.png" 96 96 "$(centered "$(img eduscola-mark.svg "width:84%;height:84%;object-fit:contain;filter:brightness(0) invert(1)")")"
+
 # Open Graph / Twitter card, 1200x630: full lockup on the brand's deep navy.
 shot "$PUB/og-image.png" 1200 630 "<div style=\"width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(900px 500px at 78% 8%,rgba(1,197,126,.28),transparent 60%),radial-gradient(700px 420px at 8% 100%,rgba(1,197,126,.16),transparent 60%),#0d1826\">$(img eduscola-lockup-dark.svg "width:860px;height:auto")</div>" "#0d1826"
 

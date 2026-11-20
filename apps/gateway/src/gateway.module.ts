@@ -54,6 +54,7 @@ import { ParentsController } from './parents/parents.controller';
 import { TeacherPortalController, StudentPortalController, ParentPortalController } from './portal/portal.controllers';
 import { MaterialsController } from './materials/materials.controller';
 import { NotificationsController } from './notifications/notifications.controller';
+import { PushController } from './push/push.controller';
 import { SearchController } from './search/search.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { StatisticsController } from './statistics/statistics.controller';
@@ -194,6 +195,7 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     PublicCmsController,
     MaterialsController,
     NotificationsController,
+    PushController,
   ],
   providers: [
     AssistedImportService,

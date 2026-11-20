@@ -390,6 +390,9 @@ const errors = {
   'Failed to save the settings': 'Impossible d’enregistrer les paramètres',
   'Failed to schedule the defense': 'Impossible de programmer la soutenance',
   'Failed to send the supervision request': 'Impossible d’envoyer la demande d’encadrement',
+  "Failed to load your devices": "Impossible de charger vos appareils",
+  "Failed to send the test notification": "Impossible d’envoyer la notification de test",
+  "Failed to turn notifications on": "Impossible d’activer les notifications",
 } satisfies Record<string, string>;
 
 export default errors;

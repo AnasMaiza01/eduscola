@@ -15,6 +15,7 @@ import {
   deriveAppShortName,
   isAppIconKind,
   manifestIcons,
+  manifestCommon,
   platformAppIconPath,
 } from '@eduscola/contracts';
 import { Public } from '../auth/public.decorator';
@@ -159,31 +160,29 @@ export class PublicBrandingController {
       const resolved = resolveTenantTheme(tenant);
       const { version } = this.appIconSource(tenant);
       manifest = {
-        id: '/',
+        ...manifestCommon(tenant.name),
         name: tenant.name,
         short_name: deriveAppShortName(tenant.name),
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
         theme_color: resolved.primaryColor ?? DEFAULT_PRIMARY_COLOR,
         background_color: resolved.dark ? APP_BACKGROUND_DARK : APP_BACKGROUND_LIGHT,
         icons: manifestIcons((kind) => `app-icon/${kind}.png?v=${version}`),
       };
     } else {
       manifest = {
-        id: '/',
+        ...manifestCommon(PLATFORM_APP_NAME),
         name: PLATFORM_APP_NAME,
         short_name: PLATFORM_APP_NAME,
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
         theme_color: DEFAULT_PRIMARY_COLOR,
         background_color: APP_BACKGROUND_LIGHT,
         icons: manifestIcons(platformAppIconPath),
       };
     }
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
+    // `private`: the body depends on the Host, so no shared cache may keep it and
+    // hand one school's manifest to another. `Vary: Host` says the same to any
+    // proxy that ignores the first.
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.setHeader('Vary', 'Host, X-Forwarded-Host');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(JSON.stringify(manifest));
   }
