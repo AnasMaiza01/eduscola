@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { modalHost } from './ui/Modal';
 import { useI18n } from '../i18n';
+import { matchesSearch, searchWords } from '../utils/searchMatch';
 
 /**
  * A searchable combobox over any labelled list — the entity-agnostic sibling of
@@ -92,12 +93,9 @@ export function EntityPicker({
   const shown = open ? query : selected?.label ?? '';
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((o) => {
-      const hay = `${o.label} ${o.hint ?? ''}`.toLowerCase();
-      return q.split(/\s+/).every((part) => hay.includes(part));
-    });
+    const words = searchWords(query);
+    if (!words.length) return options;
+    return options.filter((o) => matchesSearch(`${o.label} ${o.hint ?? ''}`, words));
   }, [options, query]);
   const visible = matches.slice(0, PAGE);
 

@@ -6017,7 +6017,9 @@ export interface MessageAudience {
 export interface MessageDirectoryEntry {
   email: string;
   name: string;
-  kind: 'teacher' | 'student' | 'parent';
+  kind: 'teacher' | 'student' | 'parent' | 'staff';
+  /** Role name of a staff account (school data, shown as-is). */
+  role?: string | null;
 }
 export interface SendMessageInput {
   recipientEmail: string;
