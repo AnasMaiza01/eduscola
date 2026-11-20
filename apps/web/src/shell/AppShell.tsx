@@ -650,8 +650,14 @@ export function AppShell() {
            * "branded". Dark mode keeps the same idea at dark-mode lightness:
            * a faint brand wash over the ordinary `surface-900` canvas every
            * other panel in the app already uses, not a colour-inverted rail.
+           *
+           * Below `lg` this is a drawer OVER the page, so it needs a solid
+           * base colour under the wash (the wash starts at 70% opacity: the
+           * page showed through the top of the drawer) and the full height
+           * of the screen (it used to hang below the dimmed header, cut off
+           * from it). At `lg`+ the column sits on the canvas, as before.
            */
-          'fixed left-0 top-16 bottom-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-gradient-to-b from-brand-50/70 via-white to-white p-4 transition-transform duration-200 dark:border-surface-800 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 ' +
+          'fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-white bg-gradient-to-b dark:bg-surface-900 lg:bg-transparent lg:dark:bg-transparent from-brand-50/70 via-white to-white p-4 transition-transform duration-200 dark:border-surface-800 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 ' +
           'lg:static lg:inset-auto lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.06)] ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
