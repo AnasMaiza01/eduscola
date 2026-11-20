@@ -368,6 +368,7 @@ function serveSpa(distDir) {
         localStorage.setItem('eduscola.cookie-consent','accepted');
         localStorage.setItem('eduscola.lang','en');
         sessionStorage.setItem('eduscola.mfaDismiss','1');
+        localStorage.setItem('eduscola.mfaNeverShow','1');
       </script></body>`);
       return;
     }
@@ -381,6 +382,28 @@ function serveSpa(distDir) {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(indexHtml);
   });
+}
+
+/**
+ * A new school starts with the seven core modules; every other one is opt-in from
+ * Administration → Marketplace. Install and activate them the way an administrator
+ * does (same endpoint), so the captures show the whole product and not the starter
+ * set. Several passes, because a module with dependencies cannot go first.
+ */
+async function installModules() {
+  for (let pass = 0; pass < 4; pass++) {
+    const list = (await api('GET', '/administration/marketplace')).body?.plugins ?? [];
+    const todo = list.filter((p) => p.installationStatus !== 'enabled' && p.entitled && p.compatible);
+    if (todo.length === 0) return;
+    if (pass === 0) log(`▶ Installing ${todo.length} module(s) from the marketplace`);
+    for (const p of todo) {
+      if (!p.dependenciesSatisfied) continue;
+      if (p.installationStatus === 'available') await api('POST', `/administration/marketplace/${p.id}/install`);
+      await api('POST', `/administration/marketplace/${p.id}/activate`);
+    }
+  }
+  const left = ((await api('GET', '/administration/marketplace')).body?.plugins ?? []).filter((p) => p.installationStatus !== 'enabled');
+  if (left.length) log(`   ! not enabled: ${left.map((p) => `${p.id} (${p.installationStatus})`).join(', ')}`);
 }
 
 // ── capture ─────────────────────────────────────────────────────────────────
@@ -406,6 +429,17 @@ const SHOTS = [
 ];
 
 /**
+ * The same application at a phone's viewport (390×844 CSS px at 2×, i.e. a
+ * 780×1688 image), for the home page's "on a phone" section. Real captures for
+ * the same reason as the others: the claim there is that the web application is
+ * responsive, and the only honest illustration of that is the application.
+ */
+const MOBILE_SHOTS = [
+  ['mobile-dashboard', '/dashboard'],
+  ['mobile-students', '/dashboard/students'],
+];
+
+/**
  * Wait until the gateway will actually serve us again.
  *
  * Seeding spends the whole authenticated rate-limit budget, and the browser
@@ -415,9 +449,11 @@ const SHOTS = [
  */
 async function waitForBudget() {
   for (let i = 0; i < 40; i++) {
-    const r = await fetch(`${GATEWAY}/students`, { headers: headers() });
-    if (r.status !== 429) return;
-    if (i === 0) log('   … waiting for the rate-limit window to reset');
+    // A refused or dropped connection is a wait too, not a crash: the dev gateway
+    // has been seen to close sockets right after the SPA build above.
+    const r = await fetch(`${GATEWAY}/students`, { headers: headers() }).catch(() => null);
+    if (r && r.status !== 429) return;
+    if (i === 0) log('   … waiting for the gateway to serve us again');
     await sleep(5000);
   }
   log('   ! still rate limited after 200s — screenshots may be incomplete');
@@ -465,17 +501,24 @@ async function capture(user) {
   const session = encodeURIComponent(JSON.stringify({ token, user }));
 
   log('▶ Capturing');
-  for (const [key, route] of SHOTS) {
+  const all = [
+    ...SHOTS.map(([key, route]) => [key, route, '1440,900', '1']),
+    ...MOBILE_SHOTS.map(([key, route]) => [key, route, '390,844', '2']),
+  ];
+  for (const [key, route, size_, scale] of all) {
     const out = join(OUT_DIR, `${key}.png`);
+    // One page is 20–40 API calls and the browser shares this script's rate-limit
+    // bucket: without a pause the sixth capture onwards reads "Too many requests".
+    await sleep(Number(process.env.SHOTS_PAUSE_MS ?? 40_000));
     try {
       await execFileAsync(
         CHROMIUM,
         [
           '--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
           `--user-data-dir=${profile}`,
-          '--window-size=1440,900',
+          `--window-size=${size_}`,
           '--hide-scrollbars',
-          '--force-device-scale-factor=1',
+          `--force-device-scale-factor=${scale}`,
           '--virtual-time-budget=20000',
           `--screenshot=${out}`,
           `${WEB}${route}#session=${session}`,
@@ -508,6 +551,9 @@ async function main() {
   if (DROP) {
     log('▶ Dropping the showcase tenant is NOT automated — it needs a super admin.');
     log('   Use the backoffice, or: DELETE FROM control_plane.tenants WHERE id = \'showcase\';');
+    log('   By SQL, all three or the next registration comes up with NO tables (the ledger says');
+    log('   its migrations already ran): DROP SCHEMA t_showcase CASCADE; the DELETE above; and');
+    log('   DELETE FROM control_plane.migration_ledger WHERE scope = \'showcase\';');
     process.exit(0);
   }
 
@@ -517,6 +563,18 @@ async function main() {
   }
   const user = await login();
   log(`   signed in as ${ADMIN_EMAIL} (tenant ${user.tenantId})`);
+  // A freshly registered school is on the entry tier, where grades, attendance,
+  // timetabling, documents, quality and competencies are locked: seeding them
+  // answers 403 and the captures come out as upgrade walls or empty tables. The
+  // tier is changed by a platform owner, never by the school itself — so stop
+  // here and say so, rather than seed half an institution.
+  const sub = await api('GET', '/subscription');
+  const tier = sub.body?.subscription?.tier ?? sub.body?.tier;
+  if (tier !== 'enterprise') {
+    console.error(`The showcase tenant is on the "${tier}" tier. Raise it to "enterprise" in the backoffice, then run this again.`);
+    process.exit(1);
+  }
+  await installModules();
   if (!NO_SEED) await seedData();
 
   const spa = serveSpa(buildSpa());

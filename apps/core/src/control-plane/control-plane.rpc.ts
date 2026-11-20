@@ -569,6 +569,10 @@ export class ControlPlaneRpc implements OnModuleInit {
     await this.bus.respond('core', 'getRoleByName', 1, (req) =>
       this.handle(req, async (p) => ({ role: await this.repo.getRoleByName(req.tenantId, String(p.name)) })),
     );
+    // FeatureGuard's per-request lookup: permissions only, cached (see the repo).
+    await this.bus.respond('core', 'getRolePermissions', 1, (req) =>
+      this.handle(req, async (p) => this.repo.getRolePermissionsByName(req.tenantId, String(p.name))),
+    );
     await this.bus.respond('core', 'createRole', 1, (req) =>
       this.handle(req, async (p) => ({
         role: await this.repo.createRole(
@@ -1373,7 +1377,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 88 });
+    this.log.info('control-plane RPC responders registered', { operations: 96 });
   }
 
   /**

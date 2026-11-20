@@ -170,7 +170,9 @@ function main(): void {
   // Not a correctness rule — a drift alarm. If a key is added to a tier and no
   // offer mentions it, the page silently under-sells the product.
   const advertised = new Set(MARKETING_OFFERS.flatMap((o) => o.capabilities.flatMap((c) => c.requires)));
-  const unadvertised = [...ALL_KEYS].filter((k) => !advertised.has(k) && !k.startsWith('portal.') && k !== 'ai-fixer');
+  const unadvertised = [...ALL_KEYS].filter((k) => !advertised.has(k) && !k.startsWith('portal.') && k !== 'ai-fixer'
+    // On every tier but not on a card yet: public-site wording is validated text, added by the owner.
+    && k !== 'ai-import');
   check(`every tier-gated feature appears on a card (missing: ${unadvertised.join(', ') || 'none'})`,
     unadvertised.length === 0);
 

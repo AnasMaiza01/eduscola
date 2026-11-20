@@ -96,6 +96,9 @@ export class PublicBrandingController {
     // An SVG served from the app's own origin must not be able to run script.
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Shown inside emails: a webmail page on another site must be allowed to embed it
+    // (the global default is same-site, which makes the image appear broken there).
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.end(Buffer.from(m[2], 'base64'));
   }
 

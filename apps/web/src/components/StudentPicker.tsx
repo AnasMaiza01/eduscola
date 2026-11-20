@@ -5,6 +5,7 @@ import type { Student } from '../api';
 import { modalHost } from './ui/Modal';
 import { useClassNames } from '../hooks/useClassNames';
 import { useI18n } from '../i18n';
+import { matchesSearch, searchWords } from '../utils/searchMatch';
 
 /**
  * ONE control to pick a student out of thousands: a searchable combobox.
@@ -67,12 +68,9 @@ export function StudentPicker({
   const shown = open ? query : (selected ? `${selected.name}${classOf(selected) ? ` · ${classOf(selected)}` : ''}` : '');
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => {
-      const hay = `${classOf(s)} ${s.name ?? ''} ${s.email ?? ''} ${s.id ?? ''}`.toLowerCase();
-      return q.split(/\s+/).every((part) => hay.includes(part));
-    });
+    const words = searchWords(query);
+    if (!words.length) return students;
+    return students.filter((s) => matchesSearch(`${classOf(s)} ${s.name ?? ''} ${s.email ?? ''} ${s.id ?? ''}`, words));
   }, [students, query]);
   const visible = matches.slice(0, PAGE);
 

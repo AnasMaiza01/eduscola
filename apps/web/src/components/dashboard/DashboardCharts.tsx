@@ -8,6 +8,7 @@ import { formatDate } from '../../i18n/runtime';
 import { nationalityLabel } from '../../utils/nationalities';
 import { useToast } from '../../toast';
 import { ChartCard, ChartPlaceholder } from '../ui/ChartCard';
+import { useChartColors } from '../../utils/statsFormat';
 
 /**
  * The Admin dashboard's charts, split out of DashboardPage so that Recharts (≈350 kB minified,
@@ -16,11 +17,14 @@ import { ChartCard, ChartPlaceholder } from '../ui/ChartCard';
  * for it on each sign-in. DashboardPage lazy-loads this module.
  */
 
-const NATIONALITY_COLORS = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#84cc16'];
 
 /** Student nationality breakdown as a pie chart + legend. Empty when the tenant hasn't recorded nationalities. */
 export function NationalityChart({ data, loading }: { data: Array<{ nationality: string; count: number }> | null; loading: boolean }) {
   const { t } = useI18n();
+  // The shared chart palette (brand first, then the theme's other series colours), so the
+  // pie follows the school's colours instead of carrying hex values of its own.
+  const chart = useChartColors();
+  const NATIONALITY_COLORS = [...chart.palette, chart.negative];
   const total = data?.reduce((s, d) => s + d.count, 0) ?? 0;
   // A list nationality is shown in the interface language; the stored value stays the key.
   const rows = data?.map((d) => ({ ...d, label: nationalityLabel(d.nationality) })) ?? null;
@@ -80,6 +84,7 @@ function renderProgramTick(props: any) {
 /** Enrolments per program, as a horizontal bar chart — the top 6 programs by headcount. */
 export function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: string; programName: string; count: number }> | null; loading: boolean }) {
   const { t } = useI18n();
+  const chart = useChartColors();
   const top = (data ?? []).slice(0, 6);
   return (
     <div className="card">
@@ -96,7 +101,7 @@ export function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId
             <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
             <YAxis type="category" dataKey="programName" width={110} tick={renderProgramTick} stroke="#94a3b8" />
             <Tooltip />
-            <Bar dataKey="count" fill="#4f46e5" radius={[0, 4, 4, 0]} />
+            <Bar dataKey="count" fill={chart.primary} radius={[0, 4, 4, 0]} />
           </BarChart>
         </ResponsiveContainer>
       )}
@@ -123,6 +128,7 @@ function monthTick(month: string, lang: Lang): string {
 
 export function AnalyticsSection() {
   const { t, lang } = useI18n();
+  const chart = useChartColors();
   const toast = useToast();
   const { academicYearId, selected, loaded } = useAcademicYear();
   const [data, setData] = useState<Analytics | null>(null);
@@ -229,7 +235,7 @@ export function AnalyticsSection() {
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#94a3b8" tickFormatter={(m: string) => monthTick(m, lang)} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
                 <Tooltip labelFormatter={(m) => monthTick(String(m), lang)} />
-                <Bar dataKey="count" fill="#06b6d4" radius={[4, 4, 0, 0]} name={t('Students')} />
+                <Bar dataKey="count" fill={chart.secondary} radius={[4, 4, 0, 0]} name={t('Students')} />
               </BarChart>
             </ResponsiveContainer>
           )}

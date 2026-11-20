@@ -38,8 +38,8 @@ const navigation = {
   'Insurance certificate': 'Attestation d\'assurance',
   'Internship logbook': 'Livret de stage',
   'Internship journal': 'Journal de stage',
-  'Evaluation form': 'Fiche d\'évaluation',
-  'PFE authorization': 'Autorisation PFE',
+  'Company evaluation form': 'Fiche d’évaluation entreprise',
+  'PFE report submission authorization': 'Autorisation de dépôt PFE',
   'Internship charter': 'Charte de stage',
   'Specifications': 'Cahier des charges',
   // Shell, header menus, school switcher, impersonation, feature gates (dashboard only)

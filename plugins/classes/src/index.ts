@@ -12,7 +12,38 @@ import {
   StatsScopeSchema,
   StatsMetaSchema,
   withStatsTimeout,
+  PluginTransaction,
 } from '@eduscola/contracts';
+
+/**
+ * Feedback #633: a filière holds ONE group per name in a given year, so two
+ * classes "ING GLSI 2 Sopra 1" in the same filière and year are a mistake
+ * (a second create instead of an edit), never a real second group. Compared
+ * case- and space-insensitively. The advisory lock serialises the check with
+ * the INSERT/UPDATE that follows in the same transaction, so two simultaneous
+ * submits cannot both pass it.
+ */
+const CLASS_NAME_TAKEN = 'a class with this name already exists in this filière for this year';
+
+async function assertClassNameFree(
+  t: PluginTransaction,
+  name: string,
+  programId: string | null,
+  yearId: string | null,
+  exceptId: string | null,
+): Promise<void> {
+  await t.query(`SELECT pg_advisory_xact_lock(hashtext('classes__class:name'))`);
+  const clash = await t.query<{ id: string }>(
+    `SELECT id::text AS id FROM classes__class
+      WHERE lower(btrim(name)) = lower(btrim($1))
+        AND program_id::text IS NOT DISTINCT FROM $2
+        AND academic_year_id::text IS NOT DISTINCT FROM $3
+        AND ($4::text IS NULL OR id::text <> $4)
+      LIMIT 1`,
+    [name, programId, yearId, exceptId],
+  );
+  if (clash[0]) throw new Error(CLASS_NAME_TAKEN);
+}
 
 /**
  * Classes — the most connected business plugin. A class references a course AND
@@ -833,6 +864,7 @@ const classes: PluginModule = {
       // AGREES with the year rather than being a second, stale answer.
       const range = await resolveYearRange(ctx, yearId);
       const id = await ctx.tx(async (t) => {
+        await assertClassNameFree(t, c.name, c.programId ?? null, yearId ?? null, null);
         const rows = await t.query<{ id: string }>(
           `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, capacity, schedule, hours_per_week, program_id, level, academic_year_id)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
@@ -884,10 +916,12 @@ const classes: PluginModule = {
          */
         const rows = yearId ? all.filter((r) => !r.academic_year_id || r.academic_year_id === yearId) : all;
         // Resolve each unique course/teacher/programme once.
-        const courseNames = new Map<string, string | null>();
-        const teacherNames = new Map<string, string | null>();
-        for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
-        for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+        // Batched (one list call per plugin past two ids), not one bus round trip
+        // per distinct course/teacher — that N+1 was ~85% of GET /classes.
+        const [courseNames, teacherNames] = await Promise.all([
+          resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
+          resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
+        ]);
         const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
         return {
           classes: rows.map((r) =>
@@ -928,10 +962,10 @@ const classes: PluginModule = {
     // Resolve course/teacher names for a set of class rows (deduped) — used by the
     // teacher/student "my classes" views.
     const resolveMany = async (ctx: PluginExecutionContext, rows: ClassRow[]): Promise<ClassResponse[]> => {
-      const courseNames = new Map<string, string | null>();
-      const teacherNames = new Map<string, string | null>();
-      for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
-      for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+      const [courseNames, teacherNames] = await Promise.all([
+        resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
+        resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
+      ]);
       const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
       return rows.map((r) =>
         toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, r.program_id ? programNames.get(r.program_id) ?? null : null),
@@ -1277,6 +1311,22 @@ const classes: PluginModule = {
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
       await ctx.tx(async (t) => {
+        // Only a change of name or filière can create a clash; the year is not
+        // editable here, so the row's own year is the one to compare in.
+        if (p.name !== undefined || p.programId !== undefined) {
+          const cur = (await t.query<{ name: string; program_id: string | null; academic_year_id: string | null }>(
+            'SELECT name, program_id::text AS program_id, academic_year_id::text AS academic_year_id FROM classes__class WHERE id::text = $1',
+            [id],
+          ))[0];
+          if (!cur) throw new Error('class not found');
+          await assertClassNameFree(
+            t,
+            p.name ?? cur.name,
+            p.programId !== undefined ? p.programId ?? null : cur.program_id,
+            cur.academic_year_id,
+            id,
+          );
+        }
         const rows = await t.query<{ id: string }>(
           `UPDATE classes__class
               SET course_id  = COALESCE($2, course_id),

@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { CheckCircle2, Download, FileUp, Loader2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, FileUp, Loader2, Sparkles, Table2, Upload, XCircle } from 'lucide-react';
 import { apiAnalyzeImport, apiDownloadImportTemplate, apiExecuteImport, ImportAnalysis, ImportResult } from '../api';
 import { useI18n, msg, renderRich, type TranslationKey } from '../i18n';
+import { useSubscription } from '../subscription';
+import { AssistedImport } from '../components/AssistedImport';
 
 /** Pre-defined import types (§ Administration / Migration tab) — the entities the wizard knows how to map. */
 const TEMPLATE_ENTITIES = ['students', 'teachers', 'courses', 'grades'];
@@ -62,6 +64,9 @@ export function ImportPage() {
   const [upsertKey, setUpsertKey] = useState<'id' | 'email'>('email');
   const [templateBusy, setTemplateBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Two ways in: the column-mapping wizard for a clean sheet, or the AI for a file in any shape.
+  const assistedAvailable = useSubscription().hasFeature('ai-import');
+  const [way, setWay] = useState<'columns' | 'assisted'>('columns');
 
   async function onDownloadTemplate(entity: string) {
     setTemplateBusy(entity);
@@ -146,8 +151,33 @@ export function ImportPage() {
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Data Import')}</h1>
-        <p className="text-sm text-surface-500">{t('Upload a CSV or Excel file, review the column mapping, then import.')}</p>
+        <p className="text-sm text-surface-500">
+          {way === 'assisted'
+            ? t('Upload a file in any layout: the AI reads it and proposes the students and teachers it finds, for you to check.')
+            : t('Upload a CSV or Excel file, review the column mapping, then import.')}
+        </p>
       </div>
+
+      {assistedAvailable && (
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {([['columns', msg('Structured file'), Table2], ['assisted', msg('AI-assisted import'), Sparkles]] as const).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={way === key}
+              onClick={() => setWay(key)}
+              className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${way === key
+                ? 'border-brand-600 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+                : 'border-surface-200 text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800'}`}
+            >
+              <Icon size={15} aria-hidden /> {t(label)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {way === 'assisted' && <AssistedImport />}
+      {way === 'columns' && <>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
         <span className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Templates:')}</span>
@@ -289,6 +319,7 @@ export function ImportPage() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }

@@ -73,6 +73,9 @@
     "e2e:analytics": "ts-node -r tsconfig-paths/register apps/server/src/analytics.e2e.ts",
     "e2e:statistics": "ts-node -r tsconfig-paths/register apps/server/src/statistics.e2e.ts",
     "e2e:ai-assistant": "ts-node -r tsconfig-paths/register apps/server/src/ai-assistant.e2e.ts",
+    "e2e:ai-provider": "ts-node -r tsconfig-paths/register apps/server/src/ai-provider.e2e.ts",
+    "ai:live": "ts-node -r tsconfig-paths/register apps/server/src/ai-live.check.ts",
+    "ai:live:import": "ts-node -r tsconfig-paths/register apps/server/src/assisted-import-live.check.ts",
     "e2e:iso-competency": "ts-node -r tsconfig-paths/register apps/server/src/iso-competency.e2e.ts",
     "e2e:subdomain": "ts-node -r tsconfig-paths/register apps/server/src/subdomain.e2e.ts",
     "e2e:marketing": "ts-node -r tsconfig-paths/register apps/server/src/marketing.e2e.ts",
@@ -125,6 +128,7 @@
     "e2e:exam-seating": "ts-node -r tsconfig-paths/register apps/server/src/exam-seating.e2e.ts",
     "e2e:audit": "ts-node -r tsconfig-paths/register apps/server/src/audit.e2e.ts",
     "e2e:import": "ts-node -r tsconfig-paths/register apps/server/src/import.e2e.ts",
+    "e2e:assisted-import": "ts-node -r tsconfig-paths/register apps/server/src/assisted-import.e2e.ts",
     "e2e:daily-planning": "ts-node -r tsconfig-paths/register apps/server/src/daily-planning.e2e.ts",
     "e2e:mail": "ts-node -r tsconfig-paths/register apps/server/src/mail.e2e.ts",
     "e2e:notifications": "ts-node -r tsconfig-paths/register apps/server/src/notifications.e2e.ts",
@@ -148,9 +152,11 @@
     "test:tenant-schema": "node --test scripts/tenant-schema.test.mjs",
     "migrate": "ts-node -r tsconfig-paths/register apps/server/src/migrate-control.ts",
     "start:core": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/server/src/main.ts",
-    "start:gateway": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/gateway/src/main.ts"
+    "start:gateway": "TS_NODE_TRANSPILE_ONLY=true ts-node -r tsconfig-paths/register apps/gateway/src/main.ts",
+    "bench:scope": "ts-node -r tsconfig-paths/register apps/server/src/perf-scope.bench.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.11.0",
     "@aws-sdk/client-s3": "^3.1111.0",
     "@aws-sdk/s3-request-presigner": "^3.1111.0",
     "@mistralai/mistralai": "^1.15.1",

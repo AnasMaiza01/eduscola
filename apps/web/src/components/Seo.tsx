@@ -21,7 +21,9 @@ export interface SeoProps {
   noindex?: boolean;
 }
 
-const SITE_NAME = 'eduscola';
+const SITE_NAME = 'EduScola';
+/** The brand card (logo on navy, 1200×630) every page shares unless it has its own image. */
+const DEFAULT_IMAGE = '/og-image.png';
 
 function absoluteUrl(url?: string): string | undefined {
   if (!url) return typeof window !== 'undefined' ? window.location.href : undefined;
@@ -30,8 +32,10 @@ function absoluteUrl(url?: string): string | undefined {
   return url;
 }
 
-export function Seo({ title, description, image, url, type = 'website', noindex }: SeoProps) {
-  const fullTitle = title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+export function Seo({ title, description, image = DEFAULT_IMAGE, url, type = 'website', noindex }: SeoProps) {
+  // One spelling of the name everywhere (title, og:site_name, structured data): a
+  // consistent entity name is what lets a search or answer engine tie them together.
+  const fullTitle = title.toLowerCase().includes(SITE_NAME.toLowerCase()) ? title : `${title} | ${SITE_NAME}`;
   const canonical = absoluteUrl(url);
   return (
     <Helmet>
@@ -47,6 +51,9 @@ export function Seo({ title, description, image, url, type = 'website', noindex 
       {description && <meta property="og:description" content={description} />}
       {canonical && <meta property="og:url" content={canonical} />}
       {image && <meta property="og:image" content={absoluteUrl(image)} />}
+      {image === DEFAULT_IMAGE && <meta property="og:image:width" content="1200" />}
+      {image === DEFAULT_IMAGE && <meta property="og:image:height" content="630" />}
+      {image === DEFAULT_IMAGE && <meta property="og:image:alt" content="EduScola — Innovative ERP for Education" />}
 
       {/* Twitter */}
       <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />

@@ -108,7 +108,7 @@ export function MyChildPage() {
                 </span>
               )}
               {child.is_international && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-navy-50 px-2.5 py-1 text-xs font-medium text-navy-700 dark:bg-navy-400/10 dark:text-navy-300">
                   <Globe2 size={12} /> {t('International')}
                 </span>
               )}

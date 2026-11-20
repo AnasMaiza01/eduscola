@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
+  ArrowLeft, Loader2, Pencil, Save, X, Trash2, Archive, ArchiveRestore, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
   Camera, Mail, Phone, GraduationCap, Users, CalendarDays, User, Contact, BookOpen, Globe, Wallet, Info,
   MessageSquare, FileText, ClipboardList, ArrowLeftRight, LucideIcon,
 } from 'lucide-react';
@@ -381,6 +381,21 @@ export function StudentDetailPage() {
     }
   }
 
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  /** Archive = status dropped_out; restoring puts the student back to registered (as the Scolarité list does). */
+  async function setArchived(archived: boolean) {
+    if (!student) return;
+    setArchiveBusy(true);
+    setError(null);
+    try {
+      setStudent(await apiUpdateStudent(student.id, { status: archived ? 'dropped_out' : 'registered' }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
+
   async function onDelete() {
     if (!student) return;
     setDeleting(true);
@@ -580,7 +595,7 @@ export function StudentDetailPage() {
                   <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Repeating student')}</span>
                 )}
                 {student.is_scholarship && (
-                  <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">{t('Scholarship')}</span>
+                  <span className="rounded-md bg-navy-100 px-2 py-0.5 text-xs font-semibold text-navy-700 dark:bg-navy-400/15 dark:text-navy-300">{t('Scholarship')}</span>
                 )}
           </>
         }
@@ -659,7 +674,20 @@ export function StudentDetailPage() {
                     <Pencil size={15} className="mr-1.5" /> {t('Edit student')}
                   </button>
                 )}
+                {/* Feedback #630: archiving is the everyday way to remove a student from the active list
+                    (status dropped_out, reversible); a permanent delete is only offered once archived. */}
                 {mayWrite && (
+                  <button
+                    className="grid h-10 w-10 place-items-center rounded-lg border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-40 dark:border-amber-500/30 dark:text-amber-400 dark:hover:bg-amber-500/10"
+                    onClick={() => void setArchived(student.status !== 'dropped_out')}
+                    disabled={archiveBusy}
+                    title={student.status === 'dropped_out' ? t('Restore to the active list') : t('Archive (dropped out)')}
+                    aria-label={student.status === 'dropped_out' ? t('Restore to the active list') : t('Archive')}
+                  >
+                    {archiveBusy ? <Loader2 size={16} className="animate-spin" /> : student.status === 'dropped_out' ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                  </button>
+                )}
+                {mayWrite && student.status === 'dropped_out' && (
                   <button
                     className="grid h-10 w-10 place-items-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
                     onClick={() => setConfirmingDelete(true)}

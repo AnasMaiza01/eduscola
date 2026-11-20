@@ -26,7 +26,7 @@ A short, do-this-now playbook. Keep it printable and current. Practice it once.
 - **Account compromise:** rotate that user's password (forces logout via §1.3);
   if broad, rotate `AUTH_SECRET` → invalidates ALL tokens (everyone re-logs-in).
 - **Secret/key leak:** rotate the leaked secret NOW (`AUTH_SECRET`,
-  `DATA_ENCRYPTION_KEY` — re-encrypt data, `BREVO_API_KEY`, `MISTRAL_API_KEY`,
+  `DATA_ENCRYPTION_KEY` — re-encrypt data, `BREVO_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`,
   DB creds). Revoke exposed API keys/tokens.
 - **Host compromise:** isolate (pull from Cloudflare / firewall off 443),
   snapshot for forensics, do **not** wipe yet.

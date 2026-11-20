@@ -259,7 +259,7 @@ export function ExpensesPage({ embedded = false }: { embedded?: boolean } = {}) 
                       {e.status === 'pending' && (
                         <>
                           <button
-                            className="btn-icon text-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-500/10"
+                            className="btn-icon text-navy-600 hover:bg-navy-50 hover:text-navy-700 dark:hover:bg-navy-400/10"
                             title={t('Approve')}
                             aria-label={t('Approve expense: {description}', { description: e.description })}
                             onClick={() => setApproving(e)}

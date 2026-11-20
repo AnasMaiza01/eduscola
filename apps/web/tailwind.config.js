@@ -6,8 +6,8 @@ import colors from 'tailwindcss/colors';
  * what keeps opacity utilities like `bg-brand-600/40` working, and is why the
  * variables hold space-separated RGB triplets rather than hex.
  *
- * The defaults live in src/index.css and are exactly indigo/cyan — the values
- * this file used to hardcode — so nothing changes until a tenant picks a colour.
+ * The defaults live in src/index.css (the design tokens: EduScola green + teal),
+ * so nothing changes until a tenant picks a colour.
  */
 const varPalette = (name) =>
   Object.fromEntries(
@@ -24,10 +24,26 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Visual reference from the old eduscola: indigo primary, cyan accent —
-        // now per-tenant overridable via CSS variables.
+        // EduScola green primary, teal accent — per-tenant overridable via CSS
+        // variables. Tokens and the contrast rule: src/index.css.
         brand: varPalette('brand'),
         accent: varPalette('accent'),
+        // The logo's navy, as a fixed ramp (800 is the sampled wordmark colour).
+        // Dark surfaces, headings, and the "informational" tone that used to be
+        // blue. Not themable: it is EduScola's, not the school's.
+        navy: {
+          50: '#F3F6F8',
+          100: '#E4EAEF',
+          200: '#C8D3DC',
+          300: '#A1B2C0',
+          400: '#74899B',
+          500: '#566D80',
+          600: '#415668',
+          700: '#304353',
+          800: '#1D2F3C',
+          900: '#152430',
+          950: '#0D1826',
+        },
         surface: colors.slate,
         // The shell chrome (sidebar + header): the tenant's own hue at a fixed
         // lightness, written by theme.ts. Not a `brand` shade — see chromeTint.
@@ -42,12 +58,13 @@ export default {
         // regional-indicator codepoints (index.css), so every other character
         // falls through to Inter as before.
         sans: ['Twemoji Country Flags', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       boxShadow: {
         card: '0 1px 2px 0 rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.12)',
         // Ported from the original eduscola design system (landing/auth surfaces).
         elevated: '0 1px 2px 0 rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.12)',
-        glow: '0 0 0 1px rgb(99 102 241 / 0.2), 0 8px 40px -12px rgb(99 102 241 / 0.45)',
+        glow: '0 0 0 1px rgb(var(--brand-500) / 0.2), 0 8px 40px -12px rgb(var(--brand-500) / 0.45)',
       },
       keyframes: {
         'fade-up': {

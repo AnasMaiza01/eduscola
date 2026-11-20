@@ -524,7 +524,7 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
       ) : (
         <div className="overflow-x-auto">
           {provisional && (
-            <p className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-200">
+            <p className="mb-3 rounded-lg bg-navy-50 px-3 py-2 text-xs text-navy-800 dark:bg-navy-400/10 dark:text-navy-200">
               {t('Provisional list: the subjects come from the filière’s study plan, matched to their course sheets by name, because the sheets are not linked to the study plan yet.')}
             </p>
           )}
@@ -860,7 +860,7 @@ const TYPE_TONE: Record<string, string> = {
   holiday: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
   exam: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
   break: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-  event: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+  event: 'bg-navy-100 text-navy-700 dark:bg-navy-400/15 dark:text-navy-300',
 };
 
 function CalendarTab() {

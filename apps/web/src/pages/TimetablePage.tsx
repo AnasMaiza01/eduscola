@@ -81,21 +81,21 @@ interface Placed extends CalItem {
  * exams and grey for cancellations, so neither is in this list. Whole class
  * strings so Tailwind ships them. */
 const SUBJECT_STYLES = [
-  { block: 'border-sky-300 bg-sky-100 text-sky-950 dark:border-sky-500/50 dark:bg-sky-500/20 dark:text-sky-50', dot: 'bg-sky-400' },
+  { block: 'border-navy-300 bg-navy-100 text-navy-950 dark:border-navy-400/50 dark:bg-navy-400/20 dark:text-navy-50', dot: 'bg-navy-400' },
   { block: 'border-rose-300 bg-rose-100 text-rose-950 dark:border-rose-500/50 dark:bg-rose-500/20 dark:text-rose-50', dot: 'bg-rose-400' },
   { block: 'border-emerald-300 bg-emerald-100 text-emerald-950 dark:border-emerald-500/50 dark:bg-emerald-500/20 dark:text-emerald-50', dot: 'bg-emerald-400' },
   { block: 'border-violet-300 bg-violet-100 text-violet-950 dark:border-violet-500/50 dark:bg-violet-500/20 dark:text-violet-50', dot: 'bg-violet-400' },
   { block: 'border-orange-300 bg-orange-100 text-orange-950 dark:border-orange-500/50 dark:bg-orange-500/20 dark:text-orange-50', dot: 'bg-orange-400' },
   { block: 'border-teal-300 bg-teal-100 text-teal-950 dark:border-teal-500/50 dark:bg-teal-500/20 dark:text-teal-50', dot: 'bg-teal-400' },
   { block: 'border-fuchsia-300 bg-fuchsia-100 text-fuchsia-950 dark:border-fuchsia-500/50 dark:bg-fuchsia-500/20 dark:text-fuchsia-50', dot: 'bg-fuchsia-400' },
-  { block: 'border-indigo-300 bg-indigo-100 text-indigo-950 dark:border-indigo-500/50 dark:bg-indigo-500/20 dark:text-indigo-50', dot: 'bg-indigo-400' },
+  { block: 'border-pink-300 bg-pink-100 text-pink-950 dark:border-pink-500/50 dark:bg-pink-500/20 dark:text-pink-50', dot: 'bg-pink-400' },
   { block: 'border-lime-300 bg-lime-100 text-lime-950 dark:border-lime-500/50 dark:bg-lime-500/20 dark:text-lime-50', dot: 'bg-lime-400' },
-  { block: 'border-cyan-300 bg-cyan-100 text-cyan-950 dark:border-cyan-500/50 dark:bg-cyan-500/20 dark:text-cyan-50', dot: 'bg-cyan-400' },
+  { block: 'border-yellow-300 bg-yellow-100 text-yellow-950 dark:border-yellow-500/50 dark:bg-yellow-500/20 dark:text-yellow-50', dot: 'bg-yellow-400' },
 ];
 /** The same ten subject colours for the PRINTED week (fill, accent), in SUBJECT_STYLES order. */
 const PRINT_COLORS: Array<[string, string]> = [
-  ['#e0f2fe', '#0284c7'], ['#ffe4e6', '#e11d48'], ['#d1fae5', '#059669'], ['#ede9fe', '#7c3aed'], ['#ffedd5', '#ea580c'],
-  ['#ccfbf1', '#0d9488'], ['#fae8ff', '#c026d3'], ['#e0e7ff', '#4f46e5'], ['#ecfccb', '#65a30d'], ['#cffafe', '#0891b2'],
+  ['#e4eaef', '#415668'], ['#ffe4e6', '#e11d48'], ['#d1fae5', '#059669'], ['#ede9fe', '#7c3aed'], ['#ffedd5', '#ea580c'],
+  ['#ccfbf1', '#0d9488'], ['#fae8ff', '#c026d3'], ['#fce7f3', '#db2777'], ['#ecfccb', '#65a30d'], ['#fef9c3', '#ca8a04'],
 ];
 function printColorOf(colorKey: string): [string, string] {
   let h = 0;

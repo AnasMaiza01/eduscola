@@ -64,12 +64,12 @@ export const RULES = [
   ...r('auth',
     'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
     'registration-options\\.ts'),
-  ...r('landing', 'pages/LandingPage\\.tsx'),
+  ...r('landing', 'pages/LandingPage\\.tsx', 'pages/landing/.*'),
   // ---- shared by both surfaces (common bundle)
   ...r('common',
     'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'auth\\.tsx', 'api\\.ts', 'cookie-consent\\.ts',
     'components/(Skeleton|RecordDetail|EntityPicker|LogoutConfirmModal|CookieBanner|FormProtection|AnalyticsRouteTracker)\\.tsx',
-    'utils/format\\.ts', 'analytics\\.ts', 'utm\\.ts', 'theme\\.ts', 'logoTheme\\.ts', 'floatingWidgets\\.ts'),
+    'utils/format\\.ts', 'utils/searchMatch\\.ts', 'analytics\\.ts', 'utm\\.ts', 'theme\\.ts', 'logoTheme\\.ts', 'floatingWidgets\\.ts'),
   // ---- dashboard (app bundle)
   ...r('navigation',
     'shell/.*', 'utils/moduleLabels\\.ts', 'hooks/useModuleLabel\\.ts', 'components/navigation/.*', 'school-switcher\\.tsx',
@@ -101,7 +101,7 @@ export const RULES = [
     'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'components/internships/.*', 'utils/html2canvas\\.ts'),
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
-    'components/(MfaCard|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal)\\.tsx',
+    'components/(MfaCard|AssistedImport|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal)\\.tsx',
     'utils/(exportCsv|generatePassword)\\.ts'),
 ];
 

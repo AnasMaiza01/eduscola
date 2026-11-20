@@ -47,6 +47,8 @@ export interface OutgoingMail {
 }
 
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+/** Longest we wait for the mail provider before giving up (the mail is then reported as not sent). */
+const MAIL_TIMEOUT_MS = 8000;
 
 @Injectable()
 export class MailService {
@@ -74,6 +76,10 @@ export class MailService {
         port: Number(process.env.MAIL_PORT ?? 587),
         secure: Number(process.env.MAIL_PORT ?? 587) === 465,
         auth: process.env.MAIL_USER ? { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS ?? '' } : undefined,
+        // Bounded like the Brevo call: a send runs inside user requests and must not hang on a slow mail server.
+        connectionTimeout: MAIL_TIMEOUT_MS,
+        greetingTimeout: MAIL_TIMEOUT_MS,
+        socketTimeout: MAIL_TIMEOUT_MS,
       });
       this.log.info('SMTP transport configured', { host });
     }
@@ -125,7 +131,7 @@ export class MailService {
       `<h2 style="margin:0 0 12px">Vérifiez votre adresse email</h2>` +
       `<p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>` +
       `<p>Cliquez sur le bouton ci-dessous pour activer votre compte. Ce lien expire dans <strong>24h</strong>.</p>` +
-      `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
+      `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;: <br><a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p></div>`;
     return this.send({ to: userEmail, subject, text, html, schoolCode, lang: 'fr' });
@@ -187,6 +193,8 @@ export class MailService {
     try {
       const res = await fetch(BREVO_ENDPOINT, {
         method: 'POST',
+        // Bounded: this runs inside user requests (e.g. approving an internship), which must not hang on a slow mail API.
+        signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
         headers: {
           'api-key': this.brevoKey as string,
           'content-type': 'application/json',
@@ -296,6 +304,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.recipientEmail,
         subject: 'You have a new message',
         text: `You received a new internal message${p.senderEmail ? ` from ${p.senderEmail}` : ''}. Log in to read it.`,
+        schoolCode: env.tenantId,
         lang: 'en',
       });
     });
@@ -306,6 +315,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.signerEmail,
         subject: 'Document signed',
         text: `Your electronic signature on document request #${p.id ?? ''} has been recorded.`,
+        schoolCode: env.tenantId,
         lang: 'en',
       });
     });

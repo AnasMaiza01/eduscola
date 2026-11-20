@@ -685,7 +685,7 @@ function HoursTab({
   const statusStyle = (s: TeacherSession['status']): string => {
     switch (s) {
       case 'completed': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
-      case 'in-progress': return 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300';
+      case 'in-progress': return 'bg-navy-100 text-navy-700 dark:bg-navy-400/15 dark:text-navy-300';
       case 'cancelled': return 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300';
       default: return 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300';
     }

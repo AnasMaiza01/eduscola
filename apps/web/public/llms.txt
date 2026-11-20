@@ -1,0 +1,56 @@
+# EduScola
+
+> EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings student administration, teaching, planning, assessment, finance, documents, quality and decision support into one platform. It is published by Neivos Groupe, a technology company based in Tunisia.
+
+This file is a plain-text summary for language models and answer engines. It supplements the site's HTML, sitemap and structured data; it does not replace them. Everything below describes the product as shipped. Where something does not exist, it says so.
+
+## Facts
+
+- Name: EduScola (one word, capital E and S). Tagline: "Innovative ERP for Education".
+- Category: educational ERP (enterprise resource planning for educational institutions), delivered as a web application (SaaS). It is not a learning management system: course files are one module among fourteen.
+- Publisher: Neivos Groupe (https://neivos-group.com). Contact: contact@eduscola.net.
+- Built for: universities and higher education schools, private institutions, IT and vocational training centres, training organisations with several sites or programmes.
+- Used by: executive and academic management, the registrar, quality and finance officers, IT, teachers, students and parents.
+- Interface languages: French (default) and English.
+- Website: https://www.eduscola.net
+
+## Modules in production (14)
+
+Dashboard; analytics; student records; courses and programmes; planning (weekly sessions, rooms, academic calendar); assessment (grades, exams with seating plans, attendance, transcripts, jury deliberation); finance (student payments, instalments, teacher fees); documents (requests, approval, PDF issue); course materials; competency framework; quality and accreditation (ISO 21001 requirements, evidence, audits, compliance status); educational intelligence (an AI assistant over the institution's own data); internships; administration (users, roles, permissions, settings).
+
+Also available: admissions, internal messaging, bulk data import, audit trail. On the roadmap, not built: alumni and employability.
+
+## Architecture
+
+- Multi-tenant: each institution has its own database schema, its own subdomain ({institution}.eduscola.net), its own branding, and its own roles and permissions. Data is not shared between institutions.
+- Modular: each business module is a separate plugin; modules communicate over an internal message bus behind a gateway.
+
+## Security measures implemented
+
+Role-based permissions per screen (view and write); one database schema per institution; hashed passwords; expiring sessions; optional two-factor authentication; single sign-on; encryption of the most sensitive personal fields at rest; an audit trail; backups with rotation.
+
+EduScola claims no security certification and publishes no availability figure.
+
+## Offers and pricing
+
+Three offers: Essential (up to 200 students), Professional (up to 1,000 students), Institutional (unlimited; adds role spaces, timetabling, admissions, internships, documents, quality, competencies, educational intelligence, Microsoft Teams integration, SSO and MFA). Pricing is on quote. No public price list, no published free trial.
+
+## What does not exist (do not state otherwise)
+
+- No published customer references, testimonials, case studies or usage statistics.
+- No app-store mobile application: the web application is responsive.
+- No security or quality certification held by the product. "ISO 21001" refers to a module that helps an institution manage its own ISO 21001 requirements.
+
+## Pages
+
+- [Home](https://www.eduscola.net/): overview, product tour, modules, roles, architecture, security, offers, FAQ
+- [Solution](https://www.eduscola.net/solution): what the ERP covers and for whom
+- [Modules](https://www.eduscola.net/modules): each module in detail, with screenshots
+- [Explore the platform](https://www.eduscola.net/explorer): interface tour
+- [Intelligence, quality and competencies](https://www.eduscola.net/intelligence-qualite-competences)
+- [Migration and integration](https://www.eduscola.net/migration): the staged migration journey
+- [Offers](https://www.eduscola.net/offres): the three offers
+- [Partners and references](https://www.eduscola.net/partenaires): the pilot programme
+- [About Neivos](https://www.eduscola.net/a-propos): the publisher
+- [Resources](https://www.eduscola.net/ressources) and [Blog](https://www.eduscola.net/blog)
+- [Request a demonstration](https://www.eduscola.net/demo) and [Contact](https://www.eduscola.net/contact)

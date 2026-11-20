@@ -1751,6 +1751,10 @@ export interface RosterStudent {
 async function classError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
+  // Feedback #633: the server refuses a second class of the same name in a filière and year.
+  if (res.status === 409 && /already exists/.test(String(body.message ?? ''))) {
+    throw new Error(translate(msg('A class with this name already exists in this filière for this year.')));
+  }
   throw new Error(body.message ?? translate(fallback));
 }
 
@@ -5468,8 +5472,8 @@ export interface Branding {
 /** Mirrors the contract defaults (the web app deliberately does not import
  *  @eduscola/contracts). Must match DEFAULT_PRIMARY/SECONDARY_COLOR there and
  *  the :root values in index.css. */
-export const DEFAULT_PRIMARY_COLOR = '#4F46E5';
-export const DEFAULT_SECONDARY_COLOR = '#06B6D4';
+export const DEFAULT_PRIMARY_COLOR = '#078359';
+export const DEFAULT_SECONDARY_COLOR = '#14B8A6';
 
 /** What the PUBLIC branding endpoint returns — no tenant id, no internals. */
 export interface PublicBranding {
@@ -6013,7 +6017,9 @@ export interface MessageAudience {
 export interface MessageDirectoryEntry {
   email: string;
   name: string;
-  kind: 'teacher' | 'student' | 'parent';
+  kind: 'teacher' | 'student' | 'parent' | 'staff';
+  /** Role name of a staff account (school data, shown as-is). */
+  role?: string | null;
 }
 export interface SendMessageInput {
   recipientEmail: string;
@@ -6884,8 +6890,8 @@ export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, Translat
   'attestation-assurance': msg('Insurance certificate'),
   livret: msg('Internship logbook'),
   journal: msg('Internship journal'),
-  'fiche-evaluation': msg('Evaluation form'),
-  'autorisation-pfe': msg('PFE authorization'),
+  'fiche-evaluation': msg('Company evaluation form'),
+  'autorisation-pfe': msg('PFE report submission authorization'),
   charte: msg('Internship charter'),
   'cahier-charges': msg('Specifications'),
 };
@@ -6952,7 +6958,7 @@ export async function apiListInternshipDocuments(id: string): Promise<Internship
   return body.documents;
 }
 
-export async function apiUploadInternshipDocument(id: string, kind: InternshipDocumentKind | InternshipUploadOnlyKind, filename: string, base64: string): Promise<InternshipDocument> {
+export async function apiUploadInternshipDocument(id: string, kind: string, filename: string, base64: string): Promise<InternshipDocument> {
   const res = await fetch(`${BASE}/internships/${id}/documents`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -7850,6 +7856,60 @@ export async function apiDownloadImportTemplate(entityType: string): Promise<str
   const res = await fetch(`${BASE}/import/template/${entityType}`, { headers: authHeader() });
   if (!res.ok) return importApiError(res, msg('Failed to download the template'));
   return res.text();
+}
+
+// --- AI-assisted import (Admin, feature `ai-import`) -------------------------------
+// Mirrors apps/gateway/src/import/assisted-import.service.ts (hand-mirrored: the web app
+// does not import @eduscola/contracts).
+
+export type AssistEntity = 'students' | 'teachers';
+export type AssistIssue = 'missing_name' | 'missing_email' | 'exists' | 'duplicate_in_file' | 'class_not_found' | 'class_ambiguous';
+export interface AssistRecord {
+  key: string;
+  entity: AssistEntity;
+  fields: Record<string, string>;
+  source: { sheet?: string; row?: number; part?: number };
+  issues: AssistIssue[];
+  matchedClass: string | null;
+}
+export type AssistWarning =
+  | { code: 'sheet_not_recognised' | 'sheet_unreadable' | 'sheet_skipped'; sheet: string }
+  | { code: 'part_unreadable'; part: number }
+  | { code: 'too_many_records' };
+export interface AssistJob {
+  id: string;
+  filename: string;
+  status: 'queued' | 'running' | 'waiting' | 'done' | 'failed';
+  waiting: 'pace' | 'capacity' | null;
+  totalCalls: number;
+  doneCalls: number;
+  error: 'cap_exceeded' | 'not_configured' | 'ai_busy' | 'ai_failed' | null;
+  warnings: AssistWarning[];
+  records: AssistRecord[];
+}
+export interface AssistApplyResult {
+  created: { students: number; teachers: number; parents: number };
+  classAssigned: number;
+  failed: Array<{ key: string; name: string; issue: AssistIssue | null; error: string | null }>;
+}
+
+export async function apiStartAssistedImport(filename: string, contentBase64: string): Promise<AssistJob> {
+  const res = await fetch(`${BASE}/import/assist`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ filename, contentBase64 }) });
+  if (!res.ok) return importApiError(res, msg('Failed to analyze the file'));
+  return res.json();
+}
+export async function apiGetAssistedImport(id: string): Promise<AssistJob> {
+  const res = await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}`, { headers: authHeader() });
+  if (!res.ok) return importApiError(res, msg('Failed to analyze the file'));
+  return res.json();
+}
+export async function apiApplyAssistedImport(id: string, records: Array<{ key: string; fields: Record<string, string> }>): Promise<AssistApplyResult> {
+  const res = await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ records }) });
+  if (!res.ok) return importApiError(res, msg('Import failed'));
+  return res.json();
+}
+export async function apiCancelAssistedImport(id: string): Promise<void> {
+  await fetch(`${BASE}/import/assist/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() }).catch(() => undefined);
 }
 
 // --- Daily planning ---------------------------------------------------------------

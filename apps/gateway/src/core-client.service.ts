@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { EventBus } from '@eduscola/bus';
 import {
+  AiCompleteRpcStatus,
+  AiErrorCode,
   ListTenantsDto,
   ListTenantsResult,
   TenantResponse,
@@ -470,6 +472,34 @@ export class CoreClient {
       redis?: ServiceStatus;
     };
   }
+  /** Whether core has an AI provider configured (no call is made, nothing is billed). */
+  async aiStatus(): Promise<{ configured: boolean; provider: string | null; model: string | null }> {
+    const p = await this.call('aiStatus', {});
+    return { configured: p.configured === true, provider: (p.provider as string | null) ?? null, model: (p.model as string | null) ?? null };
+  }
+  /**
+   * Ask the platform's language model on behalf of the PLATFORM (no school): the
+   * call is logged in ai_usage with no tenant. Never throws for a missing key or
+   * a provider failure — the status says which.
+   */
+  async aiCompleteForPlatform(req: { feature: 'admin-assistant'; system: string; prompt: string; userId: string }): Promise<{ status: AiCompleteRpcStatus; text: string }> {
+    const p = await this.call('aiComplete', { feature: req.feature, system: req.system, prompt: req.prompt, userId: req.userId });
+    return { status: p.status as AiCompleteRpcStatus, text: typeof p.text === 'string' ? p.text : '' };
+  }
+  /**
+   * Structured AI answer for ONE school (metered and capped in core under
+   * `data-import`). Never throws for a provider state: `status` is 'ok' or the
+   * AiError code ('rate_limited', 'cap_exceeded', 'not_configured', …).
+   */
+  async aiExtractForTenant(
+    tenantId: string,
+    req: { system: string; prompt: string; tool: { name: string; description: string; inputSchema: Record<string, unknown> }; userId?: string | null; maxTokens?: number },
+  ): Promise<{ status: 'ok' | AiErrorCode; input: Record<string, unknown> | null }> {
+    const p = await this.callTenant('aiExtract', tenantId, {
+      feature: 'data-import', system: req.system, prompt: req.prompt, tool: req.tool, userId: req.userId ?? null, maxTokens: req.maxTokens,
+    });
+    return { status: p.status as 'ok' | AiErrorCode, input: (p.input as Record<string, unknown> | null) ?? null };
+  }
   async adminGetSystemStats(): Promise<SystemStatsResponse> {
     return (await this.call('adminGetSystemStats', {})).stats as SystemStatsResponse;
   }
@@ -529,8 +559,9 @@ export class CoreClient {
     email: string,
     appUrl: string,
     schoolName?: string | null,
+    schoolCode?: string | null,
   ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
-    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null })) as {
+    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null, schoolCode: schoolCode ?? null })) as {
       issued: boolean;
       throttled: boolean;
       sent: boolean;
@@ -718,6 +749,21 @@ export class CoreClient {
   }
   async getRoleById(tenantId: string, id: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleById', tenantId, { id })).role as RoleRecord | null) ?? null;
+  }
+  /**
+   * A role's permissions only (FeatureGuard, every non-Admin request) — core
+   * caches it and skips the member count getRoleByName carries. Falls back to
+   * getRoleByName if core predates the operation, so the answer never changes.
+   */
+  async getRolePermissions(tenantId: string, name: string): Promise<{ found: boolean; permissions: RolePermissions | null }> {
+    try {
+      const res = await this.callTenant('getRolePermissions', tenantId, { name });
+      if (res && typeof res.found === 'boolean') return { found: res.found, permissions: (res.permissions as RolePermissions | null) ?? null };
+    } catch {
+      /* older core: fall through */
+    }
+    const role = await this.getRoleByName(tenantId, name);
+    return { found: !!role, permissions: role?.permissions ?? null };
   }
   async getRoleByName(tenantId: string, name: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleByName', tenantId, { name })).role as RoleRecord | null) ?? null;

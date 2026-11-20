@@ -29,12 +29,16 @@ export const MAX_FAVICON_DATA_URI = 512_000; // ~375 KB icon
 export const MAX_LOGIN_BACKGROUND_DATA_URI = 2_000_000; // ~1.5 MB image
 
 /**
- * Default EduScola palette. These are EXACTLY tailwind's indigo-600 and cyan-500
- * — the values the app already renders with — so a tenant that has set no colours
- * looks byte-identical to before this feature existed.
+ * Default EduScola palette: the accessible green of the logo (white text on it
+ * is 4.77:1) and its teal accent. These are `--brand-600` and `--accent-500` in
+ * apps/web/src/index.css — a tenant holding exactly these two values has "set no
+ * colours", and the web app then paints from the stylesheet's own ramps.
+ *
+ * Until the green identity the pair was indigo/cyan (#4F46E5 / #06B6D4);
+ * control-plane migration 0056 repoints every tenant row that still held it.
  */
-export const DEFAULT_PRIMARY_COLOR = '#4F46E5';
-export const DEFAULT_SECONDARY_COLOR = '#06B6D4';
+export const DEFAULT_PRIMARY_COLOR = '#078359';
+export const DEFAULT_SECONDARY_COLOR = '#14B8A6';
 
 /** `#rrggbb`. Kept strict (no 3-digit shorthand, no named colours) because the
  *  frontend derives a whole shade ramp from these by parsing the pairs. */
@@ -110,7 +114,7 @@ const hexColor = (label: string) =>
   z
     .string()
     .trim()
-    .regex(HEX_COLOR_RE, `${label} must be a hex colour like #4F46E5`)
+    .regex(HEX_COLOR_RE, `${label} must be a hex colour like #078359`)
     .transform((s) => s.toUpperCase());
 
 /**

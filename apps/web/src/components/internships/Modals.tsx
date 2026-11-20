@@ -240,17 +240,26 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
         )}
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Generate a form')}</div>
-          {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
-            <button
-              key={kind}
-              onClick={() => open(kind)}
-              disabled={generating === kind}
-              className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
-            >
-              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {t(INTERNSHIP_DOCUMENT_LABELS[kind])}</span>
-              {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
-            </button>
-          ))}
+          {INTERNSHIP_DOCUMENT_KINDS.map((kind) => {
+            // Feedback #629: a form already uploaded turns green and shows how many files are on record.
+            const uploaded = docs?.filter((d) => d.kind === kind).length ?? 0;
+            return (
+              <button
+                key={kind}
+                onClick={() => open(kind)}
+                disabled={generating === kind}
+                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50 ${uploaded > 0
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-100 dark:hover:bg-emerald-500/20'
+                  : 'border-surface-200 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800'}`}
+              >
+                <span className="flex items-center gap-2"><FileText size={15} className={uploaded > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-surface-400'} /> {t(INTERNSHIP_DOCUMENT_LABELS[kind])}</span>
+                {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
+                {generating !== kind && uploaded > 0 && (
+                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white" title={t('Uploaded files')} aria-label={t('Uploaded files')}>{uploaded}</span>
+                )}
+              </button>
+            );
+          })}
           {mayWrite && (
             <>
               <div className="mt-2 flex items-center gap-2">

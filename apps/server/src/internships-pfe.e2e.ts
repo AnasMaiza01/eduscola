@@ -166,6 +166,17 @@ async function main(): Promise<void> {
     const dts = await send('GET', '/internships/document-types', adaT);
     const dtList = (dts.body.documentTypes as any[]) ?? [];
     check('built-ins are listed, generated ones flagged', dtList.some((d) => d.code === 'lettre-affectation' && d.generated) && dtList.some((d) => d.code === 'cahier-charges' && !d.generated));
+    // Feedback #632: the shipped list matches the internship office's paperwork.
+    const allDts = ((await send('GET', '/internships/document-types', adminT)).body.documentTypes as any[]) ?? [];
+    const dt = (code: string) => allDts.find((d) => d.code === code);
+    check('#632: « Autorisation de dépôt PFE »', dt('autorisation-pfe')?.label === 'Autorisation de dépôt PFE');
+    check('#632: « Attestation de stage (copie conforme) »', dt('attestation-stage')?.label === 'Attestation de stage (copie conforme)');
+    check('#632: « Fiche d’évaluation entreprise »', dt('fiche-evaluation')?.label === 'Fiche d’évaluation entreprise');
+    check('#632: « Attestation de paiement » exists and is active', dt('attestation-paiement')?.isActive === true && dt('attestation-paiement')?.label === 'Attestation de paiement');
+    check('#632: insurance certificate and livret are switched off', dt('attestation-assurance')?.isActive === false && dt('livret')?.isActive === false);
+    check('#632: a student no longer sees them', !dtList.some((d) => d.code === 'attestation-assurance' || d.code === 'livret'));
+    const seededPfe = (((await send('GET', '/internships/types', adminT)).body.types as any[]) ?? []).find((t) => t.code === 'pfe');
+    check('#632: no type requires the insurance certificate', !seededPfe || !(seededPfe.requiredDocuments ?? []).includes('attestation-assurance'));
     const dtNew = await send('POST', '/internships/document-types', adminT, { code: 'e2e-attestation-banque', label: 'Attestation bancaire', formats: ['pdf'], maxMb: 1 });
     check('Admin adds a custom document type', dtNew.ok && dtNew.body.documentType?.code === 'e2e-attestation-banque' && dtNew.body.documentType?.builtIn === false);
     check('a Student cannot add one → 403', (await send('POST', '/internships/document-types', adaT, { code: 'e2e-x', label: 'X' })).status === 403);
@@ -177,7 +188,7 @@ async function main(): Promise<void> {
       code: 'e2e-pfe-flow', label: 'E2E PFE flow', isDiploma: true, pfeWorkflow: true,
       requiresConvention: true, requiresAcademicSupervisor: true, requiresCompanySupervisor: true,
       requiresLogbook: false, requiresReport: true, requiresDefense: true,
-      requiredDocuments: ['demande', 'convention', 'attestation-assurance', 'cahier-charges'], completionDocuments: ['fiche-eval-scan'],
+      requiredDocuments: ['demande', 'convention', 'attestation-paiement', 'cahier-charges'], completionDocuments: ['fiche-eval-scan'],
     });
     check('a type opts into the PFE workflow (config, not code)', typeRes.ok && typeRes.body.type?.pfeWorkflow === true);
     const typeId = typeRes.body.type?.id as string;
@@ -215,7 +226,7 @@ async function main(): Promise<void> {
     banner('4. Phase 1: document review + assignment letter');
     const up = async (t: string, kind: string) => send('POST', `/internships/${sid}/documents`, t, { kind, filename: `${kind}.pdf`, base64: pdf(kind) });
     const docs: Record<string, any> = {};
-    for (const k of ['demande', 'convention', 'attestation-assurance', 'cahier-charges']) docs[k] = (await up(adaT, k)).body;
+    for (const k of ['demande', 'convention', 'attestation-paiement', 'cahier-charges']) docs[k] = (await up(adaT, k)).body;
     check('a student upload waits for review (pending)', Object.values(docs).every((d) => d?.reviewStatus === 'pending'));
     check('a generated document cannot be uploaded → 400', (await up(adminT, 'lettre-affectation')).status === 400);
     check('a custom type enforces its own size limit (1 MB) → 400',
@@ -234,7 +245,7 @@ async function main(): Promise<void> {
       && !(vq.body.documents as any[]).some((d) => d.documentId === String(docs.demande.id)));
     check('…a student or a teacher cannot read the desk → 403',
       (await send('GET', '/internships/validations', adaT)).status === 403 && (await send('GET', '/internships/validations', mentorT)).status === 403);
-    for (const k of ['convention', 'attestation-assurance']) await rev(docs[k].id, adminT, { decision: 'validated' });
+    for (const k of ['convention', 'attestation-paiement']) await rev(docs[k].id, adminT, { decision: 'validated' });
     const pre = await send('GET', `/internships/${sid}/pfe`, adaT);
     check('overview: two pending, no letter yet', pre.ok && pre.body.pfe?.documents?.pending?.length === 2 && pre.body.pfe?.letterDocumentId === null && pre.body.pfe?.phase === 1);
     check('the letter cannot be fetched before it is due → 404', (await fetchFile(`/internships/${sid}/assignment-letter`, adaT)).status === 404);

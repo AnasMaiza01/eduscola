@@ -802,7 +802,7 @@ export class AuthController {
         if (memberships.some((m) => m.tenant_id === asked && !m.deleted_at)) tenantId = asked;
       }
       const tenant = tenantId ? await this.core.getTenant(tenantId).catch(() => null) : null;
-      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null);
+      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null, tenant ? tenantId : null);
     } catch (e) {
       // A core/mail failure must not become a signal either.
       this.log.warn(`password reset request failed: ${(e as Error).message}`);
@@ -1027,7 +1027,7 @@ export class AuthController {
       `<td style="padding:4px 0"><strong>${email}</strong></td></tr>` +
       `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Temporary password</td>` +
       `<td style="padding:4px 0"><code style="background:#f3f4f6;padding:2px 6px;border-radius:4px">${newPassword}</code></td></tr></table>` +
-      `<p><a href="${appUrl}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
+      `<p><a href="${appUrl}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
       `<p style="color:#6b7280;font-size:13px">For your security, change this password right after signing in (the key icon in the top bar).</p></div>`;
     return this.core.sendMail({ to: email, subject, text, html, schoolCode: tenantId, lang: 'en' });
   }

@@ -116,8 +116,8 @@ model Tenant {
   /// Per-tenant sign-in branding (0029). The colour defaults are tailwind
   /// indigo-600 / cyan-500 — exactly what the app already rendered — so an
   /// existing tenant looks unchanged until an Admin picks its own palette.
-  primary_color           String               @default("#4F46E5")
-  secondary_color         String               @default("#06B6D4")
+  primary_color           String               @default("#078359")
+  secondary_color         String               @default("#14B8A6")
   login_background        String?
   /// Selected predefined theme id (0030); null = default theme / own branding
   /// colours. The catalogue and tier gate live in code (contracts/theme.ts).
@@ -417,4 +417,39 @@ model SiteEvent {
   @@index([event, created_at(sort: Desc)], map: "site_events_event_idx")
   @@index([visit_id], map: "site_events_visit_idx")
   @@map("site_events")
+}
+
+/// One row per call to a language model (0055): tokens, estimated cost in
+/// micro-dollars, feature, school, user. Metadata only, never prompt or answer
+/// text. `tenant_id` is not a relation on purpose: spend history outlives a
+/// purged school; NULL is the platform itself.
+model AiUsage {
+  id                 BigInt   @id @default(autoincrement())
+  tenant_id          String?
+  user_id            String?
+  feature            String
+  provider           String
+  model              String
+  input_tokens       Int      @default(0)
+  output_tokens      Int      @default(0)
+  cache_read_tokens  Int      @default(0)
+  cache_write_tokens Int      @default(0)
+  cost_micro_usd     BigInt   @default(0)
+  status             String
+  latency_ms         Int      @default(0)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([tenant_id, created_at], map: "ai_usage_tenant_created_idx")
+  @@map("ai_usage")
+}
+
+/// Per-school override of the monthly AI spend caps (0055). No row = the
+/// platform defaults (AI_MONTHLY_CAP_USD / AI_IMPORT_MONTHLY_CAP_USD).
+model AiTenantLimit {
+  tenant_id                    String   @id
+  monthly_cap_micro_usd        BigInt?
+  import_monthly_cap_micro_usd BigInt?
+  updated_at                   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("ai_tenant_limits")
 }

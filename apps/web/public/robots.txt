@@ -57,4 +57,8 @@ Allow: /confidentialite
 Allow: /conditions-generales
 Allow: /politique-cookies
 
+# A plain-text summary of the product for language models (supplementary: the
+# pages above remain the reference).
+Allow: /llms.txt
+
 Sitemap: https://www.eduscola.net/sitemap.xml

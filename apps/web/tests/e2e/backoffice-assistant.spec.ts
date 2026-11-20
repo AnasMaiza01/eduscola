@@ -26,8 +26,8 @@ test.describe('backoffice: platform assistant', () => {
     await expect(superAdminPage.getByText('No tenants are currently suspended.')).toBeVisible();
   });
 
-  test('with no MISTRAL_API_KEY configured, the real backend returns a friendly unconfigured message (not a crash)', async ({ superAdminPage }) => {
-    // Deliberately unstubbed: .env.test leaves MISTRAL_API_KEY blank, so this
+  test('with no AI provider key configured, the real backend returns a friendly unconfigured message (not a crash)', async ({ superAdminPage }) => {
+    // Deliberately unstubbed: .env.test leaves the AI provider keys blank, so this
     // exercises the real, documented "unconfigured key → friendly message" path.
     await superAdminPage.goto('/dashboard');
     await superAdminPage.getByTitle('Ask the platform assistant').click();

@@ -290,8 +290,8 @@ const GENERATED_KIND_LABEL: Record<GeneratedDocumentTemplateKind, TranslationKey
   'internship-attestation-assurance': msg('Internship insurance certificate'),
   'internship-livret': msg('Internship logbook'),
   'internship-journal': msg('Internship journal'),
-  'internship-fiche-evaluation': msg('Internship evaluation form'),
-  'internship-autorisation-pfe': msg('Final-project authorization'),
+  'internship-fiche-evaluation': msg('Company evaluation form'),
+  'internship-autorisation-pfe': msg('PFE report submission authorization'),
   'internship-charte': msg('Internship charter'),
   'internship-cahier-charges': msg('Internship specifications'),
 };
@@ -1627,7 +1627,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
                       onMouseUp={saveSelection}
                       onBlur={saveSelection}
                       onClick={onEditorClick}
-                      className="mx-auto min-h-[1123px] w-full max-w-[794px] rounded-sm border border-surface-200 bg-white p-[20mm] text-[12pt] leading-[1.6] text-slate-900 shadow-lg outline-none dark:border-surface-700 [&_h1]:mb-2 [&_h1]:text-[20pt] [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-[13pt] [&_h3]:font-semibold [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-400 [&_td]:p-2 [&_th]:border [&_th]:border-slate-400 [&_th]:p-2 [&_img]:cursor-pointer [&_img]:max-w-full [&_.placeholder-token]:rounded [&_.placeholder-token]:bg-blue-100 [&_.placeholder-token]:px-1 [&_.placeholder-token]:font-mono [&_.placeholder-token]:text-[0.95em] [&_.placeholder-token]:text-blue-700"
+                      className="mx-auto min-h-[1123px] w-full max-w-[794px] rounded-sm border border-surface-200 bg-white p-[20mm] text-[12pt] leading-[1.6] text-slate-900 shadow-lg outline-none dark:border-surface-700 [&_h1]:mb-2 [&_h1]:text-[20pt] [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-[13pt] [&_h3]:font-semibold [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-400 [&_td]:p-2 [&_th]:border [&_th]:border-slate-400 [&_th]:p-2 [&_img]:cursor-pointer [&_img]:max-w-full [&_.placeholder-token]:rounded [&_.placeholder-token]:bg-navy-100 [&_.placeholder-token]:px-1 [&_.placeholder-token]:font-mono [&_.placeholder-token]:text-[0.95em] [&_.placeholder-token]:text-navy-700"
                       style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
                     />
                   </div>

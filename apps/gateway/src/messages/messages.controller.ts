@@ -21,6 +21,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AudienceService } from './audience.service';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Internal messaging — every authenticated user (admin, teacher, student,
@@ -36,6 +37,7 @@ export class MessagesController {
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
     private readonly audiences: AudienceService,
+    private readonly core: CoreClient,
   ) {}
 
   private emailFrom(req: any): string {
@@ -68,7 +70,7 @@ export class MessagesController {
   /** People the caller can write to — aggregated over the bus, best-effort per source. */
   @Get('directory')
   async directory() {
-    const entries: Array<{ email: string; name: string; kind: string }> = [];
+    const entries: Array<{ email: string; name: string; kind: string; role?: string | null }> = [];
     const pull = async (plugin: string, op: string, key: string, kind: string) => {
       try {
         const payload = await this.call(op, {}, plugin);
@@ -82,6 +84,23 @@ export class MessagesController {
     await pull('teachers', 'list', 'teachers', 'teacher');
     await pull('students', 'list', 'students', 'student');
     await pull('parents', 'list', 'parents', 'parent');
+    /*
+     * Feedback #634: the records above are not everyone who has a mailbox. Staff
+     * (Admin, Manager, internship office…) have no teacher/student/parent record,
+     * and a person whose login e-mail differs from their record's was unfindable
+     * too — 151 sign-in accounts at one school. Every member of the school is
+     * added AFTER the records, so a record's name wins on a shared e-mail.
+     */
+    try {
+      const KIND: Record<string, string> = { Teacher: 'teacher', Student: 'student', Parent: 'parent' };
+      for (const u of await this.core.listUsers(this.context.get().tenantId)) {
+        if (!u?.email) continue;
+        const kind = (u.role && KIND[u.role]) || 'staff';
+        entries.push({ email: String(u.email).toLowerCase(), name: u.full_name?.trim() || u.email, kind, role: kind === 'staff' ? u.role : null });
+      }
+    } catch {
+      /* control plane unavailable — the records still answer */
+    }
     const seen = new Set<string>();
     return { directory: entries.filter((e) => (seen.has(e.email) ? false : (seen.add(e.email), true))) };
   }

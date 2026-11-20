@@ -662,7 +662,7 @@ export function AppShell() {
             static column, and on the mobile drawer it doubles as the
             drawer's own header, logo left / close button right. */}
         <div className="mb-6 flex items-center justify-between gap-2">
-          <NavLink to="/dashboard" end className="min-w-0 shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label={t('Go to dashboard')}>
+          <NavLink to="/dashboard" end className="min-w-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label={t('Go to dashboard')}>
             {branding?.logoUrl ? (
               /*
                * The org's uploaded logo (Admin → Settings), directly against
@@ -692,9 +692,9 @@ export function AppShell() {
               />
             ) : (
               <div className="flex min-w-0 items-center gap-2">
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-                  <GraduationCap size={20} />
-                </div>
+                {/* No school logo uploaded: the EduScola mark stands in (the mark alone
+                    reads on both the light and the dark rail), beside the school's name. */}
+                <img src="/brand/eduscola-mark.svg" alt="" width={412} height={359} className="h-8 w-auto shrink-0" draggable={false} />
                 <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
               </div>
             )}

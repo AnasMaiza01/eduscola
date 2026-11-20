@@ -31,7 +31,7 @@ const ACTION_LABELS: Record<ApplicantStatus, TranslationKey> = {
 function StatusBadge({ status }: { status: ApplicantStatus }) {
   const { t } = useI18n();
   const cls: Record<ApplicantStatus, string> = {
-    submitted: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+    submitted: 'bg-navy-50 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
     under_review: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
     accepted: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
     rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
@@ -203,7 +203,7 @@ export function ApplicantsPage() {
 function StatCard({ label, value, tone }: { label: string; value: number; tone: 'brand' | 'sky' | 'amber' | 'green' | 'red' }) {
   const tones: Record<string, string> = {
     brand: 'text-brand-700 dark:text-brand-300',
-    sky: 'text-sky-700 dark:text-sky-300',
+    sky: 'text-navy-700 dark:text-navy-300',
     amber: 'text-amber-700 dark:text-amber-300',
     green: 'text-emerald-700 dark:text-emerald-300',
     red: 'text-red-700 dark:text-red-300',

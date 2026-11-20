@@ -1330,6 +1330,7 @@ const marketing = {
   'EduScola is an enterprise product designed and engineered by <link>Neivos Groupe</link>.':
     'EduScola est un produit d’entreprise conçu et développé par <link>Neivos Groupe</link>.',
   '© {year} eduscola. All rights reserved.': '© {year} eduscola. Tous droits réservés.',
+  '© {year} EduScola. All rights reserved.': '© {year} EduScola. Tous droits réservés.',
   'Thank you, {name}. We have received your message and sent a confirmation to {email}.':
     'Merci, {name}. Nous avons bien reçu votre message et envoyé une confirmation à {email}.',
   'I agree that my details may be used to answer my request, as described in the <link>privacy policy</link>.':

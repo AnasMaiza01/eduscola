@@ -1,6 +1,7 @@
-import { BadRequestException, Body, Controller, HttpCode, HttpException, InternalServerErrorException, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, HttpException, InternalServerErrorException, Post, Req, UseGuards } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AskAssistantSchema } from '@eduscola/contracts';
+import { UserClaims } from '../auth/auth.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -27,7 +28,9 @@ function aiOverBudget(tenantId: string): number {
 /**
  * AI Assistant — POST /ai/ask { question, context? }. Enterprise-gated
  * (@Feature('ai')). Forwards to the ai-assistant plugin, which fetches context
- * over the bus and calls the LLM. A provider/API error surfaces as 500.
+ * over the bus and asks the platform AI service. The school's monthly AI budget
+ * being spent, or the provider rate-limiting the platform, is a 429; any other
+ * provider/API error surfaces as 500.
  */
 @Controller('ai')
 @UseGuards(AuthGuard, FeatureGuard)
@@ -40,7 +43,7 @@ export class AiController {
 
   @Post('ask')
   @HttpCode(200)
-  async ask(@Body() body: unknown) {
+  async ask(@Body() body: unknown, @Req() req: { user?: UserClaims }) {
     const parsed = AskAssistantSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('question is required');
     const ctx = this.context.get();
@@ -53,9 +56,16 @@ export class AiController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: parsed.data,
+      // Who asked, for the per-tenant AI usage log. From the verified token, never the body.
+      payload: { ...parsed.data, actorUserId: req.user?.userId ?? null },
     });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'AI assistant failed');
+    if (!res.ok) {
+      const message = res.error?.message ?? 'AI assistant failed';
+      if (/monthly AI budget/i.test(message)) throw new HttpException(message, 429);
+      // The provider's own limit (a low-tier key allows very few requests per minute).
+      if (/rate limiting/i.test(message)) throw new HttpException('The assistant is busy right now. Please try again in a minute.', 429);
+      throw new InternalServerErrorException(message);
+    }
     return (res.payload as { assistant: unknown }).assistant; // { answer, sources }
   }
 }

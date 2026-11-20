@@ -111,6 +111,12 @@ export class StudentsController {
     @Query('excludeStatus') excludeStatus?: string,
   ) {
     const ctx = this.context.get();
+    // Scope first: a scoped caller (Student/Parent/Teacher) can only ever see
+    // their own students, so the plugin is asked for those rows alone rather
+    // than the whole school (2 000 rows at one tenant) to be filtered here.
+    // The filter below still runs — the id list narrows, it never authorizes.
+    const scope = await this.scope.resolve();
+    if (scope.scoped && scope.studentIds.size === 0) return { students: [] };
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'list',
@@ -119,6 +125,7 @@ export class StudentsController {
       source: 'gateway',
       correlationId: ctx.correlationId,
       payload: {
+        ...(scope.scoped ? { ids: [...scope.studentIds] } : {}),
         ...(academicYearId ? { academicYearId } : {}),
         ...(classId ? { classId } : {}),
         ...(programId ? { programId } : {}),
@@ -130,7 +137,6 @@ export class StudentsController {
       },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    const scope = await this.scope.resolve();
     const students = this.scope.filterByStudent(scope, ((res.payload as any)?.students ?? []) as any[], 'id');
     return { students }; // scoped roles see only their own students
   }
@@ -235,7 +241,7 @@ export class StudentsController {
       `<td style="padding:4px 0"><strong>${email}</strong></td></tr>` +
       `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Temporary password</td>` +
       `<td style="padding:4px 0"><code style="background:#f3f4f6;padding:2px 6px;border-radius:4px">${password}</code></td></tr></table>` +
-      `<p><a href="${appUrl}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
+      `<p><a href="${appUrl}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
       `<p style="color:#6b7280;font-size:13px">For your security, change this password right after signing in.</p></div>`;
     return this.core.sendMail({ to: email, subject, text, html, schoolCode: tenantId, lang: 'en' });
   }

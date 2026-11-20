@@ -457,12 +457,12 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     }
   }
 
-  const kindLabel = { teacher: t('Teacher'), student: t('Student'), parent: t('Parent') } as const;
+  const kindLabel = { teacher: t('Teacher'), student: t('Student'), parent: t('Parent'), staff: t('Staff') } as const;
   const pickerOptions = useMemo(
     () =>
       directory
         .filter((d) => d.email !== myEmail && !recipients.some((r) => r.email === d.email))
-        .map((d) => ({ id: d.email, label: d.name, hint: `${d.email} · ${kindLabel[d.kind]}` })),
+        .map((d) => ({ id: d.email, label: d.name, hint: `${d.email} · ${d.role || kindLabel[d.kind] || ''}` })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [directory, myEmail, recipients, t],
   );
@@ -539,7 +539,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
                     type="button"
                     onClick={() => setRecipients((list) => list.filter((x) => x.email !== r.email))}
                     aria-label={t('Remove {name}', { name: r.name ?? r.email })}
-                    className="text-brand-500 hover:text-brand-800 dark:hover:text-white"
+                    className="text-brand-600 hover:text-brand-800 dark:text-brand-400 dark:hover:text-white"
                   >
                     <X size={12} />
                   </button>
@@ -559,7 +559,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
               value=""
               onChange={(email) => { if (email) addRecipient(email); }}
               label={recipients.length ? t('Add another person…') : t('Add a recipient')}
-              placeholder={t('Search a teacher, student or parent…')}
+              placeholder={t('Search a person by name or e-mail…')}
               emptyText={t('No one matches')}
               required={recipients.length === 0 && !recipientInput.trim()}
               allowClear={false}

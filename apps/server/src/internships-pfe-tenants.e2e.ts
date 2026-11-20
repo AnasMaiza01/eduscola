@@ -140,7 +140,7 @@ async function main(): Promise<void> {
     const tB = (await send('POST', '/teachers', plainB, { name: 'Prof B', email: `prof-${run}@b.test` })).body.teacher;
     const typeB = (await send('POST', '/internships/types', adminB, {
       code: `e2e-b-pfe-${run}`, label: 'PFE B', pfeWorkflow: true, requiresConvention: true, requiresAcademicSupervisor: true,
-      requiresCompanySupervisor: false, requiredDocuments: ['demande', 'convention', 'attestation-assurance'], completionDocuments: [],
+      requiresCompanySupervisor: false, requiredDocuments: ['demande', 'convention', 'attestation-paiement'], completionDocuments: [],
     })).body.type;
     const startB = iso(-30);
     const stB = (await send('POST', '/internships', adminB, { studentId: sB.id, typeId: typeB.id, company: 'Société B', subject: 'Sujet B', startDate: startB, endDate: endAfterMonths(startB, 4), status: 'approved' })).body.internship;
@@ -209,7 +209,7 @@ async function main(): Promise<void> {
     // Templates: B's letter mail uses the default, A's the override.
     const mB = mail.sentLog.length;
     await send('POST', `/internships/${stB.id}/documents`, adminB, { kind: 'convention', filename: 'c.pdf', base64: pdf('cB') });
-    await send('POST', `/internships/${stB.id}/documents`, adminB, { kind: 'attestation-assurance', filename: 'a.pdf', base64: pdf('aB') });
+    await send('POST', `/internships/${stB.id}/documents`, adminB, { kind: 'attestation-paiement', filename: 'a.pdf', base64: pdf('aB') });
     const bLetterMail = mail.sentLog.slice(mB).find((m) => m.to === `eleve-${run}@b.test`);
     check('B’s letter mail uses B’s (default) template, not A’s override', !!bLetterMail && /lettre d’affectation/i.test(bLetterMail.subject) && !bLetterMail.subject.includes('A-only'));
 

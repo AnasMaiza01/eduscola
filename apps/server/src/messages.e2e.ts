@@ -181,6 +181,19 @@ async function main(): Promise<void> {
   const dir = (await send('GET', '/messages/directory', alice)).body.directory as any[];
   check('directory includes the teacher', dir.some((d) => d.email === 'teach1@acme.test' && d.kind === 'teacher'));
 
+  // Feedback #634: a staff account (no teacher/student/parent record) is findable too.
+  const staffId = '00000000-0000-4000-8000-000000000634';
+  await db.controlQuery('DELETE FROM user_tenants WHERE user_id = $1', [staffId]);
+  await db.controlQuery('DELETE FROM users WHERE id = $1', [staffId]);
+  await repo.insertUser(staffId, 'stages.office@acme.test', 'x', 'acme', 'Élodie Bureau-Stages');
+  await repo.assignRoleByName('acme', staffId, 'Admin');
+  const dir2 = (await send('GET', '/messages/directory', alice)).body.directory as any[];
+  const staff = dir2.find((d) => d.email === 'stages.office@acme.test');
+  check('#634: a staff account is in the directory, with its role', staff?.kind === 'staff' && staff?.role === 'Admin' && staff?.name === 'Élodie Bureau-Stages');
+  check('#634: a record keeps its own entry (no duplicate e-mail)', dir2.filter((d) => d.email === 'teach1@acme.test').length === 1);
+  await db.controlQuery('DELETE FROM user_tenants WHERE user_id = $1', [staffId]);
+  await db.controlQuery('DELETE FROM users WHERE id = $1', [staffId]);
+
   // ==========================================================================
   banner('7. Tenant isolation');
   await send('POST', '/messages', eve, { recipientEmail: 'bob@acme.test', subject: 'cross?', body: 'globex mail' });

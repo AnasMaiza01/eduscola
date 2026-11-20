@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  GraduationCap, UserPlus, CalendarClock, Search, X, Loader2, Download, Trash2, ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, } from 'lucide-react';
+  GraduationCap, UserPlus, CalendarClock, Search, X, Loader2, Download, Trash2, ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, Archive, ArchiveRestore, } from 'lucide-react';
 import {
   apiAdminSetPassword,
   apiListClasses, ClassItem, apiListTeachers, apiCreateTeacher, apiGetTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
@@ -65,11 +65,15 @@ export function TeachersTab() {
   const [assigning, setAssigning] = useState<Teacher | null>(null);
   const [workloadFor, setWorkloadFor] = useState<Teacher | null>(null);
 
+  // The list is deliberately narrow (no is_active column), so the archived teachers are asked for
+  // separately: an archived teacher can be restored or deleted for good, an active one only archived.
+  const [archivedIds, setArchivedIds] = useState<Set<string>>(new Set());
   async function reload(f?: TeacherListQuery) {
     setLoading(true);
     setError(null);
     try {
       setTeachers(await apiListTeachers({ ...(f ?? filters), academicYearId }));
+      apiListTeachers({ isActive: false }).then((rows) => setArchivedIds(new Set(rows.map((r) => String(r.id))))).catch(() => undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -141,6 +145,17 @@ export function TeachersTab() {
   const pageCount = Math.max(1, Math.ceil(filtered.length / TEACHERS_PAGE_SIZE));
   const current = useMemo(() => filtered.slice((page - 1) * TEACHERS_PAGE_SIZE, page * TEACHERS_PAGE_SIZE), [filtered, page]);
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
+
+  /** Feedback #630: archive = inactive (reversible). The teacher stays in every record that points at them. */
+  async function setArchived(tch: Teacher, archived: boolean) {
+    setError(null);
+    try {
+      await apiUpdateTeacher(tch.id, { is_active: !archived });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function onDeleteConfirmed() {
     if (!deleting) return;
@@ -271,9 +286,21 @@ export function TeachersTab() {
                                   <UserMinus size={15} />
                                 </button>
                               )}
-                              <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(tch)}>
-                                <Trash2 size={15} />
-                              </button>
+                              {/* Feedback #630: archive (inactive, reversible) first; a permanent delete only once archived. */}
+                              {archivedIds.has(String(tch.id)) ? (
+                                <>
+                                  <button className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10" title={t('Restore this teacher to the active list')} onClick={() => void setArchived(tch, false)}>
+                                    <ArchiveRestore size={15} />
+                                  </button>
+                                  <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete permanently')} onClick={() => setDeleting(tch)}>
+                                    <Trash2 size={15} />
+                                  </button>
+                                </>
+                              ) : (
+                                <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10" title={t('Archive this teacher')} onClick={() => void setArchived(tch, true)}>
+                                  <Archive size={15} />
+                                </button>
+                              )}
                             </>
                           ) : (
                             <span className="text-xs text-surface-400">—</span>

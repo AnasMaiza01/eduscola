@@ -78,7 +78,9 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | `completionDocuments` | `[]` | Must be validated before `completed` (e.g. `fiche-eval-scan`). |
 | `requiresReport`, `requiresDefense`, … | see v2 | The v2 requirement flags still apply on top. |
 
-A **brand-new tenant** (no internship yet) gets the seeded `pfe` type set with `pfeWorkflow = true`, `requiredDocuments = [demande, convention, attestation-assurance, cahier-charges]` and `completionDocuments = [fiche-eval-scan]`. An existing school's `pfe` type is left exactly as it was configured.
+A **brand-new tenant** (no internship yet) gets the seeded `pfe` type set with `pfeWorkflow = true`, `requiredDocuments = [demande, convention, cahier-charges]` and `completionDocuments = [fiche-eval-scan]`. An existing school's `pfe` type is left exactly as it was configured.
+
+Shipped document list (migration `0016`, feedback #632): « Autorisation de dépôt PFE » (the supervisors authorize filing the report for the defence), « Attestation de stage (copie conforme) », « Fiche d’évaluation entreprise », « Attestation de paiement ». The insurance certificate and the « livret de stage » are switched OFF and required by no type; an admin can switch either back on in the document configuration. Rows a school already renamed or re-enabled are left alone.
 
 ## 3. Document types
 

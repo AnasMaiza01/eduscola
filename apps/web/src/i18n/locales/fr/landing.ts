@@ -21,6 +21,86 @@ const landing = {
   // Joins the validated «Résultat recherché :» + «une gestion centralisée…».
   '<strong>Intended outcome:</strong> management centralised in one place, and a clearer view of what is actually happening in the institution.':
     '<strong>Résultat recherché :</strong> une gestion centralisée en un seul endroit, et une meilleure visibilité sur ce qui se passe réellement dans l’établissement.',
+
+  // ── Green-identity redesign (2026-11) ────────────────────────────────────────
+  // NEW wording, written for the redesigned home page. Unlike the entries above it
+  // has NOT been through the §12 validation yet: to be reviewed by Neivos.
+  'EduScola: Innovative ERP for Education, home': 'EduScola : ERP innovant pour l’éducation, accueil',
+  'Educational ERP · Higher education and vocational training': 'ERP éducatif · Enseignement supérieur et formation professionnelle',
+  'The EduScola dashboard: enrolment, attendance, results and revenue on one screen':
+    'Le tableau de bord EduScola : effectifs, assiduité, résultats et recettes sur un seul écran',
+  'What is EduScola?': 'Qu’est-ce qu’EduScola ?',
+  'In one sentence': 'En une phrase',
+  'Universities, higher education schools, private institutions and vocational training centres.':
+    'Aux universités, écoles d’enseignement supérieur, établissements privés et centres de formation professionnelle.',
+  'What it covers': 'Ce qu’il couvre',
+  'Student administration, teaching, planning, assessment, finance, documents, internships, quality and competencies: 14 modules in production.':
+    'Scolarité, pédagogie, planification, évaluation, finances, documents, stages, qualité et compétences : 14 modules en production.',
+  'How it is delivered': 'Comment il est fourni',
+  'As a web application (SaaS). Each institution has its own isolated data space, its own subdomain and its own visual identity.':
+    'En application web (SaaS). Chaque établissement dispose de son propre espace de données isolé, de son sous-domaine et de son identité visuelle.',
+  'Who makes it': 'Qui l’édite',
+  'Neivos Groupe, a technology company based in Tunisia.': 'Neivos Groupe, société technologique établie en Tunisie.',
+  'Screenshots taken from the running application, with fictional data.':
+    'Captures d’écran réalisées dans l’application en fonctionnement, avec des données fictives.',
+  'Product tour': 'Visite du produit',
+  'Screenshot of the {module} screen in EduScola': 'Capture de l’écran {module} dans EduScola',
+  'Weekly sessions planned per class, teacher and room, with conflicts flagged before they happen, and a shared academic calendar.':
+    'Des séances hebdomadaires planifiées par classe, enseignant et salle, avec les conflits signalés avant qu’ils ne se produisent, et un calendrier académique partagé.',
+  'ISO 21001 requirements, supporting evidence, audits and compliance status, kept ready for accreditation.':
+    'Exigences ISO 21001, preuves associées, audits et état de conformité, tenus prêts pour l’accréditation.',
+  'Academics and student life': 'Scolarité et vie académique',
+  'Finance and administration': 'Finances et administration',
+  'Teaching and competencies': 'Pédagogie et compétences',
+  'Quality and steering': 'Qualité et pilotage',
+  'See every module in detail': 'Voir chaque module en détail',
+  'Choose a role': 'Choisir un rôle',
+  'Weekly sessions planned with conflicts flagged as you go': 'Des séances hebdomadaires planifiées avec les conflits signalés au fil de l’eau',
+  'Illustration: each institution has its own subdomain, database schema, branding and roles.':
+    'Illustration : chaque établissement a son sous-domaine, son schéma de base de données, son identité et ses rôles.',
+  'Own database schema': 'Schéma de base de données dédié',
+  'Own branding': 'Identité visuelle propre',
+  'Own roles and permissions': 'Rôles et permissions propres',
+  'One platform: gateway, services and message bus': 'Une seule plateforme : passerelle, services et bus de messages',
+  'A university': 'Une université',
+  'A school': 'Une école',
+  'A training centre': 'Un centre de formation',
+  'On every screen': 'Sur tous les écrans',
+  'The same platform on a phone': 'La même plateforme sur téléphone',
+  'The interface adapts to phones and tablets: students check their timetable, marks and attendance, teachers take the roll, and parents follow their children, from the browser, with nothing to install.':
+    'L’interface s’adapte aux téléphones et aux tablettes : les étudiants consultent emploi du temps, notes et assiduité, les enseignants font l’appel et les parents suivent leurs enfants, depuis le navigateur, sans rien installer.',
+  'EduScola is a responsive web application; there is no app-store application to date.':
+    'EduScola est une application web responsive ; il n’existe pas, à ce jour, d’application distribuée sur les stores.',
+  'The EduScola dashboard on a phone screen': 'Le tableau de bord EduScola sur un écran de téléphone',
+  'The EduScola student register on a phone screen': 'Le registre des étudiants EduScola sur un écran de téléphone',
+  'Questions institutions ask before choosing an educational ERP': 'Les questions que posent les établissements avant de choisir un ERP éducatif',
+  'EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings student administration, teaching, planning, assessment, finance, documents, quality and decision support into one platform, published by Neivos Groupe.':
+    'EduScola est un ERP éducatif SaaS destiné aux établissements d’enseignement supérieur et de formation professionnelle. Il réunit la scolarité, la pédagogie, la planification, l’évaluation, les finances, les documents, la qualité et l’aide à la décision dans une seule plateforme, éditée par Neivos Groupe.',
+  'Who is EduScola for?': 'À qui s’adresse EduScola ?',
+  'Universities and higher education schools, private institutions, IT and vocational training centres, and training organisations with several sites or programmes. Inside the institution it serves management, the registrar, teachers, the quality and finance officers, students and parents.':
+    'Aux universités et écoles d’enseignement supérieur, aux établissements privés, aux centres de formation informatique et professionnelle, et aux organismes de formation multi-sites ou multi-programmes. Dans l’établissement, il sert la direction, la scolarité, les enseignants, les responsables qualité et financiers, les étudiants et les parents.',
+  'Which modules does EduScola include?': 'Quels modules comprend EduScola ?',
+  'Fourteen modules are in production: dashboard, analytics, student records, courses and programmes, planning, assessment (grades, exams, attendance, transcripts, deliberation), finance, documents, course materials, competency framework, quality and accreditation (ISO 21001), educational intelligence, internships and administration. Which modules you get depends on the chosen offer.':
+    'Quatorze modules sont en production : tableau de bord, analyses, dossiers étudiants, cours et programmes, planification, évaluation (notes, examens, assiduité, relevés, délibération), finances, documents, supports de cours, référentiel de compétences, qualité et accréditation (ISO 21001), intelligence éducative, stages et administration. Les modules disponibles dépendent de l’offre choisie.',
+  'Can we migrate our existing data?': 'Pouvons-nous migrer nos données existantes ?',
+  'Yes. Migration is run as a project: analysis of the existing data, cleaning, test migrations, validation by your teams, then progressive deployment. Students and teachers can also be imported in bulk from spreadsheets, and the previous system stays available until you have validated the result.':
+    'Oui. La migration est menée comme un projet : analyse de l’existant, nettoyage, migrations de test, validation par vos équipes, puis déploiement progressif. Les étudiants et les enseignants peuvent aussi être importés en masse depuis des tableurs, et l’ancien système reste disponible tant que vous n’avez pas validé le résultat.',
+  'Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, with nothing to install. There is no app-store application to date.':
+    'Oui. L’interface est responsive : emploi du temps, notes, assiduité et documents sont accessibles depuis le navigateur d’un téléphone ou d’une tablette, sans rien installer. Il n’existe pas, à ce jour, d’application distribuée sur les stores.',
+  'How is EduScola priced?': 'Comment EduScola est-il tarifé ?',
+  'There are three offers: Essential, Professional and Institutional, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.':
+    'Trois offres existent : Essentielle, Professionnelle et Institutionnelle, qui diffèrent par leur capacité et par les modules inclus. Le tarif est établi avec chaque établissement et communiqué sur devis ; aucune grille tarifaire publique n’est publiée.',
+  'What security measures does EduScola implement?': 'Quelles mesures de sécurité EduScola met-il en œuvre ?',
+  'One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication and single sign-on, encryption of the most sensitive personal fields, an audit trail and rotating backups. EduScola claims no security certification.':
+    'Un schéma de base de données par établissement, des permissions par rôle définies écran par écran, des mots de passe hachés, des sessions à expiration, une authentification à deux facteurs et une authentification unique en option, le chiffrement des champs personnels les plus sensibles, une piste d’audit et des sauvegardes avec rotation. EduScola ne revendique aucune certification de sécurité.',
+  'In which languages is EduScola available?': 'Dans quelles langues EduScola est-il disponible ?',
+  'The interface is available in French and in English, and each user chooses their own language. Records entered by the institution are displayed as they were written.':
+    'L’interface est disponible en français et en anglais, et chaque utilisateur choisit sa langue. Les données saisies par l’établissement s’affichent telles qu’elles ont été écrites.',
+  'Does EduScola connect to Microsoft 365?': 'EduScola se connecte-t-il à Microsoft 365 ?',
+  'Yes, on the Institutional offer: single sign-on and the provisioning of Microsoft 365 accounts for Microsoft Teams.':
+    'Oui, avec l’offre Institutionnelle : authentification unique et création des comptes Microsoft 365 pour Microsoft Teams.',
+  'EduScola is an educational ERP published by Neivos Groupe.': 'EduScola est un ERP éducatif édité par Neivos Groupe.',
+  'Skip to content': 'Aller au contenu',
 } satisfies Record<string, string>;
 
 export default landing;

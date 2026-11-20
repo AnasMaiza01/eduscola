@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Bulk data import (iteam/Audexy parity, simplified) — Admin-only, entirely in
@@ -115,7 +116,21 @@ export class ImportController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly core: CoreClient,
   ) {}
+
+  /**
+   * How many MORE records of this kind the school's plan allows (null = no cap).
+   * `POST /students` and `POST /teachers` refuse a create at the cap; the import
+   * writes over the bus, past those controllers, so without this a school on a
+   * capped plan could import any number of students in one file.
+   */
+  private async remainingCapacity(tenantId: string, entityType: string): Promise<{ left: number | null; message: string }> {
+    if (entityType !== 'students' && entityType !== 'teachers') return { left: null, message: '' };
+    const limits = await this.core.checkLimits(tenantId);
+    const [count, max] = entityType === 'students' ? [limits.studentCount, limits.maxStudents] : [limits.teacherCount, limits.maxTeachers];
+    return { left: max === null ? null : Math.max(0, max - count), message: `Upgrade your subscription to add more ${entityType}` };
+  }
 
   private parseSheet(contentBase64: string, filename: string): { headers: string[]; rows: Record<string, unknown>[] } {
     let buffer: Buffer;
@@ -281,6 +296,9 @@ export class ImportController {
       }
     }
 
+    // Read once, then counted down per created row: updates never consume capacity.
+    const capacity = await this.remainingCapacity(ctx.tenantId, entityType);
+
     let created = 0;
     let updated = 0;
     const failed: Array<{ row: number; error: string }> = [];
@@ -330,6 +348,10 @@ export class ImportController {
       }
 
       const matchId = upsert ? existingByKey.get(String(payload[upsertKey] ?? '').trim().toLowerCase()) : undefined;
+      if (!matchId && capacity.left !== null && created >= capacity.left) {
+        failed.push({ row: i + 1, error: capacity.message });
+        continue;
+      }
       const res = matchId
         ? await this.bus.request({ ...requestBase, operation: 'update', payload: { ...payload, id: matchId } })
         : await this.bus.request({ ...requestBase, operation: spec.operation, payload });

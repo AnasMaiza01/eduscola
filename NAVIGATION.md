@@ -509,7 +509,7 @@ from its receipts; never set it by hand once receipts exist.
 - **Analytics:** there is no Analytics page any more. The charts are the "Analyses" section of the Admin dashboard (see Dashboard).
 - **ISO 21001 & Competencies:** pages `IsoPage.tsx`, `CompetenciesPage.tsx`; gateway `apps/gateway/src/iso/iso.controllers.ts`; one plugin for both, `plugins/iso-competency` (`req*`, `audit*`, `comp*`, `assess`); contracts `iso.ts`; models `IsoCompetency*`; tests `iso-competency.e2e.ts`; Playwright `iso-competency.spec.ts`; API client `// --- ISO 21001 & Competency`
 - **Global search (header):** `components/GlobalSearch.tsx`; `apps/gateway/src/search/`; `plugins/search`; tests `search.e2e.ts`
-- **AI assistant (floating button):** `components/AiAssistant.tsx`; `apps/gateway/src/ai/`; `plugins/ai-assistant` (Mistral); tests `ai-assistant.e2e.ts`
+- **AI assistant (floating button):** `components/AiAssistant.tsx`; `apps/gateway/src/ai/`; `plugins/ai-assistant` (asks core's AI service, `apps/core/src/ai`, Claude by default); tests `ai-assistant.e2e.ts`, `ai-provider.e2e.ts`
 
 | To do this | Touch these files |
 | :--- | :--- |

@@ -1,13 +1,13 @@
-import { PluginModule, PluginRegistration, PluginExecutionContext, AskAssistantSchema, AiContext } from '@eduscola/contracts';
-import { createLLMProvider } from './llm';
+import { PluginModule, PluginRegistration, PluginExecutionContext, AskAssistantSchema, AiContext, AiError } from '@eduscola/contracts';
 
 /**
  * AI Assistant — answers natural-language questions about the institution.
  *
  * READ-ONLY and DB-free: based on the requested context it fetches the relevant
  * data from other plugins OVER THE BUS (tenant-scoped, so isolation is
- * automatic), builds a prompt, and asks an LLM (Mistral by default, pluggable
- * via LLMProvider). It never writes data and imports no other plugin.
+ * automatic), builds a prompt, and asks the platform's language model through
+ * `ctx.ai` (core picks the provider, meters the call and enforces the school's
+ * monthly budget). It never writes data and imports no other plugin or vendor SDK.
  */
 
 /**
@@ -138,8 +138,19 @@ const aiAssistant: PluginModule = {
       const contextData = await buildContext(ctx, context);
       const userPrompt = USER_TEMPLATE.replace('{context_data}', contextData).replace('{question}', question);
 
-      const provider = createLLMProvider();
-      const answer = await provider.ask(userPrompt, SYSTEM_PROMPT, context); // may throw → gateway maps to 500
+      const actorUserId = typeof payload.actorUserId === 'string' ? payload.actorUserId : null;
+      let answer: string;
+      try {
+        const res = await ctx.ai.complete({ feature: 'assistant', system: SYSTEM_PROMPT, prompt: userPrompt, userId: actorUserId });
+        answer = res.text || 'I could not generate an answer.';
+      } catch (err) {
+        // No key on the server is a configuration state, not a failure: say so.
+        if (err instanceof AiError && err.code === 'not_configured') {
+          answer = "The AI assistant isn't configured yet. An administrator needs to set an AI provider key on the server to enable it.";
+        } else {
+          throw err; // AiError messages carry no prompt text; the gateway maps them (budget → 429, else 500)
+        }
+      }
       ctx.logger.info('ai assistant answered', { context, questionLength: question.length });
       return { assistant: { answer, sources: [context] } };
     });

@@ -21,8 +21,8 @@ import { SUBSCRIPTION_TIERS, SubscriptionTier } from './subscription';
  *
  * The DEFAULT theme is special: selecting it means "use my own branding colours"
  * (the custom primary/secondary an Admin set, or derived from the logo), NOT the
- * indigo values declared here — and it is shown as "Current theme"; the
- * platform default (blue) is the separate `eduscola` theme, displayed as "Default" — the gateway resolves default → the tenant's own
+ * green values declared here — and it is shown as "Current theme"; the
+ * platform default (EduScola green) is the separate `eduscola` theme, displayed as "Default" — the gateway resolves default → the tenant's own
  * palette. Every other theme's colours OVERRIDE the custom branding colours.
  */
 
@@ -108,13 +108,14 @@ const dark = (primary: string, secondary: string, accent: string): ThemeColors =
 export const THEMES: readonly TenantTheme[] = [
   // --- Starter (3) ---------------------------------------------------------
   {
-    // The platform's standard look (blue buttons) as an explicit, selectable theme.
+    // The platform's standard look (EduScola green) as an explicit, selectable theme.
+    // Same two values as DEFAULT_PRIMARY_COLOR / DEFAULT_SECONDARY_COLOR (branding.ts).
     id: 'eduscola',
     name: 'Default',
-    description: 'The standard EduScola look, with blue buttons.',
+    description: 'The standard EduScola look, in the green of its logo.',
     requires: 'starter',
     mode: 'light',
-    colors: light('#4F46E5', '#6366F1', '#06B6D4'),
+    colors: light('#078359', '#01C57E', '#14B8A6'),
   },
   {
     // The stored id stays 'default' (existing tenant rows, the read-time clamp and
@@ -126,7 +127,7 @@ export const THEMES: readonly TenantTheme[] = [
     description: 'Your own colours: set in Brand colours below, or taken from your logo.',
     requires: 'starter',
     mode: 'light',
-    colors: light('#4F46E5', '#6366F1', '#06B6D4'),
+    colors: light('#078359', '#01C57E', '#14B8A6'),
   },
   {
     id: 'ocean',

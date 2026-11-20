@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     code: 'e2e-pfe', label: 'E2E PFE', isDiploma: true,
     requiresConvention: true, requiresAcademicSupervisor: true, requiresCompanySupervisor: true,
     requiresLogbook: true, requiresReport: true, requiresDefense: true,
-    minHours: 10, requiredDocuments: ['attestation-assurance'], completionDocuments: [],
+    minHours: 10, requiredDocuments: ['attestation-paiement'], completionDocuments: [],
   };
   const mk = await send('POST', '/internships/types', adminT, typeBody);
   check('Admin creates a type', mk.ok && mk.body.type?.code === 'e2e-pfe' && mk.body.type?.minHours === 10);
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
   check('approve → chains to agreement_pending (paperwork missing)', appr.ok && appr.body.internship?.status === 'agreement_pending');
   const req1 = await send('GET', `/internships/${stage.id}/requirements`, adminT);
   const keys1 = ((req1.body.requirements?.requirements as any[]) ?? []).filter((r) => !r.met).map((r) => r.key);
-  check('missing: academic supervisor, company supervisor, convention, insurance', ['academic_supervisor', 'company_supervisor', 'convention', 'document:attestation-assurance'].every((k) => keys1.includes(k)));
+  check('missing: academic supervisor, company supervisor, convention, payment certificate', ['academic_supervisor', 'company_supervisor', 'convention', 'document:attestation-paiement'].every((k) => keys1.includes(k)));
   const ov = await send('GET', `/internships/${stage.id}/overview`, adaT);
   check('student next action is "upload the convention"', ov.ok && ov.body.nextAction?.code === 'upload_convention');
   const forceNoReason = await send('POST', `/internships/${stage.id}/transition`, adminT, { status: 'ready', override: true });
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   check('a stranger cannot upload to this stage → 404', (await send('POST', `/internships/${stage.id}/documents`, bobT, { kind: 'convention', filename: 'c.pdf', base64: pdf('x') })).status === 404);
   const conv = await send('POST', `/internships/${stage.id}/documents`, adaT, { kind: 'convention', filename: 'convention-signée.pdf', base64: pdf('convention') });
   check('the student uploads the signed convention', conv.ok && conv.body.kind === 'convention');
-  const ins = await send('POST', `/internships/${stage.id}/documents`, adaT, { kind: 'attestation-assurance', filename: 'assurance.pdf', base64: pdf('assurance') });
+  const ins = await send('POST', `/internships/${stage.id}/documents`, adaT, { kind: 'attestation-paiement', filename: 'paiement.pdf', base64: pdf('paiement') });
   check('the student uploads the insurance certificate', ins.ok);
   const docId = conv.body.id as string;
   const own = await fetchFile(`/internships/documents/${docId}/file`, adaT);

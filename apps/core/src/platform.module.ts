@@ -18,6 +18,8 @@ import { YearSchemaService } from './tenancy/year-schema.service';
 import { OutboxService } from './events/outbox.service';
 import { PluginRuntime } from './plugins/plugin-runtime.service';
 import { TenantCacheService } from './cache/cache.service';
+import { AiService } from './ai/ai.service';
+import { AiRpc } from './ai/ai.rpc';
 import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.service';
 
 /**
@@ -54,6 +56,8 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     OutboxService,
     PluginRuntime,
     TenantCacheService,
+    AiService,
+    AiRpc,
     TenantSettingsService,
     MailService,
     NotificationsService,
@@ -74,6 +78,7 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     OutboxService,
     PluginRuntime,
     TenantCacheService,
+    AiService,
     TenantSettingsService,
     MailService,
     TeamsProvisioningService,

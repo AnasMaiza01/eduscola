@@ -180,9 +180,27 @@ function sanitize(html) {
         // Normalise the icon: drop every runtime-created rel="icon" link, then
         // declare exactly one static one right after <meta charset>.
         .replace(/<link\s+rel="icon"[^>]*>/g, '')
-        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 96x96 128x128 256x256">');
+        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/svg+xml" href="/favicon.svg">');
     })
-    .join('');
+    .join('')
+    .replace(/<meta\b[^>]*>/g, dropShadowedMeta());
+}
+
+/**
+ * index.html carries site-wide defaults (description, og:*, twitter:*) for the
+ * routes that are NOT prerendered; on a prerendered page react-helmet adds the
+ * page's own beside them, and a crawler that takes the first of two descriptions
+ * takes the generic one. Keep the page's (marked data-rh by helmet) and drop the
+ * default it shadows. Returns a replacer; the first pass over the tags collects
+ * the helmet keys, so it is built per document.
+ */
+function dropShadowedMeta() {
+  const key = (tag) => tag.match(/\b(?:name|property)="([^"]+)"/)?.[1];
+  let owned = null;
+  return (tag, _offset, html) => {
+    owned ??= new Set((html.match(/<meta\b[^>]*\bdata-rh="true"[^>]*>/g) ?? []).map(key).filter(Boolean));
+    return !/\bdata-rh="true"/.test(tag) && owned.has(key(tag)) ? '' : tag;
+  };
 }
 
 /**

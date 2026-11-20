@@ -1289,4 +1289,59 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
         PRIMARY KEY (tenant_id, kind)
       );`,
   },
+  {
+    /**
+     * AI metering. One row per call to a language model (tokens, estimated cost,
+     * which feature, which school, which user) and an optional per-school monthly
+     * cap override. METADATA ONLY: no prompt and no answer is ever stored here.
+     *
+     * `tenant_id` is deliberately not a foreign key: usage is spend history and
+     * must survive the school that incurred it being purged. NULL = the platform
+     * itself (the backoffice assistant). Costs are micro-dollars (1e-6 USD).
+     * (0054 is taken by the tenant app icons on feature/pwa.)
+     */
+    id: '0055_ai_usage',
+    up: `
+      CREATE TABLE IF NOT EXISTS ai_usage (
+        id                 BIGSERIAL PRIMARY KEY,
+        tenant_id          TEXT,
+        user_id            TEXT,
+        feature            TEXT NOT NULL,
+        provider           TEXT NOT NULL,
+        model              TEXT NOT NULL,
+        input_tokens       INTEGER NOT NULL DEFAULT 0,
+        output_tokens      INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_micro_usd     BIGINT NOT NULL DEFAULT 0,
+        status             TEXT NOT NULL,
+        latency_ms         INTEGER NOT NULL DEFAULT 0,
+        created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS ai_usage_tenant_created_idx ON ai_usage (tenant_id, created_at);
+      CREATE TABLE IF NOT EXISTS ai_tenant_limits (
+        tenant_id                    TEXT PRIMARY KEY,
+        monthly_cap_micro_usd        BIGINT,
+        import_monthly_cap_micro_usd BIGINT,
+        updated_at                   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );`,
+  },
+  {
+    /**
+     * Green brand identity. The platform's default palette moved from indigo/cyan
+     * (#4F46E5 / #06B6D4) to the green of the EduScola logo (#078359 / #14B8A6):
+     * DEFAULT_PRIMARY_COLOR / DEFAULT_SECONDARY_COLOR in contracts/branding.ts.
+     *
+     * The colours are NOT NULL with a column default, so a school that never chose
+     * a colour HOLDS the old default as a value. Repoint the column defaults and
+     * those rows; a school with any other colour chose it and is left alone. The
+     * two columns move independently, as they are set independently.
+     */
+    id: '0056_green_default_palette',
+    up: `
+      ALTER TABLE tenants ALTER COLUMN primary_color   SET DEFAULT '#078359';
+      ALTER TABLE tenants ALTER COLUMN secondary_color SET DEFAULT '#14B8A6';
+      UPDATE tenants SET primary_color   = '#078359' WHERE upper(primary_color)   = '#4F46E5';
+      UPDATE tenants SET secondary_color = '#14B8A6' WHERE upper(secondary_color) = '#06B6D4';`,
+  },
 ];

@@ -106,6 +106,13 @@ VITE_GATEWAY_URL="https://$DOMAIN/api" \
 VITE_PUBLIC_DOMAIN="$BASE_DOMAIN" \
 VITE_TENANT_SUBDOMAINS="$EFFECTIVE_TENANT_SUBDOMAINS" \
   npm run build --workspace @eduscola/web
+# Keep Vite's plain SPA shell as app.html BEFORE the prerender below overwrites
+# index.html with the landing page. The landing HTML modulepreloads the landing
+# chunk + ~45 icons (~80 KB gz) — wasted on every cold /login and /dashboard
+# load when nginx falls back to it. nginx serves app.html for app routes once
+# scripts/nginx-spa-shell.sh has been applied (it falls back to index.html when
+# app.html is absent, so the order of the two changes does not matter).
+cp apps/web/dist/index.html apps/web/dist/app.html
 
 # §15 «contenus indexables»: the SPA serves the same empty shell on every route,
 # so a crawler that does not run JavaScript saw ZERO headings and no copy. This

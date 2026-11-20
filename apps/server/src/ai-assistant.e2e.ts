@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, PluginRuntime, Database } from '@eduscola/core';
+import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, PluginRuntime, Database, AiService } from '@eduscola/core';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
 import classesPlugin from '@eduscola/plugin-classes';
@@ -12,9 +12,9 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
 
 /* eslint-disable no-console */
 /**
- * AI Assistant e2e. Runs OFFLINE: the plugin's Mistral provider has deterministic
- * hooks — MISTRAL_API_KEY='test-mock' echoes the prompt (so we can assert what
- * data was included), 'test-invalid' simulates an API failure (→ 500). No network.
+ * AI Assistant e2e. Runs OFFLINE: core's AI service has deterministic hooks —
+ * an API key of 'test-mock' echoes the prompt (so we can assert what data was
+ * included), 'test-invalid' simulates an API failure (→ 500). No network.
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
 class TestBackendModule {}
@@ -27,7 +27,10 @@ async function main(): Promise<void> {
   loadDotenv(process.cwd());
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set');
-  process.env.MISTRAL_API_KEY = 'test-mock'; // deterministic, offline (overrides .env)
+  // Deterministic, offline. The suite owns the AI configuration: an empty value is
+  // "defined", so nothing from .env (a real key, a provider choice) leaks back in.
+  for (const k of ['AI_PROVIDER', 'AI_MODEL', 'MISTRAL_API_KEY', 'AI_MONTHLY_CAP_USD', 'AI_RATE_LIMIT']) process.env[k] = '';
+  process.env.ANTHROPIC_API_KEY = 'test-mock';
 
   const app = await NestFactory.create(TestBackendModule, { logger: false });
   const migrations = app.get(MigrationRunner);
@@ -50,6 +53,7 @@ async function main(): Promise<void> {
     }
   }
 
+  const startedAt = new Date();
   const token = (tenantId: string) => jwt.sign({ userId: `u-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
@@ -95,9 +99,37 @@ async function main(): Promise<void> {
   await repo.updateSubscription('acme', 'professional'); // no ai feature
   check('non-enterprise tenant → 403 (feature gated)', (await send('POST', '/ai/ask', acme, { question: 'hi' })).status === 403);
   await repo.updateSubscription('acme', 'enterprise');
-  process.env.MISTRAL_API_KEY = 'test-invalid';
+  process.env.ANTHROPIC_API_KEY = 'test-invalid';
   check('invalid API key → 500', (await send('POST', '/ai/ask', acme, { question: 'hi' })).status === 500);
-  process.env.MISTRAL_API_KEY = 'test-mock';
+  process.env.ANTHROPIC_API_KEY = 'test-mock';
+
+  banner('7. Metered per tenant and user; budget and missing key are handled');
+  const usage = await db.controlQuery<{ tenant_id: string; user_id: string | null; feature: string; status: string }>(
+    `SELECT tenant_id, user_id, feature, status FROM ai_usage WHERE tenant_id = ANY($1::text[]) AND created_at >= $2 ORDER BY id`,
+    [['acme', 'globex'], startedAt],
+  );
+  check('every answered question wrote a usage row', usage.filter((u) => u.status === 'ok').length >= 5);
+  check('rows carry the tenant and the asking user', usage.some((u) => u.tenant_id === 'acme' && u.user_id === 'u-acme' && u.feature === 'assistant') && usage.some((u) => u.tenant_id === 'globex' && u.user_id === 'u-globex'));
+  check('the failed call is logged as a failure', usage.some((u) => u.status === 'auth'));
+  await db.controlQuery(
+    `INSERT INTO ai_tenant_limits (tenant_id, monthly_cap_micro_usd) VALUES ('acme', 0)
+     ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd = 0`,
+  );
+  try {
+    const capped = await send('POST', '/ai/ask', acme, { question: 'hi' });
+    check('monthly AI budget spent → 429 with a clear message', capped.status === 429 && /monthly AI budget/i.test(String(capped.body.message)));
+    check('the budget is per school: globex still answers', (await send('POST', '/ai/ask', globex, { question: 'hi' })).status === 200);
+  } finally {
+    // acme is the shared demo tenant: never leave it capped at zero.
+    await db.controlQuery(`DELETE FROM ai_tenant_limits WHERE tenant_id = 'acme'`);
+  }
+  process.env.ANTHROPIC_API_KEY = '';
+  const unconfigured = await send('POST', '/ai/ask', acme, { question: 'hi' });
+  check('no provider key → 200 with a "not configured" answer, not an error', unconfigured.status === 200 && /isn't configured/.test(String(unconfigured.body.answer)));
+  check('no provider key → nothing is active', app.get(AiService).activeProvider() === null);
+  process.env.ANTHROPIC_API_KEY = 'test-mock';
+  // Leave no test spend behind on the shared demo tenants.
+  await db.controlQuery(`DELETE FROM ai_usage WHERE tenant_id = ANY($1::text[]) AND provider = 'mock' AND created_at >= $2`, [['acme', 'globex'], startedAt]);
 
   banner('AI Assistant — E2E');
   const allPass = Object.values(results).every(Boolean);

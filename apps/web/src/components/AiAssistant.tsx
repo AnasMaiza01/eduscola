@@ -31,7 +31,7 @@ function render(text: string) {
 /**
  * Floating AI Assistant (bottom-right). Enterprise-gated by the caller. Users ask
  * natural-language questions, optionally scoped to a data context; answers come
- * from the AI plugin (Mistral) via POST /ai/ask.
+ * from the AI plugin via POST /ai/ask.
  */
 export function AiAssistant() {
   const { t } = useI18n();

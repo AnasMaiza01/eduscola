@@ -24,7 +24,7 @@ const STATUS_LABEL: Record<string, TranslationKey> = {
 };
 const STATUS_CLS: Record<IsoRequirementStatus, string> = {
   draft: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300',
-  implemented: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+  implemented: 'bg-navy-50 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
   'under-review': 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   compliant: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   'non-compliant': 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',

@@ -3,44 +3,65 @@
 @tailwind utilities;
 
 /**
- * Default brand palette — EXACTLY tailwind indigo (brand) and cyan (accent),
- * the values tailwind.config.js used to hardcode. They live here as CSS
- * variables so a tenant can override them at runtime (src/theme.ts) without
- * touching a single class name. Space-separated RGB triplets, because the
- * config consumes them as `rgb(var(--brand-600) / <alpha-value>)` and that is
- * what preserves opacity utilities like `bg-brand-600/40`.
+ * DESIGN TOKENS — the single source of truth for colour.
  *
- * Anything that changes here must stay in lockstep with those two tailwind
- * palettes, or the unbranded app stops looking like itself.
+ * The EduScola identity is the green + deep navy of the logo
+ * (public/brand/, derived from new_logo/ by scripts/brand/). The three values
+ * SAMPLED from the artwork are marked; the others are derived from them.
+ *
+ *   green   #01C57E  (sampled)  → --brand-500   fills, accents, graphics ONLY
+ *   strong  #078359  (derived)  → --brand-600   green text, links, buttons
+ *   navy    #1D2F3C  (sampled)  → navy-800      headings, body text, dark surfaces
+ *   deep    #0D1826  (derived)  → navy-950      dark hero panels, footer base
+ *   mint    #ECFDF5  (derived)  → --brand-50    section tints, hover fills
+ *   slate   #808B93  (sampled)  → the tagline; large/decorative text only
+ *
+ * CONTRAST RULE. The logo green on white is 2.26:1 — it fails WCAG AA for text
+ * and for icons. So `brand-500` and lighter are for FILLS and for text on navy
+ * (7.9:1 on navy-950); anything green that must be READ on a light surface uses
+ * `brand-600` (4.77:1 on white, 4.53:1 on mint) or darker. White text sits on
+ * `brand-600`+; navy text sits on `brand-500` and lighter. The tagline slate is
+ * 3.5:1 on white — never body copy.
+ *
+ * `brand` and `accent` are CSS variables because a school can re-theme them at
+ * runtime (src/theme.ts); space-separated RGB triplets, because tailwind.config.js
+ * consumes them as `rgb(var(--brand-600) / <alpha-value>)`, which is what keeps
+ * opacity utilities like `bg-brand-600/40` working. `navy` is NOT themable — it
+ * is declared in tailwind.config.js and belongs to EduScola's own surfaces.
+ *
+ * DEFAULT_PRIMARY_COLOR / DEFAULT_SECONDARY_COLOR (contracts/branding.ts, mirrored
+ * in src/api.ts) are --brand-600 and --accent-500 below: keep the three in step.
  */
 :root {
-  --brand-50: 238 242 255;
-  --brand-100: 224 231 255;
-  --brand-200: 199 210 254;
-  --brand-300: 165 180 252;
-  --brand-400: 129 140 248;
-  --brand-500: 99 102 241;
-  --brand-600: 79 70 229;
-  --brand-700: 67 56 202;
-  --brand-800: 55 48 163;
-  --brand-900: 49 46 129;
-  --brand-950: 30 27 75;
-  /* The shell chrome's tint — indigo's hue at the pinned chrome lightness
-     (see chromeTint in theme.ts, which overrides these per tenant). */
-  --chrome: 22 20 67;
-  --chrome-dark: 21 20 41;
+  --brand-50: 236 253 245;
+  --brand-100: 208 250 230;
+  --brand-200: 163 243 206;
+  --brand-300: 102 230 175;
+  --brand-400: 39 212 143;
+  --brand-500: 1 197 126;
+  --brand-600: 7 131 89;
+  --brand-700: 6 106 74;
+  --brand-800: 8 84 60;
+  --brand-900: 8 69 51;
+  --brand-950: 2 39 29;
+  /* The shell chrome (sidebar + header): EduScola's navy. A school that sets a
+     colour gets its own hue here instead (chromeTint in theme.ts). */
+  --chrome: 21 36 48;
+  --chrome-dark: 13 24 38;
 
-  --accent-50: 236 254 255;
-  --accent-100: 207 250 254;
-  --accent-200: 165 243 252;
-  --accent-300: 103 232 249;
-  --accent-400: 34 211 238;
-  --accent-500: 6 182 212;
-  --accent-600: 8 145 178;
-  --accent-700: 14 116 144;
-  --accent-800: 21 94 117;
-  --accent-900: 22 78 99;
-  --accent-950: 8 51 68;
+  /* Accent: a teal neighbour of the brand green — the tail of gradients and the
+     second data-visualisation hue. */
+  --accent-50: 240 253 250;
+  --accent-100: 204 251 241;
+  --accent-200: 153 246 228;
+  --accent-300: 94 234 212;
+  --accent-400: 45 212 191;
+  --accent-500: 20 184 166;
+  --accent-600: 13 148 136;
+  --accent-700: 15 118 110;
+  --accent-800: 17 94 89;
+  --accent-900: 19 78 74;
+  --accent-950: 4 47 46;
 }
 
 /* Country-flag glyphs (Twemoji art, CC-BY-4.0; see public/fonts/TwemojiCountryFlags.LICENSE.md),
@@ -190,6 +211,81 @@ body {
   /** The standard form label. Pairs with `.field`. */
   .label {
     @apply mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300;
+  }
+}
+
+/*
+ * ── Public site ──────────────────────────────────────────────────────────────
+ * The marketing pages' own type and motion. Scoped to `.site-ui` (the public
+ * layout's root) so nothing here reaches the dashboard.
+ */
+.site-ui {
+  /* Geist is already self-hosted for the Stages module (one 29 kB file, no third
+     party); the public site sets its headings AND copy in it. */
+  font-family: 'Twemoji Country Flags', 'Geist', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.site-ui :where(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--brand-600));
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+/* On the navy sections the 600 green is too dark to see: use the logo green. */
+.site-dark :where(a, button, summary, [tabindex]):focus-visible {
+  outline-color: rgb(var(--brand-400));
+}
+
+/*
+ * Scroll reveal, in CSS only. A scroll-driven animation needs no JavaScript, runs
+ * off the main thread, and — the reason it replaced the previous JS-driven fade —
+ * leaves the content VISIBLE wherever it is not supported, in the prerendered
+ * HTML a crawler reads, and for anyone who asks for reduced motion. Nothing is
+ * ever hidden waiting for a script.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: site-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 32%;
+    }
+  }
+}
+@keyframes site-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@layer components {
+  /* Public-site buttons. Links styled as buttons — never a <button> inside an <a>. */
+  .site-btn {
+    @apply inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full px-6 text-[0.95rem] font-semibold transition duration-200;
+  }
+  .site-btn-primary {
+    @apply site-btn bg-brand-600 text-white shadow-[0_1px_0_0_rgb(255_255_255/0.25)_inset,0_8px_24px_-8px_rgb(var(--brand-600)/0.6)] hover:bg-brand-700 active:bg-brand-800;
+  }
+  .site-btn-secondary {
+    @apply site-btn border border-navy-200 bg-white text-navy-900 hover:border-navy-300 hover:bg-navy-50;
+  }
+  /* On navy: the logo green carries navy text (7.9:1). */
+  .site-btn-on-dark {
+    @apply site-btn bg-brand-500 text-navy-950 hover:bg-brand-400;
+  }
+  .site-btn-ghost-on-dark {
+    @apply site-btn border border-white/20 text-white hover:border-white/40 hover:bg-white/5;
+  }
+  .site-eyebrow {
+    @apply text-[0.8rem] font-semibold uppercase tracking-[0.16em] text-brand-700;
+  }
+  .site-dark .site-eyebrow {
+    @apply text-brand-400;
   }
 }
 

@@ -58,7 +58,7 @@ export class PasswordResetRpc implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     await this.bus.respond('core', 'requestPasswordReset', 1, (req) =>
       this.handle(req, async (p) =>
-        this.request(String(p.email ?? ''), String(p.appUrl ?? ''), p.schoolName ? String(p.schoolName) : null),
+        this.request(String(p.email ?? ''), String(p.appUrl ?? ''), p.schoolName ? String(p.schoolName) : null, p.schoolCode ? String(p.schoolCode) : null),
       ),
     );
     await this.bus.respond('core', 'resetPasswordWithToken', 1, (req) =>
@@ -81,6 +81,7 @@ export class PasswordResetRpc implements OnModuleInit {
     email: string,
     appUrl: string,
     schoolName: string | null,
+    schoolCode: string | null = null,
   ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
     const user = await this.repo.getUserByEmail(email.trim().toLowerCase());
     if (!user) return { issued: false, throttled: false, sent: false };
@@ -107,7 +108,7 @@ export class PasswordResetRpc implements OnModuleInit {
     // would drop them on a site they cannot sign in to.
     const base = appUrl.replace(/\/+$/, '');
     const link = `${base}/reset-password?token=${encodeURIComponent(token)}`;
-    const sent = await this.send(user.email, link, schoolName);
+    const sent = await this.send(user.email, link, schoolName, schoolCode);
     return { issued: true, throttled: false, sent };
   }
 
@@ -152,7 +153,7 @@ export class PasswordResetRpc implements OnModuleInit {
   }
 
   /** The reset email, in French (the platform's default language). Best-effort. */
-  private async send(email: string, link: string, schoolName: string | null): Promise<boolean> {
+  private async send(email: string, link: string, schoolName: string | null, schoolCode: string | null): Promise<boolean> {
     const where = schoolName ? ` pour ${schoolName}` : '';
     const subject = 'Réinitialisation de votre mot de passe – EduScola';
     const text =
@@ -166,10 +167,11 @@ export class PasswordResetRpc implements OnModuleInit {
       `<h2 style="margin:0 0 12px">Réinitialisation de votre mot de passe</h2>` +
       `<p>Vous avez demandé la réinitialisation de votre mot de passe${esc(where)}.</p>` +
       `<p>Ce lien expire dans <strong>1 heure</strong> et ne peut servir qu'une seule fois.</p>` +
-      `<p style="margin:20px 0"><a href="${esc(link)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Choisir un nouveau mot de passe</a></p>` +
+      `<p style="margin:20px 0"><a href="${esc(link)}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Choisir un nouveau mot de passe</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;:<br><a href="${esc(link)}">${esc(link)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email&nbsp;: votre mot de passe reste inchangé.</p></div>`;
-    return this.mail.send({ to: email, subject, text, html, school: schoolName ? { name: schoolName } : undefined, lang: 'fr' });
+    // The school's code lets the layout show its logo; the bare name is the fallback when the school cannot be looked up.
+    return this.mail.send({ to: email, subject, text, html, schoolCode: schoolCode ?? undefined, school: schoolCode ? undefined : schoolName ? { name: schoolName } : undefined, lang: 'fr' });
   }
 
   private async handle(

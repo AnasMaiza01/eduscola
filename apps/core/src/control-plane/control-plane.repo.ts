@@ -15,7 +15,7 @@ import {
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
-import { TenantCacheService } from '../cache/cache.service';
+import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 
 export interface TenantRow {
   id: string;
@@ -393,8 +393,8 @@ export class ControlPlaneRepo {
       `UPDATE tenants
           SET logo_url                = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
               favicon_url             = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END,
-              primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#4F46E5') ELSE primary_color END,
-              secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
+              primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#078359') ELSE primary_color END,
+              secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#14B8A6') ELSE secondary_color END,
               login_background        = CASE WHEN $10::boolean THEN $11 ELSE login_background END,
               show_logo_on_documents  = CASE WHEN $12::boolean THEN $13 ELSE show_logo_on_documents END,
               student_name_order      = CASE WHEN $14::boolean THEN $15 ELSE student_name_order END
@@ -767,11 +767,16 @@ export class ControlPlaneRepo {
     this.cache.invalidateAll(tenantId);
   }
   async isEnabled(tenantId: string, pluginId: string): Promise<boolean> {
-    const rows = await this.db.controlQuery(
-      `SELECT 1 FROM plugin_installations WHERE tenant_id=$1 AND plugin_id=$2 AND status='enabled'`,
-      [tenantId, pluginId],
-    );
-    return rows.length > 0;
+    // Read on every bus request (plugin runtime guard): cached per tenant, flushed
+    // by every installation status write above (installPlugin, setPluginInstallationStatus,
+    // recordPluginLifecycleFailure, enablePlugin, disablePlugin all invalidateAll).
+    return this.cache.getOrSet(tenantId, `plugin-enabled:${pluginId}`, CACHE_TTL.pluginEnabled, async () => {
+      const rows = await this.db.controlQuery(
+        `SELECT 1 FROM plugin_installations WHERE tenant_id=$1 AND plugin_id=$2 AND status='enabled'`,
+        [tenantId, pluginId],
+      );
+      return rows.length > 0;
+    });
   }
   async enabledTenantsFor(pluginId: string): Promise<string[]> {
     const rows = await this.db.controlQuery<{ tenant_id: string }>(
@@ -1691,6 +1696,7 @@ export class ControlPlaneRepo {
         [uuid(), tenantId, name, preset === null ? null : JSON.stringify(preset)],
       );
     }
+    this.cache.invalidateAll(tenantId);
   }
 
   /** Coerce a raw DB row's `permissions` (JSONB) into the canonical shape. */
@@ -1731,6 +1737,24 @@ export class ControlPlaneRepo {
     );
     return rows[0] ? ControlPlaneRepo.hydrateRole(rows[0]) : null;
   }
+  /**
+   * Just a role's normalized permissions — what FeatureGuard checks on EVERY
+   * non-Admin request. getRoleByName also counts the role's members (a scan of
+   * user_tenants: 2 163 rows for "Student" at one school) that the guard never
+   * reads. Cached per tenant; every role write below flushes the tenant
+   * (createRole, updateRole, deleteRole, seedDefaultRoles), and the short TTL
+   * bounds a write made by another process.
+   */
+  async getRolePermissionsByName(tenantId: string, name: string): Promise<{ found: boolean; permissions: RolePermissions | null }> {
+    return this.cache.getOrSet(tenantId, `role-perms:${name}`, CACHE_TTL.rolePermissions, async () => {
+      const rows = await this.db.controlQuery<{ permissions: unknown }>(
+        `SELECT permissions FROM roles WHERE tenant_id=$1 AND name=$2`,
+        [tenantId, name],
+      );
+      return rows[0] ? { found: true, permissions: normalizeRolePermissions(rows[0].permissions) } : { found: false, permissions: null };
+    });
+  }
+
   async getRoleByName(tenantId: string, name: string): Promise<RoleRow | null> {
     const rows = await this.db.controlQuery<RoleRow>(
       `${ControlPlaneRepo.ROLE_SELECT} WHERE r.tenant_id=$1 AND r.name=$2`,
@@ -1756,6 +1780,7 @@ export class ControlPlaneRepo {
       `INSERT INTO roles (id, tenant_id, name, description, permissions) VALUES ($1,$2,$3,$4,$5::jsonb)`,
       [id, tenantId, name, description, permValue === null ? null : JSON.stringify(permValue)],
     );
+    this.cache.invalidateAll(tenantId);
     return (await this.getRoleById(tenantId, id))!;
   }
 
@@ -1790,6 +1815,7 @@ export class ControlPlaneRepo {
       ],
     );
     if (!rows[0]) throw new Error('role not found');
+    this.cache.invalidateAll(tenantId);
     return (await this.getRoleById(tenantId, id))!;
   }
 
@@ -1799,6 +1825,7 @@ export class ControlPlaneRepo {
     if (role.is_default) throw new Error('default system roles cannot be deleted');
     if (role.user_count > 0) throw new Error('role is assigned to users and cannot be deleted');
     await this.db.controlQuery(`DELETE FROM roles WHERE tenant_id=$1 AND id=$2`, [tenantId, id]);
+    this.cache.invalidateAll(tenantId);
   }
 
   /**
