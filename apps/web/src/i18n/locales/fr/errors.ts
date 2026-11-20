@@ -63,6 +63,7 @@ const errors = {
   'Failed to load class': 'Impossible de charger la classe',
   'Failed to create class': 'Impossible de créer la classe',
   'Failed to update class': 'Impossible de mettre à jour la classe',
+  'A class with this name already exists in this filière for this year.': 'Une classe de ce nom existe déjà dans cette filière pour cette année.',
   'Failed to delete class': 'Impossible de supprimer la classe',
   'Failed to load roster': 'Impossible de charger la liste des étudiants',
   'Failed to enroll student': 'Impossible d’inscrire l’étudiant',

@@ -161,6 +161,17 @@ async function main(): Promise<void> {
   // Feedback #432: a class has no room of its own any more (séances and exams carry it).
   check('a class carries no room', !('room' in (upd.body.class ?? {})));
 
+  // Feedback #633: one group per name in a filière and year.
+  const dupCreate = await send('POST', '/classes', acme, { name: '  cs101 FALL (updated) ', capacity: 5 });
+  check('create with an existing name (case/space-insensitive) → 409', dupCreate.status === 409 && String(dupCreate.body.message).includes('already exists'));
+  const other = await send('POST', '/classes', acme, { name: 'CS102 Fall', capacity: 5 });
+  check('create with a different name → 2xx', other.ok);
+  const renameClash = await send('PATCH', `/classes/${other.body.class?.id}`, acme, { name: 'CS101 Fall (updated)' });
+  check('rename onto an existing name → 409', renameClash.status === 409);
+  const keepName = await send('PATCH', `/classes/${classId}`, acme, { capacity: 2, name: 'CS101 Fall (updated)' });
+  check('saving a class under its own name → 2xx', keepName.ok);
+  check('delete the extra class → 2xx', (await send('DELETE', `/classes/${other.body.class?.id}`, acme)).ok);
+
   // ==========================================================================
   banner('2. Enrollment (capacity + duplicates) + roster name resolution');
   check('enroll S1 → 2xx', (await send('POST', `/classes/${classId}/students`, acme, { studentId: s1.id })).ok);

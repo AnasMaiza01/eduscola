@@ -193,7 +193,12 @@ export class ClassesController {
       throw new ConflictException('Upgrade your subscription to add more classes');
     }
     const res = await this.call('create', { ...body });
-    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'create failed';
+      // Feedback #633: a duplicate name in the filière/year is a 409 the SPA words in French.
+      if (msg.includes('already exists')) throw new ConflictException(msg);
+      throw new BadRequestException(msg);
+    }
     return res.payload; // { class }
   }
 
@@ -272,7 +277,7 @@ export class ClassesController {
   /** Map a plugin error message to the right HTTP status. */
   private fail(msg: string): never {
     if (msg.includes('not found') || msg.includes('not enrolled')) throw new NotFoundException(msg);
-    if (msg.includes('already enrolled') || msg.includes('is full')) throw new ConflictException(msg);
+    if (msg.includes('already enrolled') || msg.includes('is full') || msg.includes('already exists')) throw new ConflictException(msg);
     throw new BadRequestException(msg);
   }
 }

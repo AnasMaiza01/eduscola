@@ -1751,6 +1751,10 @@ export interface RosterStudent {
 async function classError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
+  // Feedback #633: the server refuses a second class of the same name in a filière and year.
+  if (res.status === 409 && /already exists/.test(String(body.message ?? ''))) {
+    throw new Error(translate(msg('A class with this name already exists in this filière for this year.')));
+  }
   throw new Error(body.message ?? translate(fallback));
 }
 

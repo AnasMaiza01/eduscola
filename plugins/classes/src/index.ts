@@ -12,7 +12,38 @@ import {
   StatsScopeSchema,
   StatsMetaSchema,
   withStatsTimeout,
+  PluginTransaction,
 } from '@eduscola/contracts';
+
+/**
+ * Feedback #633: a filière holds ONE group per name in a given year, so two
+ * classes "ING GLSI 2 Sopra 1" in the same filière and year are a mistake
+ * (a second create instead of an edit), never a real second group. Compared
+ * case- and space-insensitively. The advisory lock serialises the check with
+ * the INSERT/UPDATE that follows in the same transaction, so two simultaneous
+ * submits cannot both pass it.
+ */
+const CLASS_NAME_TAKEN = 'a class with this name already exists in this filière for this year';
+
+async function assertClassNameFree(
+  t: PluginTransaction,
+  name: string,
+  programId: string | null,
+  yearId: string | null,
+  exceptId: string | null,
+): Promise<void> {
+  await t.query(`SELECT pg_advisory_xact_lock(hashtext('classes__class:name'))`);
+  const clash = await t.query<{ id: string }>(
+    `SELECT id::text AS id FROM classes__class
+      WHERE lower(btrim(name)) = lower(btrim($1))
+        AND program_id::text IS NOT DISTINCT FROM $2
+        AND academic_year_id::text IS NOT DISTINCT FROM $3
+        AND ($4::text IS NULL OR id::text <> $4)
+      LIMIT 1`,
+    [name, programId, yearId, exceptId],
+  );
+  if (clash[0]) throw new Error(CLASS_NAME_TAKEN);
+}
 
 /**
  * Classes — the most connected business plugin. A class references a course AND
@@ -833,6 +864,7 @@ const classes: PluginModule = {
       // AGREES with the year rather than being a second, stale answer.
       const range = await resolveYearRange(ctx, yearId);
       const id = await ctx.tx(async (t) => {
+        await assertClassNameFree(t, c.name, c.programId ?? null, yearId ?? null, null);
         const rows = await t.query<{ id: string }>(
           `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, capacity, schedule, hours_per_week, program_id, level, academic_year_id)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
@@ -1277,6 +1309,22 @@ const classes: PluginModule = {
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
       await ctx.tx(async (t) => {
+        // Only a change of name or filière can create a clash; the year is not
+        // editable here, so the row's own year is the one to compare in.
+        if (p.name !== undefined || p.programId !== undefined) {
+          const cur = (await t.query<{ name: string; program_id: string | null; academic_year_id: string | null }>(
+            'SELECT name, program_id::text AS program_id, academic_year_id::text AS academic_year_id FROM classes__class WHERE id::text = $1',
+            [id],
+          ))[0];
+          if (!cur) throw new Error('class not found');
+          await assertClassNameFree(
+            t,
+            p.name ?? cur.name,
+            p.programId !== undefined ? p.programId ?? null : cur.program_id,
+            cur.academic_year_id,
+            id,
+          );
+        }
         const rows = await t.query<{ id: string }>(
           `UPDATE classes__class
               SET course_id  = COALESCE($2, course_id),
