@@ -1304,4 +1304,22 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
         updated_at                   TIMESTAMPTZ NOT NULL DEFAULT now()
       );`,
   },
+  {
+    /**
+     * Green brand identity. The platform's default palette moved from indigo/cyan
+     * (#4F46E5 / #06B6D4) to the green of the EduScola logo (#078359 / #14B8A6):
+     * DEFAULT_PRIMARY_COLOR / DEFAULT_SECONDARY_COLOR in contracts/branding.ts.
+     *
+     * The colours are NOT NULL with a column default, so a school that never chose
+     * a colour HOLDS the old default as a value. Repoint the column defaults and
+     * those rows; a school with any other colour chose it and is left alone. The
+     * two columns move independently, as they are set independently.
+     */
+    id: '0056_green_default_palette',
+    up: `
+      ALTER TABLE tenants ALTER COLUMN primary_color   SET DEFAULT '#078359';
+      ALTER TABLE tenants ALTER COLUMN secondary_color SET DEFAULT '#14B8A6';
+      UPDATE tenants SET primary_color   = '#078359' WHERE upper(primary_color)   = '#4F46E5';
+      UPDATE tenants SET secondary_color = '#14B8A6' WHERE upper(secondary_color) = '#06B6D4';`,
+  },
 ];

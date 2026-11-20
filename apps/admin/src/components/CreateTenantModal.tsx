@@ -114,11 +114,11 @@ export function CreateTenantModal({
           {/* Null only when the account already existed AND rotating its password
               failed: it keeps its old one, so a temporary one here would not work. */}
           {result.temporaryPassword === null ? (
-            <div className="rounded-xl border border-sky-300 bg-sky-50 p-3">
-              <p className="text-sm font-medium text-sky-800">
+            <div className="rounded-xl border border-navy-200 bg-navy-50 p-3">
+              <p className="text-sm font-medium text-navy-800">
                 This address already had an EduScola account — it was added to the new school as its Admin, but its password could not be reset.
               </p>
-              <p className="mt-1 text-sm text-sky-700">
+              <p className="mt-1 text-sm text-navy-700">
                 They sign in with the one they already use (the email links them to "Forgot password" if they don't remember it), then pick{' '}
                 <span className="font-semibold">{result.name}</span> from the school switcher in the header.
                 {result.emailed ? ' They have been emailed to that effect.' : ' The email failed, so tell them yourself.'}

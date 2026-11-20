@@ -86,7 +86,7 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         <div className="border-b border-surface-200 px-5 py-4">
           <div className="flex items-center gap-3">
-            <img src="/assets/images/svg/eduscola_logo_img.svg" alt="EduScola" className="h-9 w-auto" draggable={false} />
+            <img src="/brand/eduscola-mark.svg" alt="" width={412} height={359} className="h-9 w-auto" draggable={false} />
             <div className="leading-tight">
               <div className="text-sm font-bold text-surface-900">EduScola</div>
               <div className="text-xs text-surface-500">Platform Admin</div>

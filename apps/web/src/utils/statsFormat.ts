@@ -75,12 +75,12 @@ function readColors(): ChartColors {
     return raw ? `rgb(${raw})` : fallback;
   };
   const dark = root.classList.contains('dark');
-  const primary = v('--brand-600', 'rgb(79 70 229)');
-  const brand400 = v('--brand-400', 'rgb(129 140 248)');
-  const secondary = v('--accent-500', 'rgb(6 182 212)');
+  const primary = v('--brand-600', 'rgb(7 131 89)');
+  const brand400 = v('--brand-400', 'rgb(39 212 143)');
+  const secondary = v('--accent-500', 'rgb(20 184 166)');
   return {
     primary: dark ? brand400 : primary,
-    primarySoft: v(dark ? '--brand-700' : '--brand-200', 'rgb(199 210 254)'),
+    primarySoft: v(dark ? '--brand-700' : '--brand-200', 'rgb(163 243 206)'),
     secondary,
     positive: dark ? 'rgb(52 211 153)' : 'rgb(5 150 105)',
     negative: dark ? 'rgb(248 113 113)' : 'rgb(220 38 38)',
@@ -89,7 +89,9 @@ function readColors(): ChartColors {
     axis: dark ? 'rgb(148 163 184)' : 'rgb(100 116 139)',
     tooltipBg: dark ? 'rgb(15 23 42)' : 'rgb(255 255 255)',
     tooltipBorder: dark ? 'rgb(51 65 85)' : 'rgb(226 232 240)',
-    palette: [dark ? brand400 : primary, secondary, 'rgb(245 158 11)', 'rgb(16 185 129)', 'rgb(236 72 153)', 'rgb(139 92 246)', 'rgb(100 116 139)'],
+    // Emerald used to sit fourth; beside a green primary and a teal secondary it was a
+    // third near-identical hue, so the series after the brand pair are all warm or neutral.
+    palette: [dark ? brand400 : primary, secondary, 'rgb(245 158 11)', dark ? 'rgb(161 178 192)' : 'rgb(65 86 104)', 'rgb(236 72 153)', 'rgb(139 92 246)', 'rgb(132 204 22)'],
   };
 }
 

@@ -64,7 +64,7 @@ export const RULES = [
   ...r('auth',
     'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
     'registration-options\\.ts'),
-  ...r('landing', 'pages/LandingPage\\.tsx'),
+  ...r('landing', 'pages/LandingPage\\.tsx', 'pages/landing/.*'),
   // ---- shared by both surfaces (common bundle)
   ...r('common',
     'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'auth\\.tsx', 'api\\.ts', 'cookie-consent\\.ts',

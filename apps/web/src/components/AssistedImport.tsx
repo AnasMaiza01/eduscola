@@ -191,7 +191,7 @@ export function AssistedImport() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div role="note" className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100">
+      <div role="note" className="flex items-start gap-2 rounded-xl border border-navy-200 bg-navy-50 px-4 py-3 text-sm text-navy-900 dark:border-navy-400/30 dark:bg-navy-400/10 dark:text-navy-100">
         <ShieldAlert size={17} className="mt-0.5 shrink-0" aria-hidden />
         <p>{t('The content of the file is sent to the AI service so it can be read. Nothing is added to your school until you have reviewed the result and confirmed.')}</p>
       </div>

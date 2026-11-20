@@ -22,7 +22,7 @@ const LEVEL_LABEL: Record<string, TranslationKey> = {
   expert: msg('Expert'),
 };
 const LEVEL_CLS: Record<string, string> = {
-  beginner: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+  beginner: 'bg-navy-50 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
   intermediate: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   advanced: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300',
   expert: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',

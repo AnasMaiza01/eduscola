@@ -17,7 +17,7 @@ import { EXAM_SESSION_LABELS, EXAM_STATUS_LABELS } from './planning/constants';
 const PAGE_SIZE = 6;
 
 const STATUS_STYLE: Record<string, string> = {
-  scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+  scheduled: 'bg-navy-100 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
   in_progress: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   completed: 'bg-green-100 text-green-700 dark:bg-green-500/10 dark:text-green-300',
   cancelled: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',

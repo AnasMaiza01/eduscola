@@ -3,7 +3,6 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
 import { NeivosLogo, NEIVOS_URL } from '../NeivosLogo';
-import { Button } from '../ui/Button';
 import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 
@@ -24,7 +23,7 @@ import { msg, useI18n, type TranslationKey } from '../../i18n';
  * pages. Naming the groups — Solution, Ressources, À propos — means each label
  * predicts what is inside it, which is the only job a navigation label has.
  *
- * The bar is `max-w-6xl` (1152 px): the logo takes ~140 px and the right-hand
+ * The bar was sized at `max-w-6xl` (1152 px; it is `max-w-7xl` since the 2026-11 redesign): the logo takes ~140 px and the right-hand
  * cluster ~410 px, leaving roughly 540 px. Five top-level items at ~84 px each
  * (label + gap) fit with room to spare, where the earlier flat list of six plus
  * "Plus" used all of it.
@@ -127,13 +126,21 @@ export function SiteHeader() {
   }, [openGroup]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-surface-200 bg-white/85 backdrop-blur dark:border-surface-800 dark:bg-surface-900/85">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 lg:px-6">
+    <header className="site-ui sticky top-0 z-40 border-b border-navy-100 bg-white/85 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/85">
+      {/* First focusable element of every public page: jump past the navigation. */}
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-3 focus:z-50 focus:rounded-full focus:bg-navy-950 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        {t('Skip to content')}
+      </a>
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 lg:h-[4.5rem] lg:px-8">
         {/* shrink-0: flex children shrink by default, and with `w-auto` the
             wordmark was compressed to zero width at 1024 px — the header lost
             its logo entirely before anything else gave way. */}
         <div className="flex shrink-0 items-center gap-2.5">
-          <Logo />
+          {/* Compact lockup, no tagline: at this height the tagline would be 4px tall. */}
+          <Logo priority className="h-8 w-auto lg:h-9" />
           {/* Combined brand header (EduScola + Neivos): EduScola stays the
               primary mark — this is a divider + a subtle credit, not a second
               logo competing for attention. Hidden below `sm` where the bar is
@@ -143,7 +150,7 @@ export function SiteHeader() {
             href={NEIVOS_URL}
             target="_blank"
             rel="noreferrer noopener"
-            className="hidden items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-500 transition hover:border-brand-200 hover:text-surface-700 md:inline-flex dark:border-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
+            className="hidden items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-500 transition hover:border-brand-300 hover:text-surface-700 md:inline-flex dark:border-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
           >
             <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
             {t('by Neivos')}
@@ -187,10 +194,11 @@ export function SiteHeader() {
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
               access. It is the only filled button in the bar. */}
-          <Link to="/demo" className="hidden sm:block">
-            <Button size="sm" className="whitespace-nowrap">
-              {t('Request a demonstration')}
-            </Button>
+          <Link
+            to="/demo"
+            className="hidden h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:inline-flex"
+          >
+            {t('Request a demonstration')}
           </Link>
 
           <button
@@ -210,7 +218,7 @@ export function SiteHeader() {
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
-          <nav className="mx-auto max-w-6xl px-4 py-3" aria-label={t('Main')}>
+          <nav className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto px-5 py-3" aria-label={t('Main')}>
             <NavLink to="/" end className={mobileLink}>
               {t('Home')}
             </NavLink>
@@ -225,10 +233,11 @@ export function SiteHeader() {
             </NavLink>
             <div className="flex items-center justify-between gap-3 px-3 pt-3">
               <LocaleSwitcher />
-              <Link to="/demo" className="sm:hidden">
-                <Button size="sm" className="whitespace-nowrap">
-                  {t('Request a demonstration')}
-                </Button>
+              <Link
+                to="/demo"
+                className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:hidden"
+              >
+                {t('Request a demonstration')}
               </Link>
             </div>
           </nav>

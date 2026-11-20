@@ -36,7 +36,7 @@ export function PageHeading({ eyebrow, title, lede, actions }: { eyebrow?: React
  */
 export const TONE = {
   brand: { chip: 'bg-brand-500/10 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300', bar: 'bg-brand-500', edge: 'border-l-brand-500' },
-  sky: { chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', bar: 'bg-sky-500', edge: 'border-l-sky-500' },
+  sky: { chip: 'bg-navy-100 text-navy-700 dark:bg-navy-400/15 dark:text-navy-300', bar: 'bg-navy-500', edge: 'border-l-navy-500' },
   emerald: { chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300', bar: 'bg-emerald-500', edge: 'border-l-emerald-500' },
   amber: { chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', bar: 'bg-amber-500', edge: 'border-l-amber-500' },
   violet: { chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', bar: 'bg-violet-500', edge: 'border-l-violet-500' },

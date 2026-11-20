@@ -208,17 +208,20 @@ function applyBrandingSideEffects(
   const generation = ++themeGeneration;
   const p = primary ?? DEFAULT_PRIMARY_COLOR;
   const s = secondary ?? DEFAULT_SECONDARY_COLOR;
-  applyTenantTheme(p, s);
+  // The platform default is not "a colour to derive a ramp from": it IS the
+  // stylesheet's own hand-tuned ramps and navy chrome (index.css), which a
+  // generated ramp would only approximate. So a default clears the override.
+  applyTenantTheme(sameColor(p, DEFAULT_PRIMARY_COLOR) ? null : p, sameColor(s, DEFAULT_SECONDARY_COLOR) ? null : s);
   // A dark theme toggles the `dark` class the whole component tree already keys
   // off (Tailwind darkMode:'class'); a light theme (incl. default) clears it.
   document.documentElement.classList.toggle('dark', dark);
 
-  // A tenant that uploaded a logo but never chose colours keeps the stock indigo
+  // A tenant that uploaded a logo but never chose colours keeps the stock EduScola
   // palette — which clashes with its own mark. Fill that gap: derive the palette
   // FROM the logo so the sign-in page (and the app) matches it. Explicit colours
   // ALWAYS win — this only runs on the DEFAULT theme with the platform-default
   // palette — so it is additive and an Admin can override it from Settings (a
-  // picked theme is skipped via `explicitTheme` — the platform's own blue "Default" theme
+  // picked theme is skipped via `explicitTheme` — the platform's own "Default" theme
   // has the very same hex values as the unset palette, so comparing colours alone
   // would repaint it with the logo's and make that theme look unselectable).
   if (!dark && !explicitTheme && logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {

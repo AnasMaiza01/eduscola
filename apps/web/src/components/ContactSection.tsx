@@ -235,12 +235,14 @@ export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onCha
 export function Field({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
   const { t } = useI18n();
   return (
-    <div>
-      <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-        {label} {optional && <span className="text-surface-400">{t('(optional)')}</span>}
-      </label>
+    // The label WRAPS its control, which is what names the field for a screen
+    // reader: the two used to be siblings, and every input here was anonymous.
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+        {label} {optional && <span className="font-normal text-surface-500 dark:text-surface-400">{t('(optional)')}</span>}
+      </span>
       {children}
-    </div>
+    </label>
   );
 }
 
@@ -257,7 +259,7 @@ function ContactLine({
 }) {
   const body = (
     <div>
-      <div className="text-xs font-medium uppercase tracking-wide text-surface-400">{label}</div>
+      <div className="text-xs font-medium uppercase tracking-wide text-surface-500 dark:text-surface-400">{label}</div>
       <div className="text-sm font-medium">{value}</div>
     </div>
   );

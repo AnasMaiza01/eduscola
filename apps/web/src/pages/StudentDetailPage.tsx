@@ -595,7 +595,7 @@ export function StudentDetailPage() {
                   <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Repeating student')}</span>
                 )}
                 {student.is_scholarship && (
-                  <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">{t('Scholarship')}</span>
+                  <span className="rounded-md bg-navy-100 px-2 py-0.5 text-xs font-semibold text-navy-700 dark:bg-navy-400/15 dark:text-navy-300">{t('Scholarship')}</span>
                 )}
           </>
         }

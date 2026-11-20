@@ -38,10 +38,10 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-surface-900 px-4">
+    <div className="flex min-h-full items-center justify-center bg-navy-950 px-4">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-elevated">
         <div className="mb-6 flex flex-col items-center text-center">
-          <img src="/assets/images/svg/eduscola_logo.svg" alt="EduScola" className="mb-3 h-10 w-auto" draggable={false} />
+          <img src="/brand/eduscola-logo.svg" alt="EduScola" width={1454} height={359} className="mb-3 h-10 w-auto" draggable={false} />
           <div className="text-lg font-bold text-surface-900">Platform Admin</div>
           <div className="text-xs text-surface-500">Backoffice — super admins only</div>
           <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-[11px] font-medium text-surface-500">

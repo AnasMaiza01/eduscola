@@ -13,11 +13,10 @@
  *
  * The `/ <alpha-value>` form is what keeps opacity utilities (`bg-brand-600/40`)
  * working, which is why the variables hold SPACE-SEPARATED RGB triplets
- * ("79 70 229") rather than hex strings.
+ * ("7 131 89") rather than hex strings.
  *
- * The defaults in `index.css` are exactly Tailwind indigo/cyan — the palette the
- * app shipped with — so a tenant that has chosen no colours renders identically
- * to before this feature existed.
+ * The defaults in `index.css` are the EduScola design tokens (logo green, teal
+ * accent, navy chrome); a tenant that has chosen no colours renders with those.
  */
 
 /** Tailwind's shade stops, and how far each sits from the anchor colour. */
@@ -67,8 +66,8 @@ function shift(c: Rgb, mix: number): Rgb {
 /**
  * Build a 50→950 ramp around `base`, treating it as the shade at `anchor`.
  *
- * The anchor matters: Tailwind's indigo-600 is the app's primary button colour
- * while cyan-500 is the accent, so the same hex has to land on a different rung
+ * The anchor matters: the primary is the app's button colour (the 600 rung)
+ * while the secondary is the accent (the 500 rung), so the same hex has to land on a different rung
  * of each ramp for the defaults to stay put.
  */
 export function buildRamp(base: Rgb, anchor: number): Record<number, Rgb> {
@@ -92,8 +91,8 @@ export function buildRamp(base: Rgb, anchor: number): Record<number, Rgb> {
  * FRACTION, so how much colour survives depends entirely on how light the
  * tenant's own colour is. Verified against the real thing — iTeam University's
  * logo-derived navy (#132F4D, lightness 0.19) came out as rgb(231 234 237):
- * a dull grey, muddier than the app's own slate, with no blue left in it. A
- * vivid mid-tone like indigo-600 looked fine, which is exactly how the problem
+ * a dull grey, muddier than the app's own slate, with no hue left in it. A
+ * vivid mid-tone looked fine, which is exactly how the problem
  * hides.
  *
  * Pinning the LIGHTNESS and flooring the SATURATION instead makes the tint

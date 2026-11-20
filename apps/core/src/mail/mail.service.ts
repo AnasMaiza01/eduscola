@@ -131,7 +131,7 @@ export class MailService {
       `<h2 style="margin:0 0 12px">Vérifiez votre adresse email</h2>` +
       `<p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>` +
       `<p>Cliquez sur le bouton ci-dessous pour activer votre compte. Ce lien expire dans <strong>24h</strong>.</p>` +
-      `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
+      `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;: <br><a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p></div>`;
     return this.send({ to: userEmail, subject, text, html, schoolCode, lang: 'fr' });

@@ -749,7 +749,7 @@ const APPLICATION_STATUS_LABEL: Record<ApplicationStatus, TranslationKey> = {
 };
 const APPLICATION_STATUS_CLS: Record<ApplicationStatus, string> = {
   submitted: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
-  under_review: 'bg-sky-100 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+  under_review: 'bg-navy-100 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
   accepted: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   rejected: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',
   withdrawn: 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400',
@@ -812,7 +812,7 @@ function ApplicationsSection() {
                       {(a.status === 'submitted' || a.status === 'under_review') && (
                         <div className="flex justify-end gap-1">
                           {a.status === 'submitted' && (
-                            <button className="rounded-lg px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10" onClick={() => setStatus(a, 'under_review')}>{t('Review')}</button>
+                            <button className="rounded-lg px-2 py-1 text-xs font-semibold text-navy-700 hover:bg-navy-50 dark:text-navy-300 dark:hover:bg-navy-400/10" onClick={() => setStatus(a, 'under_review')}>{t('Review')}</button>
                           )}
                           <button className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => setAccepting(a)}>{t('Accept')}</button>
                           <button className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10" onClick={() => setStatus(a, 'rejected')}>{t('Reject')}</button>
@@ -949,7 +949,7 @@ function DashboardTab() {
                 <span className="font-semibold">{c.internshipCount}</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
-                <div className="h-full rounded-full bg-sky-500" style={{ width: `${(c.internshipCount / maxCompany) * 100}%` }} />
+                <div className="h-full rounded-full bg-navy-500" style={{ width: `${(c.internshipCount / maxCompany) * 100}%` }} />
               </div>
             </div>
           ))}

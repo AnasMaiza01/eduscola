@@ -26,7 +26,7 @@ let counter = 0;
 const META: Record<ToastKind, { icon: typeof Info; ring: string; accent: string }> = {
   success: { icon: CheckCircle2, ring: 'border-emerald-200 dark:border-emerald-500/30', accent: 'text-emerald-500' },
   error: { icon: AlertCircle, ring: 'border-red-200 dark:border-red-500/30', accent: 'text-red-500' },
-  info: { icon: Info, ring: 'border-brand-200 dark:border-brand-500/30', accent: 'text-brand-500' },
+  info: { icon: Info, ring: 'border-brand-200 dark:border-brand-500/30', accent: 'text-brand-600 dark:text-brand-400' },
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {

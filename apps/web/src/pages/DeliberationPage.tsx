@@ -35,7 +35,7 @@ const STATUS_LABEL: Record<PvStatus, TranslationKey> = {
 };
 const STATUS_CLS: Record<PvStatus, string> = {
   draft: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300',
-  submitted: 'bg-blue-100 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+  submitted: 'bg-navy-100 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300',
   reviewed: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   validated: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   published: 'bg-violet-100 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300',

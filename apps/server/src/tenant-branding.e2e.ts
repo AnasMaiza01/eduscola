@@ -74,8 +74,8 @@ async function main(): Promise<void> {
     // ========================================================================
     banner('1. Migration 0029 — every tenant has a usable default palette');
     const acmeRow = await repo.getTenant('acme');
-    check('acme row exposes primary_color', acmeRow?.primary_color === '#4F46E5');
-    check('acme row exposes secondary_color', acmeRow?.secondary_color === '#06B6D4');
+    check('acme row exposes primary_color', acmeRow?.primary_color === '#078359');
+    check('acme row exposes secondary_color', acmeRow?.secondary_color === '#14B8A6');
     check('login_background defaults to null', acmeRow?.login_background === null);
 
     // ========================================================================
@@ -83,8 +83,8 @@ async function main(): Promise<void> {
     const pub = await send('/tenants/branding', { headers: asTenant('acme') });
     check('public branding → 200 with NO Authorization header', pub.status === 200);
     check('returns the tenant name', pub.body.tenantName === 'Acme Institute');
-    check('falls back to the default primary colour', pub.body.primaryColor === '#4F46E5');
-    check('falls back to the default secondary colour', pub.body.secondaryColor === '#06B6D4');
+    check('falls back to the default primary colour', pub.body.primaryColor === '#078359');
+    check('falls back to the default secondary colour', pub.body.secondaryColor === '#14B8A6');
     check('logo/background null when unset', pub.body.logoUrl === null && pub.body.loginBackground === null);
     check('does NOT leak the tenant id', pub.body.tenantId === undefined);
 
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     const globexRow = await repo.getTenant('globex');
     check('globex reports its own name', !!globexRow?.name && globex.body.tenantName === globexRow.name);
     check('globex name differs from acme', globex.body.tenantName !== 'Acme Institute');
-    check('globex did NOT inherit acme colours', globex.body.primaryColor === '#4F46E5');
+    check('globex did NOT inherit acme colours', globex.body.primaryColor === '#078359');
     check('globex did NOT inherit acme logo', globex.body.logoUrl === null);
     check('globex did NOT inherit acme background', globex.body.loginBackground === null);
 
@@ -139,10 +139,10 @@ async function main(): Promise<void> {
 
     banner('9. Clearing restores the defaults (the way back)');
     const cleared = await put('acme', { primaryColor: null, secondaryColor: null, logoUrl: null, loginBackground: null });
-    check('cleared primary → default', cleared.body.branding?.primaryColor === '#4F46E5');
-    check('cleared secondary → default', cleared.body.branding?.secondaryColor === '#06B6D4');
+    check('cleared primary → default', cleared.body.branding?.primaryColor === '#078359');
+    check('cleared secondary → default', cleared.body.branding?.secondaryColor === '#14B8A6');
     check('cleared logo → null', cleared.body.branding?.logoUrl === null);
-    check('public endpoint agrees after clearing', (await send('/tenants/branding', { headers: asTenant('acme') })).body.primaryColor === '#4F46E5');
+    check('public endpoint agrees after clearing', (await send('/tenants/branding', { headers: asTenant('acme') })).body.primaryColor === '#078359');
 
     banner('10. Non-breaking — a non-Admin member can still READ branding');
     const asTeacher = await send('/branding', { headers: { Authorization: `Bearer ${token('acme', 'Teacher')}` } });

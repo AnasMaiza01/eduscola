@@ -124,7 +124,9 @@ export function LanguageSwitcher({ surface = 'app', className = '' }: { surface?
           key={l}
           type="button"
           lang={l}
-          aria-label={LANGUAGES[l].nativeName}
+          // The visible code first, then the language's own name: a voice-control user
+          // says what they see ("FR"), a screen-reader user hears which language it is.
+          aria-label={`${l.toUpperCase()} · ${LANGUAGES[l].nativeName}`}
           aria-pressed={lang === l}
           disabled={pending !== null}
           onClick={() => setLang(l)}

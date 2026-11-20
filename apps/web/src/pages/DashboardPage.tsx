@@ -239,7 +239,7 @@ function QuickActions() {
 // ---------------------------------------------------------------------------
 
 const UPCOMING_KIND_META: Record<DashboardUpcomingEvent['kind'], { label: TranslationKey; dot: string; chip: string }> = {
-  event: { label: msg('Event'), dot: 'bg-sky-500', chip: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300' },
+  event: { label: msg('Event'), dot: 'bg-navy-500', chip: 'bg-navy-50 text-navy-700 dark:bg-navy-400/10 dark:text-navy-300' },
   exam: { label: msg('Exam'), dot: 'bg-violet-500', chip: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
   announcement: { label: msg('Announcement'), dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
 };

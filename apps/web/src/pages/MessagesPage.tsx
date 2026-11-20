@@ -539,7 +539,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
                     type="button"
                     onClick={() => setRecipients((list) => list.filter((x) => x.email !== r.email))}
                     aria-label={t('Remove {name}', { name: r.name ?? r.email })}
-                    className="text-brand-500 hover:text-brand-800 dark:hover:text-white"
+                    className="text-brand-600 hover:text-brand-800 dark:text-brand-400 dark:hover:text-white"
                   >
                     <X size={12} />
                   </button>

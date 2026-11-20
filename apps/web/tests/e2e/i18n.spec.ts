@@ -12,9 +12,9 @@ import { ADMIN_EMAIL, GATEWAY_URL, PASSWORD, TEACHER_EMAIL } from '../utils/env'
  * are left exactly as they are, and the preference survives navigation and a reload.
  */
 
-/** The switcher's buttons are named after the language itself (aria-label), not "FR"/"EN". */
+/** The switcher's buttons are named "FR · Français" / "EN · English" (aria-label). */
 function langButton(page: Page, name: 'Français' | 'English') {
-  return page.getByRole('button', { name, exact: true }).locator('visible=true');
+  return page.getByRole('button', { name: new RegExp(`· ${name}$`) }).locator('visible=true');
 }
 
 async function markDocument(page: Page): Promise<void> {

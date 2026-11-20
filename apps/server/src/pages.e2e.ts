@@ -230,7 +230,7 @@ async function main(): Promise<void> {
     // deleted rather than understood. What must be absent is a PARTNER logo,
     // and partner logos only ever render inside this section.
     // …and it must END at the footer, for the same reason: PublicFooter renders
-    // EduScola's own wordmark (<Logo> → eduscola_logo.svg), so slicing to the end
+    // EduScola's own wordmark (<Logo> → /brand/eduscola-lockup.svg), so slicing to the end
     // of the document put the excluded image back into the window one screen
     // lower and this check failed on a page that publishes no partner logo at all.
     const refStart = par.indexOf('References');

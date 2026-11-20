@@ -15,7 +15,7 @@ export interface MailSchool {
   name: string;
   /** An https URL a mail client can fetch. A data: URI is useless here (Gmail strips it). */
   logoUrl?: string | null;
-  /** Brand accent (#rrggbb) for the top rule; falls back to the platform indigo. */
+  /** Brand accent (#rrggbb) for the top rule; falls back to the EduScola green. */
   color?: string | null;
 }
 
@@ -35,7 +35,7 @@ const COPY = {
 } as const;
 
 const PLATFORM = 'EduScola';
-const DEFAULT_COLOR = '#4f46e5';
+const DEFAULT_COLOR = '#078359';
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

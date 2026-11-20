@@ -1,14 +1,16 @@
 import { Helmet } from 'react-helmet-async';
 import { LEGAL } from '../legal-entity';
 import { CONTACT_EMAIL } from './ContactSection';
+import { NEIVOS_URL } from './NeivosLogo';
 import { useI18n } from '../i18n';
 
 /**
  * JSON-LD structured data (cahier des charges §15: «des données structurées
  * lorsque cela est pertinent»).
  *
- * Four types, each emitted only where it is genuinely true of the page:
+ * Five types, each emitted only where it is genuinely true of the page:
  *   Organization      — Neivos, the publisher. Site-wide.
+ *   WebSite           — this site, published by that organization. Site-wide.
  *   SoftwareApplication — EduScola, the product. Site-wide.
  *   FAQPage           — only where real questions and answers are rendered.
  *   BreadcrumbList    — per page, from its position in the §6 menu.
@@ -46,19 +48,33 @@ function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unkno
 }
 
 /**
- * Organization + SoftwareApplication, rendered once site-wide from the
- * marketing layout. Two separate entities on purpose: §7 requires the site to
+ * Organization + WebSite + SoftwareApplication, rendered once site-wide from the
+ * marketing layout. Company and product are separate entities on purpose: §7 requires the site to
  * keep the distinction between Neivos (the company) and EduScola (the product),
  * and collapsing them in the markup would contradict the page that states it.
  */
 export function SiteStructuredData() {
   const { t } = useI18n();
   const origin = siteOrigin();
+  // Stable identifiers, so the three nodes reference each other instead of
+  // repeating themselves, and so a consumer can tell that the Organization named
+  // as publisher IS the one described above it.
+  const orgId = `${origin}/#organization`;
+  const siteId = `${origin}/#website`;
+  // A raster copy of the logo: consumers of `logo` do not all accept SVG.
+  const logo = `${origin}/brand/eduscola-lockup.png`;
+
   const organization = compact({
-    '@context': 'https://schema.org',
     '@type': 'Organization',
+    '@id': orgId,
     name: LEGAL.companyName,
     url: origin || undefined,
+    sameAs: [NEIVOS_URL],
+    // The logo shown for THIS site is the product's, and it is declared twice on
+    // purpose: as the publisher's logo for this site (what a search engine reads
+    // to pick the site's logo) and on the Brand, which is what it actually is.
+    logo: { '@type': 'ImageObject', url: logo, width: 1530, height: 359 },
+    brand: { '@type': 'Brand', name: 'EduScola', slogan: 'Innovative ERP for Education', logo },
     email: LEGAL.email,
     description: t(
       'Neivos is a technology company specialising in digital solutions for education and institutional management, and the publisher of EduScola.',
@@ -77,24 +93,56 @@ export function SiteStructuredData() {
     },
   });
 
+  const description = t(
+    'EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings academic, pedagogical, administrative, financial and decision-making management into one platform.',
+  );
+
+  // No `potentialAction`/SearchAction: the public site has no search.
+  const website = compact({
+    '@type': 'WebSite',
+    '@id': siteId,
+    url: origin ? `${origin}/` : undefined,
+    name: 'EduScola',
+    description,
+    inLanguage: ['fr', 'en'],
+    publisher: { '@id': orgId },
+  });
+
   const software = compact({
-    '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
+    '@id': `${origin}/#software`,
     name: 'EduScola',
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'Educational ERP',
     operatingSystem: 'Web',
     url: origin || undefined,
-    description: t(
-      'EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings academic, pedagogical, administrative, financial and decision-making management into one platform.',
-    ),
+    image: logo,
+    // A capture of the running application (scripts/capture-screenshots.mjs).
+    screenshot: `${origin}/screenshots/dashboard.webp`,
+    description,
     inLanguage: ['fr', 'en'],
-    publisher: { '@type': 'Organization', name: LEGAL.companyName },
+    audience: {
+      '@type': 'Audience',
+      audienceType: t('Universities, higher education schools, private institutions and vocational training centres.'),
+    },
+    publisher: { '@id': orgId },
+    isPartOf: { '@id': siteId },
     // NO `offers` block: pricing is on quote, and no price is displayed on the
-    // site. NO `aggregateRating`: there are no reviews to aggregate.
+    // site. NO `aggregateRating`: there are no reviews to aggregate. (Both are
+    // what a search engine's software rich result requires — so this node is
+    // descriptive, and deliberately not eligible for one.)
   });
 
-  return <JsonLd data={[organization, software]} />;
+  // Three blocks rather than one @graph: every consumer reads a top-level @type,
+  // not all of them walk a graph. The @id references tie them together either way.
+  const ctx = { '@context': 'https://schema.org' };
+  return (
+    <>
+      <JsonLd data={{ ...ctx, ...organization }} />
+      <JsonLd data={{ ...ctx, ...website }} />
+      <JsonLd data={{ ...ctx, ...software }} />
+    </>
+  );
 }
 
 /**

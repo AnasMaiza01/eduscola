@@ -15,7 +15,7 @@ export const TYPE_META: Record<CalendarEventType, { label: TranslationKey; chip:
   holiday: { label: msg('Public holiday'), chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
   exam: { label: msg('Exam / DS period'), chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
   break: { label: msg('Break / vacation'), chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
-  event: { label: msg('Event'), chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', dot: 'bg-sky-500' },
+  event: { label: msg('Event'), chip: 'bg-navy-100 text-navy-700 dark:bg-navy-400/15 dark:text-navy-300', dot: 'bg-navy-500' },
 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const iso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
