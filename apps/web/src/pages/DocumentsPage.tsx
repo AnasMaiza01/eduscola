@@ -543,8 +543,12 @@ function GeneratedTemplatesTab() {
 function RequestsTab() {
   const { t, formatDate } = useI18n();
   const { user } = useAuth();
-  const { canWrite, loading: subLoading } = useSubscription();
+  const { canWrite, hasFeature, loading: subLoading } = useSubscription();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+  // Relevés de notes are issued on their own page; a learner looking for their
+  // documents here gets a way there (feedback #639). Same keys as its route gate.
+  const showTranscriptsLink = learner && hasFeature('transcripts') && hasFeature('students');
   const mayManage = useStaffWrite('documents');
   // POST /documents/requests passes FeatureGuard only for a role whose `write`
   // list holds `documents`; without this the button rendered and then 403'd
@@ -720,6 +724,11 @@ function RequestsTab() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {showTranscriptsLink && (
+            <Link to="/dashboard/transcripts" className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+              <FileText size={16} /> {t(user?.role === 'Parent' ? "My Children's Transcripts" : 'My transcripts')}
+            </Link>
+          )}
           <button
             onClick={exportCsv} disabled={rows.length === 0}
             className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
@@ -789,7 +798,11 @@ function RequestsTab() {
                       <span className="font-medium text-amber-600">{t('awaiting parent signature')}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-xs text-surface-400">{formatDate(r.createdAt)}</td>
+                  <td className="px-4 py-3 text-xs text-surface-400">
+                    {formatDate(r.createdAt)}
+                    {/* Not asked for by the student: the school generated and sent it (feedback #639). */}
+                    {r.sentBySchool && <p className="mt-0.5 flex items-center gap-1 font-medium text-brand-600 dark:text-brand-400"><Send size={12} /> {t('Sent by the school')}</p>}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1.5">
                       {mayManage && !showArchived && r.pdfKind && (

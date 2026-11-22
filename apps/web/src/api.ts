@@ -7154,6 +7154,8 @@ export interface DocumentRequest {
   signedBy: string | null;
   signedAt: string | null;
   editedDocumentFilename: string | null;
+  /** Created by staff "Generate & send", not asked for by the student. */
+  sentBySchool?: boolean;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;

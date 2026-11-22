@@ -62,6 +62,11 @@ async function main(): Promise<void> {
   loadDotenv(process.cwd());
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the documents e2e');
+  // The whole suite runs as one Admin from one IP and sits right at
+  // RATE_LIMIT_AUTH (100/min per user); a few more checks tipped it into 429s.
+  // The limiter reads the env per request, so this affects only this in-process
+  // gateway — the throttle has its own coverage (e2e:security).
+  process.env.RATE_LIMIT_AUTH = '100000';
 
   const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
   // The production gateway raises the JSON limit to 5 MB (main.ts); in-process
@@ -380,6 +385,19 @@ async function main(): Promise<void> {
   const request = reqRes.body.request;
   check('request → 2xx, status=requested, name resolved', reqRes.ok && request.status === 'requested' && request.studentName === 'Ada Lovelace');
   check('request copies requiresSignature from type', request.requiresSignature === false);
+  // Feedback #639: only staff "Generate & send" marks a row as sent by the school.
+  const forgedOrigin = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: certType.id, sentBySchool: true })).body.request;
+  check('POST /documents/requests ignores a caller-supplied sentBySchool', forgedOrigin?.sentBySchool === false);
+  const sentType = (await send('POST', '/documents/types', acme, { name: 'Attestation envoyée', pdfKind: 'enrollment-certificate' })).body.type;
+  const sentRes = await send('POST', '/documents/requests/send', acme, { studentId: ada.id, typeId: sentType.id, sendMessage: false });
+  check('Generate & send creates a request flagged sentBySchool', sentRes.ok && sentRes.body.request?.sentBySchool === true);
+  check(
+    'the request list carries the sentBySchool flag',
+    ((await send('GET', '/documents/requests', acme)).body.requests ?? []).some((r: any) => String(r.id) === String(sentRes.body.request?.id) && r.sentBySchool === true),
+  );
+  // Leave the catalogue as later sections expect it (deleting the type cascades its requests).
+  await send('DELETE', `/documents/types/${sentType.id}`, acme);
+  await send('POST', `/documents/requests/${forgedOrigin?.id}/archive`, acme);
   check('request for unknown student → 404', (await send('POST', '/documents/requests', acme, { studentId: '999999', typeId: certType.id })).status === 404);
   check('request for unknown type → 404', (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: '999999' })).status === 404);
   const inactiveType = (await send('POST', '/documents/types', acme, { name: 'Inactive type', isActive: false })).body.type;

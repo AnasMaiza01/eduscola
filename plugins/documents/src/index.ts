@@ -82,13 +82,14 @@ interface RequestRow {
   signed_at: string | null;
   archived_at: string | null;
   edited_document_filename: string | null;
+  sent_by_school: boolean | null;
   created_at: string;
   updated_at: string;
 }
 
 const REQUEST_COLUMNS = `r.id, r.student_id, r.type_id, t.name AS type_name, t.pdf_kind,
   r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.archived_at,
-  r.edited_document_filename, r.created_at, r.updated_at`;
+  r.edited_document_filename, r.sent_by_school, r.created_at, r.updated_at`;
 const REQUEST_FROM = `FROM documents__document_request r JOIN documents__document_type t ON t.id = r.type_id`;
 
 /** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
@@ -417,6 +418,16 @@ const documents: PluginModule = {
           );`,
         down: 'DROP TABLE IF EXISTS documents__request_field; DROP TABLE IF EXISTS documents__setting;',
       },
+      {
+        // A row created by staff "Generate & send" (feedback #639): the student
+        // never asked for it, so their list must not present it as a request.
+        // Rows from before this column cannot be told apart and stay false.
+        id: '0013_request_sent_by_school',
+        up: `
+          ALTER TABLE documents__document_request
+            ADD COLUMN IF NOT EXISTS sent_by_school BOOLEAN NOT NULL DEFAULT false;
+        `,
+      },
     ],
   },
 
@@ -449,6 +460,7 @@ const documents: PluginModule = {
           signedBy: r.signed_by,
           signedAt: r.signed_at,
           editedDocumentFilename: r.edited_document_filename,
+          sentBySchool: r.sent_by_school === true,
           archivedAt: r.archived_at ?? null,
           createdAt: r.created_at,
           updatedAt: r.updated_at,
@@ -815,10 +827,12 @@ const documents: PluginModule = {
         );
         if (!type[0]) throw new Error('document type not found');
         if (!type[0].is_active) throw new Error('document type is inactive');
+        // Only the gateway's staff "Generate & send" sets this; POST /requests strips it.
+        const sentBySchool = (payload as { sentBySchool?: unknown }).sentBySchool === true;
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO documents__document_request (student_id, type_id, notes, requires_signature)
-           VALUES ($1,$2,$3,$4) RETURNING id`,
-          [p.studentId, p.typeId, p.notes?.trim() ?? null, type[0].requires_signature],
+          `INSERT INTO documents__document_request (student_id, type_id, notes, requires_signature, sent_by_school)
+           VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [p.studentId, p.typeId, p.notes?.trim() ?? null, type[0].requires_signature, sentBySchool],
         );
         t.emit('documents.request.created', 1, { id: rows[0].id, studentId: p.studentId, typeId: p.typeId });
         return rows[0].id;

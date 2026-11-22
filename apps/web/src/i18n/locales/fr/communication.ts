@@ -39,6 +39,7 @@ const communication = {
   'No active document types.': 'Aucun type de document actif.',
   'PDF': 'PDF',
   'Requested': 'Demandé',
+  'Sent by the school': 'Envoyé par l’école',
   'Select a message to read it': 'Sélectionnez un message pour le lire',
   'Signature': 'Signature',
   'Show inactive types': 'Afficher les types inactifs',

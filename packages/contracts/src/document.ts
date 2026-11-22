@@ -270,6 +270,8 @@ export interface DocumentRequestResponse {
   signedBy: string | null;
   signedAt: string | null;
   editedDocumentFilename: string | null;
+  /** Created by staff "Generate & send", not asked for by the student. */
+  sentBySchool: boolean;
   /** Set when an Admin archived the request — archived rows are hidden from active lists. */
   archivedAt: string | null;
   createdAt: string;

@@ -1039,7 +1039,9 @@ export class DocumentsController {
       // else's studentId requires staff reach.
       this.scope.assertStudent(await this.scope.resolve(), (body as { studentId?: unknown })?.studentId);
     }
-    const created = await this.call('documents', 'request', body);
+    // `sentBySchool` is set only by staff "Generate & send", never by a caller.
+    const { sentBySchool: _sentBySchool, ...input } = body ?? {};
+    const created = await this.call('documents', 'request', input);
     await this.notifyStaffOfRequest(created?.request, ctx.email);
     return created;
   }
@@ -1104,7 +1106,7 @@ export class DocumentsController {
     const { requests } = await this.call('documents', 'getByStudent', { studentId });
     let request = ((requests ?? []) as any[]).find((r) => String(r.typeId) === String(typeId) && !r.archivedAt);
     if (!request) {
-      ({ request } = await this.call('documents', 'request', { studentId, typeId, ...(notes ? { notes } : {}) }));
+      ({ request } = await this.call('documents', 'request', { studentId, typeId, sentBySchool: true, ...(notes ? { notes } : {}) }));
     } else if (notes && notes !== request.notes) {
       // notes are immutable after create in current workflow; ignore
     }
