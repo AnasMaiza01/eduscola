@@ -676,8 +676,10 @@ function RequestsTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="flex gap-2">
+      {/* Wraps: on a phone the status chips alone fill the width and used to push
+          "New request" off-screen, so a student saw no way to ask for a document. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
           {(['all', 'requested', 'ready', 'delivered', 'rejected'] as const).map((s) => (
             <button
               key={s}
@@ -703,7 +705,7 @@ function RequestsTab() {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={exportCsv} disabled={rows.length === 0}
             className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"

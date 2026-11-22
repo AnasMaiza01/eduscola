@@ -18,7 +18,7 @@ One PostgreSQL database per environment (dev `eduscola2`, prod
 
 | # | Mechanism | Executed by | Triggered | Ledger |
 |---|---|---|---|---|
-| 1 | control-plane runtime list (`control-plane.migrations.ts`) | core `MigrationService.upControlPlane()` | every boot of `apps/server/src/dev.ts` (the process prod and dev run); `npm run migrate` | `control_plane.migration_ledger`, scope `__control__` |
+| 1 | control-plane runtime list (`control-plane.migrations.ts`) | core `MigrationService.upControlPlane()` | `npm run migrate` and the e2e suites only — NOT a boot of `apps/server/src/dev.ts` since 4104ba5 (2026-11-09), and NOT `deploy.sh`: it never reaches prod, so every entry needs a `prisma/control` twin | `control_plane.migration_ledger`, scope `__control__` |
 | 2 | plugin manifest migrations | core `PluginRuntime.enableForTenant()` → `MigrationService.up()` | every boot (all tenants × all loaded plugins); tenant provisioning | `control_plane.migration_ledger`, scope `<tenantId>` |
 | 3 | `prisma/control/migrations` (17) | `prisma migrate deploy` | `npm run prisma:migrate` (called by `deploy.sh`) | `control_plane._prisma_migrations` |
 | 4 | `prisma/tenant/migrations` (53) | `scripts/prisma-migrate-tenants.sh` | same as 3 | `t_<tenant>._prisma_migrations` |
