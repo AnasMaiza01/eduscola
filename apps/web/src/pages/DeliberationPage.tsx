@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Eye, Gavel, Loader2, Printer, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowRight, Eye, Gavel, Loader2, Printer, RotateCcw, Save, Settings2, ShieldCheck } from 'lucide-react';
 import {
   apiComputeDeliberation,
+  apiListGeneratedDocumentTemplates,
+  GeneratedDocumentTemplateCatalogEntry,
   apiOpenDocumentPdf,
   apiListClasses,
   apiListDeliberations,
@@ -20,6 +23,8 @@ import {
   PvStatus,
 } from '../api';
 import { useBranding } from '../branding';
+import { useAuth } from '../auth';
+import { useSubscription } from '../subscription';
 import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { EmptyState } from '../components/ui/States';
 import { PageTabs } from '../components/ui/Tabs';
@@ -230,10 +235,26 @@ function JuryTab() {
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState<DeliberationPdfKind | 'class-grade-sheet' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Which model each printable uses, and where to change it (feedback #640). The
+  // catalogue is Admin/Manager + documents (GET /documents/generated-templates),
+  // so other callers just print, as before.
+  const { user } = useAuth();
+  const { hasFeature } = useSubscription();
+  const seesTemplates = (user?.role === 'Admin' || user?.role === 'Manager') && hasFeature('documents');
+  const [templates, setTemplates] = useState<GeneratedDocumentTemplateCatalogEntry[]>([]);
 
   useEffect(() => {
     apiListClasses().then(setClasses).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    if (seesTemplates) apiListGeneratedDocumentTemplates().then(setTemplates).catch(() => undefined);
+  }, [seesTemplates]);
+  /** Same order as the gateway: the kind's uploaded model, then a document type of that kind, else built-in. */
+  const templateOf = (kind: string): string => {
+    const entry = templates.find((e) => e.kind === kind);
+    const name = entry?.template?.filename ?? entry?.legacyType?.templateFilename ?? entry?.legacyType?.name ?? null;
+    return name ? t('Template: {name}', { name }) : t('Built-in layout');
+  };
 
   /**
    * Open a jury printable. Errors are surfaced in the page's error line rather
@@ -355,11 +376,21 @@ function JuryTab() {
               key={b.kind}
               onClick={() => printDoc(b.kind)}
               disabled={printing !== null}
+              title={seesTemplates ? templateOf(b.kind) : undefined}
               className="flex items-center gap-1.5 rounded-lg border border-surface-200 bg-white px-3 py-1.5 text-sm font-medium text-surface-700 hover:bg-surface-100 disabled:opacity-50 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700"
             >
               {printing === b.kind ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {t(b.label)}
             </button>
           ))}
+          {seesTemplates && (
+            <Link
+              to="/dashboard/documents?tab=generated"
+              className="ml-auto flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-400"
+              title={t('Each document prints from its model in Documents → Generated PDFs, or from the built-in layout when none is uploaded. Hover a button to see which one it uses.')}
+            >
+              <Settings2 size={13} /> {t('Configure templates')}
+            </Link>
+          )}
         </div>
       )}
 

@@ -348,7 +348,13 @@ export function DocumentsPage() {
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('documents');
   const { t } = useI18n();
-  const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => isStaff ? 'generated' : 'requests');
+  // ?tab= lets another page link straight to a section (Evaluations → Generated PDFs, feedback #640).
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => {
+    const wanted = searchParams.get('tab');
+    if (wanted === 'requests' || wanted === 'types' || wanted === 'generated') return wanted;
+    return isStaff ? 'generated' : 'requests';
+  });
   const activeTab = isStaff ? tab : 'requests';
   const tabs = [
     { key: 'requests' as const, label: t('Requests'), icon: <Inbox size={16} /> },
