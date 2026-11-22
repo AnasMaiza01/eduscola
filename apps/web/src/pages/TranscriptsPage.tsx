@@ -44,6 +44,7 @@ export function TranscriptsPage() {
   // not rendered for them, nor is the student list fetched.
   const { user } = useAuth();
   const learner = user?.role === 'Student' || user?.role === 'Parent';
+  const staff = user?.role === 'Admin' || user?.role === 'Manager';
   // Asking the school for an official transcript goes through the Documents
   // request workflow (feedback #637); offered only where POST /documents/requests
   // would pass FeatureGuard, i.e. the role holds `documents` write.
@@ -180,7 +181,16 @@ export function TranscriptsPage() {
               <tbody>
                 {transcripts.map((tr) => (
                   <tr key={tr.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{tr.studentName ?? `#${tr.studentId}`}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {/* The student file (students/:id) is a StaffOnly route — a learner's own name stays plain text (feedback #638). */}
+                      {staff ? (
+                        <Link to={`/dashboard/students/${tr.studentId}`} className="hover:text-brand-600 hover:underline" translate="no">
+                          {tr.studentName ?? `#${tr.studentId}`}
+                        </Link>
+                      ) : (
+                        tr.studentName ?? `#${tr.studentId}`
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-surface-500">{formatDateTime(tr.generatedAt)}</td>
                     <td className="px-4 py-3 font-semibold">{fmt(tr.data.overallAverage)}</td>
                     <td className="px-4 py-3">
