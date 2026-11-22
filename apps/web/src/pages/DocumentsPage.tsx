@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { useAuth } from '../auth';
@@ -543,7 +543,7 @@ function GeneratedTemplatesTab() {
 function RequestsTab() {
   const { t, formatDate } = useI18n();
   const { user } = useAuth();
-  const { canWrite } = useSubscription();
+  const { canWrite, loading: subLoading } = useSubscription();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const mayManage = useStaffWrite('documents');
   // POST /documents/requests passes FeatureGuard only for a role whose `write`
@@ -559,6 +559,20 @@ function RequestsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // `?request=<pdfKind>` (the Transcripts page's "Request a transcript", feedback
+  // #637) opens the form with that kind's document type preselected. The param is
+  // dropped once read so a reload does not reopen the form.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [preferKind, setPreferKind] = useState<string | null>(null);
+  useEffect(() => {
+    const kind = searchParams.get('request');
+    if (!kind || subLoading) return;
+    if (mayRequest) {
+      setPreferKind(kind);
+      setCreating(true);
+    }
+    setSearchParams((prev) => { prev.delete('request'); return prev; }, { replace: true });
+  }, [searchParams, subLoading, mayRequest, setSearchParams]);
   const [sendingDoc, setSendingDoc] = useState(false);
   const [uploadingRequestId, setUploadingRequestId] = useState<string | null>(null);
   // Placeholder fill panel: the request, and (after a row's "Suggest with AI") the fresh suggestions.
@@ -903,7 +917,7 @@ function RequestsTab() {
         <Pager paged={paged} />
       </div>
 
-      {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
+      {creating && <NewRequestModal preferKind={preferKind} onClose={() => { setCreating(false); setPreferKind(null); }} onSaved={() => { setCreating(false); setPreferKind(null); reload(); }} />}
       {sendingDoc && <GenerateSendModal onClose={() => setSendingDoc(false)} onSent={() => { setSendingDoc(false); reload(); }} />}
       {filling && (
         <FillPlaceholdersModal
@@ -1116,7 +1130,7 @@ function FillPlaceholdersModal({
   );
 }
 
-function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function NewRequestModal({ preferKind, onClose, onSaved }: { preferKind?: string | null; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   // Staff request on a student's behalf and need the picker. Everyone else is
   // requesting for themselves (or, as a parent, for one of their children) —
@@ -1141,8 +1155,15 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
       // a self-service request never depends on picking yourself from a list.
       if (list.length === 1) setStudentId(String(list[0].id));
     }).catch(() => undefined);
-    apiListDocumentTypes().then((list) => setTypes(list.filter((type) => type.isActive))).catch(() => undefined);
-  }, []);
+    apiListDocumentTypes().then((list) => {
+      const active = list.filter((type) => type.isActive);
+      setTypes(active);
+      // Only a single matching type is preselected; with none (the school has not
+      // set one up) or several, the student picks from the list as usual.
+      const matching = preferKind ? active.filter((type) => type.pdfKind === preferKind) : [];
+      if (matching.length === 1) setTypeId(matching[0].id);
+    }).catch(() => undefined);
+  }, [preferKind]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

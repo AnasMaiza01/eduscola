@@ -6,6 +6,7 @@ const grades = {
   'Your report cards, as issued by the school.': 'Vos bulletins scolaires, tels qu’émis par l’établissement.',
   "My Children's Transcripts": 'Relevés de notes de mes enfants',
   'My transcripts': 'Mes relevés de notes',
+  'Request a transcript': 'Demander un relevé de notes',
   "Open this student's grades": 'Voir les notes de cet étudiant',
   'Set on the subject; it weighs the subject against the others at deliberation.': 'Défini sur la matière ; il pondère la matière par rapport aux autres lors de la délibération.',
   'Weight of this test in the subject average (applied to every mark of this entry).': 'Poids de cette épreuve dans la moyenne de la matière (appliqué à toutes les notes de cette saisie).',

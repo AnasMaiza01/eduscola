@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { modalHost, ConfirmModal } from '../components/ui/Modal';
 import { StudentPicker } from '../components/StudentPicker';
-import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer } from 'lucide-react';
+import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer, Send } from 'lucide-react';
 import {
   apiListStudents,
   apiListTranscripts,
@@ -14,6 +15,7 @@ import {
 } from '../api';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useAuth } from '../auth';
+import { useSubscription } from '../subscription';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useBranding } from '../branding';
 
@@ -42,6 +44,11 @@ export function TranscriptsPage() {
   // not rendered for them, nor is the student list fetched.
   const { user } = useAuth();
   const learner = user?.role === 'Student' || user?.role === 'Parent';
+  // Asking the school for an official transcript goes through the Documents
+  // request workflow (feedback #637); offered only where POST /documents/requests
+  // would pass FeatureGuard, i.e. the role holds `documents` write.
+  const { canWrite } = useSubscription();
+  const mayRequestTranscript = learner && canWrite('documents');
   const { t, formatDateTime } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -110,9 +117,16 @@ export function TranscriptsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{learner ? t(user?.role === 'Parent' ? "My Children's Transcripts" : 'My transcripts') : t('Transcripts')}</h1>
         <p className="mt-1 text-surface-500">{learner ? t('Your report cards, as issued by the school.') : t('Generate and view student report cards.')}</p>
+      </div>
+        {mayRequestTranscript && (
+          <Link to="/dashboard/documents?request=transcript" className="btn-primary">
+            <Send size={16} className="mr-1.5" /> {t('Request a transcript')}
+          </Link>
+        )}
       </div>
 
       {!learner && (
