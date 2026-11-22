@@ -1368,4 +1368,27 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       );
       CREATE INDEX IF NOT EXISTS push_subscriptions_owner_idx ON push_subscriptions (tenant_id, user_id);`,
   },
+  {
+    /**
+     * Finishes 0041 (feedback #635, "how can students request documents?").
+     * 0041 granted `documents` view AND write but was guarded on the VIEW list
+     * only (`NOT (permissions->'view' ? 'documents')`), so a default role that
+     * already viewed documents was skipped whole and never got WRITE. For a
+     * Student that hides "New request" (the button follows canWrite, feedback
+     * #601) and POST /documents/requests answers 403; a Parent cannot request
+     * for a child either.
+     *
+     * Adds `documents` to WRITE only where the role already VIEWS it — a school
+     * that removed the module from a role keeps it removed. Default roles only,
+     * as 0041; mirrors DEFAULT_ROLE_PERMISSIONS in contracts/role.ts (Manager,
+     * Student and Parent all write `documents`). Idempotent.
+     */
+    id: '0058_documents_write_for_viewers',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{write}', COALESCE(permissions->'write', '[]'::jsonb) || '["documents"]'::jsonb, true)
+       WHERE name IN ('Manager', 'Student', 'Parent') AND is_default = true AND permissions IS NOT NULL
+         AND (permissions->'view') ? 'documents'
+         AND NOT COALESCE(permissions->'write', '[]'::jsonb) ? 'documents';`,
+  },
 ];

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { useAuth } from '../auth';
 import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
-import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send } from 'lucide-react';
+import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send, Sparkles, ListChecks } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -38,6 +38,17 @@ import {
   apiUpdateDocumentType,
   apiUploadDocumentTypeTemplate,
   apiUploadGeneratedDocumentTemplate,
+  apiGetRequestFields,
+  apiSetRequestField,
+  apiDecideRequestField,
+  apiSuggestRequestFields,
+  apiPreviewDocumentRequest,
+  apiGetAiFillSetting,
+  apiSetAiFillSetting,
+  AiFillSetting,
+  DocumentTemplateSource,
+  RequestField,
+  RequestFields,
   DOCUMENT_TEMPLATE_CATEGORIES,
   GENERATED_DOCUMENT_TEMPLATE_KINDS,
   DocumentPdfKind,
@@ -51,6 +62,7 @@ import {
   Student,
 } from '../api';
 import { PageTabs } from '../components/ui/Tabs';
+import { StudentPicker } from '../components/StudentPicker';
 
 /** Reads a File as base64 (strips the data: URL prefix). */
 function readAsBase64(file: File): Promise<string> {
@@ -302,6 +314,26 @@ const CATEGORY_LABEL: Record<DocumentTemplateCategory, TranslationKey> = {
   attendance: msg('Attendance'),
   enrollment: msg('Enrollment'),
 };
+/** Which template a request renders with — the `X-Document-Template` header / fields response. */
+const TEMPLATE_SOURCE_LABEL: Record<DocumentTemplateSource, TranslationKey> = {
+  'requested-type-editor': msg("This type's editor template"),
+  'requested-type-file': msg("This type's uploaded file"),
+  'generated-kind': msg('Generated PDFs template'),
+  'kind-type-editor': msg('Default template of this kind (editor)'),
+  'kind-type-file': msg('Default template of this kind (file)'),
+  builtin: msg('Built-in layout'),
+};
+const FIELD_SOURCE_LABEL: Record<'manual' | 'ai' | 'auto', TranslationKey> = {
+  manual: msg('placeholder::Manual'),
+  ai: msg('placeholder::AI (accepted)'),
+  auto: msg('placeholder::Automatic'),
+};
+const AI_STATUS_LABEL: Record<NonNullable<RequestField['ai']>['status'], TranslationKey> = {
+  pending: msg('suggestion::Pending review'),
+  accepted: msg('suggestion::Accepted'),
+  edited: msg('suggestion::Edited'),
+  rejected: msg('suggestion::Rejected'),
+};
 const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
   requested: ['ready', 'rejected'],
   ready: ['delivered', 'rejected'],
@@ -529,6 +561,26 @@ function RequestsTab() {
   const [creating, setCreating] = useState(false);
   const [sendingDoc, setSendingDoc] = useState(false);
   const [uploadingRequestId, setUploadingRequestId] = useState<string | null>(null);
+  // Placeholder fill panel: the request, and (after a row's "Suggest with AI") the fresh suggestions.
+  const [filling, setFilling] = useState<{ request: DocumentRequest; initial?: RequestFields } | null>(null);
+  const [suggestingId, setSuggestingId] = useState<string | null>(null);
+  const [aiFill, setAiFill] = useState<AiFillSetting | null>(null);
+
+  useEffect(() => {
+    if (mayManage) apiGetAiFillSetting().then(setAiFill).catch(() => setAiFill(null));
+  }, [mayManage]);
+
+  async function suggestFor(r: DocumentRequest) {
+    setSuggestingId(r.id);
+    setError(null);
+    try {
+      setFilling({ request: r, initial: await apiSuggestRequestFields(r.id) });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSuggestingId(null);
+    }
+  }
 
   async function reload() {
     setLoading(true);
@@ -726,12 +778,37 @@ function RequestsTab() {
                     <div className="flex justify-end gap-1.5">
                       {mayManage && !showArchived && r.pdfKind && (
                         <button
-                          onClick={() => apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId }).catch((e) => setError((e as Error).message))}
+                          onClick={() => (STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind!)
+                            // The request's own type and values (falls back to the kind's PDF only for non-request kinds).
+                            ? apiPreviewDocumentRequest(r.id).then(() => undefined)
+                            : apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId })
+                          ).catch((e) => setError((e as Error).message))}
                           title={t('Generate PDF')}
                           className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
                         >
                           <FileDown size={13} /> {t('PDF')}
                         </button>
+                      )}
+                      {mayManage && !showArchived && r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind) && !['delivered', 'rejected'].includes(r.status) && (
+                        <>
+                          <button
+                            onClick={() => setFilling({ request: r })}
+                            title={t('Fill placeholders')}
+                            className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                          >
+                            <ListChecks size={13} /> {t('Fill placeholders')}
+                          </button>
+                          {aiFill?.enabled && aiFill.available && (
+                            <button
+                              onClick={() => void suggestFor(r)}
+                              disabled={suggestingId !== null}
+                              title={t('Suggest with AI')}
+                              className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                            >
+                              {suggestingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {t('Suggest with AI')}
+                            </button>
+                          )}
+                        </>
                       )}
                       {mayManage && !showArchived && r.editedDocumentFilename && (
                         <button
@@ -765,7 +842,8 @@ function RequestsTab() {
                           />
                         </label>
                       )}
-                      {!mayManage && r.status === 'ready' && (r.editedDocumentFilename || (r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind))) && (
+                      {/* Delivered too (feedback #503): handing the document over must not take it away — the download route serves ready AND delivered. */}
+                      {!mayManage && !showArchived && (r.status === 'ready' || r.status === 'delivered') && (r.editedDocumentFilename || (r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind))) && (
                         <button
                           onClick={() => apiDownloadDocumentRequestPdf(r.id).catch((e) => setError((e as Error).message))}
                           title={t('Download PDF')}
@@ -825,6 +903,14 @@ function RequestsTab() {
 
       {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
       {sendingDoc && <GenerateSendModal onClose={() => setSendingDoc(false)} onSent={() => { setSendingDoc(false); reload(); }} />}
+      {filling && (
+        <FillPlaceholdersModal
+          request={filling.request}
+          initial={filling.initial}
+          aiEnabled={!!aiFill?.enabled && !!aiFill.available}
+          onClose={() => setFilling(null)}
+        />
+      )}
       {archiving && (
         <ConfirmModal
           title={t('Archive this request?')}
@@ -838,6 +924,193 @@ function RequestsTab() {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * "Fill placeholders" panel for one request (staff). Lists the placeholders of
+ * the template the request renders with, each with the platform value, a
+ * manual value and the AI suggestion under review. Precedence (server-side):
+ * manual > accepted AI > platform; an unaccepted suggestion never prints.
+ */
+function FillPlaceholdersModal({
+  request,
+  initial,
+  aiEnabled,
+  onClose,
+}: {
+  request: DocumentRequest;
+  initial?: RequestFields;
+  aiEnabled: boolean;
+  onClose: () => void;
+}) {
+  const { t, formatDate } = useI18n();
+  const [data, setData] = useState<RequestFields | null>(initial ?? null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Placeholders whose draft came from "Edit" on a suggestion: saving records an `edit` decision.
+  const [editingAi, setEditingAi] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lastSource, setLastSource] = useState<DocumentTemplateSource | null>(null);
+
+  useEffect(() => {
+    if (initial) return;
+    apiGetRequestFields(request.id).then(setData).catch((e) => setError((e as Error).message));
+  }, [request.id, initial]);
+
+  async function run(key: string, fn: () => Promise<RequestFields>) {
+    setBusy(key);
+    setError(null);
+    try {
+      setData(await fn());
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function save(f: RequestField) {
+    const value = drafts[f.placeholder] ?? '';
+    const ok = await run(`save:${f.placeholder}`, () =>
+      editingAi[f.placeholder]
+        ? apiDecideRequestField(request.id, f.placeholder, 'edit', value)
+        : apiSetRequestField(request.id, f.placeholder, value),
+    );
+    if (ok) {
+      setDrafts(({ [f.placeholder]: _drop, ...rest }) => rest);
+      setEditingAi(({ [f.placeholder]: _dropped, ...rest }) => rest);
+    }
+  }
+  async function preview(allowBlank: boolean) {
+    setBusy(allowBlank ? 'preview-blank' : 'preview');
+    setError(null);
+    try {
+      setLastSource(await apiPreviewDocumentRequest(request.id, allowBlank));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const unresolved = (data?.fields ?? []).filter((f) => !f.resolved).length;
+  const editable = !!data?.editable;
+  const input = 'w-full rounded-lg border border-surface-200 px-2.5 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800';
+  const smallBtn = 'rounded-lg border border-surface-200 px-2 py-1 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800';
+  const source = lastSource ?? data?.template.source ?? null;
+
+  return (
+    <Modal
+      onClose={onClose}
+      size="xl"
+      title={t('Fill placeholders')}
+      description={`${request.typeName} — ${request.studentName ?? request.studentId}`}
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {aiEnabled && editable && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void run('suggest', () => apiSuggestRequestFields(request.id))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700 disabled:opacity-50 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300"
+            >
+              {busy === 'suggest' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {t('Suggest with AI')}
+            </button>
+          )}
+          {unresolved > 0 && (
+            <button type="button" disabled={busy !== null} onClick={() => void preview(true)} className="rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-surface-700">
+              {busy === 'preview-blank' && <Loader2 size={14} className="mr-1 inline animate-spin" />}{t('Preview with blanks')}
+            </button>
+          )}
+          <button type="button" disabled={busy !== null || unresolved > 0} onClick={() => void preview(false)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {busy === 'preview' ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />} {t('Preview')}
+          </button>
+        </div>
+      }
+    >
+      {!data && !error && <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>}
+      {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+      {data && (
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-surface-500">
+            {t('Template used')}: <span className="font-medium text-surface-700 dark:text-surface-200">{source ? t(TEMPLATE_SOURCE_LABEL[source]) : '—'}</span>
+            {(data.template.filename || data.template.name) && <span translate="no"> — {data.template.filename ?? data.template.name}</span>}
+          </p>
+          {data.fields.length === 0 ? (
+            <p className="text-sm text-surface-500">{t('This document has no placeholders to fill.')}</p>
+          ) : (
+            <>
+              <p className="text-xs text-surface-500">
+                {t('A value you enter wins over an accepted AI suggestion, which wins over the value the platform fills. A suggestion prints only once accepted.')}
+              </p>
+              {!editable && <p className="text-xs text-amber-600">{t('This request is closed: its values can no longer change.')}</p>}
+              {unresolved > 0 && <p className="text-xs font-medium text-amber-600">{t('{count} placeholder(s) have no value yet: the document cannot be issued until they do.', { count: unresolved })}</p>}
+              <ul className="divide-y divide-surface-100 rounded-xl border border-surface-200 dark:divide-surface-800 dark:border-surface-800">
+                {data.fields.map((f) => {
+                  const draft = drafts[f.placeholder];
+                  return (
+                    <li key={f.placeholder} className="flex flex-col gap-2 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <code className="break-all text-xs font-semibold text-surface-700 dark:text-surface-200" translate="no">{formatPlaceholder(f.placeholder)}</code>
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.resolved ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'}`}>
+                          {f.source ? t(FIELD_SOURCE_LABEL[f.source]) : t('No value')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-surface-500">
+                        {t('Platform value')}: {f.autoValue === null ? <em>{t('none')}</em> : <span translate="no">{f.autoValue || '—'}</span>}
+                        {f.effective !== null && f.source !== 'auto' && <> · {t('Printed')}: <span className="font-medium text-surface-700 dark:text-surface-200" translate="no">{f.effective || '—'}</span></>}
+                      </p>
+                      {f.ai && (
+                        <div className="rounded-lg bg-surface-50 p-2 text-xs dark:bg-surface-800/60">
+                          <p>
+                            <Sparkles size={12} className="mr-1 inline text-brand-600" />
+                            <span className="font-medium" translate="no">{f.ai.value}</span>
+                            {f.ai.confidence !== null && <span className="text-surface-500"> · {t('confidence {pct}%', { pct: Math.round(f.ai.confidence * 100) })}</span>}
+                            <span className="text-surface-500"> · {t(AI_STATUS_LABEL[f.ai.status])}</span>
+                          </p>
+                          {f.ai.reason && <p className="mt-0.5 text-surface-500" translate="no">{f.ai.reason}</p>}
+                          {f.ai.decidedBy && <p className="mt-0.5 text-surface-400">{t('Decided by {who} on {date}', { who: f.ai.decidedBy, date: f.ai.decidedAt ? formatDate(f.ai.decidedAt) : '—' })}</p>}
+                          {editable && (f.ai.status === 'pending' || f.ai.status === 'accepted') && (
+                            <div className="mt-1.5 flex gap-1.5">
+                              {f.ai.status === 'pending' && (
+                                <button type="button" disabled={busy !== null} className={smallBtn} onClick={() => void run(`accept:${f.placeholder}`, () => apiDecideRequestField(request.id, f.placeholder, 'accept'))}>{t('Accept')}</button>
+                              )}
+                              <button type="button" disabled={busy !== null} className={smallBtn} onClick={() => { setDrafts((d) => ({ ...d, [f.placeholder]: f.ai!.value })); setEditingAi((e) => ({ ...e, [f.placeholder]: true })); }}>{t('Edit')}</button>
+                              <button type="button" disabled={busy !== null} className={`${smallBtn} text-red-600`} onClick={() => void run(`reject:${f.placeholder}`, () => apiDecideRequestField(request.id, f.placeholder, 'reject'))}>{t('Reject')}</button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {editable && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            aria-label={t('Value for {name}', { name: f.placeholder })}
+                            value={draft ?? f.manual?.value ?? ''}
+                            onChange={(e) => setDrafts((d) => ({ ...d, [f.placeholder]: e.target.value }))}
+                            maxLength={500}
+                            placeholder={t('Enter a value')}
+                            className={`${input} min-w-[12rem] flex-1`}
+                          />
+                          <button type="button" disabled={busy !== null || draft === undefined} className={smallBtn} onClick={() => void save(f)}>
+                            {busy === `save:${f.placeholder}` ? <Loader2 size={12} className="inline animate-spin" /> : t('Save')}
+                          </button>
+                          {f.manual && (
+                            <button type="button" disabled={busy !== null} className={smallBtn} onClick={() => void run(`clear:${f.placeholder}`, () => apiSetRequestField(request.id, f.placeholder, null))}>{t('Clear')}</button>
+                          )}
+                        </div>
+                      )}
+                      {f.manual?.by && <p className="text-[11px] text-surface-400">{t('Set by {who} on {date}', { who: f.manual.by, date: f.manual.at ? formatDate(f.manual.at) : '—' })}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -890,20 +1163,18 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
           <h2 className="text-lg font-bold">{t('New document request')}</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
-        <label className="text-sm font-medium">
-          {t('Student')}
-          {!mayRequestForOthers && students.length === 1 ? (
-            // Self-service: no choice to make, so show who the request is for.
+        {!mayRequestForOthers && students.length === 1 ? (
+          <label className="text-sm font-medium">
+            {t('Student')}
+            {/* Self-service: no choice to make, so show who the request is for. */}
             <p className={input + ' bg-surface-50 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}>
               {students[0].name}
             </p>
-          ) : (
-            <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
-              <option value="">{t('Select a student…')}</option>
-              {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          )}
-        </label>
+          </label>
+        ) : (
+          // Searchable: on iteam_university the scope-filtered list is ~2 000 students (feedback #500).
+          <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Name, e-mail or code…')} required />
+        )}
         <label className="text-sm font-medium">
           {t('Document type')}
           <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
@@ -979,13 +1250,7 @@ function GenerateSendModal({ onClose, onSent }: { onClose: () => void; onSent: (
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">{t('The student will receive a message with this document attached.')}</p>
-        <label className="text-sm font-medium">
-          {t('Student')}
-          <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
-            <option value="">{t('Select a student…')}</option>
-            {students.map((s) => <option key={s.id} value={s.id}>{s.name}{s.email ? ` (${s.email})` : ''}</option>)}
-          </select>
-        </label>
+        <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Name, e-mail or code…')} required />
         <label className="text-sm font-medium">
           {t('Document type')}
           <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
@@ -1103,6 +1368,7 @@ function TypesTab() {
           })}
         </p>
       )}
+      {mayManage && <AiFillToggle />}
       {mayManage && (
         <div className="flex justify-between">
           {inactiveCount > 0 ? (
@@ -1150,7 +1416,14 @@ function TypesTab() {
                   <td className="px-4 py-3 text-surface-500">{dt.description ?? '—'}</td>
                   <td className="px-4 py-3 text-xs">{dt.category ? (CATEGORY_LABEL[dt.category] ? t(CATEGORY_LABEL[dt.category]) : dt.category) : '—'}</td>
                   <td className="px-4 py-3 text-xs">{dt.requiresSignature ? t('parent signature required') : '—'}</td>
-                  <td className="px-4 py-3 text-xs">{dt.pdfKind ? (PDF_KIND_LABEL[dt.pdfKind] ? t(PDF_KIND_LABEL[dt.pdfKind]) : dt.pdfKind) : t('manual')}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {dt.pdfKind ? (PDF_KIND_LABEL[dt.pdfKind] ? t(PDF_KIND_LABEL[dt.pdfKind]) : dt.pdfKind) : t('manual')}
+                    {dt.requestTemplate && (
+                      <span className="mt-0.5 block text-[11px] text-surface-500" title={dt.requestTemplate.name ?? undefined}>
+                        {t('Requests use')}: {t(TEMPLATE_SOURCE_LABEL[dt.requestTemplate.source])}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {dt.templateFilename ? (
                       <div className="flex items-center gap-1">
@@ -1261,6 +1534,50 @@ function TypesTab() {
           onClose={() => setPending(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** The school's AI fill switch (off by default). Only an Admin may change it; a Manager sees its state. */
+function AiFillToggle() {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin';
+  const [setting, setSetting] = useState<AiFillSetting | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    apiGetAiFillSetting().then(setSetting).catch(() => setSetting(null));
+  }, []);
+  if (!setting) return null;
+  async function toggle(enabled: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      setSetting(await apiSetAiFillSetting(enabled));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-xl border border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
+      <label className="flex items-center gap-2 font-medium">
+        <input
+          type="checkbox"
+          className="rounded"
+          checked={setting.enabled}
+          disabled={!isAdmin || busy || (!setting.available && !setting.enabled)}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+        <Sparkles size={14} className="text-brand-600" /> {t('Allow AI suggestions for document placeholders')}
+      </label>
+      <p className="mt-1 text-xs text-surface-500">
+        {t("When on, staff can ask the AI to suggest values for a request's empty placeholders; the student's record is sent to the AI provider. Every suggestion must be accepted before it is printed.")}
+        {!setting.available && <> {t('AI is not available for this school.')}</>}
+      </p>
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </div>
   );
 }

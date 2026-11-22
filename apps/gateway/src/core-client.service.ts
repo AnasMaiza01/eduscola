@@ -488,15 +488,23 @@ export class CoreClient {
   }
   /**
    * Structured AI answer for ONE school (metered and capped in core under
-   * `data-import`). Never throws for a provider state: `status` is 'ok' or the
-   * AiError code ('rate_limited', 'cap_exceeded', 'not_configured', …).
+   * `feature`, `data-import` unless named). Never throws for a provider state:
+   * `status` is 'ok' or the AiError code ('rate_limited', 'cap_exceeded',
+   * 'not_configured', …).
    */
   async aiExtractForTenant(
     tenantId: string,
-    req: { system: string; prompt: string; tool: { name: string; description: string; inputSchema: Record<string, unknown> }; userId?: string | null; maxTokens?: number },
+    req: {
+      system: string;
+      prompt: string;
+      tool: { name: string; description: string; inputSchema: Record<string, unknown> };
+      userId?: string | null;
+      maxTokens?: number;
+      feature?: 'data-import' | 'document-fill';
+    },
   ): Promise<{ status: 'ok' | AiErrorCode; input: Record<string, unknown> | null }> {
     const p = await this.callTenant('aiExtract', tenantId, {
-      feature: 'data-import', system: req.system, prompt: req.prompt, tool: req.tool, userId: req.userId ?? null, maxTokens: req.maxTokens,
+      feature: req.feature ?? 'data-import', system: req.system, prompt: req.prompt, tool: req.tool, userId: req.userId ?? null, maxTokens: req.maxTokens,
     });
     return { status: p.status as 'ok' | AiErrorCode, input: (p.input as Record<string, unknown> | null) ?? null };
   }

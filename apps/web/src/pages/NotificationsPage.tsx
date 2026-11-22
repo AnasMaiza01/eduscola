@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, FileSpreadsheet, GraduationCap, Loader2, Megaphone, Send, TrendingUp, Wallet } from 'lucide-react';
+import { Bell, CheckCheck, FileSpreadsheet, FileText, GraduationCap, Loader2, Megaphone, Send, TrendingUp, Wallet } from 'lucide-react';
 import {
   apiBroadcastNotification,
   apiMarkAllNotificationsRead,
@@ -29,6 +29,7 @@ const kindIcon = (kind: string) => {
   if (kind === 'exam.scheduled') return { icon: <FileSpreadsheet size={18} />, cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' };
   if (kind === 'results.published') return { icon: <TrendingUp size={18} />, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' };
   if (kind === 'payment.due' || kind === 'teacher-payment.due') return { icon: <Wallet size={18} />, cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10' };
+  if (kind === 'document.status' || kind === 'document.request') return { icon: <FileText size={18} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
   if (kind === 'attendance.warning') return { icon: <GraduationCap size={18} />, cls: 'bg-red-50 text-red-600 dark:bg-red-500/10' };
   return { icon: <Megaphone size={18} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
 };

@@ -6,7 +6,7 @@
  */
 
 /** What a call is for. Stored on every usage row; the import feature has its own cap. */
-export const AI_FEATURES = ['assistant', 'admin-assistant', 'data-import'] as const;
+export const AI_FEATURES = ['assistant', 'admin-assistant', 'data-import', 'document-fill'] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 export interface AiUsage {

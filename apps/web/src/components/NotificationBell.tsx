@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, CheckCircle2, FileSpreadsheet, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
+import { Bell, CheckCheck, CheckCircle2, FileSpreadsheet, FileText, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
 import { apiMarkAllNotificationsRead, apiMarkNotificationRead, apiPortalNotifications, apiPortalUnreadNotifications, PortalNotification, PortalRole } from '../api';
 import { useI18n } from '../i18n';
 
@@ -18,6 +18,7 @@ const kindIcon = (kind: string) => {
   if (kind === 'exam.scheduled') return { icon: <FileSpreadsheet size={16} />, cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' };
   if (kind === 'results.published') return { icon: <TrendingUp size={16} />, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' };
   if (kind === 'payment.due' || kind === 'teacher-payment.due') return { icon: <Wallet size={16} />, cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10' };
+  if (kind === 'document.status' || kind === 'document.request') return { icon: <FileText size={16} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
   if (kind === 'attendance.warning') return { icon: <GraduationCap size={16} />, cls: 'bg-red-50 text-red-600 dark:bg-red-500/10' };
   return { icon: <Megaphone size={16} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
 };

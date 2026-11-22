@@ -81,6 +81,7 @@ const RULES: Rule[] = [
   { table: 'teacher_sessions__session', via: [CLASS] },
   { table: 'teacher_sessions__attendance', own: 'academic_year_id', via: [CLASS] },
   { table: 'documents__document_request', via: [STUDENT] },
+  { table: 'documents__request_field', via: [{ table: ['documents__document_request'], col: 'request_id' }] },
   { table: 'internships__internship', via: [STUDENT] },
   { table: 'internships__application', via: [STUDENT, { table: ['internships__internship'], col: 'internship_id' }] },
   { table: 'internships__document', via: [{ table: ['internships__internship'], col: 'internship_id' }] },

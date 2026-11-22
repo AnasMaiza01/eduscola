@@ -7086,6 +7086,45 @@ export interface DocumentType {
   editorTemplate: DocumentTemplateContent | null;
   /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
   isDefaultForFinance: boolean;
+  /** Which template a request for this type renders with (null for a manual type). */
+  requestTemplate?: { source: DocumentTemplateSource; name: string | null } | null;
+}
+/** Hand-mirror of contracts DOCUMENT_TEMPLATE_SOURCES — also the `X-Document-Template` response header. */
+export type DocumentTemplateSource =
+  | 'requested-type-editor'
+  | 'requested-type-file'
+  | 'generated-kind'
+  | 'kind-type-editor'
+  | 'kind-type-file'
+  | 'builtin';
+export type RequestFieldAiStatus = 'pending' | 'accepted' | 'edited' | 'rejected';
+/** Hand-mirror of contracts RequestFieldResponse. */
+export interface RequestField {
+  placeholder: string;
+  autoValue: string | null;
+  resolved: boolean;
+  manual: { value: string; by: string | null; byUserId: string | null; at: string | null } | null;
+  ai: {
+    value: string;
+    confidence: number | null;
+    reason: string | null;
+    model: string | null;
+    status: RequestFieldAiStatus;
+    suggestedBy: string | null;
+    suggestedAt: string | null;
+    decidedBy: string | null;
+    decidedAt: string | null;
+  } | null;
+  effective: string | null;
+  source: 'manual' | 'ai' | 'auto' | null;
+}
+export interface RequestFields {
+  template: { source: DocumentTemplateSource; name: string | null; filename: string | null };
+  fields: RequestField[];
+  editable: boolean;
+  ai: { enabled: boolean; available: boolean };
+  /** Present after a suggestion run: the placeholders that received a new suggestion. */
+  stored?: string[];
 }
 export interface GeneratedDocumentTemplate {
   kind: GeneratedDocumentTemplateKind;
@@ -7402,6 +7441,75 @@ export async function apiDownloadDocumentRequestPdf(requestId: string): Promise<
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+// --- per-request placeholder values (staff) ----------------------------------
+/** GET /documents/requests/:id/fields — the template a request renders with and each placeholder's value sources. */
+export async function apiGetRequestFields(requestId: string): Promise<RequestFields> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/fields`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to load the placeholders'));
+  return (await res.json()) as RequestFields;
+}
+/** PUT /documents/requests/:id/fields — the placeholder travels in the body (names may contain `/`); `value: null` clears. */
+export async function apiSetRequestField(requestId: string, placeholder: string, value: string | null): Promise<RequestFields> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/fields`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ placeholder, value }),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to save the value'));
+  return (await res.json()) as RequestFields;
+}
+/** POST /documents/requests/:id/fields/decision — accept / reject an AI suggestion, or replace it with an edited value. */
+export async function apiDecideRequestField(requestId: string, placeholder: string, decision: 'accept' | 'reject' | 'edit', value?: string): Promise<RequestFields> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/fields/decision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ placeholder, decision, ...(value !== undefined ? { value } : {}) }),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to save the decision'));
+  return (await res.json()) as RequestFields;
+}
+/** POST /documents/requests/:id/fields/suggest — AI suggestions, stored as pending until staff review them. */
+export async function apiSuggestRequestFields(requestId: string): Promise<RequestFields> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/fields/suggest`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to get AI suggestions'));
+  return (await res.json()) as RequestFields;
+}
+/** GET /documents/requests/:id/preview — the request's document with its values; returns which template produced it. */
+export async function apiPreviewDocumentRequest(requestId: string, allowBlank = false): Promise<DocumentTemplateSource | null> {
+  const res = await fetch(`${BASE}/documents/requests/${encodeURIComponent(requestId)}/preview${allowBlank ? '?allowBlank=true' : ''}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  const source = (res.headers.get('X-Document-Template') as DocumentTemplateSource | null) ?? null;
+  const url = URL.createObjectURL(await res.blob());
+  const filename = `document-request-${requestId}.pdf`;
+  if (!showPdfPreview({ url, filename })) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  return source;
+}
+export interface AiFillSetting { enabled: boolean; available: boolean; updatedBy: string | null; updatedAt: string | null }
+/** GET /documents/settings/ai-fill — the school's AI fill switch (off by default) and whether AI is available at all. */
+export async function apiGetAiFillSetting(): Promise<AiFillSetting> {
+  const res = await fetch(`${BASE}/documents/settings/ai-fill`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, msg('Failed to load the AI setting'));
+  return (await res.json()) as AiFillSetting;
+}
+/** PUT /documents/settings/ai-fill — Admin only. */
+export async function apiSetAiFillSetting(enabled: boolean): Promise<AiFillSetting> {
+  const res = await fetch(`${BASE}/documents/settings/ai-fill`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to save the AI setting'));
+  return (await res.json()) as AiFillSetting;
 }
 
 /** POST /documents/requests/send — generate/ready a request and optionally send it as a message. */

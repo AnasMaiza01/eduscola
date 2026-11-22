@@ -4,6 +4,14 @@ import { DocumentTemplateKind } from '@eduscola/contracts';
 import { CoreClient } from '../core-client.service';
 import { TemplateRenderer } from './template-renderer.service';
 
+export interface LoadedGeneratedTemplate {
+  kind: DocumentTemplateKind;
+  filename: string;
+  fileType: 'docx' | 'pdf';
+  dataBase64: string;
+  placeholders: string[];
+}
+
 @Injectable()
 export class GeneratedDocumentTemplateService {
   private readonly logger = new Logger(GeneratedDocumentTemplateService.name);
@@ -20,6 +28,12 @@ export class GeneratedDocumentTemplateService {
     data: Record<string, unknown>,
     logoDataUri?: string | null,
   ): Promise<{ buffer: Buffer; filename: string } | null> {
+    const loaded = await this.load(kind);
+    return loaded ? this.renderLoaded(loaded, data, logoDataUri) : null;
+  }
+
+  /** The tenant's template for this kind (with its placeholders), or null when it has none. */
+  async load(kind: DocumentTemplateKind): Promise<LoadedGeneratedTemplate | null> {
     const ctx = this.context.get();
     if (!(await this.core.checkFeature(ctx.tenantId, 'documents'))) return null;
     const response = await this.bus.request({
@@ -38,10 +52,19 @@ export class GeneratedDocumentTemplateService {
     }
 
     const template = (response.payload as {
-      template?: { filename: string; fileType: 'docx' | 'pdf'; dataBase64: string } | null;
+      template?: { filename: string; fileType: 'docx' | 'pdf'; dataBase64: string; placeholders?: string[] } | null;
     }).template;
     if (!template) return null;
+    return { kind, filename: template.filename, fileType: template.fileType, dataBase64: template.dataBase64, placeholders: template.placeholders ?? [] };
+  }
 
+  async renderLoaded(
+    template: LoadedGeneratedTemplate,
+    data: Record<string, unknown>,
+    logoDataUri?: string | null,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const ctx = this.context.get();
+    const kind = template.kind;
     try {
       const source = Buffer.from(template.dataBase64, 'base64');
       const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);

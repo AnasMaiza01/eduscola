@@ -186,6 +186,19 @@ async function main(): Promise<void> {
   await new Promise((r) => setTimeout(r, 300));
   check('attendance present → no warning', (await count('sam@acme.test', 'attendance.warning')) === beforeLate);
 
+  // Document request outcomes (feedback #502): ready and rejected notify the student; delivered does not.
+  const docEvt = (id: string, from: string, to: string) => bus.publish({ type: 'documents.request.status-changed', version: 1, tenantId: 'acme', source: 'notifications-e2e', payload: { id, from, to, studentId: sam.id, typeName: 'Enrollment certificate' } });
+  await docEvt('d1', 'requested', 'ready');
+  check('document request ready → document.status for the student', await waitFor(async () => (await count('sam@acme.test', 'document.status')) === 1));
+  const readyRow = await db.tenantQueryForTenant<{ title: string; message: string; link: string }>('acme', `SELECT title, message, link FROM notifications__notification WHERE user_email=$1 AND kind='document.status' ORDER BY id DESC LIMIT 1`, ['sam@acme.test']);
+  check('ready notification names the document and links to My documents', readyRow[0]?.title === 'Your document is ready' && readyRow[0].message.includes('"Enrollment certificate"') && readyRow[0].link === '/dashboard/documents');
+  await docEvt('d1', 'ready', 'delivered');
+  await docEvt('d2', 'requested', 'requested');
+  await new Promise((r) => setTimeout(r, 300));
+  check('delivered / unchanged status → no extra notification', (await count('sam@acme.test', 'document.status')) === 1);
+  await docEvt('d3', 'requested', 'rejected');
+  check('document request rejected → document.status for the student', await waitFor(async () => (await count('sam@acme.test', 'document.status')) === 2));
+
   // ==========================================================================
   banner('5. Portal endpoints (list / unread / read / read-all)');
   check('student notifications → 2xx + rows with read flags', (await send('GET', '/portal/student/notifications', samToken)).body.notifications?.length >= 1);

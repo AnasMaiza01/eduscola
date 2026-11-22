@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TEMPLATE_PLACEHOLDER_NAME } from './document-placeholders';
 
 /**
  * Documents contracts — administrative document types, student document
@@ -273,4 +274,128 @@ export interface DocumentRequestResponse {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// ------------------------------------------------- per-request placeholder values --
+
+/**
+ * Which template produced (or will produce) a document — the `X-Document-Template`
+ * response header and the Types tab / fill panel label. `requested-type-*` is the
+ * template of the type the student asked for; `kind-type-*` is the school's
+ * default type for the pdf kind (the lookup used when no type is named);
+ * `generated-kind` is the tenant-wide template of the Generated PDFs tab.
+ */
+export const DOCUMENT_TEMPLATE_SOURCES = [
+  'requested-type-editor',
+  'requested-type-file',
+  'generated-kind',
+  'kind-type-editor',
+  'kind-type-file',
+  'builtin',
+] as const;
+export type DocumentTemplateSource = (typeof DOCUMENT_TEMPLATE_SOURCES)[number];
+
+/** Review state of an AI suggestion. Only `accepted` is ever rendered; `edited` means staff typed their own value (stored as the manual value). */
+export const REQUEST_FIELD_AI_STATUSES = ['pending', 'accepted', 'edited', 'rejected'] as const;
+export type RequestFieldAiStatus = (typeof REQUEST_FIELD_AI_STATUSES)[number];
+
+export const REQUEST_FIELD_VALUE_MAX = 500;
+export const REQUEST_FIELD_PLACEHOLDER_MAX = 200;
+
+const PLACEHOLDER_NAME_RE = new RegExp(`^${TEMPLATE_PLACEHOLDER_NAME}$`);
+
+/**
+ * A placeholder NAME as the template grammar reads it (free text: `CIN/Pass`,
+ * `Nom et Prénom`). It travels in request BODIES, never in a URL path — `/`, `?`,
+ * `#`, `%` are legal in a name.
+ */
+export const RequestFieldPlaceholderSchema = z
+  .string()
+  .trim()
+  .min(1, 'placeholder is required')
+  .max(REQUEST_FIELD_PLACEHOLDER_MAX, 'placeholder name is too long')
+  .refine((s) => PLACEHOLDER_NAME_RE.test(s), 'placeholder name is invalid');
+
+/**
+ * A value that will be merged into a document. Plain text only: control
+ * characters (line breaks included) collapse to a space and it is capped. It
+ * is escaped by the renderer like every other value, so `<b>` or `{token}`
+ * prints literally.
+ */
+export function sanitizeRequestFieldValue(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, REQUEST_FIELD_VALUE_MAX);
+}
+
+/** PUT /documents/requests/:id/fields — `value: null` clears the manual value; `''` is an explicit blank. */
+export const SetRequestFieldSchema = z.object({
+  placeholder: RequestFieldPlaceholderSchema,
+  value: z.string().max(REQUEST_FIELD_VALUE_MAX * 2, 'value is too long').nullable(),
+});
+export type SetRequestFieldDto = z.infer<typeof SetRequestFieldSchema>;
+
+/** POST /documents/requests/:id/fields/decision — accept / reject an AI suggestion, or replace it with an edited value. */
+export const DecideRequestFieldSchema = z
+  .object({
+    placeholder: RequestFieldPlaceholderSchema,
+    decision: z.enum(['accept', 'reject', 'edit']),
+    value: z.string().max(REQUEST_FIELD_VALUE_MAX * 2, 'value is too long').optional(),
+  })
+  .refine((v) => v.decision !== 'edit' || typeof v.value === 'string', { message: 'value is required to edit a suggestion', path: ['value'] });
+export type DecideRequestFieldDto = z.infer<typeof DecideRequestFieldSchema>;
+
+/** One AI suggestion, as the model must return it (also the tool schema's item). */
+export const AiFieldSuggestionSchema = z.object({
+  placeholder: z.string().min(1).max(REQUEST_FIELD_PLACEHOLDER_MAX),
+  value: z.string().max(REQUEST_FIELD_VALUE_MAX * 2),
+  confidence: z.number().min(0).max(1),
+  reason: z.string().max(REQUEST_FIELD_VALUE_MAX * 2),
+});
+export type AiFieldSuggestion = z.infer<typeof AiFieldSuggestionSchema>;
+
+/** Plugin-internal: the gateway stores the (already filtered) suggestions of one AI run. */
+export const StoreAiFieldSuggestionsSchema = z.object({
+  requestId: z.string().min(1),
+  model: z.string().max(200).nullable().optional(),
+  suggestions: z.array(AiFieldSuggestionSchema).max(100),
+});
+
+/**
+ * School-level documents settings (documents__setting). Only these keys exist:
+ * an unknown key is refused on write and never read, so a stray row is inert.
+ */
+export const DOCUMENT_SETTING_KEYS = ['ai_fill_enabled'] as const;
+export type DocumentSettingKey = (typeof DOCUMENT_SETTING_KEYS)[number];
+
+/** PUT /documents/settings/ai-fill */
+export const SetAiFillSettingSchema = z.object({ enabled: z.boolean() });
+
+export interface RequestFieldResponse {
+  placeholder: string;
+  /** What the platform fills on its own; null when it has no data for this name at all. */
+  autoValue: string | null;
+  /** False when no source (manual, accepted AI, platform) provides a value — the request cannot be issued. */
+  resolved: boolean;
+  manual: { value: string; by: string | null; byUserId: string | null; at: string | null } | null;
+  ai: {
+    value: string;
+    confidence: number | null;
+    reason: string | null;
+    model: string | null;
+    status: RequestFieldAiStatus;
+    suggestedBy: string | null;
+    suggestedAt: string | null;
+    decidedBy: string | null;
+    decidedAt: string | null;
+  } | null;
+  /** The value the document will print, and where it comes from. */
+  effective: string | null;
+  source: 'manual' | 'ai' | 'auto' | null;
+}
+
+export interface RequestFieldsResponse {
+  template: { source: DocumentTemplateSource; name: string | null; filename: string | null };
+  fields: RequestFieldResponse[];
+  editable: boolean;
+  ai: { enabled: boolean; available: boolean };
 }

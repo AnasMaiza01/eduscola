@@ -19,7 +19,20 @@ import {
   UploadEditedDocumentRequestPdfSchema,
   UploadDocumentTypeTemplateSchema,
   UploadGeneratedDocumentTemplateSchema,
+  SetRequestFieldSchema,
+  DecideRequestFieldSchema,
+  StoreAiFieldSuggestionsSchema,
+  DOCUMENT_SETTING_KEYS,
+  RequestFieldAiStatus,
+  sanitizeRequestFieldValue,
 } from '@eduscola/contracts';
+
+/** The first zod issue as a real message (plugins depend on contracts only, so typed structurally). */
+function firstIssue(error: { issues: Array<{ message: string; path: Array<string | number> }> }): string {
+  const issue = error.issues[0];
+  if (!issue) return 'invalid input';
+  return issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message;
+}
 
 /**
  * Documents — administrative document workflow (iteam/Audexy parity).
@@ -172,6 +185,13 @@ const documents: PluginModule = {
       { operation: 'archive', version: 1 },
       { operation: 'restore', version: 1 },
       { operation: 'listArchived', version: 1 },
+      { operation: 'getTypeForRender', version: 1 },
+      { operation: 'listRequestFields', version: 1 },
+      { operation: 'setRequestField', version: 1 },
+      { operation: 'storeAiSuggestions', version: 1 },
+      { operation: 'decideAiSuggestion', version: 1 },
+      { operation: 'getSetting', version: 1 },
+      { operation: 'setSetting', version: 1 },
     ],
     entitlement: 'documents',
     migrations: [
@@ -350,6 +370,52 @@ const documents: PluginModule = {
           ALTER TABLE documents__document_type
             ADD COLUMN IF NOT EXISTS editor_template JSONB;
         `,
+      },
+      {
+        // Per-request placeholder values: a staff (manual) value and the latest
+        // AI suggestion with its review state, one row per placeholder. A table,
+        // not a JSONB column on the request: every value carries its own
+        // who/when, two staff saving different fields must not overwrite each
+        // other, and the request list must stay light. Per-year like its
+        // request (table-placement.ts, split rule in split-tenant-years.ts).
+        // The allowed ai_status values and the confidence range are enforced
+        // in code (no CHECK: the Prisma template does not declare them).
+        // `documents__setting` holds school-level switches (only the keys in
+        // DOCUMENT_SETTING_KEYS are ever read).
+        id: '0012_request_fields_and_settings',
+        up: `
+          CREATE TABLE IF NOT EXISTS documents__request_field (
+            id                      BIGSERIAL PRIMARY KEY,
+            request_id              BIGINT NOT NULL REFERENCES documents__document_request(id) ON DELETE CASCADE,
+            placeholder             TEXT NOT NULL,
+            manual_value            TEXT,
+            manual_by               TEXT,
+            manual_by_user_id       TEXT,
+            manual_at               TIMESTAMPTZ,
+            ai_value                TEXT,
+            ai_confidence           NUMERIC(4,3),
+            ai_reason               TEXT,
+            ai_model                TEXT,
+            ai_status               TEXT,
+            ai_suggested_by         TEXT,
+            ai_suggested_by_user_id TEXT,
+            ai_suggested_at         TIMESTAMPTZ,
+            ai_decided_by           TEXT,
+            ai_decided_by_user_id   TEXT,
+            ai_decided_at           TIMESTAMPTZ,
+            created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (request_id, placeholder)
+          );
+          CREATE INDEX IF NOT EXISTS idx_documents__request_field_request
+            ON documents__request_field (request_id);
+          CREATE TABLE IF NOT EXISTS documents__setting (
+            key         TEXT PRIMARY KEY,
+            value       JSONB NOT NULL,
+            updated_by  TEXT,
+            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: 'DROP TABLE IF EXISTS documents__request_field; DROP TABLE IF EXISTS documents__setting;',
       },
     ],
   },
@@ -887,8 +953,10 @@ const documents: PluginModule = {
       if (!parsed.success) throw new Error('a valid status is required');
       const next = parsed.data.status;
       await ctx.tx(async (t) => {
-        const cur = await t.query<{ status: DocumentRequestStatus; archived_at: string | null }>(
-          'SELECT status, archived_at FROM documents__document_request WHERE id = $1 FOR UPDATE',
+        const cur = await t.query<{ status: DocumentRequestStatus; archived_at: string | null; student_id: string; type_name: string | null }>(
+          `SELECT r.status, r.archived_at, r.student_id, t.name AS type_name
+             FROM documents__document_request r LEFT JOIN documents__document_type t ON t.id = r.type_id
+            WHERE r.id = $1 FOR UPDATE OF r`,
           [id],
         );
         if (!cur[0]) throw new Error('document request not found');
@@ -897,7 +965,8 @@ const documents: PluginModule = {
         const from = cur[0].status;
         if (from !== next && !TRANSITIONS[from].includes(next)) throw new Error(`invalid status transition (${from} → ${next})`);
         await t.query(`UPDATE documents__document_request SET status = $2, updated_at = now() WHERE id = $1`, [id, next]);
-        t.emit('documents.request.status-changed', 1, { id, from, to: next });
+        // studentId/typeName let the notifications plugin tell the student (feedback #502).
+        t.emit('documents.request.status-changed', 1, { id, from, to: next, studentId: String(cur[0].student_id), typeName: cur[0].type_name ?? '' });
       });
       ctx.logger.info('document request status changed', { id, next });
       return { request: await resolveOne(ctx, (await fetchRequest(ctx, id))!) };
@@ -1021,6 +1090,240 @@ const documents: PluginModule = {
         t.emit('documents.student-document.deleted', 1, { id });
       });
       return { id, deleted: true };
+    });
+
+    // ------------------------------------------ per-request placeholder values ---
+    /** A type WITH its template bytes — the render path for the type a student actually requested. */
+    reg.onRequest('getTypeForRender', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<TypeRow & { template_data: Buffer | null }>(
+        `SELECT ${TYPE_COLUMNS}, template_data FROM documents__document_type WHERE id = $1`,
+        [id],
+      ))[0];
+      if (!row) throw new Error('document type not found');
+      return {
+        type: { ...toType(row), ...(row.template_data ? { templateDataBase64: row.template_data.toString('base64') } : {}) },
+      };
+    });
+
+    interface FieldRow {
+      placeholder: string;
+      manual_value: string | null;
+      manual_by: string | null;
+      manual_by_user_id: string | null;
+      manual_at: string | null;
+      ai_value: string | null;
+      ai_confidence: string | null;
+      ai_reason: string | null;
+      ai_model: string | null;
+      ai_status: RequestFieldAiStatus | null;
+      ai_suggested_by: string | null;
+      ai_suggested_at: string | null;
+      ai_decided_by: string | null;
+      ai_decided_at: string | null;
+    }
+    const FIELD_COLUMNS = `placeholder, manual_value, manual_by, manual_by_user_id, manual_at, ai_value, ai_confidence,
+      ai_reason, ai_model, ai_status, ai_suggested_by, ai_suggested_at, ai_decided_by, ai_decided_at`;
+    // A blank manual value is an explicit choice ("leave it empty"), distinct
+    // from no manual value: `manual_at` is what says a value was set.
+    const toField = (r: FieldRow) => ({
+      placeholder: r.placeholder,
+      manual: r.manual_at ? { value: r.manual_value ?? '', by: r.manual_by, byUserId: r.manual_by_user_id, at: r.manual_at } : null,
+      ai: r.ai_status && r.ai_value !== null
+        ? {
+            value: r.ai_value,
+            confidence: r.ai_confidence === null ? null : Number(r.ai_confidence),
+            reason: r.ai_reason,
+            model: r.ai_model,
+            status: r.ai_status,
+            suggestedBy: r.ai_suggested_by,
+            suggestedAt: r.ai_suggested_at,
+            decidedBy: r.ai_decided_by,
+            decidedAt: r.ai_decided_at,
+          }
+        : null,
+    });
+    const listFields = async (q: Pick<PluginExecutionContext['db'], 'query'>, requestId: string) =>
+      (await q.query<FieldRow>(
+        `SELECT ${FIELD_COLUMNS} FROM documents__request_field WHERE request_id = $1 ORDER BY id`,
+        [requestId],
+      )).map(toField);
+
+    /** Locks the request row; values may only change while it is open (requested/ready, not archived). */
+    const lockOpenRequest = async (t: Pick<PluginExecutionContext['db'], 'query'>, requestId: string): Promise<void> => {
+      const rows = await t.query<{ status: DocumentRequestStatus; archived_at: string | null }>(
+        'SELECT status, archived_at FROM documents__document_request WHERE id = $1 FOR UPDATE',
+        [requestId],
+      );
+      if (!rows[0]) throw new Error('document request not found');
+      if (rows[0].archived_at || (rows[0].status !== 'requested' && rows[0].status !== 'ready')) {
+        throw new Error('this document request is closed: its placeholder values can no longer change');
+      }
+    };
+    const actorOf = (payload: unknown) => ({
+      email: String((payload as { actorEmail?: unknown }).actorEmail ?? '').trim().toLowerCase() || null,
+      userId: String((payload as { actorUserId?: unknown }).actorUserId ?? '').trim() || null,
+    });
+
+    reg.onRequest('listRequestFields', 1, async (payload, ctx) => {
+      const requestId = String((payload as { requestId?: unknown }).requestId ?? '').trim();
+      if (!requestId) throw new Error('requestId is required');
+      return { fields: await listFields(ctx.db, requestId) };
+    });
+
+    /**
+     * Set (string, '' = explicit blank) or clear (null) the staff value of one
+     * placeholder. Clearing keeps the row's AI history; the precedence then
+     * falls back to an ACCEPTED suggestion, else the platform value.
+     */
+    reg.onRequest('setRequestField', 1, async (payload, ctx) => {
+      const requestId = String((payload as { requestId?: unknown }).requestId ?? '').trim();
+      if (!requestId) throw new Error('requestId is required');
+      const parsed = SetRequestFieldSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(firstIssue(parsed.error));
+      const { placeholder } = parsed.data;
+      const value = parsed.data.value === null ? null : sanitizeRequestFieldValue(parsed.data.value);
+      const actor = actorOf(payload);
+      await ctx.tx(async (t) => {
+        await lockOpenRequest(t, requestId);
+        if (value === null) {
+          await t.query(
+            `UPDATE documents__request_field
+                SET manual_value = NULL, manual_by = NULL, manual_by_user_id = NULL, manual_at = NULL, updated_at = now()
+              WHERE request_id = $1 AND placeholder = $2`,
+            [requestId, placeholder],
+          );
+          // A row with neither a manual value nor an AI suggestion carries nothing.
+          await t.query(
+            `DELETE FROM documents__request_field WHERE request_id = $1 AND placeholder = $2 AND manual_at IS NULL AND ai_status IS NULL`,
+            [requestId, placeholder],
+          );
+        } else {
+          await t.query(
+            `INSERT INTO documents__request_field (request_id, placeholder, manual_value, manual_by, manual_by_user_id, manual_at)
+             VALUES ($1, $2, $3, $4, $5, now())
+             ON CONFLICT (request_id, placeholder) DO UPDATE SET
+               manual_value = EXCLUDED.manual_value, manual_by = EXCLUDED.manual_by,
+               manual_by_user_id = EXCLUDED.manual_by_user_id, manual_at = now(), updated_at = now()`,
+            [requestId, placeholder, value, actor.email, actor.userId],
+          );
+        }
+      });
+      ctx.logger.info('document request field set', { requestId, placeholder, cleared: value === null });
+      return { fields: await listFields(ctx.db, requestId) };
+    });
+
+    /**
+     * Store one AI run. A suggestion only lands on a placeholder that has no
+     * manual value and no decided suggestion (accepted/edited/rejected stay as
+     * the reviewer left them); a still-pending one is replaced. Returns the
+     * placeholders actually stored.
+     */
+    reg.onRequest('storeAiSuggestions', 1, async (payload, ctx) => {
+      const parsed = StoreAiFieldSuggestionsSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(firstIssue(parsed.error));
+      const { requestId, model, suggestions } = parsed.data;
+      const actor = actorOf(payload);
+      const stored: string[] = [];
+      await ctx.tx(async (t) => {
+        await lockOpenRequest(t, requestId);
+        for (const s of suggestions) {
+          const rows = await t.query<{ placeholder: string }>(
+            `INSERT INTO documents__request_field
+               (request_id, placeholder, ai_value, ai_confidence, ai_reason, ai_model, ai_status,
+                ai_suggested_by, ai_suggested_by_user_id, ai_suggested_at)
+             VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, now())
+             ON CONFLICT (request_id, placeholder) DO UPDATE SET
+               ai_value = EXCLUDED.ai_value, ai_confidence = EXCLUDED.ai_confidence, ai_reason = EXCLUDED.ai_reason,
+               ai_model = EXCLUDED.ai_model, ai_status = 'pending', ai_suggested_by = EXCLUDED.ai_suggested_by,
+               ai_suggested_by_user_id = EXCLUDED.ai_suggested_by_user_id, ai_suggested_at = now(),
+               ai_decided_by = NULL, ai_decided_by_user_id = NULL, ai_decided_at = NULL, updated_at = now()
+             WHERE documents__request_field.manual_at IS NULL
+               AND (documents__request_field.ai_status IS NULL OR documents__request_field.ai_status = 'pending')
+             RETURNING placeholder`,
+            [
+              requestId,
+              s.placeholder.trim(),
+              sanitizeRequestFieldValue(s.value),
+              Math.round(s.confidence * 1000) / 1000,
+              sanitizeRequestFieldValue(s.reason) || null,
+              model ?? null,
+              actor.email,
+              actor.userId,
+            ],
+          );
+          if (rows[0]) stored.push(rows[0].placeholder);
+        }
+      });
+      ctx.logger.info('document request AI suggestions stored', { requestId, count: stored.length });
+      return { stored, fields: await listFields(ctx.db, requestId) };
+    });
+
+    /** accept → the suggestion renders; reject → it never does; edit → the typed value becomes the manual value. */
+    reg.onRequest('decideAiSuggestion', 1, async (payload, ctx) => {
+      const requestId = String((payload as { requestId?: unknown }).requestId ?? '').trim();
+      if (!requestId) throw new Error('requestId is required');
+      const parsed = DecideRequestFieldSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(firstIssue(parsed.error));
+      const { placeholder, decision } = parsed.data;
+      const actor = actorOf(payload);
+      await ctx.tx(async (t) => {
+        await lockOpenRequest(t, requestId);
+        const cur = await t.query<{ ai_status: RequestFieldAiStatus | null }>(
+          'SELECT ai_status FROM documents__request_field WHERE request_id = $1 AND placeholder = $2 FOR UPDATE',
+          [requestId, placeholder],
+        );
+        if (!cur[0]?.ai_status) throw new Error('AI suggestion not found for this placeholder');
+        const status: RequestFieldAiStatus = decision === 'accept' ? 'accepted' : decision === 'reject' ? 'rejected' : 'edited';
+        await t.query(
+          `UPDATE documents__request_field
+              SET ai_status = $3, ai_decided_by = $4, ai_decided_by_user_id = $5, ai_decided_at = now(), updated_at = now()
+            WHERE request_id = $1 AND placeholder = $2`,
+          [requestId, placeholder, status, actor.email, actor.userId],
+        );
+        if (decision === 'edit') {
+          await t.query(
+            `UPDATE documents__request_field
+                SET manual_value = $3, manual_by = $4, manual_by_user_id = $5, manual_at = now()
+              WHERE request_id = $1 AND placeholder = $2`,
+            [requestId, placeholder, sanitizeRequestFieldValue(parsed.data.value ?? ''), actor.email, actor.userId],
+          );
+        }
+      });
+      ctx.logger.info('document request AI suggestion decided', { requestId, placeholder, decision });
+      return { fields: await listFields(ctx.db, requestId) };
+    });
+
+    // School-level switches. Only DOCUMENT_SETTING_KEYS exist: an unknown key is
+    // refused on write and answered as unset on read, so a stray row is inert.
+    const settingKey = (payload: unknown): string => {
+      const key = String((payload as { key?: unknown }).key ?? '').trim();
+      if (!(DOCUMENT_SETTING_KEYS as readonly string[]).includes(key)) throw new Error('unknown documents setting');
+      return key;
+    };
+    reg.onRequest('getSetting', 1, async (payload, ctx) => {
+      const key = settingKey(payload);
+      const row = (await ctx.db.query<{ value: unknown; updated_by: string | null; updated_at: string }>(
+        'SELECT value, updated_by, updated_at FROM documents__setting WHERE key = $1',
+        [key],
+      ))[0];
+      return { key, value: row ? row.value : null, updatedBy: row?.updated_by ?? null, updatedAt: row?.updated_at ?? null };
+    });
+    reg.onRequest('setSetting', 1, async (payload, ctx) => {
+      const key = settingKey(payload);
+      const value = (payload as { value?: unknown }).value;
+      if (value === undefined) throw new Error('value is required');
+      const actor = actorOf(payload);
+      await ctx.tx((t) =>
+        t.query(
+          `INSERT INTO documents__setting (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, $3, now())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [key, JSON.stringify(value), actor.email],
+        ),
+      );
+      ctx.logger.info('documents setting changed', { key });
+      return { key, value };
     });
   },
 };

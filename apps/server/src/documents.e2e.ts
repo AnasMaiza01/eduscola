@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomUUID } from 'crypto';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { json } from 'express';
@@ -11,6 +12,7 @@ import {
   PluginRuntime,
   EventBus,
   Database,
+  MockAiProvider,
 } from '@eduscola/core';
 import { DOCUMENT_TEMPLATE_KINDS, eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
@@ -89,7 +91,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['documents__generated_template', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
+    for (const tbl of ['documents__setting', 'documents__request_field', 'documents__generated_template', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -895,6 +897,324 @@ async function main(): Promise<void> {
       await send('DELETE', `/payments/${charge.body.payment.id}`, acme);
     }
     await send('DELETE', `/documents/types/${recuType.id}`, acme);
+  }
+
+  // ==========================================================================
+  banner('14. Per-request placeholder values: manual fill, AI suggestions, precedence');
+  {
+    // Offline model: the mock provider answers through a handler (as in assisted-import.e2e).
+    const savedEnv = { AI_PROVIDER: process.env.AI_PROVIDER, MISTRAL_API_KEY: process.env.MISTRAL_API_KEY, RATE_LIMIT_AUTH: process.env.RATE_LIMIT_AUTH };
+    // This section alone makes ~70 calls as the acme Admin, on top of the ones
+    // above: past RATE_LIMIT_AUTH (100/min per user). The limiter reads it per request.
+    process.env.RATE_LIMIT_AUTH = '100000';
+    process.env.AI_PROVIDER = 'mistral';
+    process.env.MISTRAL_API_KEY = 'test-mock';
+    const aiValues: Record<string, string> = {};
+    const prompts: string[] = [];
+    MockAiProvider.setExtractHandler((req, tool) => {
+      prompts.push(req.prompt);
+      const wanted = ((tool.inputSchema as any).properties.suggestions.items.properties.placeholder.enum ?? []) as string[];
+      return { suggestions: wanted.map((p) => ({ placeholder: p, value: aiValues[p] ?? `AI-${p}`, confidence: 0.8, reason: 'from the record' })) };
+    });
+    // Capture the explicit audit entries (the audit plugin is not registered in this suite).
+    const audits: any[] = [];
+    await bus.respond('audit', 'record', 1, async (req) => {
+      audits.push(req.payload);
+      return { id: `audit-${audits.length}`, correlationId: req.correlationId, ok: true, payload: {} };
+    });
+
+    const teacher = token('acme', 'teacher@acme.test', 'Teacher');
+    const parentTok = token('acme', 'mother@acme.test', 'Parent');
+    const adaTok = token('acme', 'ada@acme.test', 'Student');
+    const pdfText = (bytes: Buffer): string | null => {
+      if (!existsSync('/usr/bin/pdftotext')) return null;
+      const dir = join(process.cwd(), '.tmp-doc-render');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `e2e-fill-${process.pid}-${Date.now()}.pdf`);
+      writeFileSync(file, bytes);
+      try {
+        return execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' });
+      } catch {
+        return null;
+      } finally {
+        rmSync(file, { force: true });
+      }
+    };
+    const getPdf = async (path: string, tok: string) => {
+      const r = await fetch(`${B}${path}`, { headers: { Authorization: `Bearer ${tok}` } });
+      const bytes = Buffer.from(await r.arrayBuffer());
+      return {
+        status: r.status,
+        source: r.headers.get('x-document-source'),
+        template: r.headers.get('x-document-template'),
+        text: r.ok ? pdfText(bytes) : null,
+        error: r.ok ? '' : bytes.toString('utf8'),
+      };
+    };
+    const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
+    const fieldOf = (body: any, name: string) => ((body?.fields ?? []) as any[]).find((f) => f.placeholder === name);
+
+    // --- editor template with three placeholders the platform cannot fill ---
+    const editorFill = (await send('POST', '/documents/types', acme, {
+      name: 'Attestation à compléter (e2e)',
+      pdfKind: 'enrollment-certificate',
+      editorTemplate: { version: 2, html: '<p>NOM: {studentName}</p><p>REF: {dossierRef}</p><p>PROMO: {promo}</p><p>MENTION: {mention}</p>' },
+    })).body.type;
+    const fillReq = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: editorFill.id })).body.request;
+    const R = `/documents/requests/${fillReq.id}`;
+
+    const fields0 = await send('GET', `${R}/fields`, acme);
+    check(
+      'fields: the requested type\'s editor template is the one listed, with its platform values',
+      fields0.ok && fields0.body.template?.source === 'requested-type-editor' &&
+        fieldOf(fields0.body, 'studentName')?.autoValue === 'Ada Lovelace' &&
+        fieldOf(fields0.body, 'dossierRef')?.resolved === false && fieldOf(fields0.body, 'dossierRef')?.autoValue === null,
+    );
+    check(
+      'roles: Student, Parent and Teacher cannot read or fill request placeholders (403)',
+      (await send('GET', `${R}/fields`, student)).status === 403 &&
+        (await send('PUT', `${R}/fields`, adaTok, { placeholder: 'dossierRef', value: 'X' })).status === 403 &&
+        (await send('PUT', `${R}/fields`, parentTok, { placeholder: 'dossierRef', value: 'X' })).status === 403 &&
+        (await send('PUT', `${R}/fields`, teacher, { placeholder: 'dossierRef', value: 'X' })).status === 403,
+    );
+    const markReadyBlocked = await send('PATCH', `${R}/status`, acme, { status: 'ready' });
+    check(
+      'mark-ready guard: refused while placeholders have no value, naming them',
+      markReadyBlocked.status === 400 && /\{dossierRef\}/.test(JSON.stringify(markReadyBlocked.body)) && /\{promo\}/.test(JSON.stringify(markReadyBlocked.body)),
+    );
+    const strictPreview = await getPdf(`${R}/preview`, acme);
+    check('preview of a request with unfilled placeholders → 400 naming them (explicit error)', strictPreview.status === 400 && strictPreview.error.includes('{dossierRef}'));
+
+    // --- manual values (Manager may fill), manual beats the platform value ---
+    const manualSet = await send('PUT', `${R}/fields`, manager, { placeholder: 'dossierRef', value: 'MAN-42' });
+    const manualOverride = await send('PUT', `${R}/fields`, manager, { placeholder: 'studentName', value: 'Override Name' });
+    check(
+      'a Manager sets manual values; who and when are recorded',
+      manualSet.ok && manualOverride.ok &&
+        fieldOf(manualOverride.body, 'dossierRef')?.manual?.by === 'manager@acme.test' && !!fieldOf(manualOverride.body, 'dossierRef')?.manual?.at &&
+        fieldOf(manualOverride.body, 'studentName')?.source === 'manual' && fieldOf(manualOverride.body, 'studentName')?.effective === 'Override Name',
+    );
+    const badName = await send('PUT', `${R}/fields`, acme, { placeholder: 'a{b', value: 'x' });
+    check('an invalid placeholder name is a real 400 with the zod message', badName.status === 400 && /placeholder/.test(JSON.stringify(badName.body)) && !/required fields/.test(JSON.stringify(badName.body)));
+
+    // --- AI fill: off by default, Admin-only switch ---
+    const offSuggest = await send('POST', `${R}/fields/suggest`, acme);
+    check('AI fill is OFF by default: suggest → 403', offSuggest.status === 403 && /turned off/i.test(JSON.stringify(offSuggest.body)));
+    check('a Manager cannot switch AI fill on (403)', (await send('PUT', '/documents/settings/ai-fill', manager, { enabled: true })).status === 403);
+    const switched = await send('PUT', '/documents/settings/ai-fill', acme, { enabled: true });
+    check('an Admin switches AI fill on', switched.ok && switched.body.enabled === true && switched.body.available === true);
+    check('a Student cannot ask for AI suggestions (403)', (await send('POST', `${R}/fields/suggest`, adaTok)).status === 403);
+
+    aiValues.mention = '<b>Très bien</b> {studentName}';
+    aiValues.promo = 'Promo 2026';
+    const suggested = await send('POST', `${R}/fields/suggest`, manager);
+    check(
+      'AI suggestions are stored as PENDING, only for placeholders nothing fills',
+      suggested.ok && JSON.stringify([...(suggested.body.stored ?? [])].sort()) === JSON.stringify(['mention', 'promo']) &&
+        fieldOf(suggested.body, 'promo')?.ai?.status === 'pending' && fieldOf(suggested.body, 'promo')?.resolved === false &&
+        fieldOf(suggested.body, 'dossierRef')?.ai === null,
+    );
+    const lastPrompt = prompts[prompts.length - 1] ?? '';
+    check(
+      'the model is asked only for unresolved placeholders, with the record fenced as data',
+      lastPrompt.includes('<<<DATA') && lastPrompt.includes('"promo"') && !lastPrompt.includes('"dossierRef"]') &&
+        !/Placeholders to fill: .*studentName/.test(lastPrompt),
+    );
+    check('suggest is debounced per request (429 on an immediate retry)', (await send('POST', `${R}/fields/suggest`, manager)).status === 429);
+
+    const pendingRender = await getPdf(`${R}/preview?allowBlank=true`, acme);
+    check(
+      'an unaccepted AI suggestion never renders (allowBlank render leaves it empty)',
+      pendingRender.status === 200 && pendingRender.template === 'requested-type-editor' &&
+        (pendingRender.text === null || (!pendingRender.text.includes('Promo 2026') && !pendingRender.text.includes('Très bien') && pendingRender.text.includes('MAN-42'))),
+    );
+    check('a Student cannot use allowBlank (403)', (await getPdf(`${R}/preview?allowBlank=true`, adaTok)).status === 403);
+
+    // --- decisions: accept / reject / edit ---
+    check('deciding a placeholder that has no suggestion → 404', (await send('POST', `${R}/fields/decision`, manager, { placeholder: 'dossierRef', decision: 'accept' })).status === 404);
+    const accepted = await send('POST', `${R}/fields/decision`, manager, { placeholder: 'mention', decision: 'accept' });
+    const rejected = await send('POST', `${R}/fields/decision`, acme, { placeholder: 'promo', decision: 'reject' });
+    check(
+      'accept and reject are recorded with who decided',
+      accepted.ok && rejected.ok && fieldOf(rejected.body, 'mention')?.ai?.status === 'accepted' && fieldOf(rejected.body, 'mention')?.source === 'ai' &&
+        fieldOf(rejected.body, 'promo')?.ai?.status === 'rejected' && fieldOf(rejected.body, 'promo')?.ai?.decidedBy === 'acme@e2e.test',
+    );
+    check('a rejected suggestion does not resolve the placeholder (preview still 400)', (await getPdf(`${R}/preview`, acme)).status === 400);
+    const edited = await send('POST', `${R}/fields/decision`, manager, { placeholder: 'promo', decision: 'edit', value: '{{amount}} promo' });
+    check('edit turns the suggestion into a manual value', edited.ok && fieldOf(edited.body, 'promo')?.source === 'manual' && fieldOf(edited.body, 'promo')?.ai?.status === 'edited');
+
+    const editorRender = await getPdf(`${R}/preview`, acme);
+    if (editorRender.text === null) {
+      check('editor render with every value supplied → 200', editorRender.status === 200 && editorRender.template === 'requested-type-editor');
+      console.log('  (pdftotext unavailable — rendered text not inspected)');
+    } else {
+      const t = editorRender.text;
+      check('precedence: manual > accepted AI > platform (editor template)', editorRender.status === 200 && t.includes('Override Name') && t.includes('MAN-42') && !t.includes('Promo 2026'));
+      check(
+        'escaping: AI and manual values print literally — no HTML, no re-expanded {token}/{{token}} (editor)',
+        t.includes('<b>Très bien</b>') && t.includes('{studentName}') && t.includes('{{amount}} promo') && occurrences(t, 'Ada Lovelace') === 0,
+      );
+    }
+
+    // --- clearing a manual value falls back to the next source ---
+    const cleared = await send('PUT', `${R}/fields`, manager, { placeholder: 'studentName', value: null });
+    check('clearing a manual value falls back to the platform value', cleared.ok && fieldOf(cleared.body, 'studentName')?.source === 'auto' && fieldOf(cleared.body, 'studentName')?.effective === 'Ada Lovelace');
+
+    // --- issue it: ready, student download, then closed for edits ---
+    check('mark-ready passes once every placeholder has a value', (await send('PATCH', `${R}/status`, acme, { status: 'ready' })).ok);
+    const studentDl = await getPdf(`${R}/download`, adaTok);
+    check('the owning student downloads the filled document', studentDl.status === 200 && studentDl.template === 'requested-type-editor' && (studentDl.text === null || studentDl.text.includes('MAN-42')));
+    check('a student cannot use allowBlank on download (403)', (await getPdf(`${R}/download?allowBlank=true`, adaTok)).status === 403);
+    await send('PATCH', `${R}/status`, acme, { status: 'delivered' });
+    check('a delivered request refuses placeholder writes (400)', (await send('PUT', `${R}/fields`, acme, { placeholder: 'dossierRef', value: 'late' })).status === 400);
+
+    // --- tenant isolation ---
+    const globexRead = await send('GET', `${R}/fields`, globex);
+    await send('PUT', `${R}/fields`, globex, { placeholder: 'dossierRef', value: 'GLOBEX' }).catch(() => null);
+    const acmeAfter = await send('GET', `${R}/fields`, acme);
+    check(
+      'tenant isolation: another school neither sees nor changes these values',
+      !JSON.stringify(globexRead.body).includes('MAN-42') && fieldOf(acmeAfter.body, 'dossierRef')?.effective === 'MAN-42',
+    );
+
+    // --- .docx template: same precedence and escaping through docxtemplater ---
+    const minimalDocx = (paragraphs: string[]) => {
+      const zip = new PizZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs.map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`);
+      return zip.generate({ type: 'nodebuffer' }) as Buffer;
+    };
+    const docxType = (await send('POST', '/documents/types', acme, { name: 'Attestation docx à compléter (e2e)', pdfKind: 'enrollment-certificate' })).body.type;
+    const docxUpload = await send('POST', `/documents/types/${docxType.id}/template`, acme, {
+      originalName: 'fill-e2e.docx',
+      dataBase64: minimalDocx(['DOCX-NOM {studentName}', 'DOCX-PROMO {promo}', 'DOCX-MENTION {mention}']).toString('base64'),
+    });
+    check('the .docx fixture uploads with its three placeholders', docxUpload.ok && (docxUpload.body.type?.placeholders ?? []).length === 3);
+    const docxReq = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: docxType.id })).body.request;
+    const D = `/documents/requests/${docxReq.id}`;
+    await send('PUT', `${D}/fields`, manager, { placeholder: 'promo', value: '{studentName} (manual)' });
+    aiValues.mention = '{{amount}} <i>x</i> {studentName}';
+    const docxSuggest = await send('POST', `${D}/fields/suggest`, manager);
+    const docxAccept = await send('POST', `${D}/fields/decision`, manager, { placeholder: 'mention', decision: 'accept' });
+    check('docx request: manual value set, AI suggestion stored and accepted', docxSuggest.ok && (docxSuggest.body.stored ?? []).join() === 'mention' && docxAccept.ok);
+    const docxRender = await getPdf(`${D}/preview`, acme);
+    if (docxRender.text === null) {
+      check('docx render with every value supplied → 200 from the requested file', docxRender.status === 200 && docxRender.template === 'requested-type-file');
+    } else {
+      const t = docxRender.text;
+      check('docx render comes from the requested type\'s file', docxRender.status === 200 && docxRender.template === 'requested-type-file' && t.includes('DOCX-NOM'));
+      check(
+        'escaping: AI and manual values print literally — no re-expanded {token}/{{token}} (docxtemplater)',
+        t.includes('{studentName} (manual)') && t.includes('{{amount}} <i>x</i> {studentName}') && occurrences(t, 'Ada Lovelace') === 1,
+      );
+    }
+
+    // --- DOC-04: two types of the same kind each render their own template ---
+    const layoutA = (await send('POST', '/documents/types', acme, {
+      name: 'Layout A (e2e)', pdfKind: 'success-attestation', editorTemplate: { version: 2, html: '<p>LAYOUT-A {studentName}</p>' },
+    })).body.type;
+    const layoutB = (await send('POST', '/documents/types', acme, {
+      name: 'Layout B (e2e)', pdfKind: 'success-attestation', editorTemplate: { version: 2, html: '<p>LAYOUT-B {studentName}</p>' },
+    })).body.type;
+    const reqB = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: layoutB.id })).body.request;
+    const renderB = await getPdf(`/documents/requests/${reqB.id}/preview`, acme);
+    check(
+      'DOC-04: a request renders its OWN type\'s template, not the kind\'s first one',
+      renderB.status === 200 && renderB.template === 'requested-type-editor' && (renderB.text === null || (renderB.text.includes('LAYOUT-B') && !renderB.text.includes('LAYOUT-A'))),
+    );
+    const generic = await getPdf(`/documents/pdf/success-attestation?studentId=${ada.id}`, acme);
+    const genericTyped = await getPdf(`/documents/pdf/success-attestation?studentId=${ada.id}&typeId=${layoutB.id}`, acme);
+    check(
+      'pdf/:kind keeps the kind lookup without typeId, and honours ?typeId=',
+      generic.status === 200 && generic.source === 'template' && generic.template === 'kind-type-editor' && (generic.text === null || generic.text.includes('LAYOUT-A')) &&
+        genericTyped.status === 200 && genericTyped.template === 'requested-type-editor' && (genericTyped.text === null || genericTyped.text.includes('LAYOUT-B')),
+    );
+    check('?typeId= of another kind → 400', (await getPdf(`/documents/pdf/success-attestation?studentId=${ada.id}&typeId=${editorFill.id}`, acme)).status === 400);
+    const typesNow = (await send('GET', '/documents/types', acme)).body.types as any[];
+    check(
+      'the Types catalogue names the template each type\'s requests use',
+      typesNow.find((t) => String(t.id) === String(layoutB.id))?.requestTemplate?.source === 'requested-type-editor' &&
+        typesNow.find((t) => String(t.id) === String(docxType.id))?.requestTemplate?.source === 'requested-type-file',
+    );
+
+    // --- audit trail ---
+    const actions = audits.filter((a) => a.entityType === 'document-request').map((a) => String(a.action));
+    check(
+      'audit: every AI suggestion run, decision, manual write and allowBlank render is recorded',
+      ['document-ai-suggest', 'document-ai-accept', 'document-ai-reject', 'document-ai-edit', 'document-field-set', 'document-field-clear', 'document-render-allow-blank']
+        .every((a) => actions.includes(a)) &&
+        audits.some((a) => a.entityType === 'documents-setting' && a.action === 'documents-setting-ai-fill'),
+    );
+    const suggestAudit = audits.find((a) => a.action === 'document-ai-suggest');
+    check(
+      'audit entries name placeholders, model and actor but never carry the values',
+      suggestAudit?.userEmail === 'manager@acme.test' && suggestAudit?.details?.model === 'mock' &&
+        !JSON.stringify(audits).includes('MAN-42') && !JSON.stringify(audits).includes('Très bien'),
+    );
+
+    await send('PUT', '/documents/settings/ai-fill', acme, { enabled: false });
+    for (const t of [editorFill, docxType, layoutA, layoutB]) await send('DELETE', `/documents/types/${t.id}`, acme);
+    MockAiProvider.setExtractHandler(null);
+    process.env.AI_PROVIDER = savedEnv.AI_PROVIDER;
+    process.env.MISTRAL_API_KEY = savedEnv.MISTRAL_API_KEY;
+    if (savedEnv.AI_PROVIDER === undefined) delete process.env.AI_PROVIDER;
+    if (savedEnv.MISTRAL_API_KEY === undefined) delete process.env.MISTRAL_API_KEY;
+    if (savedEnv.RATE_LIMIT_AUTH === undefined) delete process.env.RATE_LIMIT_AUTH;
+    else process.env.RATE_LIMIT_AUTH = savedEnv.RATE_LIMIT_AUTH;
+  }
+
+  // ==========================================================================
+  banner('15. New request → in-app notification to the staff who process it (feedback #501)');
+  {
+    // The notifications plugin is not registered here: capture its notifyMany calls.
+    const notified: any[] = [];
+    const capture = await bus.respond('notifications', 'notifyMany', 1, async (req) => {
+      notified.push(...((req.payload as any).entries ?? []));
+      return { id: `n-${notified.length}`, correlationId: req.correlationId, ok: true, payload: { count: 0 } };
+    });
+    // Same per-user rate-limit headroom as section 14 (the acme Admin token is well past 100 calls/min here).
+    const savedRate = process.env.RATE_LIMIT_AUTH;
+    process.env.RATE_LIMIT_AUTH = '100000';
+    const staffId = randomUUID();
+    const staffEmail = `docs-staff-${staffId.slice(0, 8)}@acme.test`;
+    await repo.insertUser(staffId, staffEmail, 'x', 'acme');
+    await repo.assignRoleByName('acme', staffId, 'Admin');
+    try {
+      const createdType = await send('POST', '/documents/types', acme, { name: 'Attestation de présence (notif)' });
+      const noteType = createdType.body.type;
+      check('setup: a document type for the notification checks', createdType.ok && !!noteType?.id);
+      if (!noteType?.id) throw new Error(`type creation failed: ${createdType.status} ${JSON.stringify(createdType.body)}`);
+      const byStudent = await send('POST', '/documents/requests', token('acme', 'ada@acme.test', 'Student'), { studentId: ada.id, typeId: noteType.id });
+      const mine = notified.filter((n) => n.userEmail === staffEmail);
+      check('student files a request → 2xx and the Admin gets one document.request notification', byStudent.ok && mine.length === 1 && mine[0].kind === 'document.request');
+      check('notification names the student and the type, links to Documents',
+        mine[0]?.title === 'New document request' && /Ada Lovelace/.test(mine[0]?.message ?? '') && /Attestation de présence \(notif\)/.test(mine[0]?.message ?? '') && mine[0]?.link === '/dashboard/documents');
+      check('the student who filed it is not notified', !notified.some((n) => n.userEmail === 'ada@acme.test'));
+      check('every recipient is staff (no Student/Parent/Teacher)', notified.every((n) => !/^(ada|mother|teacher|student)@/.test(n.userEmail)));
+
+      notified.length = 0;
+      await send('POST', '/documents/requests', token('acme', staffEmail, 'Admin'), { studentId: ada.id, typeId: noteType.id });
+      check('staff filing a request is not notified about their own request', !notified.some((n) => n.userEmail === staffEmail));
+
+      await db.controlQuery(`UPDATE users SET is_suspended = true WHERE id = $1`, [staffId]);
+      notified.length = 0;
+      await send('POST', '/documents/requests', token('acme', 'ada@acme.test', 'Student'), { studentId: ada.id, typeId: noteType.id });
+      check('a suspended Admin is not notified', !notified.some((n) => n.userEmail === staffEmail));
+
+      // A notification failure never fails the request (first responder wins: drop the capture).
+      await capture.unsubscribe();
+      const failing = await bus.respond('notifications', 'notifyMany', 1, async (req) => ({ id: 'n-fail', correlationId: req.correlationId, ok: false, error: { code: 'DOWN', message: 'notifications unavailable' } } as any));
+      const stillOk = await send('POST', '/documents/requests', token('acme', 'ada@acme.test', 'Student'), { studentId: ada.id, typeId: noteType.id });
+      check('notifications down → the request is still created (2xx)', stillOk.ok && stillOk.body.request?.status === 'requested');
+      await failing.unsubscribe();
+      await send('DELETE', `/documents/types/${noteType.id}`, acme);
+    } finally {
+      await db.controlQuery(`DELETE FROM user_tenants WHERE user_id = $1`, [staffId]);
+      await db.controlQuery(`DELETE FROM users WHERE id = $1`, [staffId]);
+      if (savedRate === undefined) delete process.env.RATE_LIMIT_AUTH;
+      else process.env.RATE_LIMIT_AUTH = savedRate;
+    }
   }
 
   // ==========================================================================

@@ -53,6 +53,8 @@ export const YEAR_TABLES: readonly string[] = [
   'teacher_sessions__session',
   'teacher_sessions__attendance',
   'documents__document_request',
+  // Placeholder values hang off a per-year request (FK per-year → per-year), so they follow it.
+  'documents__request_field',
   'internships__internship',
   'internships__application',
   'internships__document',
@@ -112,6 +114,7 @@ export const SHARED_TABLES: readonly string[] = [
   'documents__document_type',
   'documents__generated_template',
   'documents__student_document',
+  'documents__setting',
   'iso_competency__competency',
   'iso_competency__course_competency',
   'iso_competency__iso_requirement',

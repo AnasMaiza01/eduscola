@@ -133,6 +133,7 @@ const notifications: PluginModule = {
       'internships.task.validated.v1',
       'internships.journal.reminder.v1',
       'internships.journal.commented.v1',
+      'documents.request.status-changed.v1',
     ],
     rpc: [
       { operation: 'create', version: 1 },
@@ -446,6 +447,28 @@ const notifications: PluginModule = {
       title: 'Internship journal missing',
       message: `You have not written your internship journal for ${String(p.day ?? '').slice(0, 10) || 'the last working day'}.`,
     }));
+
+    // A document request reaches an outcome → tell the student (feedback #502).
+    // `delivered` is not notified: it follows `ready` (the student already knows)
+    // and only records the hand-over. A request is always the student's own
+    // (a parent's request is filed for their child), so the student is the recipient.
+    reg.onEvent('documents.request.status-changed', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { from?: unknown; to?: unknown; studentId?: unknown; typeName?: unknown };
+      if (p.from === p.to) return;
+      const name = String(p.typeName ?? '').trim().slice(0, 120);
+      const what = name ? `"${name}"` : 'requested';
+      const note = p.to === 'ready'
+        ? { title: 'Your document is ready', message: `Your ${what} document is ready: you can download it from My documents.` }
+        : p.to === 'rejected'
+          ? { title: 'Document request declined', message: `Your ${what} document request was declined.` }
+          : null;
+      if (!note) return;
+      const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
+      if (!email) return;
+      await ctx.tx(async (t) => {
+        await insertNotification(t, { userEmail: email, kind: 'document.status', title: note.title, message: note.message, link: '/dashboard/documents' });
+      });
+    });
 
     // A student's attendance record flips to absent/late → warn the student.
     reg.onEvent('attendance.record.updated', 1, async (payload, ctx) => {

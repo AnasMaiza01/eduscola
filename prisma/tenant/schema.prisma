@@ -381,8 +381,52 @@ model DocumentsDocumentRequest {
   edited_document_mime_type  String?
   edited_document_size_bytes Int?
   edited_document_data       Bytes?
+  fields                     DocumentsRequestField[]
 
   @@map("documents__document_request")
+}
+
+/// Per-request placeholder values (documents 0012): the staff value and the
+/// latest AI suggestion with its review state, one row per placeholder.
+/// ai_status ∈ pending|accepted|edited|rejected and 0 ≤ ai_confidence ≤ 1 are
+/// enforced in the plugin (no CHECK declared, matching the runtime).
+model DocumentsRequestField {
+  id                      BigInt                   @id @default(autoincrement())
+  request_id              BigInt
+  placeholder             String
+  manual_value            String?
+  manual_by               String?
+  manual_by_user_id       String?
+  manual_at               DateTime?                @db.Timestamptz(6)
+  ai_value                String?
+  ai_confidence           Decimal?                 @db.Decimal(4, 3)
+  ai_reason               String?
+  ai_model                String?
+  ai_status               String?
+  ai_suggested_by         String?
+  ai_suggested_by_user_id String?
+  ai_suggested_at         DateTime?                @db.Timestamptz(6)
+  ai_decided_by           String?
+  ai_decided_by_user_id   String?
+  ai_decided_at           DateTime?                @db.Timestamptz(6)
+  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  request                 DocumentsDocumentRequest @relation(fields: [request_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([request_id, placeholder])
+  @@index([request_id], map: "idx_documents__request_field_request")
+  @@map("documents__request_field")
+}
+
+/// School-level documents switches (documents 0012). Only the keys in
+/// DOCUMENT_SETTING_KEYS are read; any other row is inert.
+model DocumentsSetting {
+  key        String   @id
+  value      Json
+  updated_by String?
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("documents__setting")
 }
 
 /// Per-student file uploads (photo, CIN/passport scan, BAC certificate, ...)
