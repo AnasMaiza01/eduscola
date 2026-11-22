@@ -300,6 +300,7 @@ const errors = {
   'Failed to load applications': 'Impossible de charger les candidatures',
   'Failed to update the application': 'Impossible de mettre à jour la candidature',
   'Failed to generate the PDF': 'Impossible de générer le PDF',
+  'Failed to load the template placeholders': 'Impossible de charger les champs du modèle',
   'Failed to upload the report': 'Impossible d’envoyer le rapport',
   'Failed to download the report': 'Impossible de télécharger le rapport',
   'Failed to load internship documents': 'Impossible de charger les documents de stage',

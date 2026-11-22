@@ -336,6 +336,21 @@ export const SetRequestFieldSchema = z.object({
 });
 export type SetRequestFieldDto = z.infer<typeof SetRequestFieldSchema>;
 
+/**
+ * POST /documents/pdf/:kind — staff print a student document on demand with
+ * values typed for its placeholders (nothing is stored). Keys follow the
+ * placeholder grammar; values are sanitised like a request's manual values.
+ */
+export const RenderPdfWithValuesSchema = z.object({
+  studentId: z.string().trim().min(1, 'studentId is required'),
+  values: z
+    .record(z.string(), z.string().max(REQUEST_FIELD_VALUE_MAX * 2, 'value is too long'))
+    .default({})
+    .refine((v) => Object.keys(v).length <= 100, 'too many values')
+    .refine((v) => Object.keys(v).every((k) => RequestFieldPlaceholderSchema.safeParse(k).success), 'placeholder name is invalid'),
+});
+export type RenderPdfWithValuesDto = z.infer<typeof RenderPdfWithValuesSchema>;
+
 /** POST /documents/requests/:id/fields/decision — accept / reject an AI suggestion, or replace it with an edited value. */
 export const DecideRequestFieldSchema = z
   .object({

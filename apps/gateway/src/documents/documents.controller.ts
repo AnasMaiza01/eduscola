@@ -34,6 +34,7 @@ import {
   REQUEST_FIELD_VALUE_MAX,
   RequestFieldResponse,
   RequestFieldsResponse,
+  RenderPdfWithValuesSchema,
   sanitizeRequestFieldValue,
   SetAiFillSettingSchema,
   studentDisplayName,
@@ -1332,7 +1333,7 @@ export class DocumentsController {
           // The person acting — under "log in as", the Admin behind the token (as AuditInterceptor records it).
           userEmail: actorEmail ?? ctx.email ?? undefined,
           action,
-          entityType: requestId === 'settings' ? 'documents-setting' : 'document-request',
+          entityType: requestId === 'settings' ? 'documents-setting' : requestId.startsWith('pdf:') ? 'document-pdf' : 'document-request',
           entityId: requestId,
           details,
         },
@@ -1794,6 +1795,57 @@ export class DocumentsController {
    * Module-level kind (?moduleId=, curriculum data — no student PII, any
    * authenticated caller): module-sheet (fiche matière).
    */
+  /**
+   * On-demand student documents with typed values (Évaluations → Relevés &
+   * attestations): staff see the placeholders of the template this kind
+   * prints from, with the platform's own value for each, then print with
+   * values of their own. Nothing is stored — unlike a document request's
+   * "Fill placeholders" panel, a one-off print keeps no record of the values
+   * beyond the audit entry. Staff only: the values land on an official
+   * document. Same template choice as GET pdf/:kind (no typeId).
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('pdf/:kind/fields')
+  async pdfFields(@Param('kind') kind: string, @Query('studentId') studentId: string | undefined) {
+    if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document has no student template fields');
+    if (!studentId) throw new BadRequestException('studentId is required');
+    const outcome: Omit<TemplateOutcome, 'source'> = { collect: true };
+    let collected: CollectedTemplate | null = null;
+    try {
+      await this.renderDocument(kind, { studentId: String(studentId) }, null, outcome);
+    } catch (err) {
+      if (!(err instanceof TemplateCollected)) throw err;
+      collected = (outcome as TemplateOutcome).collected ?? null;
+    }
+    return {
+      template: { source: collected?.source ?? 'builtin', name: collected?.name ?? null, filename: collected?.filename ?? null },
+      fields: (collected?.placeholders ?? []).map((placeholder) => {
+        const exists = collected ? templateTokenExists(collected.data, placeholder) : false;
+        return { placeholder, autoValue: exists ? autoText(lookupTemplateValue(collected!.data, placeholder)) : null };
+      }),
+    };
+  }
+
+  /** Body `{ studentId, values }` — render with the typed values over the platform's (see pdfFields). */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('pdf/:kind')
+  async renderPdfWithValues(@Param('kind') kind: string, @Body() body: Record<string, unknown>, @Res() res: any, @Req() req: any) {
+    if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document cannot be printed with typed values');
+    const parsed = RenderPdfWithValuesSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid values');
+    const overrides: Record<string, string> = {};
+    for (const [placeholder, value] of Object.entries(parsed.data.values)) {
+      const clean = sanitizeRequestFieldValue(value);
+      if (clean) overrides[placeholder.trim()] = clean;
+    }
+    if (Object.keys(overrides).length) {
+      this.audit('document-render-typed-values', `pdf:${kind}`, { studentId: parsed.data.studentId, placeholders: Object.keys(overrides) }, this.actor(req).actorEmail);
+    }
+    await this.renderDocument(kind, { studentId: parsed.data.studentId }, res, { fill: { overrides, strict: false } });
+  }
+
   @Get('pdf/:kind')
   async renderPdf(
     @Param('kind') kind: string,

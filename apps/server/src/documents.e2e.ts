@@ -190,6 +190,44 @@ async function main(): Promise<void> {
     'generated certificate uses the tenant template',
     renderedByTemplate.ok && renderedByTemplate.headers.get('x-document-source') === 'template',
   );
+  // On-demand print with typed placeholder values (Évaluations → Relevés & attestations).
+  const pdfFields = await send('GET', `/documents/pdf/enrollment-certificate/fields?studentId=${ada.id}`, acme);
+  const pdfNameField = ((pdfFields.body.fields ?? []) as any[]).find((f) => f.placeholder === 'studentName');
+  check(
+    'pdf fields list the template placeholders with the platform value',
+    pdfFields.ok && pdfFields.body.template?.source === 'generated-kind' && pdfNameField?.autoValue === 'Ada Lovelace',
+  );
+  check('a Student cannot read pdf template fields', (await send('GET', `/documents/pdf/enrollment-certificate/fields?studentId=${ada.id}`, student)).status === 403);
+  const typedRender = await fetch(`${B}/documents/pdf/enrollment-certificate`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + acme, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ studentId: ada.id, values: { studentName: 'Typed Name Override' } }),
+  });
+  const typedBytes = Buffer.from(await typedRender.arrayBuffer());
+  let typedText = '';
+  if (existsSync('/usr/bin/pdftotext')) {
+    const typedPath = join(process.cwd(), '.tmp-doc-render', `e2e-typed-${process.pid}.pdf`);
+    mkdirSync(join(process.cwd(), '.tmp-doc-render'), { recursive: true });
+    try {
+      writeFileSync(typedPath, typedBytes);
+      typedText = execFileSync('pdftotext', [typedPath, '-'], { encoding: 'utf8' });
+    } finally {
+      rmSync(typedPath, { force: true });
+    }
+  }
+  check(
+    'POST pdf/:kind renders the template with the typed value',
+    typedRender.ok && typedRender.headers.get('x-document-source') === 'template' && typedBytes.subarray(0, 4).toString() === '%PDF' &&
+      (!existsSync('/usr/bin/pdftotext') || (typedText.includes('Typed Name Override') && !typedText.includes('Ada Lovelace'))),
+  );
+  check(
+    'a Student cannot print with typed values',
+    (await send('POST', '/documents/pdf/enrollment-certificate', student, { studentId: ada.id, values: { studentName: 'x' } })).status === 403,
+  );
+  check(
+    'typed values are refused for a non-student document kind',
+    (await send('POST', '/documents/pdf/deliberation-pv', acme, { studentId: ada.id, values: {} })).status === 400,
+  );
   const globexCatalog = await send('GET', '/documents/generated-templates', globex);
   check(
     'templates are isolated between tenants',

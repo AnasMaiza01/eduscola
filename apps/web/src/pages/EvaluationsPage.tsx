@@ -20,6 +20,9 @@ import {
   apiListStudents,
   apiListRooms,
   apiOpenDocumentPdf,
+  apiGetPdfTemplateFields,
+  apiOpenDocumentPdfWithValues,
+  PdfTemplateFields,
   ClassItem,
   Room,
   Deliberation,
@@ -402,24 +405,49 @@ const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: TranslationKey }> = [
 function CertificatesPanel() {
   const { t } = useI18n();
   const toast = useToast();
+  const { user } = useAuth();
+  // GET/POST /documents/pdf/:kind[/fields] are Admin/Manager: the typed values land on an official document.
+  const mayFill = user?.role === 'Admin' || user?.role === 'Manager';
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
   const [kind, setKind] = useState<DocumentPdfKind>('success-attestation');
   const [busy, setBusy] = useState(false);
+  // The template's placeholders for this student and document (feedback: "set the
+  // placeholders manually before printing"). Typed values are sent with the print
+  // only — nothing is stored; an empty box keeps the platform's value.
+  const [fields, setFields] = useState<PdfTemplateFields | null>(null);
+  const [fieldsLoading, setFieldsLoading] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
 
   useEffect(() => { apiListStudents().then(setStudents).catch(() => setStudents([])); }, []);
+  useEffect(() => {
+    setFields(null);
+    setValues({});
+    if (!mayFill || !studentId) return;
+    let live = true;
+    setFieldsLoading(true);
+    apiGetPdfTemplateFields(kind, studentId)
+      .then((f) => { if (live) setFields(f); })
+      .catch(() => { if (live) setFields(null); })
+      .finally(() => { if (live) setFieldsLoading(false); });
+    return () => { live = false; };
+  }, [mayFill, studentId, kind]);
 
   async function generate() {
     if (!studentId) return;
     setBusy(true);
     try {
-      await apiOpenDocumentPdf(kind, { studentId });
+      const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
+      if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues(kind, studentId, typed);
+      else await apiOpenDocumentPdf(kind, { studentId });
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
   }
+
+  const templateName = fields?.template.filename ?? fields?.template.name ?? null;
 
   return (
     <div className="card space-y-3">
@@ -441,6 +469,39 @@ function CertificatesPanel() {
           {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Award size={16} className="mr-1.5" />} {t('Generate')}
         </button>
       </div>
+      {mayFill && studentId && (
+        fieldsLoading ? (
+          <p className="flex items-center gap-2 text-xs text-surface-400"><Loader2 size={13} className="animate-spin" /> {t('Loading the template placeholders…')}</p>
+        ) : fields && (
+          <div className="space-y-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+            <p className="text-xs text-surface-500">
+              {templateName ? t('Template: {name}', { name: templateName }) : t('Built-in layout')}
+              {fields.fields.length > 0
+                ? ` — ${t("Type a value to replace the platform's for this print only; leave a box empty to keep it.")}`
+                : ` — ${t('No placeholders to fill.')}`}
+            </p>
+            {fields.fields.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {fields.fields.map((f) => (
+                  <label key={f.placeholder} className="block">
+                    <span className="mb-1 block text-xs font-medium text-surface-600 dark:text-surface-300" translate="no">{`{${f.placeholder}}`}</span>
+                    <input
+                      className="field"
+                      value={values[f.placeholder] ?? ''}
+                      maxLength={500}
+                      onChange={(e) => setValues((v) => ({ ...v, [f.placeholder]: e.target.value }))}
+                      placeholder={f.autoValue ?? t('No value — prints empty')}
+                    />
+                    {f.autoValue === null && !values[f.placeholder]?.trim() && (
+                      <span className="mt-0.5 block text-[11px] text-amber-600">{t('Nothing fills this placeholder.')}</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      )}
     </div>
   );
 }

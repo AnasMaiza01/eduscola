@@ -7405,6 +7405,37 @@ export async function apiOpenDocumentPdf(
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** GET /documents/pdf/:kind/fields — the placeholders of the template a student document prints from (staff). */
+export interface PdfTemplateFields {
+  template: { source: string; name: string | null; filename: string | null };
+  fields: Array<{ placeholder: string; autoValue: string | null }>;
+}
+export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string): Promise<PdfTemplateFields> {
+  const res = await fetch(`${BASE}/documents/pdf/${kind}/fields?${new URLSearchParams({ studentId })}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to load the template placeholders'));
+  return (await res.json()) as PdfTemplateFields;
+}
+
+/** POST /documents/pdf/:kind — print a student document with typed placeholder values (not stored). */
+export async function apiOpenDocumentPdfWithValues(kind: DocumentPdfKind, studentId: string, values: Record<string, string>): Promise<void> {
+  const res = await fetch(`${BASE}/documents/pdf/${kind}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ studentId, values }),
+  });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  const url = URL.createObjectURL(await res.blob());
+  const filename = `${kind}.pdf`;
+  if (showPdfPreview({ url, filename })) return;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /**
  * Download (not open-in-tab) a server-rendered PDF, forcing a file save via a
  * synthesized `<a download>` click. Batch generation (Documents administratifs)
