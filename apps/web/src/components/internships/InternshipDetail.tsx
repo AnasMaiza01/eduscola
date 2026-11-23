@@ -267,10 +267,14 @@ export function InternshipDetail({
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
           </span>,
         <div className="space-y-6">
+          {/* The progress and the decisions form one card of their own, tinted and raised, so they
+              stand apart from the requirements and documents below (feedback #648). */}
+          <div className="space-y-4 rounded-2xl border border-brand-200 bg-brand-50/50 p-4 shadow-md sm:p-5 dark:border-brand-500/30 dark:bg-brand-500/5">
+          <p className="text-sm font-semibold text-brand-800 dark:text-brand-200">{t('Internship progress')}</p>
           <Timeline status={i.status} requirements={ov.requirements.requirements} events={ov.events} />
 
           {/* What happens next — the student's guide, and a useful summary for everyone else. */}
-          <section aria-label={t('Next step')} className="rounded-xl border border-l-4 border-brand-200 border-l-brand-600 bg-brand-50/60 p-4 shadow-sm dark:border-brand-500/30 dark:border-l-brand-400 dark:bg-brand-500/10">
+          <section aria-label={t('Next step')} className="rounded-xl border border-l-4 border-surface-200 border-l-brand-600 bg-white p-4 shadow-sm dark:border-surface-700 dark:border-l-brand-400 dark:bg-surface-900">
             <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{canStudent ? t('What to do now') : t('Where it stands')}</p>
             <p className="mt-1 text-base font-semibold">{next.title}</p>
             <p className="mt-0.5 text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
@@ -286,9 +290,9 @@ export function InternshipDetail({
             )}
             {/* The decisions sit in the same card as the state they answer (feedback #647). */}
             {(canStaff || canStudent || canSupervise) && !closed && (
-              // Its own white panel, not just a rule, so the decisions read as a separate block
+              // Its own bordered panel, not just a rule, so the decisions read as a separate block
               // from the state above while staying in the same card (feedback #505, #647).
-              <section aria-label={t('Actions')} className="mt-4 rounded-lg border border-surface-200 bg-white p-3 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+              <section aria-label={t('Actions')} className="mt-4 rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/60">
                 <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{t('Actions')}</p>
                 <div className="flex flex-wrap items-center gap-2">
                 {canStaff && staffMoves.map((o) => {
@@ -341,6 +345,7 @@ export function InternshipDetail({
               </section>
             )}
           </section>
+          </div>
 
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
 
