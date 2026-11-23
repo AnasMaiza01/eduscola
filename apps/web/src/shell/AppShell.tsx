@@ -788,6 +788,11 @@ export function AppShell() {
             );
           })}
         </nav>
+        {/* Build version (stamped at build time, see vite.config.ts): tells which
+            deploy a user is looking at. Not translated: it is an identifier. */}
+        <p className="mt-2 shrink-0 text-center text-[11px] text-surface-400 dark:text-surface-500" title={__APP_COMMIT__ || undefined}>
+          v{__APP_VERSION__}
+        </p>
       </aside>
 
       {/* Header + main content, to the RIGHT of the sidebar at ≥lg (full width

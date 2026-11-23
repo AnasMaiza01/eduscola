@@ -1,3 +1,4 @@
+import { execSync } from 'child_process';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -31,8 +32,31 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * The version shown at the bottom of the sidebar: the build's date and time
+ * (`2026.11.23.1612`) plus the commit it was built from. Stamped by the build, so
+ * every `./deploy.sh` yields a new one with no file to bump by hand; the dev
+ * server just says `dev`.
+ */
+function appVersion(command: string): { version: string; commit: string } {
+  let commit = '';
+  try {
+    commit = execSync('git rev-parse --short HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    // No git (a tarball build): the version alone is shown.
+  }
+  if (command !== 'build') return { version: 'dev', commit };
+  const d = new Date();
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return { version: `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}.${p2(d.getHours())}${p2(d.getMinutes())}`, commit };
+}
+
 // Dev server for the shell. Bound to loopback; reach it through an SSH tunnel (see Stage B report).
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion(command).version),
+    __APP_COMMIT__: JSON.stringify(appVersion(command).commit),
+  },
   // Port 5180 is ours (5173 is taken by the old eduscola app on this box).
   // strictPort: fail loudly instead of silently drifting to another port.
   plugins: [
@@ -71,4 +95,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
