@@ -316,6 +316,24 @@ async function main(): Promise<void> {
   check('a student cannot read the school dashboard → 403', (await send('GET', '/internships/dashboard', adaT)).status === 403);
 
   // ==========================================================================
+  banner('11b. Archive: staff file away any dossier, any status, and restore it (feedback #509)');
+  check('a student cannot archive their own request → 403', (await send('POST', `/internships/${s2.id}/archive`, bobT, { archived: true })).status === 403);
+  check('a teacher cannot archive a stage → 403/404', [403, 404].includes((await send('POST', `/internships/${s2.id}/archive`, mentorT, { archived: true })).status));
+  check('archived must be a boolean → 400', (await send('POST', `/internships/${s2.id}/archive`, adminT, { archived: 'yes' })).status === 400);
+  const arch = await send('POST', `/internships/${s2.id}/archive`, adminT, { archived: true });
+  check('Admin archives a SUBMITTED request (any status) and its status is untouched', arch.ok && !!arch.body.internship?.archivedAt && arch.body.internship?.status === 'submitted');
+  check('archiving twice is a no-op, still archived', (await send('POST', `/internships/${s2.id}/archive`, adminT, { archived: true })).body.internship?.archivedAt === arch.body.internship.archivedAt);
+  const listArch = await send('GET', '/internships', adminT);
+  check('the list still returns it, flagged archivedAt', (listArch.body.internships as any[]).some((i) => String(i.id) === String(s2.id) && i.archivedAt));
+  const attArch = await send('GET', '/internships/attention', adminT);
+  check('an archived file leaves « needs attention »', !(attArch.body.attention?.items as any[]).some((i) => String(i.internshipId) === String(s2.id)));
+  const evArch = await send('GET', `/internships/${s2.id}/events`, adminT);
+  check('archiving is in the history with who did it', (evArch.body.events as any[]).some((e) => e.kind === 'archived' && e.actorRole === 'Admin'));
+  const unarch = await send('POST', `/internships/${s2.id}/archive`, managerT, { archived: false });
+  check('a Manager restores it; status still submitted', unarch.ok && unarch.body.internship?.archivedAt === null && unarch.body.internship?.status === 'submitted');
+  check('restoring is in the history', (await send('GET', `/internships/${s2.id}/events`, adminT)).body.events.some((e: any) => e.kind === 'unarchived'));
+
+  // ==========================================================================
   banner('12. Types in use cannot be deleted; tenant isolation');
   check('deleting a type that is in use → 400 (deactivate instead)', (await send('DELETE', `/internships/types/${typeId}`, adminT)).status === 400);
   const spare = (await send('POST', '/internships/types', adminT, { ...typeBody, code: 'e2e-spare' })).body.type;

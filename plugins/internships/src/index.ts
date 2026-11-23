@@ -209,7 +209,25 @@ const COLUMNS = `id, student_id, supervisor_teacher_id,
   evaluation_grade::float8 AS evaluation_grade, validated,
   speciality, company_supervisor_first_name, company_supervisor_last_name, company_contact_position,
   company_supervisor_user_id, company_authorized, company_authorized_at::text AS company_authorized_at, letter_needs_regeneration,
+  to_char(archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS archived_at,
   created_at, updated_at`;
+
+/**
+ * 0017 (feedback #509): the office can archive ANY file, in any status, and restore it. A flag
+ * beside the status, never a status: the lifecycle graph is untouched. Idempotent; ADD COLUMN on
+ * the base table reaches the per-year children (INHERITS).
+ */
+const ARCHIVE_MIGRATION = {
+  id: '0017_internship_archive',
+  up: `
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS archived_by TEXT;`,
+  down: `
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS archived_at,
+            DROP COLUMN IF EXISTS archived_by;`,
+};
 
 function parseSkills(text: string | null): string[] {
   const seen = new Set<string>();
@@ -291,6 +309,7 @@ const internships: PluginModule = {
       { operation: 'getById', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
+      { operation: 'setArchived', version: 1 },
       { operation: 'getByStudent', version: 1 },
       { operation: 'getByTeacher', version: 1 },
       { operation: 'submitReport', version: 1 },
@@ -709,6 +728,7 @@ const internships: PluginModule = {
       STAGES_PERMISSIONS_MIGRATION,
       STAGES_SPEC_MIGRATION,
       DOCUMENT_LIST_MIGRATION,
+      ARCHIVE_MIGRATION,
     ],
   },
 
@@ -817,6 +837,7 @@ const internships: PluginModule = {
         companySupervisorPosition: r.company_contact_position,
         companyAuthorized: r.company_authorized,
         nextStatuses: internshipNextStatuses(r.status),
+        archivedAt: r.archived_at ?? null,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -1240,6 +1261,29 @@ const internships: PluginModule = {
       return { id, deleted: true };
     });
 
+    /** Archive or restore a file (staff only; the gateway checks the caller). The status is left as it is. */
+    reg.onRequest('setArchived', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const archived = (payload as { archived?: unknown }).archived;
+      if (typeof archived !== 'boolean') throw new Error('archived must be true or false');
+      const actor = actorOf(payload);
+      await ctx.tx(async (t) => {
+        const cur = await fetchRowDb(t, id);
+        if (!cur) throw new Error('internship not found');
+        // Already in the asked state: nothing to record.
+        if (!!cur.archived_at === archived) return;
+        if (archived) {
+          await t.query(`UPDATE internships__internship SET archived_at = now(), archived_by = $2, updated_at = now() WHERE id = $1`, [id, actor.id]);
+        } else {
+          await t.query(`UPDATE internships__internship SET archived_at = NULL, archived_by = NULL, updated_at = now() WHERE id = $1`, [id]);
+        }
+        await recordEvent(t, id, archived ? 'archived' : 'unarchived', { actor });
+      });
+      ctx.logger.info(archived ? 'internship archived' : 'internship restored', { id });
+      return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
+    });
+
     // --- lifecycle ------------------------------------------------------------------
     reg.onRequest('transition', 1, async (payload, ctx) => {
       const id = parseId((payload as { id?: unknown } | null)?.id);
@@ -1317,7 +1361,7 @@ const internships: PluginModule = {
     reg.onRequest('getAttention', 1, async (_payload, ctx) => {
       // Drafts are the student's own business until submitted; terminal states need nothing.
       const rows = await ctx.db.query<InternshipRow>(
-        `SELECT ${COLUMNS} FROM internships__internship WHERE status NOT IN ('closed','cancelled','rejected','draft')`,
+        `SELECT ${COLUMNS} FROM internships__internship WHERE status NOT IN ('closed','cancelled','rejected','draft') AND archived_at IS NULL`,
       );
       const ids = rows.map((r) => r.id);
       const docRows = ids.length

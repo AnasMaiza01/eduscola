@@ -224,6 +224,11 @@ export interface InternshipResponse {
   companyAuthorized: boolean;
   /** Statuses the lifecycle graph allows next (requirements are checked separately, by getRequirements). */
   nextStatuses: InternshipStatus[];
+  /**
+   * When the office archived the file (ISO), null while it is not. A housekeeping flag beside the
+   * status, never a status: any file can be archived and restored, and its workflow stays as it was.
+   */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -224,6 +224,8 @@ export const INTERNSHIP_EVENT_KINDS = [
   'defense_requested', 'defense_decided', 'pv_jury_set', 'pv_row_saved', 'pv_locked',
   // Specification rules (0013): task validation, journal lock/unlock + comments, letter versions, PV reopening.
   'task_validated', 'journal_unlocked', 'journal_comment', 'letter_regeneration', 'pv_row_submitted', 'pv_reopened',
+  // Archive flag (0017): the office files a dossier away or brings it back; the status is not touched.
+  'archived', 'unarchived',
 ] as const;
 export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
 

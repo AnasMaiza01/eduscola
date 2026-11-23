@@ -513,6 +513,18 @@ export class InternshipsController {
     return this.call('update', { ...patch, id });
   }
 
+  /**
+   * Archive or restore a file (feedback #509): staff only, any status. A flag beside the status,
+   * so nothing in the workflow moves; the acting user is stamped by the plugin from `actor`.
+   */
+  @Post(':id/archive')
+  async setArchived(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    await this.access.assertMay(scope, await this.ownedInternship(id), ['staff']);
+    if (typeof body.archived !== 'boolean') throw new BadRequestException('archived must be true or false');
+    return this.call('setArchived', { id, archived: body.archived });
+  }
+
   @Delete(':id')
   async remove(@Param('id') id: string) {
     this.scope.assertNotScoped(await this.scope.resolve());

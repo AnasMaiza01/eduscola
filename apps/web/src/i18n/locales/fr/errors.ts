@@ -384,6 +384,8 @@ const errors = {
   'Failed to save the company authorization': 'Impossible d’enregistrer l’autorisation de l’entreprise',
   'Failed to save the document type': 'Impossible d’enregistrer le type de document',
   'Failed to delete the document type': 'Impossible de supprimer le type de document',
+  'Failed to archive the internship': 'Impossible d’archiver le stage',
+  'Failed to restore the internship': 'Impossible de restaurer le stage',
   'Failed to save the grade': 'Impossible d’enregistrer la note',
   'Failed to save the journal entry': 'Impossible d’enregistrer l’entrée du journal',
   'Failed to save the jury': 'Impossible d’enregistrer le jury',

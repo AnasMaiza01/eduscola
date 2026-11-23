@@ -6440,6 +6440,8 @@ export interface Internship {
   defenseJury: string | null;
   /** What the lifecycle graph allows next (requirements are checked separately). */
   nextStatuses: InternshipStatus[];
+  /** Set when the office archived the file (any status); null otherwise. Mirrors contracts InternshipResponse. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   /** PFE workflow: copied from the academic record, never editable. */
@@ -6616,7 +6618,9 @@ export type InternshipEventKind =
   // PFE workflow
   | 'document_reviewed' | 'letter_issued' | 'pfe_form_saved' | 'company_account' | 'supervision_requested'
   | 'supervision_decided' | 'quota_refused' | 'company_authorization' | 'milestone_changed' | 'journal_entry'
-  | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked';
+  | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
+  // Archive flag (feedback #509)
+  | 'archived' | 'unarchived';
 export interface InternshipEvent {
   id: string;
   internshipId: string;
@@ -6666,6 +6670,12 @@ export async function apiInternshipOverview(id: string): Promise<InternshipOverv
 export async function apiTransitionInternship(id: string, input: { status: InternshipStatus; reason?: string; override?: boolean }): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}/transition`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return internshipError(res, msg('Failed to change the internship status'));
+  return (await res.json()).internship as Internship;
+}
+/** Staff: file a dossier away or bring it back (feedback #509). The status is not touched. */
+export async function apiSetInternshipArchived(id: string, archived: boolean): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/archive`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ archived }) });
+  if (!res.ok) return internshipError(res, archived ? msg('Failed to archive the internship') : msg('Failed to restore the internship'));
   return (await res.json()).internship as Internship;
 }
 /** A student's own request: starts as a draft; `submit` sends it to staff straight away. */

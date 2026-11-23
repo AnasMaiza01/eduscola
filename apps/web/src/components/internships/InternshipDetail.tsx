@@ -4,6 +4,7 @@ import { useAuth } from '../../auth';
 import {
   AlertTriangle,
   Archive,
+  ArchiveRestore,
   Award,
   Ban,
   BookOpen,
@@ -33,6 +34,7 @@ import {
 import {
   apiAddInternshipNote,
   apiInternshipOverview,
+  apiSetInternshipArchived,
   apiTransitionInternship,
   apiUploadInternshipDocument,
   InternshipEvent,
@@ -196,6 +198,20 @@ export function InternshipDetail({
   useEffect(() => { void load(); }, [load]);
 
   const changed = async () => { await load(); onChanged(); };
+  const [archiving, setArchiving] = useState(false);
+  /** Staff only, any status: the file leaves (or returns to) the working list; the workflow is untouched (feedback #509). */
+  const toggleArchived = async (archived: boolean) => {
+    setArchiving(true);
+    try {
+      await apiSetInternshipArchived(internshipId, archived);
+      toast(archived ? t('File archived') : t('File restored from the archive'), 'success');
+      await changed();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setArchiving(false);
+    }
+  };
 
   /** The same sheet in a modal, or as a page of its own with a way back (a plain call, not a component: no remount per render). */
   const shell = (title: ReactNode, children: ReactNode, description?: string) => asPage ? (
@@ -304,6 +320,7 @@ export function InternshipDetail({
             {canStudent ? i.company : linkProfiles ? profileLink(`/dashboard/students/${encodeURIComponent(i.studentId)}`, studentLabel(i)) : studentLabel(i)}
             <Badge tone={STATUS_TONE[i.status]}>{statusText(t, i.status)}</Badge>
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
+            {i.archivedAt && <Badge tone="neutral"><Archive size={12} className="mr-1 inline" aria-hidden />{t('internship::Archived')}</Badge>}
           </span>,
         <div className="space-y-6">
           {/* Two cards: the phases and the decisions in a tinted, raised one of their own, the rest
@@ -482,6 +499,11 @@ export function InternshipDetail({
             {(canStaff || canStudent) && !closed && !reviewOnly && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
+            {canStaff && (
+              <ToolButton icon={archiving ? <Loader2 size={15} className="animate-spin" /> : i.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />} onClick={() => { if (!archiving) void toggleArchived(!i.archivedAt); }}>
+                {i.archivedAt ? t('Restore from the archive') : t('Archive this file')}
+              </ToolButton>
+            )}
           </section>
 
           {/* Notes and history are looked up, not read every time: folded by default (feedback #645). */}

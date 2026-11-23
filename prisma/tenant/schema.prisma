@@ -698,6 +698,9 @@ model InternshipsInternship {
   company_evaluation_submitted_at DateTime?                @db.Timestamptz(6)
   company_evaluation_submitted_by String?
   authorizations                InternshipsAuthorization[]
+  /// Plugin migration 0017: the office archived the file (any status; the status is untouched).
+  archived_at                   DateTime?                  @db.Timestamptz(6)
+  archived_by                   String?
 
   @@map("internships__internship")
 }

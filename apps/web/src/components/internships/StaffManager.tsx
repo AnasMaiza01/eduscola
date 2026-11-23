@@ -1,11 +1,12 @@
 import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, RotateCcw, Search, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Briefcase, Download, Loader2, Plus, RotateCcw, Search, X } from 'lucide-react';
 import {
   apiInternshipAttention,
   apiInternshipStats,
   apiListInternshipTypes,
   apiListInternships,
+  apiSetInternshipArchived,
   apiListTeachers,
   apiSweepInternships,
   apiTransitionInternship,
@@ -94,6 +95,8 @@ export function StaffManager() {
   const setOpen = (id: string) => navigate(spacePath('validations', 'files', id));
   const [creating, setCreating] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  // Archived files leave the working list; this switch shows them, and only them (feedback #509).
+  const [showArchived, setShowArchived] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -128,6 +131,7 @@ export function StaffManager() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const list = rows.filter((r) => {
+      if (!!r.archivedAt !== showArchived) return false;
       if (viewStatuses && !viewStatuses.includes(r.status)) return false;
       if (status && r.status !== status) return false;
       if (typeId && r.typeId !== typeId) return false;
@@ -152,7 +156,8 @@ export function StaffManager() {
         default: return dir * a.startDate.localeCompare(b.startDate);
       }
     });
-  }, [rows, viewStatuses, status, typeId, teacherId, nature, programId, classId, natureByType, flag, q, sort, flagsById]);
+  }, [rows, showArchived, viewStatuses, status, typeId, teacherId, nature, programId, classId, natureByType, flag, q, sort, flagsById]);
+  const archivedCount = useMemo(() => rows.filter((r) => r.archivedAt).length, [rows]);
 
   const paged = usePaged(filtered, 20);
   const pickedRows = filtered.filter((r) => picked.has(r.id));
@@ -179,6 +184,22 @@ export function StaffManager() {
     setBulkBusy(false);
     setPicked(new Set());
     toast(failed.length ? t('{ok} updated, {failed} not updated: {names}', { ok, failed: failed.length, names: failed.slice(0, 3).join(', ') }) : t('{ok} internship(s) updated', { ok }), failed.length ? 'info' : 'success');
+    await load();
+  }
+
+  /** Archive (or restore) every selected file, whatever its status; one failure never blocks the others. */
+  async function bulkArchive(archived: boolean) {
+    setBulkBusy(true);
+    let ok = 0;
+    const failed: string[] = [];
+    for (const r of pickedRows) {
+      try { await apiSetInternshipArchived(r.id, archived); ok += 1; } catch { failed.push(studentLabel(r)); }
+    }
+    setBulkBusy(false);
+    setPicked(new Set());
+    toast(failed.length
+      ? t('{ok} updated, {failed} not updated: {names}', { ok, failed: failed.length, names: failed.slice(0, 3).join(', ') })
+      : archived ? t('{ok} file(s) archived', { ok }) : t('{ok} file(s) restored', { ok }), failed.length ? 'info' : 'success');
     await load();
   }
 
@@ -300,7 +321,7 @@ export function StaffManager() {
           </select>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-surface-600 dark:text-surface-400">
-          <span role="status">{t('Showing {shown} of {total}', { shown: filtered.length, total: rows.length })}</span>
+          <span role="status">{t('Showing {shown} of {total}', { shown: filtered.length, total: showArchived ? archivedCount : rows.length - archivedCount })}</span>
           {activeFilters > 0 && (
             <button type="button" onClick={resetFilters} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"><RotateCcw size={14} /> {t('Reset filters')}</button>
           )}
@@ -320,13 +341,24 @@ export function StaffManager() {
             {t(v.label)}
           </button>
         ))}
+        <button
+          type="button"
+          aria-pressed={showArchived}
+          onClick={() => { setShowArchived((v) => !v); setPicked(new Set()); }}
+          className={'ml-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ' + (showArchived ? 'bg-surface-700 text-white dark:bg-surface-200 dark:text-surface-900' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')}
+        >
+          <Archive size={13} aria-hidden /> {showArchived ? t('Back to current files') : t('Archived ({count})', { count: archivedCount })}
+        </button>
       </div>
 
       {pickedRows.length > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm dark:border-brand-500/30 dark:bg-brand-500/10">
           <span className="font-medium">{t('{count} selected', { count: pickedRows.length })}</span>
-          <button type="button" disabled={bulkBusy} onClick={() => void bulk('under_review')} className="rounded-lg border border-surface-300 bg-white px-2.5 py-1 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-800">{t('Start review')}</button>
-          <button type="button" disabled={bulkBusy} onClick={() => void bulk('approved')} className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700">{bulkBusy ? <Loader2 size={12} className="animate-spin" /> : t('Approve')}</button>
+          {!showArchived && <button type="button" disabled={bulkBusy} onClick={() => void bulk('under_review')} className="rounded-lg border border-surface-300 bg-white px-2.5 py-1 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-800">{t('Start review')}</button>}
+          {!showArchived && <button type="button" disabled={bulkBusy} onClick={() => void bulk('approved')} className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700">{bulkBusy ? <Loader2 size={12} className="animate-spin" /> : t('Approve')}</button>}
+          <button type="button" disabled={bulkBusy} onClick={() => void bulkArchive(!showArchived)} className="inline-flex items-center gap-1 rounded-lg border border-surface-300 bg-white px-2.5 py-1 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-800">
+            {showArchived ? <ArchiveRestore size={12} aria-hidden /> : <Archive size={12} aria-hidden />} {showArchived ? t('Restore') : t('Archive')}
+          </button>
           <button type="button" onClick={() => setPicked(new Set())} className="ml-auto text-xs text-surface-500 hover:underline">{t('Clear selection')}</button>
         </div>
       )}
@@ -337,7 +369,7 @@ export function StaffManager() {
         {loading ? (
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
         ) : filtered.length === 0 ? (
-          <EmptyState icon={<Briefcase size={26} />} title={rows.length === 0 ? t('No internships yet') : t('No internship matches these filters')} action={rows.length === 0 ? <button type="button" onClick={() => setCreating(true)} className="btn-primary">{t('New internship')}</button> : undefined} />
+          <EmptyState icon={<Briefcase size={26} />} title={rows.length === 0 ? t('No internships yet') : showArchived && archivedCount === 0 ? t('No archived file') : t('No internship matches these filters')} action={rows.length === 0 ? <button type="button" onClick={() => setCreating(true)} className="btn-primary">{t('New internship')}</button> : undefined} />
         ) : (
           <>
             <table className="w-full text-sm">
