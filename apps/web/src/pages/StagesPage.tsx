@@ -49,6 +49,7 @@ import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/Pfe
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { SpaceMenu, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
@@ -146,6 +147,7 @@ function CompaniesSection() {
   const { t } = useI18n();
   const toast = useToast();
   const [companies, setCompanies] = useState<Company[]>([]);
+  const companiesPaged = usePaged(companies);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ company: Company | null } | null>(null);
 
@@ -172,7 +174,7 @@ function CompaniesSection() {
         <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : companies.length === 0 ? (
         <EmptyState icon={<Building2 size={24} />}>{t('No companies yet.')}</EmptyState>
-      ) : (
+      ) : (<>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -184,7 +186,7 @@ function CompaniesSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {companies.map((c) => (
+              {companiesPaged.rows.map((c) => (
                 <tr key={c.id} className={ROW}>
                   <td className="px-4 py-3 font-medium">
                     <span className="flex items-center gap-3"><Initials name={c.name} size={34} />
@@ -204,7 +206,8 @@ function CompaniesSection() {
             </tbody>
           </table>
         </div>
-      )}
+        <Pager paged={companiesPaged} />
+      </>)}
       {editing && (
         <CompanyModal company={editing.company} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
       )}
@@ -295,6 +298,8 @@ function OffersSection() {
   const { t, formatDate } = useI18n();
   const toast = useToast();
   const [offers, setOffers] = useState<Offer[]>([]);
+  // Offers, companies and applications grow with the school: each list is paged, 20 a page (feedback #507).
+  const offersPaged = usePaged(offers);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ offer: Offer | null } | null>(null);
@@ -338,7 +343,7 @@ function OffersSection() {
         <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : offers.length === 0 ? (
         <EmptyState icon={<Megaphone size={24} />}>{t('No offers yet.')}</EmptyState>
-      ) : (
+      ) : (<>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -352,7 +357,7 @@ function OffersSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {offers.map((o) => (
+              {offersPaged.rows.map((o) => (
                 <tr key={o.id} className={ROW}>
                   <td className="px-4 py-3 font-medium">{o.title}{o.deadline && <span className="block text-xs font-normal text-surface-500">{t('Deadline {date}', { date: formatDate(o.deadline) })}</span>}</td>
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
@@ -372,7 +377,8 @@ function OffersSection() {
             </tbody>
           </table>
         </div>
-      )}
+        <Pager paged={offersPaged} />
+      </>)}
       {editing && (
         <OfferModal offer={editing.offer} companies={companies} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
       )}
@@ -504,6 +510,7 @@ function ApplicationsSection() {
   const { t, formatDate } = useI18n();
   const toast = useToast();
   const [applications, setApplications] = useState<Application[]>([]);
+  const applicationsPaged = usePaged(applications);
   const [statusFilter, setStatusFilter] = useState<'' | ApplicationStatus>('');
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState<Application | null>(null);
@@ -534,7 +541,7 @@ function ApplicationsSection() {
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : applications.length === 0 ? (
           <EmptyState icon={<ClipboardList size={24} />}>{t('No applications yet.')}</EmptyState>
-        ) : (
+        ) : (<>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -547,7 +554,7 @@ function ApplicationsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {applications.map((a) => (
+                {applicationsPaged.rows.map((a) => (
                   <tr key={a.id} className={ROW}>
                     <td className="px-4 py-3 font-medium"><span className="flex items-center gap-3"><Initials name={a.studentName} size={34} />{a.studentName ?? a.studentId}</span></td>
                     <td className="px-4 py-2 text-surface-500">{a.offerTitle ?? '—'}<span className="block text-xs">{a.companyName}</span></td>
@@ -569,7 +576,8 @@ function ApplicationsSection() {
               </tbody>
             </table>
           </div>
-        )}
+          <Pager paged={applicationsPaged} />
+        </>)}
       </div>
       {accepting && (
         <AcceptApplicationModal
