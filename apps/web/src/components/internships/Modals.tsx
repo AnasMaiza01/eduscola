@@ -5,7 +5,6 @@ import { useAcademicYear } from '../../academic-year';
 import { modalHost } from '../ui/Modal';
 import { StudentPicker } from '../StudentPicker';
 import { EntityPicker } from '../EntityPicker';
-import { TagInput } from '../ui/TagInput';
 import { CheckCircle2, Copy, Download, FileText, Link2, Loader2, PenLine, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
@@ -340,7 +339,7 @@ export function readAsBase64(file: File): Promise<string> {
  */
 export const studentLabel = (i: { studentName: string | null; studentId: string }) => i.studentName ?? translate('Student not found (#{id})', { id: i.studentId });
 
-export function InternshipModal({ internship, skillSuggestions = [], reviewOnly = false, onClose, onSaved }: { internship: Internship | null; skillSuggestions?: string[]; reviewOnly?: boolean; onClose: () => void; onSaved: () => void }) {
+export function InternshipModal({ internship, reviewOnly = false, onClose, onSaved }: { internship: Internship | null; reviewOnly?: boolean; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -501,15 +500,6 @@ export function InternshipModal({ internship, skillSuggestions = [], reviewOnly 
           {t('Description')}
           <textarea value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value || undefined })} rows={2} className={input} />
         </label>
-
-        {/* A list of skills is a list, not a paragraph (feedback #513). */}
-        <TagInput
-          label={t('Target skills')}
-          value={form.skills ?? []}
-          onChange={(skills) => setForm({ ...form, skills })}
-          suggestions={skillSuggestions}
-          placeholder={t('E.g. Java, React, SQL…')}
-        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">

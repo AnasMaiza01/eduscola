@@ -9,7 +9,6 @@ import {
   InternshipType,
 } from '../../api';
 import { Modal } from '../ui/Modal';
-import { TagInput } from '../ui/TagInput';
 import { useI18n } from '../../i18n';
 import { explainInternshipError } from './labels';
 import { checkPeriod } from './period';
@@ -176,7 +175,6 @@ export function StudentRequestModal({
               <label className="text-sm font-medium">{t('Subject')}<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} required className={input} /></label>
             </div>
             <label className="block text-sm font-medium">{t('Description')}<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className={input} /></label>
-            <TagInput label={t('Target skills')} value={form.skills} onChange={(skills) => setForm({ ...form, skills })} placeholder={t('E.g. Java, React, SQL…')} />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-medium">{t('Start date')}<input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required className={input} /></label>

@@ -227,8 +227,6 @@ const communication = {
   'Supervising teacher (optional)': 'Enseignant encadrant (facultatif)',
   'Type a teacher’s name…': 'Saisissez le nom d’un enseignant…',
   'No teacher matches': 'Aucun enseignant ne correspond',
-  'Target skills': 'Compétences visées',
-  'E.g. Java, React, SQL…': 'Ex. Java, React, SQL…',
   'Compensation (optional)': 'Gratification (facultatif)',
   'Evaluate internship': 'Évaluer le stage',
   'Grade (/20)': 'Note (/20)',

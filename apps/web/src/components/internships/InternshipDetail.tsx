@@ -352,7 +352,6 @@ export function InternshipDetail({
               ) : <span className="text-surface-400">—</span>}
             </Fact>
             {i.compensation !== null && <Fact label={t('Compensation')}>{formatCurrency(i.compensation)}</Fact>}
-            {i.skills.length > 0 && <Fact label={t('Target skills')}><span className="flex flex-wrap gap-1">{i.skills.map((sk) => <span key={sk} className="rounded-full bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-800">{sk}</span>)}</span></Fact>}
             {(i.defenseDate || i.defenseLocation) && (
               <Fact label={t('Defense')}>
                 {i.defenseDate ? formatDateTime(i.defenseDate) : '—'}
