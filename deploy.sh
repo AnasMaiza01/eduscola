@@ -81,7 +81,9 @@ npm install --no-audit --no-fund
 echo "▶ 3/7  Database migrations"
 npm run prisma:generate
 npm run prisma:migrate                   # control-plane + every tenant schema
-npm run plugins:migrate                  # plugin-owned tables (not in the Prisma template)
+# Plugin-owned tables (not in the Prisma template). The script takes its database from
+# the environment only, never .env, so name dev's explicitly here (prod's is step 4d).
+DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)" npm run plugins:migrate
 
 echo "▶ 4/7  Build"
 npm run build                            # typecheck — stops here if the tree is broken
