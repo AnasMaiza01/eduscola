@@ -3,20 +3,29 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import {
   AlertTriangle,
+  Archive,
   Award,
+  Ban,
   BookOpen,
   Check,
   CheckCircle2,
   Circle,
+  Eye,
+  FileSignature,
   FileText,
   Link2,
   Loader2,
   Lock,
+  Pause,
   Pencil,
+  Play,
   Send,
+  Undo2,
   Upload,
   ArrowLeft,
   X,
+  XCircle,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   apiAddInternshipNote,
@@ -98,6 +107,22 @@ const STUDENT_ACTION_LABEL: Partial<Record<InternshipStatus, 'Submit request' | 
 /** Forward steps first, undoing / stopping steps last. */
 const FORWARD: InternshipStatus[] = ['under_review', 'approved', 'ready', 'in-progress', 'completed', 'closed', 'agreement_pending'];
 const STOPPING: InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+/** Each decision carries an icon, so the buttons read at a glance and not only by their words (feedback #504). */
+const ACTION_ICON: Partial<Record<InternshipStatus, LucideIcon>> = {
+  draft: Undo2,
+  submitted: Send,
+  under_review: Eye,
+  approved: Check,
+  agreement_pending: FileSignature,
+  ready: CheckCircle2,
+  'in-progress': Play,
+  suspended: Pause,
+  completed: CheckCircle2,
+  evaluated: Award,
+  closed: Archive,
+  rejected: XCircle,
+  cancelled: Ban,
+};
 
 export function InternshipDetail({
   internshipId,
@@ -245,7 +270,7 @@ export function InternshipDetail({
           <Timeline status={i.status} requirements={ov.requirements.requirements} events={ov.events} />
 
           {/* What happens next — the student's guide, and a useful summary for everyone else. */}
-          <section aria-label={t('Next step')} className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
+          <section aria-label={t('Next step')} className="rounded-xl border border-l-4 border-brand-200 border-l-brand-600 bg-brand-50/60 p-4 shadow-sm dark:border-brand-500/30 dark:border-l-brand-400 dark:bg-brand-500/10">
             <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{canStudent ? t('What to do now') : t('Where it stands')}</p>
             <p className="mt-1 text-base font-semibold">{next.title}</p>
             <p className="mt-0.5 text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
@@ -261,11 +286,14 @@ export function InternshipDetail({
             )}
             {/* The decisions sit in the same card as the state they answer (feedback #647). */}
             {(canStaff || canStudent || canSupervise) && !closed && (
-              <section aria-label={t('Actions')} className="mt-3 flex flex-wrap items-center gap-2">
+              <section aria-label={t('Actions')} className="mt-4 border-t border-brand-200 pt-3 dark:border-brand-500/30">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{t('Actions')}</p>
+                <div className="flex flex-wrap items-center gap-2">
                 {canStaff && staffMoves.map((o) => {
                   const blocked = o.missing.length > 0;
                   const stopping = STOPPING.includes(o.status);
                   const label = t(ACTION_LABEL[o.status]);
+                  const Icon = ACTION_ICON[o.status];
                   return (
                     <button
                       key={o.status}
@@ -280,15 +308,15 @@ export function InternshipDetail({
                             : undefined
                       }
                       className={
-                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-50 ' +
+                        'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold leading-none shadow-sm transition disabled:opacity-50 ' +
                         (stopping
-                          ? 'border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10'
+                          ? 'border border-red-300 bg-white text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:bg-surface-900 dark:text-red-300 dark:hover:bg-red-500/10'
                           : blocked
-                            ? 'border border-surface-300 text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800'
-                            : 'bg-brand-600 text-white hover:bg-brand-700')
+                            ? 'border border-surface-300 bg-white text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300 dark:hover:bg-surface-800'
+                            : 'border border-brand-600 bg-brand-600 text-white hover:bg-brand-700')
                       }
                     >
-                      {busy === o.status ? <Loader2 size={14} className="animate-spin" /> : blocked ? <Lock size={13} /> : null}
+                      {busy === o.status ? <Loader2 size={15} className="animate-spin" aria-hidden /> : blocked ? <Lock size={15} aria-hidden /> : Icon ? <Icon size={15} aria-hidden /> : null}
                       {label}
                     </button>
                   );
@@ -307,6 +335,7 @@ export function InternshipDetail({
                     <Pencil size={14} /> {t('Edit my request')}
                   </button>
                 )}
+                </div>
               </section>
             )}
           </section>
