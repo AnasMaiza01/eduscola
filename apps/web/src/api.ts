@@ -8837,6 +8837,9 @@ export const apiCreateInternshipDocType = (input: { code: string; label: string;
   pfeJson<{ documentType: InternshipDocType }>('/document-types', msg('Failed to save the document type'), { method: 'POST', body: input });
 export const apiUpdateInternshipDocType = (code: string, patch: Partial<Omit<InternshipDocType, 'code' | 'builtIn' | 'generated'>>) =>
   pfeJson<{ documentType: InternshipDocType }>(`/document-types/${encodeURIComponent(code)}`, msg('Failed to save the document type'), { method: 'PATCH', body: patch });
+/** Only a school's own, unused type: the server refuses a built-in or one already in use (deactivate those). */
+export const apiDeleteInternshipDocType = (code: string) =>
+  pfeJson<{ ok: true }>(`/document-types/${encodeURIComponent(code)}`, msg('Failed to delete the document type'), { method: 'DELETE' });
 
 // ---------------------------------------------------------------------------
 // Web push (installable app). The caller's OWN devices in the current school:

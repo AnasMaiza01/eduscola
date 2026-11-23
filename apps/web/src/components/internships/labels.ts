@@ -362,6 +362,9 @@ export function explainInternshipError(t: T, message: string): string {
   if (/an internship type is required/.test(m)) return t('Choose an internship type.');
   if (/changed by someone else/.test(m)) return t('Someone else just changed this internship. Reload and try again.');
   if (/mark the internship as completed before evaluating/.test(m)) return t('Mark the internship as completed before evaluating it.');
+  // Document types (Settings): checked before the generic « cannot be deleted » below, which is about a closed internship (feedback #508).
+  if (/built-in document type cannot be deleted/.test(m)) return t('A built-in document type cannot be deleted: untick « Active » to hide it.');
+  if (/this document type is in use/.test(m)) return t('This document type is already used (uploaded files or internship types): untick « Active » to hide it instead.');
   if (/can no longer be edited|cannot be deleted|cannot add|cannot remove/.test(m)) return t('This internship is closed: it can no longer be changed.');
   if (/only an entry sent back for revision can be edited/.test(m)) return t('Only an entry sent back for changes can be edited.');
   if ((hit = m.match(/must last at least (\d+) months/))) return t('The internship must last at least {n} months.', { n: hit[1] });

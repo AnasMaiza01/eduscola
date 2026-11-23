@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import {
   apiCreateInternshipDocType,
+  apiDeleteInternshipDocType,
   apiDecideSupervision,
   apiInternshipDocTypes,
   apiInternshipSettings,
@@ -17,6 +18,7 @@ import {
   type PfeProgressFormula,
 } from '../../api';
 import { Badge } from '../ui/Badge';
+import { ConfirmModal } from '../ui/Modal';
 import { Pager, usePaged } from '../ui/Pager';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
@@ -140,6 +142,8 @@ export function PfeSettingsAdmin() {
   const [types, setTypes] = useState<InternshipDocType[]>([]);
   const [saving, setSaving] = useState(false);
   const [newType, setNewType] = useState({ code: '', label: '', maxMb: '' });
+  const [deleting, setDeleting] = useState<InternshipDocType | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   // A failed first load must end the spinner: with `s` still null the tab
   // would otherwise show « Chargement… » forever (feedback #604).
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -336,7 +340,7 @@ export function PfeSettingsAdmin() {
       <section aria-label={t('Document types')} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
         <h2 className="mb-2 text-sm font-semibold">{t('Document types')}</h2>
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-xs uppercase text-surface-400"><th className="py-1">{t('Document')}</th><th>{t('Formats')}</th><th>{t('Limit (MB)')}</th><th>{t('Active')}</th></tr></thead>
+          <thead><tr className="text-left text-xs uppercase text-surface-400"><th className="py-1">{t('Document')}</th><th>{t('Formats')}</th><th>{t('Limit (MB)')}</th><th>{t('Active')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
           <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
             {types.map((d) => (
               <tr key={d.code}>
@@ -346,10 +350,41 @@ export function PfeSettingsAdmin() {
                 <td>{d.generated ? '—' : <input className="field w-20 py-1" type="number" min={1} max={25} defaultValue={d.maxMb ?? ''} placeholder={String(s.uploads.defaultMaxMb)} aria-label={t('Limit (MB)')}
                   onBlur={(e) => void apiUpdateInternshipDocType(d.code, { maxMb: e.target.value === '' ? null : Number(e.target.value) }).catch((err) => toast(explainInternshipError(t, (err as Error).message), 'error'))} />}</td>
                 <td><input type="checkbox" checked={d.isActive} aria-label={t('Active')} onChange={(e) => void apiUpdateInternshipDocType(d.code, { isActive: e.target.checked }).then(load).catch((err) => toast(explainInternshipError(t, (err as Error).message), 'error'))} /></td>
+                {/* A school's own type can be deleted (feedback #508); a built-in is switched off with « Active ». */}
+                <td className="text-right">
+                  {!d.builtIn && (
+                    <button type="button" onClick={() => setDeleting(d)} title={t('Delete')} aria-label={t('Delete')}
+                      className="rounded-lg p-1.5 text-surface-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400">
+                      <Trash2 size={15} aria-hidden />
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="mt-2 text-xs text-surface-500">{t('Built-in document types cannot be deleted: untick « Active » to hide them. A type already used by an uploaded file or an internship type is switched off the same way.')}</p>
+        {deleting && (
+          <ConfirmModal
+            title={t('Delete this document type?')}
+            description={t('« {name} » will no longer be offered. This action cannot be undone.', { name: deleting.label })}
+            busy={deleteBusy}
+            onClose={() => setDeleting(null)}
+            onConfirm={async () => {
+              setDeleteBusy(true);
+              try {
+                await apiDeleteInternshipDocType(deleting.code);
+                toast(t('Document type deleted'), 'success');
+                setDeleting(null);
+                await load();
+              } catch (err) {
+                toast(explainInternshipError(t, (err as Error).message), 'error');
+              } finally {
+                setDeleteBusy(false);
+              }
+            }}
+          />
+        )}
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           apiCreateInternshipDocType({ code: newType.code.trim(), label: newType.label.trim(), formats: s.uploads.allowedFormats, maxMb: newType.maxMb ? Number(newType.maxMb) : null })
