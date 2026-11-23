@@ -1,6 +1,7 @@
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Loader2, Send, Trash2, X, FileCode2, MessageSquareCode } from 'lucide-react';
+import { Loader2, Send, Trash2, X, FileCode2 } from 'lucide-react';
+import { ClaudeLogo } from './ClaudeLogo';
 import { getToken } from '../api';
 import { useAuth } from '../auth';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
@@ -171,7 +172,7 @@ export default function DevChat() {
           // four floating buttons in this stack are the same size.
           className="fixed bottom-6 right-[15rem] z-[70] grid h-14 w-14 place-items-center rounded-full bg-slate-900 text-white shadow-elevated ring-2 ring-brand-500/60 transition hover:ring-brand-500 focus-visible:outline-none focus-visible:ring-4"
         >
-          <MessageSquareCode size={24} />
+          <ClaudeLogo size={24} />
         </button>
       )}
 
@@ -185,7 +186,7 @@ export default function DevChat() {
           className="fixed bottom-6 right-6 z-[70] flex h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 bg-slate-50 shadow-elevated"
         >
           <header className="flex items-center gap-2.5 bg-slate-900 px-4 py-3 text-white">
-            <MessageSquareCode size={22} />
+            <ClaudeLogo size={22} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold leading-tight">Assistant développeur</p>
               <p className="truncate font-mono text-[11px] text-white/60">{model || '…'} · dev</p>
