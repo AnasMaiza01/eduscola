@@ -26,7 +26,7 @@ import { cleanFields, normaliseDate, readTableDescription } from '../../gateway/
 class TestBackendModule {}
 
 const AI_ENV = [
-  'AI_PROVIDER', 'AI_MODEL', 'ANTHROPIC_API_KEY', 'MISTRAL_API_KEY', 'MISTRAL_MODEL',
+  'AI_MODEL', 'ANTHROPIC_API_KEY',
   'AI_MONTHLY_CAP_USD', 'AI_IMPORT_MONTHLY_CAP_USD', 'AI_PRICE_INPUT_PER_MTOK', 'AI_PRICE_OUTPUT_PER_MTOK',
 ];
 
@@ -39,11 +39,10 @@ const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
   for (const k of AI_ENV) process.env[k] = '';
-  process.env.AI_PROVIDER = 'mistral';
-  process.env.MISTRAL_API_KEY = 'test-mock';
+  process.env.ANTHROPIC_API_KEY = 'test-mock';
   process.env.AI_MONTHLY_CAP_USD = 'off';
   process.env.AI_IMPORT_MONTHLY_CAP_USD = 'off';
-  // The real default is 2 calls a minute; the suite must not take minutes.
+  // The real default is 30 calls a minute; the suite must not take minutes.
   process.env.AI_IMPORT_REQUESTS_PER_MINUTE = '6000';
   process.env.AI_IMPORT_BACKOFF_MS = '300';
   const secret = process.env.AUTH_SECRET;
@@ -230,9 +229,9 @@ async function main(): Promise<void> {
     const job5 = await settle(capped.body.id);
     check('a spent AI budget fails the job with a clear code and proposes nothing', job5.status === 'failed' && job5.error === 'cap_exceeded' && job5.records.length === 0);
     await db.controlQuery(`DELETE FROM ai_tenant_limits WHERE tenant_id = 'acme' AND import_monthly_cap_micro_usd = 0`);
-    process.env.MISTRAL_API_KEY = '';
+    process.env.ANTHROPIC_API_KEY = '';
     check('no AI provider → 400 before anything is read', (await send('POST', '/import/assist', admin, { filename: 'a.txt', contentBase64: b64('hello world') })).status === 400);
-    process.env.MISTRAL_API_KEY = 'test-mock';
+    process.env.ANTHROPIC_API_KEY = 'test-mock';
     check('an unsupported file → 400', (await send('POST', '/import/assist', admin, { filename: 'photo.png', contentBase64: b64(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])) })).status === 400);
     check('a file whose content does not match its name → 400', (await send('POST', '/import/assist', admin, { filename: 'list.xlsx', contentBase64: b64('just text') })).status === 400);
     check('an empty upload → 400', (await send('POST', '/import/assist', admin, { filename: 'a.csv', contentBase64: '' })).status === 400);

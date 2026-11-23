@@ -959,12 +959,11 @@ async function main(): Promise<void> {
   banner('14. Per-request placeholder values: manual fill, AI suggestions, precedence');
   {
     // Offline model: the mock provider answers through a handler (as in assisted-import.e2e).
-    const savedEnv = { AI_PROVIDER: process.env.AI_PROVIDER, MISTRAL_API_KEY: process.env.MISTRAL_API_KEY, RATE_LIMIT_AUTH: process.env.RATE_LIMIT_AUTH };
+    const savedEnv = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, RATE_LIMIT_AUTH: process.env.RATE_LIMIT_AUTH };
     // This section alone makes ~70 calls as the acme Admin, on top of the ones
     // above: past RATE_LIMIT_AUTH (100/min per user). The limiter reads it per request.
     process.env.RATE_LIMIT_AUTH = '100000';
-    process.env.AI_PROVIDER = 'mistral';
-    process.env.MISTRAL_API_KEY = 'test-mock';
+    process.env.ANTHROPIC_API_KEY = 'test-mock';
     const aiValues: Record<string, string> = {};
     const prompts: string[] = [];
     MockAiProvider.setExtractHandler((req, tool) => {
@@ -1212,10 +1211,8 @@ async function main(): Promise<void> {
     await send('PUT', '/documents/settings/ai-fill', acme, { enabled: false });
     for (const t of [editorFill, docxType, layoutA, layoutB]) await send('DELETE', `/documents/types/${t.id}`, acme);
     MockAiProvider.setExtractHandler(null);
-    process.env.AI_PROVIDER = savedEnv.AI_PROVIDER;
-    process.env.MISTRAL_API_KEY = savedEnv.MISTRAL_API_KEY;
-    if (savedEnv.AI_PROVIDER === undefined) delete process.env.AI_PROVIDER;
-    if (savedEnv.MISTRAL_API_KEY === undefined) delete process.env.MISTRAL_API_KEY;
+    process.env.ANTHROPIC_API_KEY = savedEnv.ANTHROPIC_API_KEY;
+    if (savedEnv.ANTHROPIC_API_KEY === undefined) delete process.env.ANTHROPIC_API_KEY;
     if (savedEnv.RATE_LIMIT_AUTH === undefined) delete process.env.RATE_LIMIT_AUTH;
     else process.env.RATE_LIMIT_AUTH = savedEnv.RATE_LIMIT_AUTH;
   }

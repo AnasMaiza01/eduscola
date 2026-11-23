@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   if (!secret) throw new Error('AUTH_SECRET must be set');
   // Deterministic, offline. The suite owns the AI configuration: an empty value is
   // "defined", so nothing from .env (a real key, a provider choice) leaks back in.
-  for (const k of ['AI_PROVIDER', 'AI_MODEL', 'MISTRAL_API_KEY', 'AI_MONTHLY_CAP_USD', 'AI_RATE_LIMIT']) process.env[k] = '';
+  for (const k of ['AI_MODEL', 'AI_MONTHLY_CAP_USD', 'AI_RATE_LIMIT']) process.env[k] = '';
   process.env.ANTHROPIC_API_KEY = 'test-mock';
 
   const app = await NestFactory.create(TestBackendModule, { logger: false });

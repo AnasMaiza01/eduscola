@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures/auth';
 /**
  * Analytics, global search and the AI assistant (all enterprise/`ai`-gated).
  *
- * The AI answer is stubbed with page.route() so the suite never calls Mistral:
+ * The AI answer is stubbed with page.route() so the suite never calls the Claude API:
  * the run must not depend on an external service being reachable, or on a key.
  * Analytics + search hit the real backend — they are plain bus aggregations.
  */

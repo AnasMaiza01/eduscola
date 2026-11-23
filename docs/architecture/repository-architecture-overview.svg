@@ -132,7 +132,7 @@
   <rect x="2965" y="404" width="925" height="344" rx="20" fill="#192d47" stroke="#8298b8" stroke-width="2"/>
   <text x="2997" y="449" class="hero-title">External services &amp; supporting adapters</text>
   <text x="2997" y="492" class="hero-body">Google / Microsoft OAuth • Microsoft Graph Teams</text>
-  <text x="2997" y="524" class="hero-body">Brevo / SMTP mail • Mistral AI assistant</text>
+  <text x="2997" y="524" class="hero-body">Brevo / SMTP mail • Claude AI assistant</text>
   <text x="2997" y="556" class="hero-body">S3-compatible storage (MinIO) • Redis / BullMQ</text>
   <text x="2997" y="588" class="hero-body">Prometheus metrics • optional Sentry</text>
   <line x1="2997" y1="610" x2="3857" y2="610" stroke="#526982" stroke-width="2"/>
@@ -299,7 +299,7 @@
   <line x1="2723" y1="1574" x2="3897" y2="1574" class="thin-rule"/>
   <text x="2723" y="1610" class="body strong">Integrations &amp; runtime tooling</text>
   <text x="2723" y="1647" class="body-small">Redis + BullMQ • Argon2id / JWT / TOTP • Google + Microsoft OAuth</text>
-  <text x="2723" y="1679" class="body-small">Microsoft Graph • Brevo / SMTP • Mistral • S3-compatible MinIO</text>
+  <text x="2723" y="1679" class="body-small">Microsoft Graph • Brevo / SMTP • Claude API • S3-compatible MinIO</text>
   <text x="2723" y="1711" class="body-small">Pino • prom-client • Sentry (optional) • Playwright</text>
   <text x="2723" y="1750" class="body-tiny">Standalone finances-app: Preact/Vite + Express + SQLite (not a root workspace).</text>
   <text x="2723" y="1780" class="body-tiny">Version roles reflect manifests/source; external service availability is environment-specific.</text>

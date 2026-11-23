@@ -80,7 +80,7 @@ depending on a CDN, Google Fonts, Azure AD or a live LLM.
   code path (token → create-or-adopt user → assignLicense) against the mock.
   `POST /__fail {"fail":true}` makes it return 500s, which is how a user is
   driven into the "failed" state.
-* **AI (Claude / Mistral)** → both keys are blanked in `.env.test` and the answer is stubbed
+* **AI (Claude)** → the key is blanked in `.env.test` and the answer is stubbed
   per-test with `page.route()`.
 * **Mail** → `MAIL_ENABLED=false` (log-only).
 

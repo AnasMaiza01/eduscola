@@ -26,7 +26,6 @@ jobs:
       AUTH_SECRET: ci-test-secret-not-for-production
       EVENT_TRANSPORT: memory
       ANTHROPIC_API_KEY: test-mock
-      MISTRAL_API_KEY: test-mock
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

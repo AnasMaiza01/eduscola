@@ -1,28 +1,24 @@
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Loader2, Send, Trash2, X, FileCode2 } from 'lucide-react';
+import { Loader2, Send, Trash2, X, FileCode2, MessageSquareCode } from 'lucide-react';
 import { getToken } from '../api';
 import { useAuth } from '../auth';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
 
 /**
- * DEV ONLY — the developer's Mistral Q&A panel ("what is this page for?", "what
- * does this module do?", or anything else about the codebase).
+ * DEV ONLY — the developer's Q&A panel, answered by Claude Haiku 5.5 ("what is
+ * this page for?", "what does this module do?", or anything else about the
+ * codebase).
  *
  * Mounted from App.tsx behind `import.meta.env.DEV`, so production builds carry
  * none of it. The model call and the grounding (page source, NAVIGATION.md,
  * CLAUDE.md) happen in the loopback Dev Editor service
- * (automation/src/dev-mistral.js), reached through Vite's `/__dev-editor`
+ * (automation/src/dev-chat.js), reached through Vite's `/__dev-editor`
  * proxy with this session's token — this component only sends the question,
  * the conversation, and the URL you are on.
  */
 
-const API = '/__dev-editor/api/mistral';
-
-/** Mistral's palette: the logo's five bands, top to bottom, plus its orange and cream. */
-const BANDS = ['#FFD800', '#FFAF00', '#FF8205', '#FA500F', '#E10500'];
-const ORANGE = '#FA520F';
-const CREAM = '#FFFAEB';
+const API = '/__dev-editor/api/dev-chat';
 
 interface Msg { role: 'user' | 'assistant'; content: string; meta?: string; error?: boolean }
 
@@ -35,19 +31,6 @@ const SUGGESTIONS = [
   "Explique le flux de données de cette page, du bouton jusqu'à la base.",
 ];
 
-/** A pixel "M" in Mistral's banded colours. */
-function MistralMark({ size = 22 }: { size?: number }) {
-  // 7 columns × 5 rows; 1 = filled square.
-  const rows = ['1100011', '1110111', '1111111', '1101011', '1100011'];
-  return (
-    <svg width={size} height={(size * 5) / 7} viewBox="0 0 7 5" aria-hidden="true" shapeRendering="crispEdges">
-      {rows.map((row, y) =>
-        [...row].map((c, x) => (c === '1' ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={BANDS[y]} /> : null)),
-      )}
-    </svg>
-  );
-}
-
 function authHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${getToken() ?? ''}`, 'Content-Type': 'application/json' };
 }
@@ -59,7 +42,7 @@ function Rendered({ text }: { text: string }) {
     <>
       {blocks.map((block, i) =>
         i % 2 === 1 ? (
-          <pre key={i} className="my-2 overflow-x-auto rounded-lg bg-black p-2.5 font-mono text-[12px] leading-relaxed text-[#FFFAEB]">{block.replace(/\n$/, '')}</pre>
+          <pre key={i} className="my-2 overflow-x-auto rounded-lg bg-black p-2.5 font-mono text-[12px] leading-relaxed text-slate-100">{block.replace(/\n$/, '')}</pre>
         ) : (
           <span key={i}>
             {block.split('\n').map((line, j, all) => {
@@ -95,7 +78,7 @@ function groundingLabel(g: Grounding | undefined, model: string | undefined): st
   return bits.filter(Boolean).join(' · ');
 }
 
-export default function MistralChat() {
+export default function DevChat() {
   const { user } = useAuth();
   const location = useLocation();
   const [status, setStatus] = useState<'unknown' | 'ready' | 'no-key' | 'hidden'>('unknown');
@@ -129,7 +112,7 @@ export default function MistralChat() {
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   // Closes us (and hides our launcher) the moment another floating widget
   // opens, and vice versa — see floatingWidgets.ts.
-  const othersOpen = useFloatingWidgetCoordination('mistral', open, setOpen);
+  const othersOpen = useFloatingWidgetCoordination('dev-chat', open, setOpen);
 
   if (!isAdmin || status === 'unknown' || status === 'hidden') return null;
 
@@ -177,8 +160,8 @@ export default function MistralChat() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          title="Mistral — assistant développeur (dev uniquement)"
-          aria-label="Ouvrir Mistral"
+          title="Assistant développeur — Claude Haiku 5.5 (dev uniquement)"
+          aria-label="Ouvrir l'assistant développeur"
           // BOTTOM-RIGHT, in the same floating-widget corner DevEditor.tsx
           // joins (see its own comment for the full reasoning) — all four
           // buttons in dev share `bottom-6` and run in a horizontal row;
@@ -186,26 +169,25 @@ export default function MistralChat() {
           // button-width-plus-gap past DevEditor's right-[10.5rem].
           // h-14 w-14, matching FeedbackWidget/AiAssistant/DevEditor — all
           // four floating buttons in this stack are the same size.
-          className="fixed bottom-6 right-[15rem] z-[70] grid h-14 w-14 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
+          className="fixed bottom-6 right-[15rem] z-[70] grid h-14 w-14 place-items-center rounded-full bg-slate-900 text-white shadow-elevated ring-2 ring-brand-500/60 transition hover:ring-brand-500 focus-visible:outline-none focus-visible:ring-4"
         >
-          <MistralMark size={24} />
+          <MessageSquareCode size={24} />
         </button>
       )}
 
       {open && (
         <section
-          aria-label="Mistral"
+          aria-label="Assistant développeur"
           // Only one floating panel is ever open at a time (see
           // useFloatingWidgetCoordination), so this collapses to the same
           // bottom-6 right-6 corner every other widget's panel uses, rather
           // than opening where this button was in the row.
-          className="fixed bottom-6 right-6 z-[70] flex h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 shadow-elevated"
-          style={{ background: CREAM }}
+          className="fixed bottom-6 right-6 z-[70] flex h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 bg-slate-50 shadow-elevated"
         >
-          <header className="flex items-center gap-2.5 bg-black px-4 py-3 text-white">
-            <MistralMark size={26} />
+          <header className="flex items-center gap-2.5 bg-slate-900 px-4 py-3 text-white">
+            <MessageSquareCode size={22} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold leading-tight">Mistral</p>
+              <p className="text-sm font-semibold leading-tight">Assistant développeur</p>
               <p className="truncate font-mono text-[11px] text-white/60">{model || '…'} · dev</p>
             </div>
             <button
@@ -222,11 +204,6 @@ export default function MistralChat() {
               <X size={18} />
             </button>
           </header>
-          {/* The logo's bands as a strip — Mistral's signature gradient. */}
-          <div className="flex h-1" aria-hidden="true">
-            {BANDS.map((c) => <span key={c} className="flex-1" style={{ background: c }} />)}
-          </div>
-
           <div className="flex items-center gap-1.5 border-b border-black/10 px-4 py-2 font-mono text-[11px] text-black/60">
             <FileCode2 size={13} className="shrink-0" />
             <span className="truncate" title={location.pathname + location.search}>{location.pathname}{location.search}</span>
@@ -234,14 +211,14 @@ export default function MistralChat() {
 
           <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto p-4 text-sm text-black">
             {status === 'no-key' && (
-              <p className="rounded-lg border border-[#E10500]/30 bg-[#E10500]/10 px-3 py-2 text-[#9a0300]">
-                MISTRAL_API_KEY n'est pas défini (env ou .env du dépôt) — le service ne peut pas appeler Mistral.
+              <p className="rounded-lg border border-red-600/30 bg-red-600/10 px-3 py-2 text-red-800">
+                ANTHROPIC_API_KEY n'est pas défini dans le .env du dépôt — le service ne peut pas appeler Claude.
               </p>
             )}
             {!msgs.length && status === 'ready' && (
               <div className="space-y-3">
                 <p className="text-black/70">
-                  Posez une question sur la page où vous êtes, son module, ou le code. Mistral reçoit le fichier de la page,
+                  Posez une question sur la page où vous êtes, son module, ou le code. Claude reçoit le fichier de la page,
                   l'onglet actif, NAVIGATION.md et les passages utiles de CLAUDE.md.
                 </p>
                 <div className="flex flex-col items-start gap-1.5">
@@ -250,7 +227,7 @@ export default function MistralChat() {
                       key={s}
                       type="button"
                       onClick={() => void send(s)}
-                      className="rounded-full border border-black/15 bg-white px-3 py-1.5 text-left text-[13px] text-black transition hover:border-[#FA520F] hover:text-[#c23b00]"
+                      className="rounded-full border border-black/15 bg-white px-3 py-1.5 text-left text-[13px] text-black transition hover:border-brand-500 hover:text-brand-700"
                     >
                       {s}
                     </button>
@@ -264,12 +241,11 @@ export default function MistralChat() {
                   className={
                     'max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 leading-relaxed ' +
                     (m.role === 'user'
-                      ? 'text-white'
+                      ? 'bg-brand-600 text-white'
                       : m.error
-                        ? 'border border-[#E10500]/30 bg-[#E10500]/10 text-[#9a0300]'
+                        ? 'border border-red-600/30 bg-red-600/10 text-red-800'
                         : 'border border-black/10 bg-white')
                   }
-                  style={m.role === 'user' ? { background: ORANGE } : undefined}
                 >
                   {m.role === 'assistant' && !m.error ? <Rendered text={m.content} /> : m.content}
                 </div>
@@ -278,7 +254,7 @@ export default function MistralChat() {
             ))}
             {busy && (
               <div className="flex items-center gap-2 text-black/60">
-                <Loader2 size={14} className="animate-spin" style={{ color: ORANGE }} /> Mistral réfléchit…
+                <Loader2 size={14} className="animate-spin text-brand-600" /> Claude réfléchit…
               </div>
             )}
           </div>
@@ -292,16 +268,15 @@ export default function MistralChat() {
               rows={2}
               maxLength={8000}
               placeholder="Votre question… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)"
-              aria-label="Question pour Mistral"
+              aria-label="Question pour l'assistant développeur"
               disabled={status !== 'ready'}
-              className="min-h-[2.75rem] flex-1 resize-none rounded-xl border border-black/15 bg-white px-3 py-2 text-sm text-black outline-none placeholder:text-black/40 focus:border-[#FA520F] focus:ring-2 focus:ring-[#FA520F]/25 disabled:opacity-50"
+              className="min-h-[2.75rem] flex-1 resize-none rounded-xl border border-black/15 bg-white px-3 py-2 text-sm text-black outline-none placeholder:text-black/40 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25 disabled:opacity-50"
             />
             <button
               type="submit"
               disabled={busy || !draft.trim() || status !== 'ready'}
               aria-label="Envoyer"
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white transition hover:brightness-110 disabled:opacity-40"
-              style={{ background: ORANGE }}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-600 text-white transition hover:brightness-110 disabled:opacity-40"
             >
               {busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
             </button>

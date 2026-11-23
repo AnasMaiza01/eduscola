@@ -9,8 +9,8 @@ function approxTokens(text: string): number {
 type ExtractHandler = (req: ProviderRequest, tool: ProviderTool) => Record<string, unknown>;
 
 /**
- * Deterministic provider for tests, no network. Selected by the API key value,
- * exactly as the Mistral hooks were: `test-mock` echoes the prompt (so a suite
+ * Deterministic provider for tests, no network. Selected by the API key value
+ * (ANTHROPIC_API_KEY): `test-mock` echoes the prompt (so a suite
  * can assert what data reached the model), `test-invalid` simulates a provider
  * failure. Structured calls answer through a handler the suite registers.
  */

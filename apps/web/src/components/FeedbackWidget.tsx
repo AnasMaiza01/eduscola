@@ -131,7 +131,7 @@ async function capturePage(): Promise<string> {
  *   page (Enterprise only). It occupies bottom-6 right-6, so we take the next
  *   slot over — but when it isn't rendered we must take ITS spot, or we hover
  *   above a gap. The "next slot" is to its LEFT (right-24), on the same
- *   bottom-6 row, in production and dev alike; dev's DevEditor + MistralChat
+ *   bottom-6 row, in production and dev alike; dev's DevEditor + DevChat
  *   extend that row — see DevEditor.tsx's placement comment.
  */
 export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?: boolean }) {
@@ -311,7 +311,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         // they never overlap / hide each other. Where there is no assistant
         // (any tier below Enterprise), drop into its place instead of hovering
         // above an empty slot. The buttons form a ROW on bottom-6 (dev's
-        // DevEditor + MistralChat extend it further left — see DevEditor.tsx).
+        // DevEditor + DevChat extend it further left — see DevEditor.tsx).
         // A vertical stack reached 152px up, and AppShell's end-of-page spacer
         // has to clear the whole stack: on a short laptop screen that left a
         // third of the page blank under the last row (feedback #34). Keep the

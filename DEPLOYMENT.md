@@ -54,11 +54,11 @@ Copy `.env.production` to the server and fill it in. Every variable:
 | `AUTH_SECRET` | ✅ | JWT signing secret. `openssl rand -hex 32`. The app refuses to boot without it. |
 | `JWT_EXPIRY` | – | Token lifetime (seconds). Default `28800` (8h). |
 | `VITE_GATEWAY_URL` | ✅ | API base URL baked into the web build. Usually `https://api.PUBLIC_DOMAIN`. |
-| `ANTHROPIC_API_KEY` | – | Claude key, needed only with `AI_PROVIDER=anthropic`. Used by core's AI service for the tenant assistant (Enterprise `@Feature('ai')`) and the backoffice assistant. No key at all → the assistants show a "not configured" message. |
-| `AI_PROVIDER` / `AI_MODEL` | – / `claude-haiku-5-5` | Provider (`mistral` or `anthropic`) and Claude model. **Set `AI_PROVIDER` explicitly** (currently `mistral`); switching to Claude is `ANTHROPIC_API_KEY` + `AI_PROVIDER=anthropic`, no code change. Unset: Anthropic when its key is set, otherwise Mistral. |
+| `ANTHROPIC_API_KEY` | – | Claude API key — the ONLY AI provider (Claude Haiku 5.5 by default). Used by core's AI service for the tenant assistant (Enterprise `@Feature('ai')`), the backoffice assistant, document AI fill and the assisted import, and by the dev-only Q&A panel (read from the repo `.env` file). No key → the assistants show a "not configured" message. Never export it in a shell profile: the AI Fixer / Dev Editor pass every `ANTHROPIC_*` variable to their own Claude CLI. Check a live call with `npm run ai:live`. |
+| `AI_MODEL` | `claude-haiku-5-5` | Claude model override. (`AI_PROVIDER` and `MISTRAL_*` are gone since 2026-11-23 and ignored if still set.) |
 | `AI_TIMEOUT_MS` / `AI_MAX_RETRIES` | `60000` / `3` | Per-request timeout; retries with backoff on 429/5xx/network. |
 | `AI_MONTHLY_CAP_USD` / `AI_IMPORT_MONTHLY_CAP_USD` | `5` / `2` | Estimated AI spend allowed per school per calendar month (all features / data import alone). `off` disables. Per-school override: `control_plane.ai_tenant_limits`. Usage is logged in `control_plane.ai_usage` (metadata only). |
-| `MISTRAL_API_KEY` / `MISTRAL_MODEL` | – / `mistral-small-latest` | Mistral key and model (`AI_PROVIDER=mistral`). Also used by the dev-only Mistral Q&A panel. Check a live call with `npm run ai:live`. |
+| `AI_IMPORT_REQUESTS_PER_MINUTE` | `30` | Assisted-import pacing, one queue shared by every school (under the 50/min of the lowest Claude API tier). |
 | `REGISTRY` / `TAG` | – | Image registry + tag (set by CI). |
 | `LOG_LEVEL` | – | Pino level. `info` in prod (structured JSON to stdout). |
 

@@ -62,7 +62,7 @@ export class AiController {
     if (!res.ok) {
       const message = res.error?.message ?? 'AI assistant failed';
       if (/monthly AI budget/i.test(message)) throw new HttpException(message, 429);
-      // The provider's own limit (a low-tier key allows very few requests per minute).
+      // The API key's own per-minute limit.
       if (/rate limiting/i.test(message)) throw new HttpException('The assistant is busy right now. Please try again in a minute.', 429);
       throw new InternalServerErrorException(message);
     }

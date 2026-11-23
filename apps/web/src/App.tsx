@@ -19,8 +19,8 @@ import { AnalyticsRouteTracker } from './components/AnalyticsRouteTracker';
 // unreachable and the whole Dev Editor (html2canvas call included) is
 // tree-shaken out — verified by grepping the dist for it. See src/dev/.
 const DevEditor = import.meta.env.DEV ? lazy(() => import('./dev/DevEditor')) : null;
-// Same arrangement: the developer's Mistral Q&A panel (src/dev/MistralChat.tsx).
-const MistralChat = import.meta.env.DEV ? lazy(() => import('./dev/MistralChat')) : null;
+// Same arrangement: the developer's Q&A panel (src/dev/DevChat.tsx, Claude Haiku 5.5).
+const DevChat = import.meta.env.DEV ? lazy(() => import('./dev/DevChat')) : null;
 import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
 import { BUNDLES_FOR, requireBundles } from './i18n/runtime';
 import { getTenantCode } from './api';
@@ -594,7 +594,7 @@ export default function App() {
               policy. Renders nothing once a choice has been stored. */}
           <CookieBanner />
           {DevEditor && <DevEditor />}
-          {MistralChat && <MistralChat />}
+          {DevChat && <DevChat />}
           {/* §16 page views. Inside the router (it reads the location) and a
               no-op until the visitor has accepted the cookie banner. */}
           <AnalyticsRouteTracker />

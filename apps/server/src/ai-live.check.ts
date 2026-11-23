@@ -15,15 +15,14 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
 /* eslint-disable no-console */
 /**
  * LIVE check — run by hand (`npm run ai:live`), never in CI: it calls the real
- * provider configured in .env (AI_PROVIDER + its key) and costs a fraction of a
+ * Claude API with the ANTHROPIC_API_KEY from .env and costs a fraction of a
  * cent. It asks the school assistant and the backoffice assistant one real
  * question each, makes one structured (`extract`) call, and prints the ai_usage
  * rows those calls wrote. It reads the dev database's `acme` school as it is and
  * changes no school data; the usage rows stay (they are real spend). The API key
  * is never printed.
  *
- * Calls are spaced by AI_LIVE_PAUSE_MS (default 31 s): a low-tier Mistral key
- * allows 2 requests per minute, and a 429 there clears only when the minute does.
+ * Calls are spaced by AI_LIVE_PAUSE_MS (default 2 s).
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
 class LiveModule {}
@@ -48,7 +47,7 @@ async function main(): Promise<void> {
 
   const active = ai.activeProvider();
   if (!active || active.name === 'mock') {
-    console.log(`No real provider is configured (AI_PROVIDER=${process.env.AI_PROVIDER || '<unset>'}): set the provider's key in .env first.`);
+    console.log('No real provider is configured: set ANTHROPIC_API_KEY in .env first.');
     await app.close();
     process.exit(2);
   }
@@ -77,7 +76,7 @@ async function main(): Promise<void> {
       const r = await fetch(`http://localhost:${PORT}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify(body) });
       return { status: r.status, body: (await r.json().catch(() => ({}))) as { answer?: string; configured?: boolean } };
     };
-    const pauseMs = Number(process.env.AI_LIVE_PAUSE_MS ?? 31_000);
+    const pauseMs = Number(process.env.AI_LIVE_PAUSE_MS ?? 2_000);
     const pause = async () => {
       console.log(`  (waiting ${Math.round(pauseMs / 1000)} s for the provider's rate limit)`);
       await new Promise((resolve) => setTimeout(resolve, pauseMs));

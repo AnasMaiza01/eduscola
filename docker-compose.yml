@@ -46,10 +46,7 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
       JWT_EXPIRY: ${JWT_EXPIRY:-28800}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_PROVIDER: ${AI_PROVIDER:-mistral}
       AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
-      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
-      MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-small-latest}
       # AI Fixer runs as a standalone watcher on the HOST (automation/ + PM2),
       # not in this container — it needs the claude CLI and a repo checkout.
       LOG_LEVEL: ${LOG_LEVEL:-info}

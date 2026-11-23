@@ -440,7 +440,7 @@ Narration is written in French — it matches the interface default, several nav
 **Required demo data:** Analytics renders from existing data; the payments and finance panels will read 0 until seeded. Settings and Import need nothing.
 
 **Potential recording problems:**
-- **Verify the AI assistant before you rely on it.** The Mistral key is not set in the production process config; it is picked up from the repository `.env`, which only fills gaps left by the process environment — so it *should* work. Click it once before the shoot and confirm you get a real answer rather than a "not configured" message. **Have a take without it.**
+- **Verify the AI assistant before you rely on it.** The Claude key (`ANTHROPIC_API_KEY`) is not set in the production process config; it is picked up from the repository `.env`, which only fills gaps left by the process environment — so it *should* work. Click it once before the shoot and confirm you get a real answer rather than a "not configured" message. **Have a take without it.**
 - The theme change is the money shot: **do not zoom**, show the whole screen so the sweep is visible.
 - **Change the theme back** before you stop recording — it is a tenant-wide setting.
 

@@ -34,7 +34,7 @@ async function main(): Promise<void> {
   await app.get(MigrationRunner).runControlPlane();
   const active = app.get(AiService).activeProvider();
   if (!active || active.name === 'mock') {
-    console.log('No real provider is configured: set AI_PROVIDER and its key in .env first.');
+    console.log('No real provider is configured: set ANTHROPIC_API_KEY in .env first.');
     await app.close();
     process.exit(2);
   }

@@ -22,11 +22,12 @@ import { ParsedTable, parseAssistedFile } from './assisted-import.parse';
  * loses a running analysis (the page says so and the file is uploaded again);
  * jobs expire after two hours.
  *
- * PACING: the provider allows very few requests per minute, shared by every
- * school. One queue for the whole process spaces the calls
- * (AI_IMPORT_REQUESTS_PER_MINUTE, default 2), and a "rate limited" answer is a
- * wait with backoff, never a failure — the job reports `waiting: 'capacity'`.
- * On a provider with a higher limit only the environment value changes.
+ * PACING: the API key's per-minute limit is shared by every school and every
+ * AI feature. One queue for the whole process spaces the calls
+ * (AI_IMPORT_REQUESTS_PER_MINUTE, default 30 — under the 50/min of the lowest
+ * Claude API tier, leaving room for the assistants), and a "rate limited"
+ * answer is a wait with backoff, never a failure — the job reports
+ * `waiting: 'capacity'`. A key on a higher tier only changes the value.
  *
  * The model proposes; the plugins decide. Every create goes through the same
  * plugin operation the forms use, so plan limits, duplicate e-mails and every
@@ -207,7 +208,7 @@ export class AssistedImportService {
         }
         job.status = 'running';
         job.waiting = null;
-        this.nextCallAt = Date.now() + Math.ceil(60_000 / envInt('AI_IMPORT_REQUESTS_PER_MINUTE', 2, 1, 6000));
+        this.nextCallAt = Date.now() + Math.ceil(60_000 / envInt('AI_IMPORT_REQUESTS_PER_MINUTE', 30, 1, 6000));
         try {
           await this.runTask(job, task);
           if (job.pending === 0 && this.jobs.has(job.id) && (job.status as JobStatus) !== 'failed') await this.finish(job);

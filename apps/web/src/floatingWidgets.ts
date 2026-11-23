@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type FloatingWidgetId = 'feedback' | 'assistant' | 'dev-editor' | 'mistral';
+export type FloatingWidgetId = 'feedback' | 'assistant' | 'dev-editor' | 'dev-chat';
 
 const EVENT = 'eduscola:floating-widget-toggle';
 
@@ -11,7 +11,7 @@ interface Detail {
 
 /**
  * The app's floating corner widgets (problem report, AI assistant, and in
- * dev, the Dev Editor + Mistral chat) all stack in the same bottom-right
+ * dev, the Dev Editor + dev chat) all stack in the same bottom-right
  * corner. Opening one announces it here so every other widget closes its own
  * panel and hides its launcher — otherwise an open panel (up to h-[32rem])
  * covers the buttons stacked above it, or two panels end up open at once.

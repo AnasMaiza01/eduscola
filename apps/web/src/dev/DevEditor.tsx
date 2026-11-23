@@ -392,15 +392,15 @@ export default function DevEditor() {
           established corner for floating utility widgets: FeedbackWidget
           and AiAssistant both live bottom-right. In production that's the
           whole corner (2 buttons in a row on `bottom-6` when both are
-          present — see FeedbackWidget.tsx). In dev, this + MistralChat
+          present — see FeedbackWidget.tsx). In dev, this + DevChat
           join the SAME row, which keeps running HORIZONTALLY: all four share
           `bottom-6`, spaced by `right-*` at 4.5rem steps (button width +
           gap) — AiAssistant right-6, FeedbackWidget right-24 (or right-6
           when the assistant is absent, taking its slot), this one at
-          right-[10.5rem], MistralChat at right-[15rem]. z-[71] here, one
-          above MistralChat's z-[70], so an open Dev Editor panel paints over
-          Mistral's launcher rather than the reverse (DOM order alone would
-          do the opposite: Mistral mounts after this component in App.tsx).
+          right-[10.5rem], DevChat at right-[15rem]. z-[71] here, one
+          above DevChat's z-[70], so an open Dev Editor panel paints over
+          the dev chat's launcher rather than the reverse (DOM order alone would
+          do the opposite: DevChat mounts after this component in App.tsx).
           Panels don't need this spacing — only one is ever open at a time
           (see useFloatingWidgetCoordination), so every panel collapses to
           the same bottom-6 right-6 corner FeedbackWidget/AiAssistant's

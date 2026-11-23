@@ -14,11 +14,10 @@ import { Database } from '../database/database.service';
 import { estimateCostMicroUsd } from './pricing';
 import { schemaViolation } from './schema-check';
 import { AiProvider, ProviderRequest } from './ai-provider';
-import { MistralProvider } from './mistral.provider';
+import { AnthropicProvider } from './anthropic.provider';
 import { MockAiProvider } from './mock.provider';
 
 const DEFAULT_ANTHROPIC_MODEL = 'claude-haiku-5-5';
-const DEFAULT_MISTRAL_MODEL = 'mistral-small-latest';
 /** Room for the answer AND the model's thinking, which counts toward the limit. */
 const DEFAULT_MAX_TOKENS = 4096;
 
@@ -66,13 +65,8 @@ interface AiCallRecord {
  * own cost. Platform calls (no tenant) are logged but not capped here: the
  * backoffice assistant has its own hourly budget.
  *
- * Provider resolution:
- *   AI_PROVIDER=anthropic|mistral   explicit choice, wins.
- *   unset                           Anthropic when ANTHROPIC_API_KEY is set,
- *                                   else Mistral when MISTRAL_API_KEY is set
- *                                   (so deploying this code before the new key
- *                                   exists keeps the assistant working), else
- *                                   not configured.
+ * Provider: Claude (Anthropic) only. ANTHROPIC_API_KEY enables it, AI_MODEL
+ * overrides the model (default claude-haiku-5-5); no key = not configured.
  * A key of `test-mock` / `test-invalid` selects the offline mock.
  */
 @Injectable()
@@ -225,29 +219,20 @@ export class AiService {
   }
 
   private resolve(): AiProvider | null {
-    const anthropicKey = env('ANTHROPIC_API_KEY');
-    const mistralKey = env('MISTRAL_API_KEY');
-    const explicit = env('AI_PROVIDER').toLowerCase();
-    const name = explicit === 'anthropic' || explicit === 'mistral' ? explicit : anthropicKey ? 'anthropic' : mistralKey ? 'mistral' : '';
-    if (!name) return null;
-    const key = name === 'anthropic' ? anthropicKey : mistralKey;
+    const key = env('ANTHROPIC_API_KEY');
     if (!key) return null;
 
-    const model = name === 'anthropic' ? env('AI_MODEL') || DEFAULT_ANTHROPIC_MODEL : env('MISTRAL_MODEL') || DEFAULT_MISTRAL_MODEL;
+    const model = env('AI_MODEL') || DEFAULT_ANTHROPIC_MODEL;
     const timeoutMs = envInt('AI_TIMEOUT_MS', 60_000, 1_000, 600_000);
     const maxRetries = envInt('AI_MAX_RETRIES', 3, 0, 8);
     // Rebuild only when the configuration changes; the signature never holds the key itself.
-    const signature = [name, model, timeoutMs, maxRetries, key.length, key.slice(-4)].join('|');
+    const signature = [model, timeoutMs, maxRetries, key.length, key.slice(-4)].join('|');
     if (this.cached?.signature === signature) return this.cached.provider;
 
-    let provider: AiProvider;
-    if (key === 'test-mock' || key === 'test-invalid') provider = new MockAiProvider(key === 'test-invalid');
-    else if (name === 'anthropic') {
-      // Loaded on first use, not at import: a server that runs on Mistral must
-      // start even where the Claude SDK package is not installed.
-      const { AnthropicProvider } = require('./anthropic.provider') as typeof import('./anthropic.provider');
-      provider = new AnthropicProvider(key, model, { timeoutMs, maxRetries });
-    } else provider = new MistralProvider(key, model, { timeoutMs, maxRetries });
+    const provider: AiProvider =
+      key === 'test-mock' || key === 'test-invalid'
+        ? new MockAiProvider(key === 'test-invalid')
+        : new AnthropicProvider(key, model, { timeoutMs, maxRetries });
     this.cached = { signature, provider };
     this.log.info('ai provider selected', { provider: provider.name, model: provider.model });
     return provider;

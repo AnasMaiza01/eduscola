@@ -1,13 +1,15 @@
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import Anthropic from '@anthropic-ai/sdk';
 
 /**
- * Dev Mistral chat — a developer's Q&A panel on the DEV stack ("what is this
- * page for?", "what does this module do?", anything else about the codebase).
- * Mounted inside the Dev Editor service, so it inherits that service's trust
- * model unchanged: loopback only, reached through Vite's `/__dev-editor` proxy,
- * callers authenticated with the app's own Admin session token. Nothing here
- * exists in a production build or on the production stack.
+ * Dev chat — a developer's Q&A panel on the DEV stack ("what is this page
+ * for?", "what does this module do?", anything else about the codebase),
+ * answered by Claude Haiku 5.5. Mounted inside the Dev Editor service, so it
+ * inherits that service's trust model unchanged: loopback only, reached through
+ * Vite's `/__dev-editor` proxy, callers authenticated with the app's own Admin
+ * session token. Nothing here exists in a production build or on the
+ * production stack.
  *
  * Grounding is resolved SERVER-SIDE from the page URL alone: the route table in
  * apps/web/src/App.tsx maps the path to a page component file, `?tab=` to the
@@ -22,12 +24,14 @@ import { join } from 'path';
  * "no arbitrary file read" door above.
  *
  * What leaves the box: the question, the conversation so far, and the grounding
- * text (app source + docs) go to api.mistral.ai. No .env value is ever read into
- * a prompt — only MISTRAL_API_KEY is read, into the Authorization header.
+ * text (app source + docs) go to the Claude API. No .env value is ever read
+ * into a prompt. The key is the APP's ANTHROPIC_API_KEY, read from the repo
+ * .env FILE only — never from process.env, where the Dev Editor may hold the
+ * credentials of its own Claude CLI.
  *
- *   GET  /api/mistral/status   { configured, model }
- *   POST /api/mistral/chat     { messages: [{role, content}], page: { path, search? } }
- *                              → { answer, model, grounding }
+ *   GET  /api/dev-chat/status   { configured, model }
+ *   POST /api/dev-chat/chat     { messages: [{role, content}], page: { path, search? } }
+ *                               → { answer, model, grounding }
  */
 
 const MAX_MESSAGES = 20;
@@ -38,8 +42,8 @@ const CLAUDE_EXCERPT_CHARS = 6_000;
 const SHELL_SOURCE_CHARS = 40_000;
 /** The navbar/header/sidebar shell every dashboard page renders inside — fixed, not client-supplied, so including it always is safe under the "no arbitrary file read" rule below. */
 const SHELL_FILE = 'apps/web/src/shell/AppShell.tsx';
-const MISTRAL_URL = process.env.DEV_MISTRAL_URL || 'https://api.mistral.ai/v1/chat/completions';
 const TIMEOUT_MS = 90_000;
+const MAX_TOKENS = 16_000;
 
 /** Guard/wrapper components that appear around a page in a <Route element>, never the page itself. */
 const WRAPPERS = new Set([
@@ -47,23 +51,28 @@ const WRAPPERS = new Set([
   'MergedIntoScolarite', 'MergedIntoFinances', 'Navigate', 'Suspense', 'Route',
 ]);
 
-export function createDevMistral(projectPath) {
+export function createDevChat(projectPath) {
   const envFile = join(projectPath, '.env');
-  /** env first, then the repo's .env — same lookup as AUTH_SECRET in dev-editor.js. */
-  const fromEnv = (key) => {
-    if (process.env[key]) return process.env[key].trim();
+  /** A value from the repo's .env file (not process.env — see the header). */
+  const fromEnvFile = (key) => {
     if (!existsSync(envFile)) return '';
     const line = readFileSync(envFile, 'utf8').split('\n').find((l) => l.startsWith(`${key}=`));
     return line ? line.slice(key.length + 1).trim().replace(/^['"]|['"]$/g, '') : '';
   };
-  // Tried in order. Codestral first: it is Mistral's code model (these prompts are
-  // mostly source files) with a very large context and, on the current key, its
-  // own quota — mistral-large is refused by the plan and small/medium are
-  // rate-limited by the app's translator sharing the key. The app's own
-  // MISTRAL_MODEL is the last resort. DEV_MISTRAL_MODEL overrides the head.
-  const models = () => [...new Set([fromEnv('DEV_MISTRAL_MODEL'), 'codestral-latest', fromEnv('MISTRAL_MODEL') || 'mistral-small-latest'].filter(Boolean))];
-  const model = () => models()[0];
-  const allowed = () => fromEnv('DEV_MISTRAL_ALLOWED_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  /** Settings of this panel itself: env first, then .env. */
+  const setting = (key) => (process.env[key] || '').trim() || fromEnvFile(key);
+  const model = () => setting('DEV_CHAT_MODEL') || 'claude-haiku-5-5';
+  const allowed = () => setting('DEV_CHAT_ALLOWED_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+  let client = null;
+  let clientKey = '';
+  const clientFor = (key) => {
+    if (!client || clientKey !== key) {
+      client = new Anthropic({ apiKey: key, timeout: TIMEOUT_MS, maxRetries: 2 });
+      clientKey = key;
+    }
+    return client;
+  };
 
   const read = (rel) => {
     const full = join(projectPath, rel);
@@ -201,7 +210,7 @@ export function createDevMistral(projectPath) {
 
   const buildSystemPrompt = (page, grounding) => {
     const parts = [
-      `You are Mistral, embedded in the DEV stack of EduScola (a multi-tenant school-management ERP) and talking to the DEVELOPER of this codebase — not an end user.`,
+      `You are the developer assistant embedded in the DEV stack of EduScola (a multi-tenant school-management ERP) and talking to the DEVELOPER of this codebase — not an end user.`,
       `Answer whatever they ask: the product, the codebase, architecture, engineering. When they ask about "this page", "this module" or "this tab", use the GROUNDING below: it was resolved from the URL they are on. When they ask about the navbar, sidebar, header, or app shell — that's the SHELL SOURCE section below (apps/web/src/shell/AppShell.tsx), the same on every page.`,
       `For a "what is the purpose of this page/module" question, cover: who uses it (roles), what they accomplish there, the main sections/tabs and actions, and — briefly — which files implement it and how data flows (page → apps/web/src/api.ts → gateway controller → plugin). Cite file paths.`,
       `Rules: rely on the grounding and say plainly when it does not cover something; never invent files, routes, buttons or behaviour. Reply in the language of the question. Be concise: short paragraphs or bullets.`,
@@ -241,28 +250,29 @@ export function createDevMistral(projectPath) {
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
       .slice(-MAX_MESSAGES)
       .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // the API wants a user turn first
     return msgs.length && msgs[msgs.length - 1].role === 'user' ? msgs : null;
   };
 
   /** Returns true when it handled the request. `who` is the verified Admin claims. */
   return async function handle(req, res, path, who, { json, readBody }) {
-    if (!path.startsWith('/api/mistral/')) return false;
+    if (!path.startsWith('/api/dev-chat/')) return false;
 
     const list = allowed();
     if (list.length && !list.includes(String(who.email || '').toLowerCase())) {
-      json(res, 403, { error: 'This Mistral panel is limited to DEV_MISTRAL_ALLOWED_EMAILS.' });
+      json(res, 403, { error: 'This dev chat panel is limited to DEV_CHAT_ALLOWED_EMAILS.' });
       return true;
     }
 
-    if (req.method === 'GET' && path === '/api/mistral/status') {
-      json(res, 200, { configured: Boolean(fromEnv('MISTRAL_API_KEY')), model: model() });
+    if (req.method === 'GET' && path === '/api/dev-chat/status') {
+      json(res, 200, { configured: Boolean(fromEnvFile('ANTHROPIC_API_KEY')), model: model() });
       return true;
     }
 
-    if (req.method === 'POST' && path === '/api/mistral/chat') {
-      const key = fromEnv('MISTRAL_API_KEY');
+    if (req.method === 'POST' && path === '/api/dev-chat/chat') {
+      const key = fromEnvFile('ANTHROPIC_API_KEY');
       if (!key) {
-        json(res, 503, { error: 'MISTRAL_API_KEY is not set (env or .env).' });
+        json(res, 503, { error: 'ANTHROPIC_API_KEY is not set in the repo .env.' });
         return true;
       }
       let body;
@@ -286,39 +296,32 @@ export function createDevMistral(projectPath) {
 
       const grounding = resolvePage(pagePath, search);
       const system = buildSystemPrompt({ path: pagePath, search }, grounding);
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-      const failures = [];
       try {
-        // Fall through the chain on "not in your plan" (401/403/404) and on rate
-        // limits (429): the key is shared with the app's live translator, and a
-        // plan can lack a model outright — one refusal should not end the answer.
-        for (const candidate of models()) {
-          const r = await fetch(MISTRAL_URL, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: candidate, temperature: 0.3, messages: [{ role: 'system', content: system }, ...messages] }),
-            signal: ctrl.signal,
-          });
-          const data = await r.json().catch(() => ({}));
-          if (!r.ok) {
-            failures.push(`${candidate}: ${r.status} ${data?.message || data?.detail || ''}`.trim());
-            if ([401, 403, 404, 429].includes(r.status)) continue;
-            break;
-          }
-          const answer = data?.choices?.[0]?.message?.content;
-          json(res, 200, {
-            answer: typeof answer === 'string' ? answer : '',
-            model: data?.model || candidate,
-            grounding: { route: grounding.route, redirectedTo: grounding.redirectedTo ?? null, page: grounding.pageFile ?? null, tab: grounding.tab ?? null, tabFile: grounding.tabFile ?? null },
-          });
+        // The grounding is large and repeats for every turn on the same page: cache it.
+        const r = await clientFor(key).messages.create({
+          model: model(),
+          max_tokens: MAX_TOKENS,
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+          messages,
+          output_config: { effort: 'medium' },
+        });
+        if (r.stop_reason === 'refusal') {
+          json(res, 502, { error: 'Claude declined to answer this question.' });
           return true;
         }
-        json(res, 502, { error: `Mistral refused every model — ${failures.join(' | ')}`.slice(0, 600) });
+        const answer = r.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
+        json(res, 200, {
+          answer: answer || (r.stop_reason === 'max_tokens' ? '(réponse coupée : trop longue)' : ''),
+          model: r.model || model(),
+          grounding: { route: grounding.route, redirectedTo: grounding.redirectedTo ?? null, page: grounding.pageFile ?? null, tab: grounding.tab ?? null, tabFile: grounding.tabFile ?? null },
+        });
       } catch (err) {
-        json(res, 504, { error: err?.name === 'AbortError' ? 'Mistral did not answer in time.' : `Mistral request failed: ${err?.message || err}` });
-      } finally {
-        clearTimeout(timer);
+        // Status and class only: an SDK error message can quote the request.
+        if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) json(res, 502, { error: 'The Claude API rejected ANTHROPIC_API_KEY.' });
+        else if (err instanceof Anthropic.RateLimitError) json(res, 429, { error: 'Claude API rate limit reached — try again in a minute.' });
+        else if (err instanceof Anthropic.APIConnectionTimeoutError) json(res, 504, { error: 'Claude did not answer in time.' });
+        else if (err instanceof Anthropic.APIError) json(res, 502, { error: `Claude API error (HTTP ${err.status ?? '?'}).` });
+        else json(res, 502, { error: 'Claude request failed.' });
       }
       return true;
     }

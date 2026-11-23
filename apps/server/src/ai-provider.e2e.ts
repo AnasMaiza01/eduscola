@@ -22,7 +22,7 @@ class TestBackendModule {}
 const T1 = 'ai_e2e_one';
 const T2 = 'ai_e2e_two';
 const AI_ENV = [
-  'AI_PROVIDER', 'AI_MODEL', 'ANTHROPIC_API_KEY', 'MISTRAL_API_KEY', 'MISTRAL_MODEL',
+  'AI_PROVIDER', 'AI_MODEL', 'ANTHROPIC_API_KEY', 'MISTRAL_API_KEY',
   'AI_MONTHLY_CAP_USD', 'AI_IMPORT_MONTHLY_CAP_USD', 'AI_PRICE_INPUT_PER_MTOK', 'AI_PRICE_OUTPUT_PER_MTOK',
 ];
 
@@ -79,22 +79,17 @@ async function main(): Promise<void> {
     check('no key → AiError not_configured', (await codeOf(() => ask(T1))) === 'not_configured');
     check('not_configured writes no usage row', (await rows(T1)).length === 0);
 
-    process.env.MISTRAL_API_KEY = 'test-mock';
-    check('only the Mistral key → a provider is active (fallback keeps working)', ai.activeProvider() !== null);
-    process.env.AI_PROVIDER = 'anthropic';
-    check('AI_PROVIDER=anthropic without its key → not configured (no silent vendor switch)', ai.activeProvider() === null);
-    process.env.AI_PROVIDER = '';
-
     process.env.MISTRAL_API_KEY = 'sk-not-a-real-key';
+    process.env.AI_PROVIDER = 'mistral';
+    check('a leftover Mistral key / AI_PROVIDER=mistral selects nothing (Claude only)', ai.activeProvider() === null);
+    process.env.MISTRAL_API_KEY = '';
+
     process.env.ANTHROPIC_API_KEY = 'sk-ant-not-a-real-key';
-    check('both keys → Anthropic, model claude-haiku-5-5', ai.activeProvider()?.name === 'anthropic' && ai.activeProvider()?.model === 'claude-haiku-5-5');
+    check('Anthropic key → Claude, model claude-haiku-5-5 (AI_PROVIDER ignored)', ai.activeProvider()?.name === 'anthropic' && ai.activeProvider()?.model === 'claude-haiku-5-5');
+    process.env.AI_PROVIDER = '';
     process.env.AI_MODEL = 'claude-sonnet-5-5';
     check('AI_MODEL overrides the model', ai.activeProvider()?.model === 'claude-sonnet-5-5');
     process.env.AI_MODEL = '';
-    process.env.AI_PROVIDER = 'mistral';
-    check('AI_PROVIDER=mistral forces the fallback', ai.activeProvider()?.name === 'mistral' && ai.activeProvider()?.model === 'mistral-small-latest');
-    process.env.AI_PROVIDER = '';
-    process.env.MISTRAL_API_KEY = '';
 
     banner('2. A call is answered and logged (metadata only)');
     process.env.ANTHROPIC_API_KEY = 'test-mock';
@@ -176,9 +171,6 @@ async function main(): Promise<void> {
     check('100K output tokens = $0.05', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(0, 100_000)) === 50_000);
     check('cache read is a tenth of input', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(0, 0, 50_000)) === 500);
     check('a prompt over 100K tokens is billed 5x', estimateCostMicroUsd('anthropic', 'claude-haiku-5-5', u(200_000, 0)) === 100_000);
-    check('Mistral Small: 1M in + 1M out = $0.15 + $0.60', estimateCostMicroUsd('mistral', 'mistral-small-latest', u(1_000_000, 1_000_000)) === 750_000);
-    check('Ministral 8B (and the retired nemo id it now serves): $0.15 + $0.15', estimateCostMicroUsd('mistral', 'ministral-8b-2512', u(1_000_000, 1_000_000)) === 300_000 && estimateCostMicroUsd('mistral', 'open-mistral-nemo', u(1_000_000, 1_000_000)) === 300_000);
-    check('an unlisted Mistral model is priced as Large, never free', estimateCostMicroUsd('mistral', 'mistral-future', u(1_000_000, 1_000_000)) === 2_000_000);
     check('an unknown model is never free', estimateCostMicroUsd('anthropic', 'some-future-model', u(1_000, 1_000)) > 0);
 
     banner('7. core.ai* RPCs (the door the gateway uses)');

@@ -5,7 +5,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 import { createRequire } from 'module';
-import { createDevMistral } from './dev-mistral.js';
+import { createDevChat } from './dev-chat.js';
 
 const require = createRequire(import.meta.url);
 // jsonwebtoken resolves from the repo root's node_modules (this dir has none).
@@ -624,8 +624,8 @@ function authenticate(req) {
   }
 }
 
-// The developer's Mistral Q&A panel (/api/mistral/*) — same auth, same loopback-only service.
-const devMistral = createDevMistral(PROJECT_PATH);
+// The developer's Q&A panel (/api/dev-chat/*, Claude Haiku 5.5) — same auth, same loopback-only service.
+const devChat = createDevChat(PROJECT_PATH);
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -636,7 +636,7 @@ const server = createServer(async (req, res) => {
   if (!who) return json(res, 401, { error: 'sign in as an Admin on the dev stack to use the Dev Editor' });
 
   try {
-    if (await devMistral(req, res, path, who, { json, readBody })) return;
+    if (await devChat(req, res, path, who, { json, readBody })) return;
 
     if (req.method === 'GET' && path === '/api/status') {
       const state = repoState();
