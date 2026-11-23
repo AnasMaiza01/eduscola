@@ -23,6 +23,7 @@ import { Feature } from '../auth/feature.decorator';
 import { Public } from '../auth/public.decorator';
 import { CallerScope } from '../scope/scope.service';
 import { InternshipsAccess } from './internships-access.service';
+import { underReview } from './review-only';
 import { InternshipsPfeService } from './internships-pfe.service';
 import { InternshipsEnabledGuard } from './internships-enabled.guard';
 import { STAGES_MANAGEMENT_PERMISSIONS } from '@eduscola/contracts';
@@ -356,7 +357,10 @@ export class InternshipsPfeController {
   @Put(':id/pfe-form')
   async saveForm(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.access.resolveScope();
-    await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'student'], { staff: 'stages.documents.validate' });
+    const internship = await this.access.owned(id);
+    await this.access.assertMay(scope, internship, ['staff', 'student'], { staff: 'stages.documents.validate' });
+    // The PFE form is what the student declares: under validation staff review it, they don't rewrite it (feedback #644).
+    if (!scope.scoped && underReview(internship)) throw new ForbiddenException('request under review: only the student corrects the PFE form — send it back for changes');
     const { speciality: _ignored, ...form } = body;
     await this.access.call('pfe.form.save', { ...form, internshipId: id });
     return this.access.call('getById', { id });

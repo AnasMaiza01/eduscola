@@ -72,6 +72,13 @@ export const STUDENT_INTERNSHIP_TRANSITIONS: Record<string, readonly InternshipS
 };
 /** Fields a student may edit on their own request, and only while it is in one of these statuses. */
 export const STUDENT_EDITABLE_STATUSES: readonly InternshipStatus[] = ['draft', 'rejected'];
+/**
+ * The request awaits the office's decision. Staff only REVIEW it here: they may not
+ * change what the student declared nor upload / delete documents on the student's
+ * behalf — a correction goes back to the student ("send back for changes"). Naming
+ * the academic supervisor stays a staff act (feedback #644).
+ */
+export const INTERNSHIP_REVIEW_STATUSES: readonly InternshipStatus[] = ['submitted', 'under_review'];
 
 export const TransitionInternshipSchema = z.object({
   status: z.enum(INTERNSHIP_STATUSES),

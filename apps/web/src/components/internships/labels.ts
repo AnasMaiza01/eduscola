@@ -93,6 +93,8 @@ export function lifecycleStepIndex(status: InternshipStatus): number {
 }
 
 /** Statuses a person can sit in while the stage is still being prepared (before it runs). */
+/** Mirrors contracts INTERNSHIP_REVIEW_STATUSES: the office reviews, the student corrects (feedback #644). */
+export const INTERNSHIP_REVIEW_STATUSES: InternshipStatus[] = ['submitted', 'under_review'];
 export const PRESTART: InternshipStatus[] = ['draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned'];
 export const TERMINAL: InternshipStatus[] = ['closed', 'cancelled', 'rejected'];
 /** Moves that always need a written reason (mirrors the backend). */
@@ -348,6 +350,7 @@ export function explainInternshipError(t: T, message: string): string {
     const list = hit[1].split(',').map((k) => requirementShort(t, k.trim())).join(', ');
     return t('Some requirements are not met yet: {list}.', { list });
   }
+  if (/^request under review/.test(m)) return t('This request is awaiting validation: only the student corrects it. Send it back for changes if something is wrong.');
   if (/a reason of at least 5 characters/.test(m)) return t('Write a reason of at least 5 characters to continue anyway.');
   if (/a reason is required to change the dates/.test(m)) return t('Explain why the dates change (extension, shortening…).');
   if (/a reason is required to move an internship to/.test(m)) return t('A reason is required for this change.');

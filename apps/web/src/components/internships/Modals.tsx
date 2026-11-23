@@ -149,8 +149,10 @@ export function ReportModal({ internship, onClose, onError, onSaved }: { interns
   );
 }
 
-export function DocumentsModal({ internship, onClose, onError, student = false, withSpecs = false }: { internship: Internship; onClose: () => void; onError: (m: string) => void; student?: boolean; withSpecs?: boolean }) {
+export function DocumentsModal({ internship, onClose, onError, student = false, withSpecs = false, reviewOnly = false }: { internship: Internship; onClose: () => void; onError: (m: string) => void; student?: boolean; withSpecs?: boolean; reviewOnly?: boolean }) {
   const mayWrite = useSubscription().canWrite('internships');
+  // Staff on a request under validation review the files; only the student adds or removes them (feedback #644).
+  const mayChangeFiles = mayWrite && !reviewOnly;
   const { t } = useI18n();
   const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
   const [docs, setDocs] = useState<InternshipDocument[] | null>(null);
@@ -260,7 +262,10 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
               </button>
             );
           })}
-          {mayWrite && (
+          {reviewOnly && (
+            <p role="note" className="mt-2 rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">{t('This request is awaiting validation: review the files below. Only the student uploads or removes them — send the request back for changes if one is wrong.')}</p>
+          )}
+          {mayChangeFiles && (
             <>
               <div className="mt-2 flex items-center gap-2">
                 <select
@@ -304,7 +309,7 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
                     {signingId === doc.id ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />}
                   </button>
                 )}
-                {mayWrite && (
+                {mayChangeFiles && (
                   <button onClick={() => onDelete(doc)} title={t('Delete')} className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button>
                 )}
               </div>
@@ -335,7 +340,7 @@ export function readAsBase64(file: File): Promise<string> {
  */
 export const studentLabel = (i: { studentName: string | null; studentId: string }) => i.studentName ?? translate('Student not found (#{id})', { id: i.studentId });
 
-export function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }: { internship: Internship | null; skillSuggestions?: string[]; onClose: () => void; onSaved: () => void }) {
+export function InternshipModal({ internship, skillSuggestions = [], reviewOnly = false, onClose, onSaved }: { internship: Internship | null; skillSuggestions?: string[]; reviewOnly?: boolean; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -397,12 +402,13 @@ export function InternshipModal({ internship, skillSuggestions = [], onClose, on
       const blank = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null);
       if (internship) {
         const { studentId: _ignored, typeId: _t, professionalSupervisorName: _n, professionalSupervisorEmail: _e, professionalSupervisorPhone: _p, ...rest } = form;
-        const patch: InternshipPatch = { ...rest, supervisorTeacherId: form.supervisorTeacherId ?? null };
+        // Under validation staff only name the academic supervisor (and the defense): the rest is the student's (feedback #644).
+        const patch: InternshipPatch = reviewOnly ? { supervisorTeacherId: form.supervisorTeacherId ?? null } : { ...rest, supervisorTeacherId: form.supervisorTeacherId ?? null };
         // Only what actually changed: an unchanged type / supervisor / defense must not write a history line.
-        if ((form.typeId ?? null) !== internship.typeId) patch.typeId = form.typeId ?? null;
-        if (blank(form.professionalSupervisorName) !== internship.professionalSupervisorName) patch.professionalSupervisorName = blank(form.professionalSupervisorName);
-        if (blank(form.professionalSupervisorEmail) !== internship.professionalSupervisorEmail) patch.professionalSupervisorEmail = blank(form.professionalSupervisorEmail);
-        if (blank(form.professionalSupervisorPhone) !== internship.professionalSupervisorPhone) patch.professionalSupervisorPhone = blank(form.professionalSupervisorPhone);
+        if (!reviewOnly && (form.typeId ?? null) !== internship.typeId) patch.typeId = form.typeId ?? null;
+        if (!reviewOnly && blank(form.professionalSupervisorName) !== internship.professionalSupervisorName) patch.professionalSupervisorName = blank(form.professionalSupervisorName);
+        if (!reviewOnly && blank(form.professionalSupervisorEmail) !== internship.professionalSupervisorEmail) patch.professionalSupervisorEmail = blank(form.professionalSupervisorEmail);
+        if (!reviewOnly && blank(form.professionalSupervisorPhone) !== internship.professionalSupervisorPhone) patch.professionalSupervisorPhone = blank(form.professionalSupervisorPhone);
         const newDefense = defense.date ? new Date(defense.date).toISOString() : null;
         if (newDefense !== (internship.defenseDate ? new Date(internship.defenseDate).toISOString() : null)) patch.defenseDate = newDefense;
         if (blank(defense.location) !== internship.defenseLocation) patch.defenseLocation = blank(defense.location);
@@ -444,6 +450,11 @@ export function InternshipModal({ internship, skillSuggestions = [], onClose, on
           />
         )}
 
+        {reviewOnly && (
+          <p role="note" className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">{t('This request is awaiting validation: you can name the academic supervisor here. Everything else is corrected by the student — send the request back for changes.')}</p>
+        )}
+
+        {!reviewOnly && (
         <label className="text-sm font-medium">
           {t('Internship type')}
           <select value={form.typeId ?? ''} onChange={(e) => setForm({ ...form, typeId: e.target.value || undefined })} className={input}>
@@ -452,6 +463,8 @@ export function InternshipModal({ internship, skillSuggestions = [], onClose, on
           </select>
           {chosenType && <span className="mt-1 block text-xs font-normal text-surface-500">{t('This type decides which documents and conditions the internship needs.')}</span>}
         </label>
+
+        )}
 
         <EntityPicker
           label={t('Supervising teacher (optional)')}
@@ -462,6 +475,8 @@ export function InternshipModal({ internship, skillSuggestions = [], onClose, on
           emptyText={t('No teacher matches')}
         />
 
+        {!reviewOnly && (
+          <>
         <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Company supervisor')}</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -521,6 +536,8 @@ export function InternshipModal({ internship, skillSuggestions = [], onClose, on
           </label>
           <p className="self-end pb-2 text-xs text-surface-500">{t('The status changes through the actions of the internship sheet, not here.')}</p>
         </div>
+          </>
+        )}
 
         {internship && (chosenType?.requiresDefense || internship.defenseDate) && (
           <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">

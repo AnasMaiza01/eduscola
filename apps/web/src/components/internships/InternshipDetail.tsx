@@ -47,6 +47,7 @@ import {
   explainInternshipError,
   nextActionText,
   staffNextActionText,
+  INTERNSHIP_REVIEW_STATUSES,
   requirementShort,
   requirementText,
   statusText,
@@ -165,6 +166,8 @@ export function InternshipDetail({
   const next = (viewer === 'student' ? nextActionText : staffNextActionText)(t, ov.nextAction, formatDate);
   const canStaff = viewer === 'staff';
   // Profile pages are Admin/Manager-only routes (StaffOnly in App.tsx): link only for them (feedback #643).
+  // Under validation the office only reviews: no edits of the student's data, no uploads for them (feedback #644; the server refuses too).
+  const reviewOnly = canStaff && INTERNSHIP_REVIEW_STATUSES.includes(i.status);
   const linkProfiles = canStaff && (user?.role === 'Admin' || user?.role === 'Manager');
   const profileLink = (to: string, label: ReactNode) => <Link to={to} className="text-brand-700 hover:underline dark:text-brand-300">{label}</Link>;
   const canStudent = viewer === 'student';
@@ -322,7 +325,8 @@ export function InternshipDetail({
                           key={r.key}
                           r={r}
                           busy={busy === `doc:${r.key.replace(/^(completion_)?document:/, '')}` || (r.key === 'convention' && busy === 'doc:convention')}
-                          canUpload={(canStaff || canStudent) && !closed}
+                          canUpload={((canStaff && !reviewOnly) || canStudent) && !closed}
+                          reviewOnly={reviewOnly}
                           onUpload={(kind, file) => uploadFor(kind, file)}
                           onOpen={(what) => setPanel(what)}
                           viewer={viewer}
@@ -372,7 +376,7 @@ export function InternshipDetail({
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
             {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
             <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>
-            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
+            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
@@ -394,9 +398,9 @@ export function InternshipDetail({
           onConfirm={(reason) => move(ask.status, { reason, override: ask.override })}
         />
       )}
-      {panel === 'edit' && <InternshipModal internship={i} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
+      {panel === 'edit' && <InternshipModal internship={i} reviewOnly={reviewOnly} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
       {panel === 'evaluate' && <EvaluateModal internship={i} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
-      {panel === 'documents' && <DocumentsModal internship={i} student={canStudent} withSpecs={!!ov?.requirements.requirements.some((r) => r.key === 'document:cahier-charges')} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
+      {panel === 'documents' && <DocumentsModal internship={i} student={canStudent} reviewOnly={reviewOnly} withSpecs={!!ov?.requirements.requirements.some((r) => r.key === 'document:cahier-charges')} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
       {panel === 'logbook' && <LogbookModal internship={i} onClose={() => { setPanel(null); void changed(); }} onError={(m) => toast(m, 'error')} />}
       {panel === 'report' && <ReportModal internship={i} onClose={() => setPanel(null)} onError={(m) => toast(m, 'error')} onSaved={() => { setPanel(null); void changed(); }} />}
       {panel === 'link' && <MagicLinkModal internship={i} onClose={() => setPanel(null)} onError={(m) => toast(m, 'info')} />}
@@ -534,11 +538,13 @@ function StopReason({ events, status }: { events: InternshipEvent[]; status: Int
 }
 
 function RequirementRow({
-  r, busy, canUpload, viewer, onUpload, onOpen,
+  r, busy, canUpload, viewer, reviewOnly, onUpload, onOpen,
 }: {
   r: InternshipRequirement;
   busy: boolean;
   canUpload: boolean;
+  /** Staff on a request under validation: they review, the student corrects. */
+  reviewOnly: boolean;
   viewer: Viewer;
   onUpload: (kind: string, file: File | undefined) => void;
   onOpen: (what: 'edit' | 'logbook' | 'report' | 'request') => void;
@@ -557,10 +563,10 @@ function RequirementRow({
         </label>
       )}
       {!r.met && r.key === 'academic_supervisor' && viewer === 'staff' && <button type="button" onClick={() => onOpen('edit')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Assign')}</button>}
-      {!r.met && r.key === 'company_supervisor' && (viewer === 'staff' || viewer === 'student') && <button type="button" onClick={() => onOpen(viewer === 'staff' ? 'edit' : 'request')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Add')}</button>}
-      {!r.met && r.key === 'min_weeks' && viewer === 'staff' && <button type="button" onClick={() => onOpen('edit')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Change dates')}</button>}
+      {!r.met && r.key === 'company_supervisor' && ((viewer === 'staff' && !reviewOnly) || viewer === 'student') && <button type="button" onClick={() => onOpen(viewer === 'staff' ? 'edit' : 'request')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Add')}</button>}
+      {!r.met && r.key === 'min_weeks' && viewer === 'staff' && !reviewOnly && <button type="button" onClick={() => onOpen('edit')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Change dates')}</button>}
       {!r.met && (r.key === 'logbook' || r.key === 'min_hours') && <button type="button" onClick={() => onOpen('logbook')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Open logbook')}</button>}
-      {!r.met && r.key === 'report' && (viewer === 'staff' || viewer === 'student') && <button type="button" onClick={() => onOpen('report')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Upload')}</button>}
+      {!r.met && r.key === 'report' && ((viewer === 'staff' && !reviewOnly) || viewer === 'student') && <button type="button" onClick={() => onOpen('report')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Upload')}</button>}
     </li>
   );
 }

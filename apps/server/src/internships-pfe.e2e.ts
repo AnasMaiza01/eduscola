@@ -63,6 +63,9 @@ const PFE_TABLES = [
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
+  // The Admin makes well over 100 calls a minute here (RATE_LIMIT_AUTH is per user, read per
+  // request): past it the late reads 429 and the audit checks see an empty history.
+  process.env.RATE_LIMIT_AUTH = '100000';
   // Log-only mail: the suite reads what WOULD have been sent, nothing leaves the box.
   process.env.MAIL_ENABLED = 'false';
   const secret = process.env.AUTH_SECRET;
@@ -228,7 +231,12 @@ async function main(): Promise<void> {
     const docs: Record<string, any> = {};
     for (const k of ['demande', 'convention', 'attestation-paiement', 'cahier-charges']) docs[k] = (await up(adaT, k)).body;
     check('a student upload waits for review (pending)', Object.values(docs).every((d) => d?.reviewStatus === 'pending'));
-    check('a generated document cannot be uploaded → 400', (await up(adminT, 'lettre-affectation')).status === 400);
+    check('a generated document cannot be uploaded → 400', (await up(adaT, 'lettre-affectation')).status === 400);
+    // Feedback #644: under validation the office reviews, the student corrects.
+    check('staff may not upload on the student’s behalf while the request is under validation → 403', (await up(adminT, 'demande')).status === 403);
+    check('staff may not rewrite the student’s request under validation → 403', (await send('PATCH', `/internships/${sid}`, adminT, { subject: 'Changed by the office' })).status === 403);
+    check('staff may not rewrite the PFE form under validation → 403', (await send('PUT', `/internships/${sid}/pfe-form`, adminT, { subject: 'Changed by the office' })).status === 403);
+    check('staff may not delete a student document under validation → 403', (await send('DELETE', `/internships/documents/${docs.demande?.id}`, adminT)).status === 403);
     check('a custom type enforces its own size limit (1 MB) → 400',
       (await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'e2e-attestation-banque', filename: 'b.pdf', base64: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(1_200_000, 0x20)]).toString('base64') })).status === 400);
     const rev = (docId: string, t: string, body: unknown) => send('POST', `/internships/${sid}/documents/${docId}/review`, t, body);
@@ -260,7 +268,7 @@ async function main(): Promise<void> {
     const docList = ((await send('GET', `/internships/${sid}/documents`, adminT)).body.documents as any[]) ?? [];
     const letterDoc = docList.find((d) => d.kind === 'lettre-affectation');
     check('exactly one letter, locked, with its sha256', docList.filter((d) => d.kind === 'lettre-affectation').length === 1 && letterDoc?.locked === true && /^[0-9a-f]{64}$/.test(letterDoc?.sha256 ?? ''));
-    check('the letter cannot be deleted → 400', (await send('DELETE', `/internships/documents/${letterDoc?.id}`, adminT)).status === 400);
+    check('the letter cannot be deleted → 400', (await send('DELETE', `/internships/documents/${letterDoc?.id}`, adaT)).status === 400);
     check('a reviewed-and-validated document cannot be deleted → 400', (await send('DELETE', `/internships/documents/${docs.convention.id}`, adaT)).status === 400);
     check('the student was mailed about the letter', mail.sentLog.slice(mailsBefore).some((m) => m.to === 'ada@acme.test' && /lettre d’affectation/i.test(m.subject)));
     check('…and about each document decision', mail.sentLog.some((m) => m.to === 'ada@acme.test' && /document de stage refusé/i.test(m.subject)));

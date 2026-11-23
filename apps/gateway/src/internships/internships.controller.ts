@@ -33,6 +33,7 @@ import { GeneratedDocumentTemplateService } from '../documents/generated-documen
 import { resolvePublicTenant } from '../public/public-tenant';
 import { downloadHeaders, validateUpload } from './upload-safety';
 import { InternshipsAccess } from './internships-access.service';
+import { assertStaffMayChangeFiles, staffPatchUnderReview, underReview } from './review-only';
 import { InternshipsPfeService } from './internships-pfe.service';
 import { InternshipsEnabledGuard } from './internships-enabled.guard';
 import { STAGES_MANAGEMENT_PERMISSIONS } from '@eduscola/contracts';
@@ -488,7 +489,12 @@ export class InternshipsController {
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     if (!scope.scoped) {
-      const res = await this.call('update', { ...body, id });
+      const current = await this.ownedInternship(id);
+      // Under validation staff only review: the student's own fields are the student's to fix (feedback #644).
+      const patch = underReview(current)
+        ? staffPatchUnderReview(body, current as unknown as Record<string, unknown>, [...STUDENT_CORE_FIELDS, ...STUDENT_SUPERVISOR_FIELDS])
+        : body;
+      const res = await this.call('update', { ...patch, id });
       if (body.professionalSupervisorEmail !== undefined) await this.pfe.provisionCompanySupervisor(id).catch(() => null);
       return res;
     }
@@ -610,6 +616,7 @@ export class InternshipsController {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
     await this.access.assertMay(scope, internship, ['staff', 'student']);
+    assertStaffMayChangeFiles(scope, internship);
     assertUploadAllowed(req, this.context.get().tenantId, this.context.get().userId ?? null);
     const { documentType } = await this.call('pfe.docTypes.get', { code: String(body.kind ?? '').trim().toLowerCase() });
     if (!documentType || !documentType.isActive) throw new BadRequestException(`unknown document type: ${body.kind}`);
@@ -660,13 +667,16 @@ export class InternshipsController {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(String(internshipId));
     await this.access.assertMay(scope, internship, ['staff', 'student']);
+    assertStaffMayChangeFiles(scope, internship);
     return this.call('deleteDocument', { id: docId });
   }
 
   @Put(':id/report')
   async uploadReport(@Req() req: unknown, @Param('id') id: string, @Body() body: { filename: string; base64: string }) {
     const scope = await this.scope.resolve();
-    await this.access.assertMay(scope, await this.ownedInternship(id), ['staff', 'student']);
+    const internship = await this.ownedInternship(id);
+    await this.access.assertMay(scope, internship, ['staff', 'student']);
+    assertStaffMayChangeFiles(scope, internship);
     assertUploadAllowed(req, this.context.get().tenantId, this.context.get().userId ?? null);
     const upload = validateUpload(body, REPORT_FORMATS);
     await scanUpload(upload.buffer);
