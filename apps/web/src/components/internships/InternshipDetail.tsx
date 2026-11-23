@@ -7,18 +7,21 @@ import {
   Award,
   Ban,
   BookOpen,
+  Briefcase,
   Check,
   CheckCircle2,
   Circle,
   Eye,
   FileSignature,
   FileText,
+  Hourglass,
   Link2,
   Loader2,
   Lock,
   Pause,
   Pencil,
   Play,
+  Route,
   Send,
   Undo2,
   Upload,
@@ -107,6 +110,34 @@ const STUDENT_ACTION_LABEL: Partial<Record<InternshipStatus, 'Submit request' | 
 /** Forward steps first, undoing / stopping steps last. */
 const FORWARD: InternshipStatus[] = ['under_review', 'approved', 'ready', 'in-progress', 'completed', 'closed', 'agreement_pending'];
 const STOPPING: InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+/**
+ * The decisions are coloured by what they do, so they read at a glance (feedback #504, #648):
+ * green moves the file forward, violet starts or reviews, amber sends back or pauses, rose stops.
+ * Fixed colours, not the school's brand: their meaning must not change with a theme.
+ */
+const ACTION_TONE: Partial<Record<InternshipStatus, string>> = {
+  approved: 'border-emerald-600 bg-emerald-600 text-white shadow-emerald-600/25 hover:bg-emerald-700',
+  ready: 'border-emerald-600 bg-emerald-600 text-white shadow-emerald-600/25 hover:bg-emerald-700',
+  completed: 'border-emerald-600 bg-emerald-600 text-white shadow-emerald-600/25 hover:bg-emerald-700',
+  evaluated: 'border-emerald-600 bg-emerald-600 text-white shadow-emerald-600/25 hover:bg-emerald-700',
+  closed: 'border-slate-700 bg-slate-700 text-white shadow-slate-700/25 hover:bg-slate-800',
+  draft: 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200',
+  suspended: 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200',
+  rejected: 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200',
+  cancelled: 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200',
+};
+const ACTION_TONE_DEFAULT = 'border-violet-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-violet-600/30 hover:from-indigo-700 hover:to-violet-700';
+const ACTION_BLOCKED = 'border-slate-300 bg-white text-slate-500 hover:bg-slate-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300 dark:hover:bg-surface-800';
+
+/** The tone of the « where it stands » box: a stop is rose, a request waiting on the office amber, a running file violet. */
+type StateTone = { box: string; bubble: string; ink: string; Icon: LucideIcon };
+const STATE_TONE: Record<'stopped' | 'waiting' | 'running' | 'closed', StateTone> = {
+  stopped: { box: 'border-rose-200 from-rose-50 dark:border-rose-500/30 dark:from-rose-500/10', bubble: 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300', ink: 'text-rose-700 dark:text-rose-300', Icon: AlertTriangle },
+  waiting: { box: 'border-amber-200 from-amber-50 dark:border-amber-500/30 dark:from-amber-500/10', bubble: 'bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300', ink: 'text-amber-700 dark:text-amber-300', Icon: Hourglass },
+  running: { box: 'border-violet-200 from-violet-50 dark:border-violet-500/30 dark:from-violet-500/10', bubble: 'bg-violet-100 text-violet-600 dark:bg-violet-500/20 dark:text-violet-300', ink: 'text-violet-700 dark:text-violet-300', Icon: Briefcase },
+  closed: { box: 'border-emerald-200 from-emerald-50 dark:border-emerald-500/30 dark:from-emerald-500/10', bubble: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300', ink: 'text-emerald-700 dark:text-emerald-300', Icon: CheckCircle2 },
+};
+
 /** The plain white card of the full-page file (the phases card has its own tint). */
 const PAGE_CARD = 'rounded-2xl border border-surface-200 bg-white p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900';
 /** Each decision carries an icon, so the buttons read at a glance and not only by their words (feedback #504). */
@@ -258,6 +289,11 @@ export function InternshipDetail({
   // (feedback #625). While the request is still a request (draft or under validation) nobody needs
   // them: the office decides on the request, not on a report that cannot exist yet (feedback #645).
   const isRequest = i.status === 'draft' || INTERNSHIP_REVIEW_STATUSES.includes(i.status);
+  const stepIndex = lifecycleStepIndex(i.status);
+  const progress = stepIndex < 0 ? 0 : Math.round((stepIndex / (LIFECYCLE_STEPS.length - 1)) * 100);
+  const tone = STATE_TONE[
+    STOPPING.includes(i.status) ? 'stopped' : i.status === 'closed' ? 'closed' : isRequest || i.status === 'approved' ? 'waiting' : 'running'
+  ];
   const finishLocked = isRequest || (canStudent && toStart.some((r) => !r.met));
 
   return (
@@ -271,15 +307,39 @@ export function InternshipDetail({
         <div className="space-y-6">
           {/* Two cards: the phases and the decisions in a tinted, raised one of their own, the rest
               of the file (requirements, documents, history) in a plain white one (feedback #648). */}
-          <div className="space-y-4 rounded-2xl border border-brand-300 bg-gradient-to-br from-brand-100/80 via-brand-50 to-white p-4 shadow-md sm:p-5 dark:border-brand-500/40 dark:from-brand-500/20 dark:via-brand-500/10 dark:to-surface-900">
-          <p className="text-sm font-semibold text-brand-800 dark:text-brand-200">{t('Internship progress')}</p>
+          <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-lg shadow-indigo-500/10 dark:border-indigo-500/30 dark:bg-surface-900">
+          <header className="relative flex flex-wrap items-center gap-3 overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-5 py-4 text-white">
+            <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/10" />
+            <span aria-hidden className="pointer-events-none absolute right-24 -bottom-14 h-28 w-28 rounded-full bg-white/10" />
+            <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20 ring-1 ring-white/30"><Route size={20} aria-hidden /></span>
+            <div className="relative min-w-0 flex-1">
+              <p className="text-base font-bold leading-tight">{t('Internship progress')}</p>
+              <p className="mt-0.5 truncate text-sm text-white/80">
+                {stepIndex >= 0 ? t('Phase {n} of {total}: {name}', { n: stepIndex + 1, total: LIFECYCLE_STEPS.length, name: t(LIFECYCLE_STEPS[stepIndex].label) }) : statusText(t, i.status)}
+              </p>
+            </div>
+            {stepIndex >= 0 && (
+              <div className="relative flex w-full items-center gap-3 sm:w-48">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/25">
+                  <div className="h-full rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-all duration-700" style={{ width: `${progress}%` }} />
+                </div>
+                <span className="text-sm font-bold tabular-nums">{progress} %</span>
+              </div>
+            )}
+          </header>
+          <div className="space-y-5 bg-gradient-to-b from-indigo-50/80 via-white to-white p-4 sm:p-5 dark:from-indigo-500/10 dark:via-surface-900 dark:to-surface-900">
           <Timeline status={i.status} requirements={ov.requirements.requirements} events={ov.events} />
 
           {/* What happens next — the student's guide, and a useful summary for everyone else. */}
-          <section aria-label={t('Next step')} className="rounded-xl border border-l-4 border-surface-200 border-l-brand-600 bg-white p-4 shadow-sm dark:border-surface-700 dark:border-l-brand-400 dark:bg-surface-900">
-            <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{canStudent ? t('What to do now') : t('Where it stands')}</p>
-            <p className="mt-1 text-base font-semibold">{next.title}</p>
-            <p className="mt-0.5 text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
+          <section aria-label={t('Next step')} className={`rounded-xl border bg-gradient-to-r to-white p-4 shadow-sm dark:to-surface-900 ${tone.box}`}>
+            <div className="flex items-start gap-3">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${tone.bubble}`}><tone.Icon size={20} aria-hidden /></span>
+              <div className="min-w-0">
+                <p className={`text-xs font-bold uppercase tracking-wider ${tone.ink}`}>{canStudent ? t('What to do now') : t('Where it stands')}</p>
+                <p className="mt-1 text-base font-semibold text-surface-900 dark:text-surface-50">{next.title}</p>
+                <p className="mt-0.5 text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
+              </div>
+            </div>
             {canStudent && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {ov.nextAction.code === 'submit_request' && <button type="button" onClick={() => requestMove('submitted', [])} className="btn-primary">{t('Submit request')}</button>}
@@ -294,8 +354,8 @@ export function InternshipDetail({
             {(canStaff || canStudent || canSupervise) && !closed && (
               // Its own bordered panel, not just a rule, so the decisions read as a separate block
               // from the state above while staying in the same card (feedback #505, #647).
-              <section aria-label={t('Actions')} className="mt-4 rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/60">
-                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{t('Actions')}</p>
+              <section aria-label={t('Actions')} className="mt-4 rounded-xl border border-slate-200 bg-white/80 p-3 backdrop-blur dark:border-surface-700 dark:bg-surface-800/60">
+                <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-surface-400">{t('Actions')}</p>
                 <div className="flex flex-wrap items-center gap-2">
                 {canStaff && staffMoves.map((o) => {
                   const blocked = o.missing.length > 0;
@@ -316,12 +376,8 @@ export function InternshipDetail({
                             : undefined
                       }
                       className={
-                        'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold leading-none shadow-sm transition disabled:opacity-50 ' +
-                        (stopping
-                          ? 'border border-red-300 bg-white text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:bg-surface-900 dark:text-red-300 dark:hover:bg-red-500/10'
-                          : blocked
-                            ? 'border border-surface-300 bg-white text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300 dark:hover:bg-surface-800'
-                            : 'border border-brand-600 bg-brand-600 text-white hover:bg-brand-700')
+                        'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none ' +
+                        (blocked && !stopping ? ACTION_BLOCKED : ACTION_TONE[o.status] ?? ACTION_TONE_DEFAULT)
                       }
                     >
                       {busy === o.status ? <Loader2 size={15} className="animate-spin" aria-hidden /> : blocked ? <Lock size={15} aria-hidden /> : Icon ? <Icon size={15} aria-hidden /> : null}
@@ -333,7 +389,7 @@ export function InternshipDetail({
                   const label = STUDENT_ACTION_LABEL[s];
                   if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
                   return (
-                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={s === 'cancelled' ? 'rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300' : 'btn-primary'}>
+                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 ' + (s === 'cancelled' ? ACTION_TONE.cancelled : ACTION_TONE_DEFAULT)}>
                       {t(label)}
                     </button>
                   );
@@ -348,6 +404,7 @@ export function InternshipDetail({
             )}
           </section>
           </div>
+          </div>
 
           <div className={asPage ? `space-y-6 ${PAGE_CARD}` : 'space-y-6'}>
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
@@ -357,9 +414,12 @@ export function InternshipDetail({
             <section aria-label={t('Requirements')}>
               <h3 className="mb-2 text-sm font-semibold">{t('Requirements')}{i.typeLabel ? <span className="font-normal text-surface-500"> · {i.typeLabel}</span> : null}</h3>
               <div className="grid gap-4 md:grid-cols-2">
-                {[{ title: t('To start'), list: toStart }, { title: t('To finish'), list: finishLocked ? [] : toFinish }].filter((g) => g.list.length > 0).map((g) => (
-                  <div key={g.title} className="rounded-xl border border-surface-200 dark:border-surface-800">
-                    <p className="border-b border-surface-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-400 dark:border-surface-800">{g.title}</p>
+                {[
+                  { title: t('To start'), list: toStart, head: 'border-sky-100 bg-sky-50 text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300' },
+                  { title: t('To finish'), list: finishLocked ? [] : toFinish, head: 'border-emerald-100 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300' },
+                ].filter((g) => g.list.length > 0).map((g) => (
+                  <div key={g.title} className="overflow-hidden rounded-xl border border-surface-200 shadow-sm dark:border-surface-800">
+                    <p className={`border-b px-3 py-2 text-xs font-bold uppercase tracking-wider ${g.head}`}>{g.title}</p>
                     <ul className="divide-y divide-surface-100 dark:divide-surface-800">
                       {g.list.map((r) => (
                         <RequirementRow
@@ -384,7 +444,7 @@ export function InternshipDetail({
           )}
 
           {/* ----- facts ----- */}
-          <section aria-label={t('Details')} className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+          <section aria-label={t('Details')} className="grid gap-x-6 gap-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-2 dark:border-surface-800 dark:bg-surface-800/40">
             <Fact label={t('Company')}>{i.company}</Fact>
             <Fact label={t('Subject')}>{i.subject}</Fact>
             <Fact label={t('Academic supervisor')}>{i.supervisorTeacherName ? (linkProfiles && i.supervisorTeacherId ? profileLink(`/dashboard/teachers/${encodeURIComponent(i.supervisorTeacherId)}`, i.supervisorTeacherName) : i.supervisorTeacherName) : <span className="text-surface-400">—</span>}</Fact>
@@ -473,7 +533,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 function ToolButton({ icon, onClick, children }: { icon: React.ReactNode; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-1.5 text-sm font-medium text-indigo-800 transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-100 hover:shadow-sm dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200 dark:hover:bg-indigo-500/20">
       {icon} {children}
     </button>
   );
@@ -506,23 +566,27 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
         {LIFECYCLE_STEPS.map((s, n) => {
           const done = index >= 0 && n < index;
           const current = n === index;
-          const rail = n === 0 ? null : index >= 0 && n <= index ? 'bg-emerald-500' : 'bg-surface-200 dark:bg-surface-700';
+          const rail = n === 0 ? null
+            : index >= 0 && n < index ? 'bg-gradient-to-r from-emerald-400 to-emerald-500'
+              : n === index ? (stopped ? 'bg-gradient-to-r from-emerald-500 to-rose-500' : 'bg-gradient-to-r from-emerald-500 to-violet-500')
+                : 'bg-slate-200 dark:bg-surface-700';
           return (
             <li key={s.key} aria-current={current ? 'step' : undefined} className="relative flex min-w-[6.5rem] flex-1">
               {rail && <span aria-hidden className={`absolute right-1/2 top-[26px] h-[3px] w-full rounded-full ${rail}`} />}
               <button type="button" onClick={() => setViewed(n)} aria-pressed={viewed === n}
-                className={'relative flex w-full flex-col items-center gap-1.5 rounded-xl px-1.5 py-2 text-center transition hover:bg-surface-100/70 dark:hover:bg-surface-800/70 ' + (viewed === n ? 'bg-brand-500/5 ring-1 ring-brand-500/30' : '')}>
+                className={'relative flex w-full flex-col items-center gap-1.5 rounded-xl px-1.5 py-2 text-center transition hover:bg-white/80 dark:hover:bg-surface-800/70 ' + (viewed === n ? 'bg-white shadow-sm ring-1 ring-indigo-200 dark:bg-surface-800 dark:ring-indigo-500/30' : '')}>
+                {current && !stopped && <span aria-hidden className="absolute left-1/2 top-2 z-0 h-9 w-9 -translate-x-1/2 animate-ping rounded-full bg-violet-400/40" />}
                 <span
                   className={
-                    'relative z-10 grid h-9 w-9 place-items-center rounded-full text-sm font-bold ' +
-                    (current ? (stopped ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-brand-600 text-white ring-4 ring-brand-500/25')
-                      : done ? 'bg-emerald-500 text-white'
-                        : 'border-2 border-surface-300 bg-white text-surface-500 dark:border-surface-600 dark:bg-surface-900 dark:text-surface-400')
+                    'relative z-10 grid h-9 w-9 place-items-center rounded-full text-sm font-bold transition ' +
+                    (current ? (stopped ? 'bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-lg shadow-rose-500/40 ring-4 ring-rose-200 dark:ring-rose-500/30' : 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-violet-500/40 ring-4 ring-violet-200 dark:ring-violet-500/30')
+                      : done ? 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-md shadow-emerald-500/30'
+                        : 'border-2 border-slate-200 bg-white text-slate-400 dark:border-surface-600 dark:bg-surface-900 dark:text-surface-400')
                   }
                 >
                   {done ? <Check size={18} strokeWidth={3} aria-hidden /> : n + 1}
                 </span>
-                <span className={'text-[13px] leading-tight ' + (current ? 'font-bold text-surface-900 dark:text-surface-50' : done ? 'font-semibold text-surface-700 dark:text-surface-200' : 'font-medium text-surface-500 dark:text-surface-400')}>{t(s.label)}</span>
+                <span className={'text-[13px] leading-tight ' + (current ? (stopped ? 'font-bold text-rose-700 dark:text-rose-300' : 'font-bold text-violet-700 dark:text-violet-300') : done ? 'font-semibold text-emerald-700 dark:text-emerald-300' : 'font-medium text-slate-400 dark:text-surface-400')}>{t(s.label)}</span>
                 <span className="sr-only">{current ? statusText(t, status) : done ? t('Done') : t('Upcoming')}</span>
               </button>
             </li>
@@ -533,7 +597,7 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
       {/* The current phase is explained by the « where it stands » box below: this one opens only
           when another phase is clicked, to read what it is about (feedback #616). */}
       {viewed !== index && (
-      <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800" aria-live="polite">
+      <div className="rounded-xl border border-indigo-100 bg-white p-4 shadow-sm dark:border-indigo-500/20 dark:bg-surface-900" aria-live="polite">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex flex-wrap items-center gap-2 font-semibold">
             {t('Phase {n} of {total}: {name}', { n: viewed + 1, total, name: t(step.label) })}
