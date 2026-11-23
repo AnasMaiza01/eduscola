@@ -34,6 +34,10 @@ export function HealthPluginLayout({ children }: { children: ReactNode }) {
             className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm text-surface-400 dark:border-surface-800"
           >
             <Icon size={16} /> {t(label)}
+            {/* Feedback #33: a greyed tab with only a hover tooltip read as "locked" (and touch has no hover). */}
+            <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+              {t('Coming soon')}
+            </span>
           </span>
         ))}
       </nav>
