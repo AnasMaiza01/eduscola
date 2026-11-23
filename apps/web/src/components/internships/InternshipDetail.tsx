@@ -286,8 +286,10 @@ export function InternshipDetail({
             )}
             {/* The decisions sit in the same card as the state they answer (feedback #647). */}
             {(canStaff || canStudent || canSupervise) && !closed && (
-              <section aria-label={t('Actions')} className="mt-4 border-t border-brand-200 pt-3 dark:border-brand-500/30">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{t('Actions')}</p>
+              // Its own white panel, not just a rule, so the decisions read as a separate block
+              // from the state above while staying in the same card (feedback #505, #647).
+              <section aria-label={t('Actions')} className="mt-4 rounded-lg border border-surface-200 bg-white p-3 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{t('Actions')}</p>
                 <div className="flex flex-wrap items-center gap-2">
                 {canStaff && staffMoves.map((o) => {
                   const blocked = o.missing.length > 0;
