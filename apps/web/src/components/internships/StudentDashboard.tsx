@@ -257,7 +257,7 @@ function SupervisorsCard({ dossier, go, has }: Omit<StudentScreenProps, 'onChang
   const companySup = companySupervisorName(dossier);
   const pending = pfe.supervisionRequests.find((r) => r.status === 'pending');
   return (
-    <Card title={t('Supervisors')} aside={has('supervision') ? <GoLink onClick={() => go('supervision')}>{t('Details')}</GoLink> : undefined}>
+    <Card title={t('stages::Supervisors')} aside={has('supervision') ? <GoLink onClick={() => go('supervision')}>{t('Details')}</GoLink> : undefined}>
       <dl className="flex flex-col">
         <div className="grid grid-cols-[minmax(90px,120px)_minmax(0,1fr)] items-center gap-3 py-2">
           <dt className="text-sm font-semibold">{t('Academic')}</dt>

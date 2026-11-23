@@ -16,8 +16,7 @@ import {
   Send,
   Upload,
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
+  X,
 } from 'lucide-react';
 import {
   apiAddInternshipNote,
@@ -430,9 +429,10 @@ function ToolButton({ icon, onClick, children }: { icon: React.ReactNode; onClic
 
 /**
  * The lifecycle as a browsable six-step stepper (feedback #616): each step groups
- * the statuses that belong together, any step can be opened (click it, or
- * Previous / Next) to read what it is about, who acts and what it needs. Looking
- * at a step changes nothing: only the real status says which steps are done.
+ * the statuses that belong together, any other step can be clicked to read what
+ * it is about, who acts and what it needs (the current one is already explained
+ * by « where it stands », so it opens no second box). Looking at a step changes
+ * nothing: only the real status says which steps are done.
  * Side states (suspended / rejected / cancelled) mark where it stopped.
  */
 function Timeline({ status, requirements, events }: { status: InternshipStatus; requirements: InternshipRequirement[]; events: InternshipEvent[] }) {
@@ -482,24 +482,23 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
         })}
       </ol>
 
+      {/* The current phase is explained by the « where it stands » box below: this one opens only
+          when another phase is clicked, to read what it is about (feedback #616). */}
+      {viewed !== index && (
       <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800" aria-live="polite">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex flex-wrap items-center gap-2 font-semibold">
             {t('Phase {n} of {total}: {name}', { n: viewed + 1, total, name: t(step.label) })}
-            <Badge tone={state === 'done' ? 'success' : state === 'current' ? (stopped ? 'danger' : 'info') : 'neutral'}>
-              {state === 'done' ? t('Phase passed') : state === 'current' ? statusText(t, status) : t('Not reached yet')}
+            <Badge tone={state === 'done' ? 'success' : 'neutral'}>
+              {state === 'done' ? t('Phase passed') : t('Not reached yet')}
             </Badge>
           </p>
-          <span className="flex gap-1">
-            <button type="button" disabled={viewed === 0} onClick={() => setViewed((v) => Math.max(0, v - 1))}
-              className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
-              <ChevronLeft size={15} aria-hidden /> {t('Previous phase')}
+          {index >= 0 && (
+            <button type="button" onClick={() => setViewed(index)}
+              className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+              <X size={14} aria-hidden /> {t('Close')}
             </button>
-            <button type="button" disabled={viewed === total - 1} onClick={() => setViewed((v) => Math.min(total - 1, v + 1))}
-              className="inline-flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800">
-              {t('Next phase')} <ChevronRight size={15} aria-hidden />
-            </button>
-          </span>
+          )}
         </div>
         <p className="mt-2 text-sm text-surface-700 dark:text-surface-200">{t(step.what)}</p>
         <p className="mt-1 text-xs text-surface-500">{t('Who acts')}: {t(step.who)}</p>
@@ -519,6 +518,7 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
         )}
         {state === 'later' && <p className="mt-3 text-xs italic text-surface-500">{t('Preview only: this phase starts when the file actually gets there.')}</p>}
       </div>
+      )}
     </section>
   );
 }

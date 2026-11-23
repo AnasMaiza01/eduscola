@@ -3,16 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useStagesAccess } from '../components/internships/stages-access';
 import { StagesPermissionsAdmin } from '../components/internships/StagesPermissionsAdmin';
 import {
-  FileText,
   Loader2,
   Plus,
   Pencil,
   Trash2,
   X,
-  Download,
-  Upload,
-  PenLine,
-  CheckCircle2,
   Building2,
   Briefcase,
   ClipboardList,
@@ -24,15 +19,7 @@ import {
   Send,
 } from 'lucide-react';
 import {
-  apiListInternships,
-  apiListInternshipDocuments,
-  apiOpenInternshipDocument,
-  apiUploadInternshipDocument,
-  apiSignInternshipDocument,
-  apiDownloadInternshipDocument,
-  apiDeleteInternshipDocument,
   apiInternshipDashboard,
-  apiInternshipDocTypes,
   apiListCompanies,
   apiCreateCompany,
   apiUpdateCompany,
@@ -43,12 +30,7 @@ import {
   apiDeleteOffer,
   apiListApplications,
   apiUpdateApplicationStatus,
-  INTERNSHIP_DOCUMENT_KINDS,
   OFFER_STATUSES,
-  Internship,
-  InternshipDocument,
-  InternshipDocumentKind,
-  InternshipDocType,
   Company,
   CompanyInput,
   Offer,
@@ -62,31 +44,34 @@ import {
 import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
 import { ValidationsDesk } from '../components/internships/ValidationsDesk';
-import { ColorStat, EmptyState, HeroBanner, Initials, StagesFrame, TONE, type Tone } from '../components/internships/stages-ui';
+import { ColorStat, EmptyState, Initials, SpaceTabs, StagesFrame, TONE, type Tone } from '../components/internships/stages-ui';
 import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
-import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE, documentKindText } from '../components/internships/labels';
+import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
-import { SECTION_LABEL, SpaceMenu, menuIcon, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
+import { SpaceMenu, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { translate } from '../i18n/runtime';
 
 /** Admin tables: a tinted header row and a hover tint on each line. */
 const TABLE_HEAD = 'border-b border-surface-200 bg-surface-50 text-left text-xs font-semibold uppercase tracking-wide text-surface-500 dark:border-surface-800 dark:bg-surface-800/50 dark:text-surface-400';
 const ROW = 'transition hover:bg-brand-500/5';
 
-const HEADING: Record<string, TranslationKey> = {
-  queue: msg('Documents, supervision proposals, follow-up defense requests and reports waiting for the administration.'),
-  files: msg('Every internship file of the school: plan defenses and juries from the file.'),
-  supervision: msg('Validate the supervision proposals and set each teacher’s quota.'),
-};
+/** The school's set-up, three screens shown as ONE menu entry (« Settings ») with tabs inside. */
+const CONFIG_SECTIONS: Array<{ id: string; label: TranslationKey }> = [
+  { id: 'settings', label: msg('Internship configuration') },
+  { id: 'types', label: msg('Internship types') },
+  { id: 'permissions', label: msg('Permissions') },
+];
+const IS_CONFIG = (id: string) => CONFIG_SECTIONS.some((c) => c.id === id);
 
 /**
  * The administration's space (« Validations »): its own screens, one per entry
  * of the menu the server granted (validations queue, files, supervision &
- * quotas, documents, offers, dashboard, and — with stages.config.manage — the
- * school's configuration). The guards below repeat the server's filter for the
- * screens that need a specific permission; the API enforces both.
+ * quotas, offers, dashboard, and — with stages.config.manage — the school's
+ * configuration). To keep the menu short, the three configuration screens share
+ * one entry and switch with tabs; each keeps its own address. The guards below
+ * repeat the server's filter for the screens that need a specific permission;
+ * the API enforces both.
  */
 export function StagesPage({ section, menu }: SpaceScreenProps) {
   const { t } = useI18n();
@@ -95,19 +80,20 @@ export function StagesPage({ section, menu }: SpaceScreenProps) {
   const isAdmin = has('stages.config.manage');
   const validates = has(['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate']);
   const quotasOpen = menu.some((e) => e.id === 'supervision');
-  const SectionIcon = menuIcon(menu.find((e) => e.id === section)?.icon);
-  const sectionLabel = SECTION_LABEL[`validations.${section}`];
+  const configTabs = CONFIG_SECTIONS.filter((c) => menu.some((e) => e.id === c.id));
+  const configEntry = configTabs[0]?.id;
+  const shortMenu = menu.filter((e) => !IS_CONFIG(e.id) || e.id === configEntry);
   return (
     <StagesFrame>
-      {/* Translated like every title: « Stages » in French. The current screen is the chip beside the eyebrow. */}
-      <HeroBanner eyebrow={t('Validations space')} title={t('Internships')} icon={<SectionIcon size={26} />}
-        badge={sectionLabel ? t(sectionLabel) : undefined}
-        lede={HEADING[section] ? t(HEADING[section]) : t('Documents, offers & applications: the internship lifecycle in one place.')} />
-      <SpaceMenu space="validations" menu={menu} current={section} />
+      <SpaceMenu space="validations" menu={shortMenu} current={IS_CONFIG(section) && configEntry ? configEntry : section}
+        labels={configEntry ? { [configEntry]: msg('Settings') } : undefined} />
+      {IS_CONFIG(section) && configTabs.length > 1 && (
+        <SpaceTabs label={t('Settings')} value={section} onChange={(id) => navigate(spacePath('validations', id))}
+          tabs={configTabs.map((c) => ({ key: c.id, label: t(c.label) }))} />
+      )}
       {section === 'queue' && validates && <ValidationsDesk onEditQuotas={quotasOpen ? () => navigate(spacePath('validations', 'supervision')) : undefined} />}
       {section === 'files' && <StaffManager />}
       {section === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
-      {section === 'documents' && <DocumentsTab />}
       {section === 'offers' && <OffersTab />}
       {section === 'dashboard' && <DashboardTab />}
       {section === 'types' && isAdmin && <TypesAdmin />}
@@ -117,246 +103,12 @@ export function StagesPage({ section, menu }: SpaceScreenProps) {
   );
 }
 
-/* ============================ 1. Documents ============================ */
-
-function DocumentsTab() {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [internships, setInternships] = useState<Internship[]>([]);
-  const [counts, setCounts] = useState<Map<string, { uploaded: number; signed: number }>>(new Map());
-  const [loading, setLoading] = useState(true);
-  const [managing, setManaging] = useState<Internship | null>(null);
-
-  async function reload() {
-    setLoading(true);
-    try {
-      const list = await apiListInternships();
-      setInternships(list);
-      const docLists = await Promise.all(list.map((i) => apiListInternshipDocuments(i.id).catch(() => [] as InternshipDocument[])));
-      const m = new Map<string, { uploaded: number; signed: number }>();
-      list.forEach((i, idx) => {
-        const docs = docLists[idx];
-        m.set(i.id, { uploaded: docs.length, signed: docs.filter((d) => d.signedAt).length });
-      });
-      setCounts(m);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  return (
-    <div className="card p-0 overflow-hidden">
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
-      ) : internships.length === 0 ? (
-        <div className="py-12 text-center text-sm text-surface-400">{t('No internships yet. Create one from the Internships page.')}</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className={TABLE_HEAD}>
-                <th className="px-4 py-2">{t('Student')}</th>
-                <th className="px-4 py-2">{t('Company')}</th>
-                <th className="px-4 py-2">{t('documents::Uploaded')}</th>
-                <th className="px-4 py-2">{t('documents::Signed')}</th>
-                <th className="px-4 py-2 text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {internships.map((i) => {
-                const c = counts.get(i.id) ?? { uploaded: 0, signed: 0 };
-                return (
-                  <tr key={i.id}>
-                    <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}</td>
-                    <td className="px-4 py-2 text-surface-500">{i.company}</td>
-                    <td className="px-4 py-2">{c.uploaded}</td>
-                    <td className="px-4 py-2">
-                      {c.signed > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={13} /> {c.signed}</span>
-                      ) : (
-                        <span className="text-surface-400">0</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(i)}>
-                        {t('Manage')}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {managing && (
-        <InternshipDocumentsModal
-          internship={managing}
-          onClose={() => setManaging(null)}
-          onChanged={reload}
-        />
-      )}
-    </div>
-  );
-}
-
-function InternshipDocumentsModal({ internship, onClose, onChanged }: { internship: Internship; onClose: () => void; onChanged: () => void }) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
-  const [docs, setDocs] = useState<InternshipDocument[] | null>(null);
-  // Feedback #632: the lists follow the school's document configuration (active types), not a
-  // fixed set of nine. Until it loads — or if it cannot — the printable forms are all offered.
-  const [docTypes, setDocTypes] = useState<InternshipDocType[] | null>(null);
-  const [uploadKind, setUploadKind] = useState<string>('');
-  useEffect(() => {
-    apiInternshipDocTypes().then((list) => setDocTypes(list.filter((d) => d.isActive))).catch(() => setDocTypes(null));
-  }, []);
-  const activeCodes = docTypes ? new Set(docTypes.map((d) => d.code)) : null;
-  const printable = INTERNSHIP_DOCUMENT_KINDS.filter((k) => !activeCodes || activeCodes.has(k));
-  // Generated documents (assignment letter, PV, notice) are produced by the workflow, never uploaded here.
-  const uploadable: Array<{ code: string; label: string }> = docTypes ? docTypes.filter((d) => !d.generated) : printable.map((code) => ({ code, label: code }));
-  const kindLabel = (code: string, fallback?: string) => {
-    const known = documentKindText(t, code);
-    return known !== code ? known : fallback ?? code;
-  };
-  const selectedUpload = uploadable.some((d) => d.code === uploadKind) ? uploadKind : uploadable[0]?.code ?? '';
-  const [uploading, setUploading] = useState(false);
-  const [signingId, setSigningId] = useState<string | null>(null);
-
-  const reloadDocs = () => apiListInternshipDocuments(internship.id).then(setDocs).catch(() => undefined);
-  useEffect(() => { reloadDocs(); }, [internship.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function open(kind: InternshipDocumentKind) {
-    setGenerating(kind);
-    try {
-      await apiOpenInternshipDocument(internship.id, kind);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setGenerating(null);
-    }
-  }
-
-  async function onPickFile(file: File | undefined) {
-    if (!file || !selectedUpload) return;
-    setUploading(true);
-    try {
-      const base64 = await readAsBase64(file);
-      await apiUploadInternshipDocument(internship.id, selectedUpload, file.name, base64);
-      await reloadDocs();
-      onChanged();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function onSign(doc: InternshipDocument) {
-    setSigningId(doc.id);
-    try {
-      await apiSignInternshipDocument(internship.id, doc.id);
-      await reloadDocs();
-      onChanged();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setSigningId(null);
-    }
-  }
-
-  async function onDelete(doc: InternshipDocument) {
-    if (!window.confirm(t('Delete “{name}”?', { name: doc.filename }))) return;
-    try {
-      await apiDeleteInternshipDocument(internship.id, doc.id);
-      await reloadDocs();
-      onChanged();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <div className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">{t('Internship paperwork')}</h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Close')}><X size={18} /></button>
-        </div>
-        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}</p>
-        <div className="flex flex-col gap-1.5 overflow-y-auto">
-          <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Generate a form')}</div>
-          {printable.map((kind) => (
-            <button
-              key={kind}
-              onClick={() => open(kind)}
-              disabled={generating === kind}
-              className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
-            >
-              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {kindLabel(kind)}</span>
-              {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
-            </button>
-          ))}
-          <div className="mt-2 flex items-center gap-2">
-            <select value={selectedUpload} onChange={(e) => setUploadKind(e.target.value)} className="flex-1 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
-              {uploadable.map((d) => <option key={d.code} value={d.code}>{kindLabel(d.code, d.label)}</option>)}
-            </select>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700">
-              {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-              {t('Upload signed copy')}
-              <input type="file" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
-            </label>
-          </div>
-          <div className="mt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Uploaded files')}</div>
-          {docs === null && <div className="flex items-center gap-2 py-2 text-sm text-surface-400"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</div>}
-          {docs !== null && docs.length === 0 && <div className="py-2 text-sm text-surface-400">{t('No files uploaded yet.')}</div>}
-          {docs?.map((doc) => (
-            <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium" title={doc.filename}>{t('{label}: {file}', { label: documentKindText(t, doc.kind), file: doc.filename })}</span>
-                <span className="text-xs text-surface-500">
-                  {doc.signedAt ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> {t('Signed by {name}', { name: doc.signedBy ?? '' })}</span> : t('Awaiting signature')}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <button onClick={() => apiDownloadInternshipDocument(doc)} title={t('Download')} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Download size={15} /></button>
-                {!doc.signedAt && (
-                  <button onClick={() => onSign(doc)} disabled={signingId === doc.id} title={t('E-sign')} className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10">
-                    {signingId === doc.id ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />}
-                  </button>
-                )}
-                <button onClick={() => onDelete(doc)} title={t('Delete')} className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Overlay>
-  );
-}
-
-function readAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      resolve(result.includes(',') ? result.split(',')[1] : result);
-    };
-    reader.onerror = () => reject(new Error(translate('Failed to read file')));
-    reader.readAsDataURL(file);
-  });
-}
-
 /* =================== 3. Offres & Candidatures =================== */
 
 function OffersTab() {
   const { t } = useI18n();
   const [section, setSection] = useState<'companies' | 'offers' | 'applications'>('offers');
-  // The figures above the tabs are a convenience: without them the tab still works.
+  // The counts on the tabs are a convenience: without them the tab still works.
   const [figures, setFigures] = useState<InternshipDashboard | null>(null);
   useEffect(() => { apiInternshipDashboard().then(setFigures).catch(() => undefined); }, [section]);
   const tabs: Array<{ key: typeof section; label: string; icon: typeof Megaphone; tone: Tone; count?: number }> = [
@@ -366,13 +118,6 @@ function OffersTab() {
   ];
   return (
     <div className="space-y-5">
-      {figures && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <ColorStat tone="emerald" icon={<Megaphone size={20} />} label={t('Published offers')} value={figures.offers.published} suffix={`/ ${figures.offers.total}`} />
-          <ColorStat tone="sky" icon={<Building2 size={20} />} label={t('Companies')} value={figures.companies} />
-          <ColorStat tone="amber" icon={<Hourglass size={20} />} label={t('Pending applications')} value={figures.applications.submitted + figures.applications.underReview} />
-        </div>
-      )}
       <div role="tablist" className="flex flex-wrap gap-2">
         {tabs.map((tb) => {
           const active = section === tb.key;

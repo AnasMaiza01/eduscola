@@ -29,7 +29,6 @@ export const SECTION_LABEL: Record<string, TranslationKey> = {
   'validations.queue': msg('To validate'),
   'validations.files': msg('Files'),
   'validations.supervision': msg('Supervision & quotas'),
-  'validations.documents': msg('Documents'),
   'validations.offers': msg('Offers & applications'),
   'validations.dashboard': msg('Dashboard'),
   'validations.types': msg('Internship types'),
@@ -102,8 +101,12 @@ export function SpaceSwitcher({ spaces, current }: { spaces: StagesSpace[]; curr
   );
 }
 
-/** The current space's own menu (server-filtered entries); hidden when the space has a single screen. */
-export function SpaceMenu({ space, menu, current }: { space: string; menu: SpaceMenuEntry[]; current: string }) {
+/**
+ * The current space's own menu (server-filtered entries); hidden when the space has a single screen.
+ * `labels` rewords an entry for this menu only (the validations space shows its three
+ * configuration screens as one « Settings » entry).
+ */
+export function SpaceMenu({ space, menu, current, labels }: { space: string; menu: SpaceMenuEntry[]; current: string; labels?: Record<string, TranslationKey> }) {
   const { t } = useI18n();
   if (menu.length < 2) return null;
   return (
@@ -114,7 +117,7 @@ export function SpaceMenu({ space, menu, current }: { space: string; menu: Space
         return (
           <NavLink key={e.id} to={spacePath(space, e.id)} aria-current={active ? 'page' : undefined} className={itemCls(active)}>
             <span aria-hidden className={`grid h-8 w-8 flex-none place-items-center rounded-lg ${active ? 'bg-white/20 text-white' : TONE[menuTone(i)].chip}`}><Icon size={17} /></span>
-            {t(SECTION_LABEL[`${space}.${e.id}`])}
+            {t(labels?.[e.id] ?? SECTION_LABEL[`${space}.${e.id}`])}
           </NavLink>
         );
       })}
