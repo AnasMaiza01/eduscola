@@ -213,12 +213,14 @@ export function InternshipDetail({
   }
 
   // ---- which moves to offer ----------------------------------------------------------
+  // Under validation "Reject" already ends the request: a second red "Cancel the internship" button
+  // beside it only raised the question of which one to press (feedback #647).
   const options = ov.requirements.transitions.filter((o) => o.status !== 'evaluated' && o.status !== 'planned');
   const staffMoves = [
     ...FORWARD.map((s) => options.find((o) => o.status === s)).filter(Boolean),
     ...options.filter((o) => !FORWARD.includes(o.status) && !STOPPING.includes(o.status)),
     ...STOPPING.map((s) => options.find((o) => o.status === s)).filter(Boolean),
-  ] as typeof options;
+  ].filter((o) => !(reviewOnly && o!.status === 'cancelled')) as typeof options;
   const studentMoves = (STUDENT_MOVES[i.status] ?? []).filter((s) => i.nextStatuses.includes(s));
 
   const needsEvaluation = (i.status === 'completed' || i.status === 'evaluated' || (!i.typeId && ['planned', 'in-progress', 'ready'].includes(i.status)));
@@ -257,60 +259,59 @@ export function InternshipDetail({
                 {ov.nextAction.code === 'assign_supervisor' && <button type="button" onClick={() => setPanel('request')} className="btn-primary">{t('Add supervisor details')}</button>}
               </div>
             )}
+            {/* The decisions sit in the same card as the state they answer (feedback #647). */}
+            {(canStaff || canStudent || canSupervise) && !closed && (
+              <section aria-label={t('Actions')} className="mt-3 flex flex-wrap items-center gap-2">
+                {canStaff && staffMoves.map((o) => {
+                  const blocked = o.missing.length > 0;
+                  const stopping = STOPPING.includes(o.status);
+                  const label = t(ACTION_LABEL[o.status]);
+                  return (
+                    <button
+                      key={o.status}
+                      type="button"
+                      disabled={busy !== null || (blocked && !isAdmin)}
+                      onClick={() => requestMove(o.status, o.missing)}
+                      title={
+                        blocked
+                          ? t('Missing: {list}', { list: o.missing.map((k) => requirementShort(t, k)).join(', ') })
+                          : o.status === 'under_review'
+                            ? t('Tells the student the office is reviewing the request. It opens nothing: the student’s files are under “Documents”, at the bottom of this page.')
+                            : undefined
+                      }
+                      className={
+                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-50 ' +
+                        (stopping
+                          ? 'border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10'
+                          : blocked
+                            ? 'border border-surface-300 text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800'
+                            : 'bg-brand-600 text-white hover:bg-brand-700')
+                      }
+                    >
+                      {busy === o.status ? <Loader2 size={14} className="animate-spin" /> : blocked ? <Lock size={13} /> : null}
+                      {label}
+                    </button>
+                  );
+                })}
+                {canStudent && studentMoves.map((s) => {
+                  const label = STUDENT_ACTION_LABEL[s];
+                  if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
+                  return (
+                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={s === 'cancelled' ? 'rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300' : 'btn-primary'}>
+                      {t(label)}
+                    </button>
+                  );
+                })}
+                {canStudent && (i.status === 'draft' || i.status === 'rejected') && (
+                  <button type="button" onClick={() => setPanel('request')} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                    <Pencil size={14} /> {t('Edit my request')}
+                  </button>
+                )}
+              </section>
+            )}
           </section>
 
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
-
-          {/* ----- actions ----- */}
-          {(canStaff || canStudent || canSupervise) && !closed && (
-            <section aria-label={t('Actions')} className="flex flex-wrap items-center gap-2">
-              {canStaff && staffMoves.map((o) => {
-                const blocked = o.missing.length > 0;
-                const stopping = STOPPING.includes(o.status);
-                const label = t(ACTION_LABEL[o.status]);
-                return (
-                  <button
-                    key={o.status}
-                    type="button"
-                    disabled={busy !== null || (blocked && !isAdmin)}
-                    onClick={() => requestMove(o.status, o.missing)}
-                    title={
-                      blocked
-                        ? t('Missing: {list}', { list: o.missing.map((k) => requirementShort(t, k)).join(', ') })
-                        : o.status === 'under_review'
-                          ? t('Tells the student the office is reviewing the request. It opens nothing: the student’s files are under “Documents”, at the bottom of this page.')
-                          : undefined
-                    }
-                    className={
-                      'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-50 ' +
-                      (stopping
-                        ? 'border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10'
-                        : blocked
-                          ? 'border border-surface-300 text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800'
-                          : 'bg-brand-600 text-white hover:bg-brand-700')
-                    }
-                  >
-                    {busy === o.status ? <Loader2 size={14} className="animate-spin" /> : blocked ? <Lock size={13} /> : null}
-                    {label}
-                  </button>
-                );
-              })}
-              {canStudent && studentMoves.map((s) => {
-                const label = STUDENT_ACTION_LABEL[s];
-                if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
-                return (
-                  <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={s === 'cancelled' ? 'rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300' : 'btn-primary'}>
-                    {t(label)}
-                  </button>
-                );
-              })}
-              {canStudent && (i.status === 'draft' || i.status === 'rejected') && (
-                <button type="button" onClick={() => setPanel('request')} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                  <Pencil size={14} /> {t('Edit my request')}
-                </button>
-              )}
-            </section>
-          )}
 
           {/* ----- checklist ----- */}
           {ov.requirements.requirements.length > 0 && (
@@ -459,7 +460,8 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
   return (
     <section aria-label={t('Internship progress')} className="space-y-3">
       {/* One line, joined by a rail: passed steps are green with a check, the current one is the
-          filled brand dot, the next ones are outlined. Each step says its state in words. */}
+          filled brand dot, the next ones are outlined. The state in words is for screen readers only: the header badge already
+          shows it, and five « Upcoming » pills were noise (feedback #647). */}
       <ol className="flex items-start overflow-x-auto pb-1">
         {LIFECYCLE_STEPS.map((s, n) => {
           const done = index >= 0 && n < index;
@@ -481,12 +483,7 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
                   {done ? <Check size={18} strokeWidth={3} aria-hidden /> : n + 1}
                 </span>
                 <span className={'text-[13px] leading-tight ' + (current ? 'font-bold text-surface-900 dark:text-surface-50' : done ? 'font-semibold text-surface-700 dark:text-surface-200' : 'font-medium text-surface-500 dark:text-surface-400')}>{t(s.label)}</span>
-                <span className={'rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ' + (current
-                  ? (stopped ? 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' : 'bg-brand-500/10 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300')
-                  : done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                    : 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400')}>
-                  {current ? statusText(t, status) : done ? t('Done') : t('Upcoming')}
-                </span>
+                <span className="sr-only">{current ? statusText(t, status) : done ? t('Done') : t('Upcoming')}</span>
               </button>
             </li>
           );
