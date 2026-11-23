@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Microsoft Edge adds its OWN show-password eye to a password field as soon as
+ * something is typed in it. Every password field that needs one here already has
+ * the app's eye toggle (it flips type="password" ↔ "text"), so Edge's button
+ * showed a second eye next to ours on the sign-in page. Chrome, Firefox and
+ * Safari draw none, so hiding Edge's keeps one eye in every browser.
+ */
+input[type='password']::-ms-reveal,
+input[type='password']::-ms-clear {
+  display: none;
+}
+
 /**
  * DESIGN TOKENS — the single source of truth for colour.
  *
