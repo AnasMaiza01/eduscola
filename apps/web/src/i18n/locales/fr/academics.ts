@@ -473,7 +473,7 @@ const academics = {
   "Reason given to the student": "Motif communiqué à l’étudiant",
   "Refuse": "Refuser",
   "Refuse the application": "Refuser la candidature",
-  "Refused": "Refusée",
+  "Refused": "Refusé",
   "Remark": "Remarque",
   "Send back to the student": "Renvoyer à l’étudiant",
   "Send for verification": "Envoyer pour vérification",
@@ -514,6 +514,10 @@ const academics = {
   "Your supervisor has not submitted the evaluation yet.": "Votre encadrant n’a pas encore envoyé l’évaluation.",
   "{count} awaiting verification": "{count} en attente de vérification",
   "{count} · last on {date}": "{count} · dernière le {date}",
+  "Used in new booklets": "Utilisé dans les nouveaux carnets",
+  "Evaluation link": "Lien d’évaluation",
+  "Placement cancelled": "Annulé",
+  "Apply to this department": "Candidater",
 } satisfies Record<string, string>;
 
 export default academics;

@@ -17,7 +17,7 @@ export const PLACEMENT_STATUS_LABEL: Record<HealthPlacementStatus, TranslationKe
   pending: msg('Awaiting decision'),
   accepted: msg('Accepted'),
   refused: msg('Refused'),
-  cancelled: msg('Cancelled'),
+  cancelled: msg('Placement cancelled'),
   completed: msg('Completed'),
 };
 export const CLEARANCE_STATUS_LABEL: Record<HealthClearanceStatus, TranslationKey> = {

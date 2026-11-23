@@ -276,7 +276,7 @@ function StaffFiles() {
                   <td className="px-4 py-3">{file.rcExpiresAt ? formatDate(file.rcExpiresAt) : '—'}</td>
                   <td className="px-4 py-3">{file.documents.length} / {KINDS.length}</td>
                   <td className="px-4 py-3 text-right">
-                    <button type="button" className="btn-secondary" onClick={() => setOpen(file.studentId)}>{file.status === 'submitted' ? t('Review') : t('Open')}</button>
+                    <button type="button" className="btn-secondary" onClick={() => setOpen(file.studentId)}>{file.status === 'submitted' ? t('Review') : t('View')}</button>
                   </td>
                 </tr>
               ))}

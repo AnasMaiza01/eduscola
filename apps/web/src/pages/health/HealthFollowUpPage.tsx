@@ -153,7 +153,7 @@ function StaffOverview() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {(placement.status === 'accepted' || placement.status === 'completed') && (
-                      <button type="button" className="btn-secondary" onClick={() => setOpen(placement)}>{t('Open')}</button>
+                      <button type="button" className="btn-secondary" onClick={() => setOpen(placement)}>{t('Details')}</button>
                     )}
                   </td>
                 </tr>

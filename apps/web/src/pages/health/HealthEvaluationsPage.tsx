@@ -120,7 +120,7 @@ function StaffEvaluations() {
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <button type="button" className="btn-secondary" disabled={!gridReady} onClick={() => setLinking(placement)}><Mail size={15} /> {t('Send to supervisor')}</button>
-                        <button type="button" className="btn-secondary" onClick={() => setEditing(placement)}><Pencil size={15} /> {placement.evaluation?.status === 'submitted' ? t('Open') : t('Fill in')}</button>
+                        <button type="button" className="btn-secondary" onClick={() => setEditing(placement)}><Pencil size={15} /> {placement.evaluation?.status === 'submitted' ? t('View') : t('Fill in')}</button>
                       </div>
                     </td>
                   </tr>
@@ -194,7 +194,7 @@ function GridEditor({ criteria, onChanged }: { criteria: HealthEvaluationCriteri
                     disabled={busy}
                     onChange={(e) => void run(() => apiUpdateHealthEvaluationCriterion(criterion.id, { isActive: e.target.checked }))}
                   />
-                  {t('In use')}
+                  {t('Used in new booklets')}
                 </label>
                 <button type="button" className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label={t('Delete')} title={t('Delete')} onClick={() => setDeleting(criterion)}>
                   <Trash2 size={15} />
@@ -334,7 +334,7 @@ function LinkModal({ placement, onClose }: { placement: HealthPlacement; onClose
                 : t('No e-mail address is known for the supervisor. Hand the link over yourself.')}
           </p>
           <div className="flex items-center gap-2">
-            <input readOnly value={link.url} className="field font-mono text-xs" aria-label={t('Link')} onFocus={(e) => e.target.select()} />
+            <input readOnly value={link.url} className="field font-mono text-xs" aria-label={t('Evaluation link')} onFocus={(e) => e.target.select()} />
             <button
               type="button"
               className="btn-secondary"

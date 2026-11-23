@@ -1207,7 +1207,7 @@ function DepartmentStudentRow({
           onClick={onApply}
           className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {t('Apply')}
+          {t('Apply to this department')}
         </button>
       </div>
       {!available && missing.length > 0 && (

@@ -18,6 +18,10 @@ import { HealthEvaluationForm } from '../components/HealthEvaluationForm';
  * The school sends the supervisor of a health placement a personal link; this
  * page shows the evaluation grid of that one placement and nothing else about
  * the student. The link is the credential: it expires and submits once.
+ *
+ * The bottom padding is deliberate: a first-time visitor on a phone still has the
+ * cookie banner fixed to the bottom of the screen, and without that room it sits
+ * on top of the Submit button.
  */
 export function HealthEvaluationExternalPage() {
   const { t, formatDate } = useI18n();
@@ -46,7 +50,7 @@ export function HealthEvaluationExternalPage() {
   }
 
   return (
-    <div className="min-h-screen bg-surface-50 px-4 py-10 dark:bg-surface-950">
+    <div className="min-h-screen bg-surface-50 px-4 pb-56 pt-10 dark:bg-surface-950">
       <Seo title={t('Health internship — evaluation booklet')} noindex />
       <main className="mx-auto max-w-2xl space-y-6">
         <div className="flex justify-center"><Logo /></div>
