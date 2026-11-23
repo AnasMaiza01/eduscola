@@ -64,6 +64,11 @@ model HealthInternshipsStudentClearance {
   medical_fitness_doc_url   String?
   is_verified               Boolean  @default(false)
   updated_at                DateTime @default(now()) @db.Timestamptz(6)
+  status                    String   @default("draft")
+  review_note               String?
+  submitted_at              DateTime? @db.Timestamptz(6)
+  verified_at               DateTime? @db.Timestamptz(6)
+  verified_by               String?
 
   @@map("health_internships__student_clearance")
 }
@@ -74,4 +79,118 @@ model HealthInternshipsDrsRegionQuota {
   updated_at DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("health_internships__drs_region_quotas")
+}
+
+// 0006_placements_carnet_suivi. These models relate ONLY to each other: the
+// alignment scripts keep a model when its table exists in the tenant, and a
+// relation into Hospital/Department would break a tenant that has the old
+// tables but not these yet (see scripts/lib/health-plugin-models.mjs).
+
+model HealthInternshipsClearanceDocument {
+  student_id  String
+  kind        String
+  filename    String
+  mime_type   String
+  size_bytes  Int
+  data        Bytes
+  uploaded_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([student_id, kind])
+  @@map("health_internships__clearance_document")
+}
+
+model HealthInternshipsPlacement {
+  id              BigInt                            @id @default(autoincrement())
+  student_id      String
+  hospital_id     BigInt
+  department_id   BigInt
+  hospital_name   String?
+  department_name String?
+  status          String                            @default("pending")
+  motivation      String?
+  decision_note   String?
+  start_date      DateTime?                         @db.Date
+  end_date        DateTime?                         @db.Date
+  decided_by      String?
+  decided_at      DateTime?                         @db.Timestamptz(6)
+  created_at      DateTime                          @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime                          @default(now()) @db.Timestamptz(6)
+  evaluation      HealthInternshipsEvaluation?
+  tokens          HealthInternshipsEvaluationToken[]
+  follow_ups      HealthInternshipsFollowupEntry[]
+
+  @@index([student_id], map: "health_internships__placement_student_idx")
+  @@index([department_id], map: "health_internships__placement_department_idx")
+  @@map("health_internships__placement")
+}
+
+model HealthInternshipsEvaluationCriterion {
+  id          BigInt   @id @default(autoincrement())
+  label       String
+  description String?
+  max_points  Decimal  @db.Decimal(7, 2)
+  position    Int      @default(0)
+  is_active   Boolean  @default(true)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("health_internships__evaluation_criterion")
+}
+
+model HealthInternshipsEvaluation {
+  id             BigInt                             @id @default(autoincrement())
+  placement_id   BigInt                             @unique(map: "health_internships__evaluation_placement_key")
+  status         String                             @default("draft")
+  comment        String?
+  evaluator_name String?
+  evaluator_role String?
+  submitted_at   DateTime?                          @db.Timestamptz(6)
+  created_at     DateTime                           @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime                           @default(now()) @db.Timestamptz(6)
+  placement      HealthInternshipsPlacement         @relation(fields: [placement_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "health_internships__evaluation_placement_fkey")
+  scores         HealthInternshipsEvaluationScore[]
+
+  @@map("health_internships__evaluation")
+}
+
+model HealthInternshipsEvaluationScore {
+  evaluation_id BigInt
+  criterion_id  BigInt
+  label         String
+  description   String?
+  max_points    Decimal                     @db.Decimal(7, 2)
+  position      Int                         @default(0)
+  points        Decimal                     @db.Decimal(7, 2)
+  evaluation    HealthInternshipsEvaluation @relation(fields: [evaluation_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "health_internships__evaluation_score_evaluation_fkey")
+
+  @@id([evaluation_id, criterion_id])
+  @@map("health_internships__evaluation_score")
+}
+
+model HealthInternshipsEvaluationToken {
+  id           BigInt                     @id @default(autoincrement())
+  placement_id BigInt
+  token_hash   String                     @unique(map: "health_internships__evaluation_token_hash_key")
+  email        String?
+  expires_at   DateTime                   @db.Timestamptz(6)
+  used_at      DateTime?                  @db.Timestamptz(6)
+  created_at   DateTime                   @default(now()) @db.Timestamptz(6)
+  placement    HealthInternshipsPlacement @relation(fields: [placement_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "health_internships__evaluation_token_placement_fkey")
+
+  @@index([placement_id], map: "health_internships__evaluation_token_placement_idx")
+  @@map("health_internships__evaluation_token")
+}
+
+model HealthInternshipsFollowupEntry {
+  id           BigInt                     @id @default(autoincrement())
+  placement_id BigInt
+  kind         String
+  occurred_on  DateTime                   @db.Date
+  note         String
+  author_id    String?
+  author_name  String?
+  created_at   DateTime                   @default(now()) @db.Timestamptz(6)
+  placement    HealthInternshipsPlacement @relation(fields: [placement_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "health_internships__followup_entry_placement_fkey")
+
+  @@index([placement_id], map: "health_internships__followup_entry_placement_idx")
+  @@map("health_internships__followup_entry")
 }

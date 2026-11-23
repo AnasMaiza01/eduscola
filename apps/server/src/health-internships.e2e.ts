@@ -1,0 +1,270 @@
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import {
+  PlatformModule,
+  loadDotenv,
+  MigrationRunner,
+  ProvisioningService,
+  ControlPlaneRepo,
+  PluginRuntime,
+  Database,
+} from '@eduscola/core';
+import studentsPlugin from '@eduscola/plugin-students';
+import healthPlugin from '@eduscola/plugin-health-internships';
+import * as jwt from 'jsonwebtoken';
+import { GatewayModule } from '../../gateway/src/gateway.module';
+
+/* eslint-disable no-console */
+/**
+ * Health internships end-to-end suite: dossier sanitaire (uploaded proofs,
+ * submit, verify / send back), applications and the department quota, the
+ * carnet d'évaluation (school grid, staff entry, the supervisor's one-use link)
+ * and the suivi pédagogique (staff-only notes, overview alerts).
+ *
+ * Runs on the shared `acme` tenant: it empties only the plugin's own tables and
+ * removes the two students it creates.
+ */
+@Module({ imports: [PlatformModule, GatewayModule] })
+class TestBackendModule {}
+
+const results: Record<string, boolean> = {};
+function check(criterion: string, ok: boolean) {
+  results[criterion] = ok;
+  console.log(`${ok ? '✓ PASS' : '✗ FAIL'}  ${criterion}`);
+}
+function banner(t: string) {
+  console.log('\n' + '─'.repeat(72) + `\n▶ ${t}\n` + '─'.repeat(72));
+}
+
+const HEALTH_TABLES = [
+  'health_internships__followup_entry',
+  'health_internships__evaluation_token',
+  'health_internships__evaluation_score',
+  'health_internships__evaluation',
+  'health_internships__evaluation_criterion',
+  'health_internships__placement',
+  'health_internships__clearance_document',
+  'health_internships__student_clearance',
+  'health_internships__hospital_department',
+  'health_internships__hospital',
+  'health_internships__drs_region_quotas',
+];
+
+async function main(): Promise<void> {
+  loadDotenv(process.cwd());
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET must be set to run the health-internships e2e');
+
+  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  const repo = app.get(ControlPlaneRepo);
+  const runtime = app.get(PluginRuntime);
+  const db = app.get(Database);
+
+  await app.get(MigrationRunner).runControlPlane();
+  if (!(await repo.getTenant('acme'))) await app.get(ProvisioningService).provisionTenant('acme', 'Acme Institute');
+  for (const p of [studentsPlugin, healthPlugin]) await runtime.register(p);
+  await repo.updateSubscription('acme', 'enterprise');
+  for (const p of [studentsPlugin, healthPlugin]) {
+    await repo.grantEntitlement('acme', p.manifest.entitlement);
+    await runtime.enableForTenant('acme', p.manifest.id);
+  }
+  const wipe = async () => {
+    for (const table of HEALTH_TABLES) await db.tenantQueryForTenant('acme', `DELETE FROM ${table}`);
+  };
+  await wipe();
+
+  const sign = (email: string, role: string) =>
+    jwt.sign({ userId: `e2e-${email}`, email, tenantId: 'acme', role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const stamp = Date.now();
+  const adaEmail = `health-ada-${stamp}@e2e.test`;
+  const bobEmail = `health-bob-${stamp}@e2e.test`;
+  const admin = sign('health-admin@e2e.test', 'Admin');
+  const adaTok = sign(adaEmail, 'Student');
+  const bobTok = sign(bobEmail, 'Student');
+  const teacherTok = sign('health-teacher@e2e.test', 'Teacher');
+
+  const PORT = Number(process.env.E2E_HEALTH_PORT ?? 4147);
+  await app.listen(PORT);
+  const B = `http://localhost:${PORT}/health-plugin`;
+  const send = async (method: string, path: string, tok?: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(`${B}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...headers },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
+  };
+  const root = async (method: string, path: string, tok: string, body?: unknown) => {
+    const r = await fetch(`http://localhost:${PORT}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
+  };
+  const doc = (name: string) => ({ filename: name, dataBase64: Buffer.from(`%PDF-1.4 ${name}`).toString('base64') });
+  const createdStudents: string[] = [];
+
+  try {
+    const ada = (await root('POST', '/students', admin, { name: 'Ada Health', email: adaEmail })).body.student;
+    const bob = (await root('POST', '/students', admin, { name: 'Bob Health', email: bobEmail })).body.student;
+    createdStudents.push(String(ada?.id), String(bob?.id));
+    check('two students created', Boolean(ada?.id && bob?.id));
+
+    // A hospital with one fully cleared department holding ONE place.
+    await send('PUT', '/regional-quotas/Tunis', admin, { maxQuota: 10 });
+    const hospital = (await send('POST', '/hospitals', admin, {
+      nameFr: `CHU E2E ${stamp}`, type: 'CHU', region: 'Tunis', encadrantName: 'Dr Salah', encadrantEmail: 'salah@hospital.test',
+      departments: [{ name: 'Cardiologie', maxQuota: 1 }],
+    })).body.hospital;
+    const dept = hospital.departments[0];
+    await send('PUT', `/hospitals/${hospital.id}/convention-document`, admin, doc('convention.pdf'));
+    await send('PUT', `/hospitals/${hospital.id}/departments/${dept.id}/authorization-document`, admin, doc('accord.pdf'));
+    await send('PATCH', `/hospitals/${hospital.id}/departments/${dept.id}`, admin, { isChefApproved: true });
+
+    // ========================================================================
+    banner('1. Dossier sanitaire');
+    const empty = await send('GET', '/health-file/mine', adaTok);
+    check('student reads an empty draft file listing what is missing', empty.ok && empty.body.file.status === 'draft' && empty.body.file.missing.length === 5);
+    check('teacher cannot read a health file', (await send('GET', '/health-file/mine', teacherTok)).status === 403);
+    check('student cannot list all health files', (await send('GET', '/health-files', adaTok)).status === 403);
+    check('incomplete file cannot be submitted', (await send('POST', '/health-file/mine/submit', adaTok)).status === 400);
+    const blocked = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id });
+    check('applying without a verified file → 400', blocked.status === 400);
+
+    await send('PUT', '/health-file/mine', adaTok, { rcPolicyNumber: 'RC-123', rcExpiresAt: '2099-01-01' });
+    for (const kind of ['rc_insurance', 'vaccination', 'medical_fitness']) {
+      await send('PUT', `/health-file/mine/documents/${kind}`, adaTok, doc(`${kind}.pdf`));
+    }
+    check('unknown document kind → 400', (await send('PUT', '/health-file/mine/documents/passport', adaTok, doc('p.pdf'))).status === 400);
+    check('unsupported file type → 400', (await send('PUT', '/health-file/mine/documents/vaccination', adaTok, { filename: 'x.exe', dataBase64: 'AAAA' })).status === 400);
+    const filled = await send('GET', '/health-file/mine', adaTok);
+    check('file is complete, policy number readable by its owner', filled.body.file.missing.length === 0 && filled.body.file.rcPolicyNumber === 'RC-123' && filled.body.file.documents.length === 3);
+    const submitted = await send('POST', '/health-file/mine/submit', adaTok);
+    check('submit → submitted', submitted.ok && submitted.body.file.status === 'submitted');
+    check('student cannot review a file', (await send('POST', `/health-files/${ada.id}/review`, adaTok, { decision: 'verify' })).status === 403);
+    check('sending back needs a reason', (await send('POST', `/health-files/${ada.id}/review`, admin, { decision: 'reject' })).status === 400);
+    const rejected = await send('POST', `/health-files/${ada.id}/review`, admin, { decision: 'reject', note: 'Scan illisible' });
+    check('reject stores the note', rejected.ok && rejected.body.file.status === 'rejected' && rejected.body.file.reviewNote === 'Scan illisible');
+    await send('PUT', '/health-file/mine/documents/vaccination', adaTok, doc('vaccination-2.pdf'));
+    await send('POST', '/health-file/mine/submit', adaTok);
+    const list = await send('GET', '/health-files', admin);
+    check('staff list carries the student name', list.ok && list.body.files.some((f: any) => f.studentId === String(ada.id) && f.studentName === 'Ada Health' && f.status === 'submitted'));
+    const download = await fetch(`${B}/health-files/${ada.id}/documents/vaccination`, { headers: { Authorization: `Bearer ${admin}` } });
+    check('staff downloads a proof', download.ok && (await download.text()).includes('vaccination-2.pdf'));
+    const verified = await send('POST', `/health-files/${ada.id}/review`, admin, { decision: 'verify' });
+    check('verify → verified', verified.ok && verified.body.file.status === 'verified');
+    check('verifying an empty file → 400', (await send('POST', `/health-files/${bob.id}/review`, admin, { decision: 'verify' })).status === 400);
+
+    // ========================================================================
+    banner('2. Applications and the department quota');
+    const hospitalsForAda = (await send('GET', '/hospitals', adaTok)).body.hospitals as any[];
+    const adaDept = hospitalsForAda.find((h) => h.id === hospital.id)?.departments[0];
+    check('department is open to the verified student', adaDept?.isAvailableForApply === true);
+    const applied = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, motivation: 'Cardio' });
+    check('apply → pending, names copied', applied.ok && applied.body.placement.status === 'pending' && applied.body.placement.departmentName === 'Cardiologie');
+    const placementId = applied.body.placement.id as string;
+    check('second active application → 400', (await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
+    check('a body studentId is ignored (still the caller)', (await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, studentId: bob.id })).status === 400);
+    check('student cannot list all placements', (await send('GET', '/placements', adaTok)).status === 403);
+    check('student cannot decide', (await send('POST', `/placements/${placementId}/decision`, adaTok, { decision: 'accept' })).status === 403);
+    check('another student cannot cancel it', (await send('POST', `/placements/${placementId}/cancel`, bobTok)).status === 404);
+    check('hospital with a pending application cannot be deleted', (await send('DELETE', `/hospitals/${hospital.id}`, admin)).status === 400);
+    check('refusing needs a reason', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'refuse' })).status === 400);
+    check('end before start → 400', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'accept', startDate: '2026-03-01', endDate: '2026-02-01' })).status === 400);
+    const accepted = await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'accept', startDate: '2020-01-01', endDate: '2020-03-01' });
+    check('accept → accepted with dates', accepted.ok && accepted.body.placement.status === 'accepted' && accepted.body.placement.startDate === '2020-01-01');
+    const afterAccept = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
+    check('accepting takes one place', afterAccept.currentEnrolled === 1);
+    check('deciding twice → 400', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'refuse', note: 'x' })).status === 400);
+    check('student cannot cancel an accepted placement', (await send('POST', `/placements/${placementId}/cancel`, adaTok)).status === 404);
+
+    // Bob gets a verified file too, but the single place is taken.
+    await send('PUT', `/health-files/${bob.id}`, admin, { rcPolicyNumber: 'RC-9', rcExpiresAt: '2099-01-01' });
+    for (const kind of ['rc_insurance', 'vaccination', 'medical_fitness']) {
+      await send('PUT', `/health-files/${bob.id}/documents/${kind}`, admin, doc(`${kind}.pdf`));
+    }
+    await send('POST', `/health-files/${bob.id}/review`, admin, { decision: 'verify' });
+    check('full department refuses a new application', (await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
+    const mine = await send('GET', '/placements/mine', adaTok);
+    check('student sees only their own placements', mine.ok && mine.body.placements.length === 1 && (await send('GET', '/placements/mine', bobTok)).body.placements.length === 0);
+
+    // ========================================================================
+    banner('3. Carnet d’évaluation');
+    check('link refused while the grid is empty', (await send('POST', `/placements/${placementId}/evaluation-link`, admin, {})).status === 400);
+    const c1 = (await send('POST', '/evaluation-criteria', admin, { label: 'Savoir-être', maxPoints: 10 })).body.criterion;
+    const c2 = (await send('POST', '/evaluation-criteria', admin, { label: 'Gestes techniques', maxPoints: 10 })).body.criterion;
+    check('criteria created in order', Boolean(c1?.id && c2?.id) && c2.position > c1.position);
+    check('student cannot edit the grid', (await send('POST', '/evaluation-criteria', adaTok, { label: 'x', maxPoints: 5 })).status === 403);
+    const blank = await send('GET', `/placements/${placementId}/evaluation`, admin);
+    check('empty carnet lists the grid unscored', blank.ok && blank.body.evaluation.scores.length === 2 && blank.body.evaluation.scores.every((s: any) => s.points === null) && blank.body.evaluation.maxTotal === 20);
+    check('score above the maximum → 400', (await send('PUT', `/placements/${placementId}/evaluation`, admin, { scores: [{ criterionId: c1.id, points: 11 }] })).status === 400);
+    check('submitting a partial carnet → 400', (await send('PUT', `/placements/${placementId}/evaluation`, admin, { scores: [{ criterionId: c1.id, points: 8 }], submit: true })).status === 400);
+    const draft = await send('PUT', `/placements/${placementId}/evaluation`, admin, { scores: [{ criterionId: c1.id, points: 8 }], comment: 'En cours' });
+    check('draft saved', draft.ok && draft.body.evaluation.status === 'draft' && draft.body.evaluation.total === 8);
+    const hidden = await send('GET', `/placements/${placementId}/evaluation`, adaTok);
+    check('student does not see a draft carnet', hidden.ok && hidden.body.evaluation === null);
+    check('another student cannot read the carnet', (await send('GET', `/placements/${placementId}/evaluation`, bobTok)).status === 404);
+
+    const link = await send('POST', `/placements/${placementId}/evaluation-link`, admin, {});
+    const token = String(link.body.url ?? '').split('/').pop() ?? '';
+    check('link minted for the hospital supervisor', link.ok && token.length === 64 && link.body.email === 'salah@hospital.test');
+    const PUBLIC = { 'X-Tenant-Code': 'acme' };
+    const preview = await send('GET', `/external/evaluation/${token}`, undefined, undefined, PUBLIC);
+    check('public preview shows the placement and the grid', preview.ok && preview.body.studentName === 'Ada Health' && preview.body.departmentName === 'Cardiologie' && preview.body.evaluation.scores.length === 2);
+    check('preview does not leak identifiers', !('studentId' in preview.body) && !JSON.stringify(preview.body).includes('RC-123'));
+    check('unknown token → 400', (await send('GET', `/external/evaluation/${'0'.repeat(64)}`, undefined, undefined, PUBLIC)).status === 400);
+    const scores = [{ criterionId: c1.id, points: 9 }, { criterionId: c2.id, points: 7.5 }];
+    check('supervisor must sign with a name', (await send('POST', `/external/evaluation/${token}`, undefined, { scores }, PUBLIC)).status === 400);
+    check('supervisor must score every line', (await send('POST', `/external/evaluation/${token}`, undefined, { scores: [scores[0]], evaluatorName: 'Dr Salah' }, PUBLIC)).status === 400);
+    const sent = await send('POST', `/external/evaluation/${token}`, undefined, { scores, comment: 'Très bien', evaluatorName: 'Dr Salah' }, PUBLIC);
+    check('supervisor submits the carnet', sent.ok);
+    check('the link works once', (await send('POST', `/external/evaluation/${token}`, undefined, { scores, evaluatorName: 'Dr Salah' }, PUBLIC)).status === 400);
+    const visible = await send('GET', `/placements/${placementId}/evaluation`, adaTok);
+    check('student now reads the submitted carnet', visible.ok && visible.body.evaluation?.status === 'submitted' && visible.body.evaluation.total === 16.5 && visible.body.evaluation.evaluatorRole === 'supervisor');
+    await send('PATCH', `/evaluation-criteria/${c1.id}`, admin, { label: 'Renamed', maxPoints: 50 });
+    await send('DELETE', `/evaluation-criteria/${c2.id}`, admin);
+    const frozen = await send('GET', `/placements/${placementId}/evaluation`, admin);
+    check('a submitted carnet keeps its own copy of the grid', frozen.body.evaluation.scores.length === 2 && frozen.body.evaluation.maxTotal === 20 && frozen.body.evaluation.scores[0].label === 'Savoir-être');
+
+    // ========================================================================
+    banner('4. Suivi pédagogique');
+    const before = ((await send('GET', '/placements', admin)).body.placements as any[]).find((p) => p.id === placementId);
+    check('overview: evaluation done, no follow-up yet', before.evaluation?.status === 'submitted' && before.alerts.includes('no_follow_up') && !before.alerts.includes('evaluation_missing'));
+    check('student cannot read follow-up notes', (await send('GET', `/placements/${placementId}/follow-ups`, adaTok)).status === 403);
+    check('empty note → 400', (await send('POST', `/placements/${placementId}/follow-ups`, admin, { kind: 'visit', occurredOn: '2020-02-01', note: '' })).status === 400);
+    const entry = await send('POST', `/placements/${placementId}/follow-ups`, admin, { kind: 'visit', occurredOn: '2020-02-01', note: 'Visite du service' });
+    check('follow-up entry created and stamped', entry.ok && entry.body.entry.note === 'Visite du service' && entry.body.entry.authorName === 'health-admin@e2e.test');
+    const entries = await send('GET', `/placements/${placementId}/follow-ups`, admin);
+    check('follow-up timeline lists it', entries.ok && entries.body.entries.length === 1);
+    const after = ((await send('GET', '/placements', admin)).body.placements as any[]).find((p) => p.id === placementId);
+    check('overview counts the follow-up', after.followUpCount === 1 && after.lastFollowUpOn === '2020-02-01' && !after.alerts.includes('no_follow_up'));
+    check('follow-up entry deleted', (await send('DELETE', `/placements/${placementId}/follow-ups/${entry.body.entry.id}`, admin)).ok);
+
+    const completed = await send('PATCH', `/placements/${placementId}`, admin, { status: 'completed' });
+    check('complete → completed', completed.ok && completed.body.placement.status === 'completed');
+    const afterDone = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
+    check('completing gives the place back', afterDone.currentEnrolled === 0);
+    const bobApply = await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id });
+    check('the freed place can be applied for', bobApply.ok);
+    check('student cancels their own pending application', (await send('POST', `/placements/${bobApply.body.placement.id}/cancel`, bobTok)).ok);
+    check('no token → 401', (await send('GET', '/placements')).status === 401);
+  } finally {
+    await wipe();
+    for (const id of createdStudents) {
+      if (/^\d+$/.test(id)) await root('DELETE', `/students/${id}`, admin).catch(() => undefined);
+    }
+  }
+
+  banner('Health internships — E2E');
+  const allPass = Object.values(results).every(Boolean);
+  console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');
+  await app.close();
+  process.exit(allPass ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

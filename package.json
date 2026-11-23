@@ -117,6 +117,7 @@
     "e2e:cache": "ts-node -r tsconfig-paths/register apps/server/src/cache.e2e.ts",
     "e2e:migrations": "ts-node -r tsconfig-paths/register apps/server/src/migrations.e2e.ts",
     "e2e:messages": "ts-node -r tsconfig-paths/register apps/server/src/messages.e2e.ts",
+    "e2e:health-internships": "ts-node -r tsconfig-paths/register apps/server/src/health-internships.e2e.ts",
     "e2e:internships": "ts-node -r tsconfig-paths/register apps/server/src/internships.e2e.ts",
     "e2e:internships-pfe": "ts-node -r tsconfig-paths/register apps/server/src/internships-pfe.e2e.ts",
     "e2e:internships-pfe-tenants": "ts-node -r tsconfig-paths/register apps/server/src/internships-pfe-tenants.e2e.ts",

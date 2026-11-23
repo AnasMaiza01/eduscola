@@ -155,3 +155,213 @@ export interface HealthApplicationEligibility {
   isEligible: boolean;
   missingClearances: string[];
 }
+
+// ---------------------------------------------------------------------------
+// Dossier sanitaire (uploaded proofs), placements, carnet d'évaluation, suivi
+// ---------------------------------------------------------------------------
+
+/** The three proofs a student files; the health file is verifiable only when all are present. */
+export const HEALTH_CLEARANCE_DOCUMENT_KINDS = ['rc_insurance', 'vaccination', 'medical_fitness'] as const;
+export type HealthClearanceDocumentKind = (typeof HEALTH_CLEARANCE_DOCUMENT_KINDS)[number];
+
+/** `draft` = nothing sent for review yet; `rejected` carries the reviewer's note. */
+export const HEALTH_CLEARANCE_STATUSES = ['draft', 'submitted', 'verified', 'rejected'] as const;
+export type HealthClearanceStatus = (typeof HEALTH_CLEARANCE_STATUSES)[number];
+
+/** What the student may write on their own file: never a verification flag. */
+export const SubmitHealthClearanceSchema = z.object({
+  rcPolicyNumber: z.string().trim().max(120).nullable().optional(),
+  rcExpiresAt: HealthDateSchema.nullable().optional(),
+});
+
+export const ReviewHealthClearanceSchema = z.object({
+  decision: z.enum(['verify', 'reject']),
+  note: z.string().trim().max(1000).nullable().optional(),
+});
+
+export interface HealthClearanceDocument {
+  kind: HealthClearanceDocumentKind;
+  filename: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface HealthClearanceFile {
+  studentId: string;
+  studentName: string | null;
+  status: HealthClearanceStatus;
+  rcPolicyNumber: string | null;
+  rcExpiresAt: string | null;
+  reviewNote: string | null;
+  submittedAt: string | null;
+  verifiedAt: string | null;
+  documents: HealthClearanceDocument[];
+  /** Why the file cannot be sent for review / verified yet (stable codes, translated by the client). */
+  missing: HealthClearanceMissing[];
+}
+
+export const HEALTH_CLEARANCE_MISSING = [
+  'rc_policy_number', 'rc_expiry', 'rc_expired', 'rc_insurance', 'vaccination', 'medical_fitness',
+] as const;
+export type HealthClearanceMissing = (typeof HEALTH_CLEARANCE_MISSING)[number];
+
+/**
+ * `pending` and `accepted` are the ACTIVE states: a student holds at most one
+ * active placement, and only `accepted` occupies a place of the department quota.
+ */
+export const HEALTH_PLACEMENT_STATUSES = ['pending', 'accepted', 'refused', 'cancelled', 'completed'] as const;
+export type HealthPlacementStatus = (typeof HEALTH_PLACEMENT_STATUSES)[number];
+
+const HealthDayOnlySchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+  .refine((value) => Number.isFinite(Date.parse(value)), 'date is invalid');
+
+const HealthIdSchema = z.string().trim().regex(/^\d{1,18}$/, 'id is invalid');
+
+export const ApplyHealthPlacementSchema = z.object({
+  hospitalId: HealthIdSchema,
+  departmentId: HealthIdSchema,
+  motivation: z.string().trim().max(2000).nullable().optional(),
+});
+
+export const DecideHealthPlacementSchema = z.object({
+  decision: z.enum(['accept', 'refuse']),
+  note: z.string().trim().max(1000).nullable().optional(),
+  startDate: HealthDayOnlySchema.nullable().optional(),
+  endDate: HealthDayOnlySchema.nullable().optional(),
+}).refine((v) => !v.startDate || !v.endDate || v.startDate <= v.endDate, { message: 'end date must not be before the start date' });
+
+export const UpdateHealthPlacementSchema = z.object({
+  startDate: HealthDayOnlySchema.nullable().optional(),
+  endDate: HealthDayOnlySchema.nullable().optional(),
+  status: z.enum(['completed', 'cancelled']).optional(),
+}).refine((v) => Object.values(v).some((item) => item !== undefined), { message: 'at least one field is required' })
+  .refine((v) => !v.startDate || !v.endDate || v.startDate <= v.endDate, { message: 'end date must not be before the start date' });
+
+export interface HealthPlacementEvaluationSummary {
+  status: HealthEvaluationStatus;
+  total: number;
+  maxTotal: number;
+  submittedAt: string | null;
+}
+
+export interface HealthPlacement {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  hospitalId: string;
+  hospitalName: string | null;
+  departmentId: string;
+  departmentName: string | null;
+  status: HealthPlacementStatus;
+  motivation: string | null;
+  decisionNote: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  /** Staff views only. */
+  evaluation?: HealthPlacementEvaluationSummary | null;
+  followUpCount?: number;
+  lastFollowUpOn?: string | null;
+  alerts?: HealthPlacementAlert[];
+}
+
+/** Facts, not thresholds: each one is true or false for a placement today. */
+export const HEALTH_PLACEMENT_ALERTS = ['dates_missing', 'no_follow_up', 'evaluation_missing', 'insurance_expires_before_end'] as const;
+export type HealthPlacementAlert = (typeof HEALTH_PLACEMENT_ALERTS)[number];
+
+// --- Carnet d'évaluation: the grid is the school's configuration -------------
+
+export const HealthEvaluationCriterionInputSchema = z.object({
+  label: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(1000).nullable().optional(),
+  maxPoints: z.number().min(0.5).max(1000).multipleOf(0.5),
+  position: z.number().int().min(0).max(10_000).optional(),
+});
+
+export const UpdateHealthEvaluationCriterionSchema = z.object({
+  label: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  maxPoints: z.number().min(0.5).max(1000).multipleOf(0.5).optional(),
+  position: z.number().int().min(0).max(10_000).optional(),
+  isActive: z.boolean().optional(),
+}).refine((v) => Object.values(v).some((item) => item !== undefined), { message: 'at least one field is required' });
+
+export interface HealthEvaluationCriterion {
+  id: string;
+  label: string;
+  description: string | null;
+  maxPoints: number;
+  position: number;
+  isActive: boolean;
+}
+
+export const HEALTH_EVALUATION_STATUSES = ['draft', 'submitted'] as const;
+export type HealthEvaluationStatus = (typeof HEALTH_EVALUATION_STATUSES)[number];
+
+export const SaveHealthEvaluationSchema = z.object({
+  scores: z.array(z.object({
+    criterionId: HealthIdSchema,
+    points: z.number().min(0).max(1000).multipleOf(0.25),
+  })).max(200),
+  comment: z.string().trim().max(4000).nullable().optional(),
+  evaluatorName: z.string().trim().max(160).nullable().optional(),
+  submit: z.boolean().optional(),
+});
+
+export interface HealthEvaluationScore {
+  criterionId: string;
+  label: string;
+  description: string | null;
+  maxPoints: number;
+  /** null = not scored yet. */
+  points: number | null;
+}
+
+export interface HealthEvaluation {
+  placementId: string;
+  status: HealthEvaluationStatus;
+  comment: string | null;
+  evaluatorName: string | null;
+  /** Who wrote the stored version: the hospital supervisor through a link, or school staff. */
+  evaluatorRole: 'supervisor' | 'staff' | null;
+  total: number;
+  maxTotal: number;
+  submittedAt: string | null;
+  scores: HealthEvaluationScore[];
+}
+
+export const CreateHealthEvaluationLinkSchema = z.object({
+  email: z.string().trim().email().max(254).nullable().optional(),
+});
+
+/** What a supervisor's link shows: the placement it was minted for and nothing else about the student. */
+export interface HealthEvaluationLinkPreview {
+  studentName: string | null;
+  hospitalName: string | null;
+  departmentName: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  evaluation: HealthEvaluation;
+}
+
+// --- Suivi pédagogique -------------------------------------------------------
+
+export const HEALTH_FOLLOW_UP_KINDS = ['visit', 'call', 'incident', 'remark'] as const;
+export type HealthFollowUpKind = (typeof HEALTH_FOLLOW_UP_KINDS)[number];
+
+export const CreateHealthFollowUpSchema = z.object({
+  kind: z.enum(HEALTH_FOLLOW_UP_KINDS),
+  occurredOn: HealthDayOnlySchema,
+  note: z.string().trim().min(1).max(4000),
+});
+
+export interface HealthFollowUpEntry {
+  id: string;
+  placementId: string;
+  kind: HealthFollowUpKind;
+  occurredOn: string;
+  note: string;
+  authorName: string | null;
+  createdAt: string;
+}

@@ -103,6 +103,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
 import { MarketplaceController } from './marketplace/marketplace.controller';
 import { HealthInternshipsController } from './health-internships/health-internships.controller';
 import { HealthPluginEnabledGuard } from './health-internships/health-plugin-enabled.guard';
+import { HealthEvaluationLinkController } from './health-internships/health-evaluation-link.controller';
 
 /**
  * The gateway service — the HTTP front door and NOTHING else. It holds no
@@ -182,6 +183,7 @@ import { HealthPluginEnabledGuard } from './health-internships/health-plugin-ena
     AssistedImportController,
     AdministrationController,
     MarketplaceController,
+    HealthEvaluationLinkController,
     HealthInternshipsController,
     AdminTenantsController,
     AdminUsersController,

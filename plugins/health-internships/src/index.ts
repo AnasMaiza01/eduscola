@@ -19,6 +19,11 @@ import {
 } from '@eduscola/contracts';
 import { checkDepartmentAvailability } from './stages-sante/availability';
 import { seedTunisianHospitals } from './seed-hospitals';
+import { MIGRATION_0006_PLACEMENTS } from './migration-0006';
+import { registerDossierSanitaire } from './dossier-sanitaire';
+import { registerPlacements } from './stages-sante/placements';
+import { registerEvaluations } from './evaluations-cliniques';
+import { registerSuiviPedagogique } from './suivi-pedagogique';
 
 interface HospitalRow {
   id: string;
@@ -107,7 +112,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
         },
         additionalProperties: false,
       },
-      capabilities: ['hospitals.list', 'hospitals.manage', 'eligibility.check'],
+      capabilities: ['hospitals.list', 'hospitals.manage', 'eligibility.check', 'health-file.review', 'placements.manage', 'evaluations.manage', 'follow-up.manage'],
       permissions: ['health-internships.view', 'health-internships.manage'],
     },
     rpc: [
@@ -126,6 +131,31 @@ const HealthUniversityInternshipsModule: PluginModule = {
       { operation: 'seedTunisiaPreset', version: 1 },
       { operation: 'listRegionalQuotas', version: 1 },
       { operation: 'setRegionalQuota', version: 1 },
+      { operation: 'clearance.get', version: 1 },
+      { operation: 'clearance.list', version: 1 },
+      { operation: 'clearance.save', version: 1 },
+      { operation: 'clearance.uploadDocument', version: 1 },
+      { operation: 'clearance.getDocument', version: 1 },
+      { operation: 'clearance.submit', version: 1 },
+      { operation: 'clearance.review', version: 1 },
+      { operation: 'placements.apply', version: 1 },
+      { operation: 'placements.mine', version: 1 },
+      { operation: 'placements.cancelMine', version: 1 },
+      { operation: 'placements.list', version: 1 },
+      { operation: 'placements.decide', version: 1 },
+      { operation: 'placements.update', version: 1 },
+      { operation: 'criteria.list', version: 1 },
+      { operation: 'criteria.create', version: 1 },
+      { operation: 'criteria.update', version: 1 },
+      { operation: 'criteria.delete', version: 1 },
+      { operation: 'evaluations.get', version: 1 },
+      { operation: 'evaluations.save', version: 1 },
+      { operation: 'evaluations.createLink', version: 1 },
+      { operation: 'evaluations.linkPreview', version: 1 },
+      { operation: 'evaluations.linkSubmit', version: 1 },
+      { operation: 'followUps.list', version: 1 },
+      { operation: 'followUps.create', version: 1 },
+      { operation: 'followUps.delete', version: 1 },
     ],
     migrations: [
       {
@@ -232,10 +262,16 @@ const HealthUniversityInternshipsModule: PluginModule = {
             ADD COLUMN IF NOT EXISTS encadrant_phone TEXT;
         `,
       },
+      { id: '0006_placements_carnet_suivi', up: MIGRATION_0006_PLACEMENTS },
     ],
   },
 
   register(reg: PluginRegistration): void {
+    registerDossierSanitaire(reg);
+    registerPlacements(reg);
+    registerEvaluations(reg);
+    registerSuiviPedagogique(reg);
+
     reg.onRequest('listRegionalQuotas', 1, async (_payload, ctx) => {
       const legacyConfiguration = regionalQuotaConfiguration(ctx);
       if (Object.keys(legacyConfiguration).length) {
@@ -460,7 +496,11 @@ const HealthUniversityInternshipsModule: PluginModule = {
             FOR UPDATE`,
           [hospitalId],
         );
-        if (departments.some((department) => Number(department.current_enrolled) > 0)) {
+        const open = await tx.query(
+          `SELECT 1 FROM health_internships__placement WHERE hospital_id = $1 AND status IN ('pending', 'accepted') LIMIT 1`,
+          [hospitalId],
+        );
+        if (open.length || departments.some((department) => Number(department.current_enrolled) > 0)) {
           throw new Error('hospital has active placements and cannot be deleted');
         }
         await tx.query(
@@ -634,7 +674,11 @@ const HealthUniversityInternshipsModule: PluginModule = {
           [hospitalId, departmentId],
         );
         if (!rows.length) throw new Error('department not found');
-        if (Number(rows[0].current_enrolled) > 0) {
+        const open = await tx.query(
+          `SELECT 1 FROM health_internships__placement WHERE department_id = $1 AND status IN ('pending', 'accepted') LIMIT 1`,
+          [departmentId],
+        );
+        if (open.length || Number(rows[0].current_enrolled) > 0) {
           throw new Error('department has active placements and cannot be deleted');
         }
         await tx.query(
@@ -746,6 +790,14 @@ const HealthUniversityInternshipsModule: PluginModule = {
          RETURNING student_id, has_rc_insurance, rc_policy_number, rc_doc_url, rc_expires_at,
                    has_vaccination_clearance, medical_fitness_doc_url, is_verified`,
         params,
+      );
+      // Keep the dossier status in step with the flag this older staff route writes directly.
+      await ctx.db.query(
+        `UPDATE health_internships__student_clearance
+            SET status = CASE WHEN is_verified THEN 'verified' WHEN status = 'verified' THEN 'draft' ELSE status END,
+                verified_at = CASE WHEN is_verified THEN COALESCE(verified_at, now()) END
+          WHERE student_id = $1`,
+        [studentId],
       );
       return { clearance: clearanceResponse(rows[0]) };
     });

@@ -57,38 +57,19 @@ SQL
     echo "==> aligning ${schema} to the tenant template (no Prisma ledger found)"
     align_sql=$(mktemp)
     alignment_schema="prisma/tenant/schema.prisma"
-    has_health_tables=$(query_tenant "$schema" <<'SQL'
-      SELECT EXISTS (
-        SELECT 1 FROM information_schema.tables
-         WHERE table_schema = :'tenant_schema'
-           AND table_name IN (
-             'health_internships__hospital',
-             'health_internships__hospital_department',
-             'health_internships__student_clearance',
-             'health_internships__drs_region_quotas'
-           )
-      )::int
+    # Plugin-owned tables: only the health-internships models whose table this
+    # tenant has (see scripts/lib/health-plugin-models.mjs).
+    health_tables=$(query_tenant "$schema" <<'SQL'
+      SELECT table_name FROM information_schema.tables
+       WHERE table_schema = :'tenant_schema'
+         AND table_name LIKE 'health\_internships\_\_%'
+       ORDER BY table_name
 SQL
 )
-    has_drs_quota_table=$(query_tenant "$schema" <<'SQL'
-      SELECT EXISTS (
-        SELECT 1 FROM information_schema.tables
-         WHERE table_schema = :'tenant_schema'
-           AND table_name = 'health_internships__drs_region_quotas'
-      )::int
-SQL
-)
-    if [[ "$has_health_tables" == "1" ]]; then
+    if [[ -n "$health_tables" ]]; then
       alignment_schema=$(mktemp --suffix=.prisma)
-      plugin_models=$(mktemp)
-      awk -v include_drs="$has_drs_quota_table" '
-        /^generator client \{/ || /^datasource db \{/ { skip = 1 }
-        skip { if ($0 == "}") skip = 0; next }
-        /^model HealthInternshipsDrsRegionQuota \{/ && !include_drs { skip = 1; next }
-        { print }
-      ' plugins/health-internships/prisma/schema.prisma > "$plugin_models"
-      cat prisma/tenant/schema.prisma "$plugin_models" > "$alignment_schema"
-      rm -f "$plugin_models"
+      # shellcheck disable=SC2086 # table names are word-split on purpose
+      { cat prisma/tenant/schema.prisma; node scripts/lib/health-plugin-models.mjs $health_tables; } > "$alignment_schema"
     fi
     PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate diff \
       --config prisma/tenant/prisma.config.ts \
