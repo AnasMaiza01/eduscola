@@ -17,6 +17,7 @@ import {
   type PfeProgressFormula,
 } from '../../api';
 import { Badge } from '../ui/Badge';
+import { Pager, usePaged } from '../ui/Pager';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
@@ -34,6 +35,9 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
   const [requests, setRequests] = useState<SupervisionRequest[] | null>(null);
   const [teachers, setTeachers] = useState<TeacherCapacity[]>([]);
   const [rejecting, setRejecting] = useState<SupervisionRequest | null>(null);
+  // Both lists grow with the school (every teacher has a quota row): paged, 20 a page (feedback #506).
+  const requestsPaged = usePaged(requests ?? []);
+  const teachersPaged = usePaged(teachers);
 
   const load = useCallback(async () => {
     try {
@@ -62,8 +66,9 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
       <section aria-label={t('Supervision requests')}>
         <h2 className="mb-2 text-sm font-semibold">{t('Supervision requests')}</h2>
         {requests.length === 0 ? <EmptyState title={t('No request waiting')} /> : (
-          <ul className="divide-y divide-surface-100 rounded-xl border border-surface-200 bg-white text-sm dark:divide-surface-800 dark:border-surface-800 dark:bg-surface-900">
-            {requests.map((r) => (
+          <div className="overflow-hidden rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+          <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
+            {requestsPaged.rows.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <span className="flex-1">
                   <span className="font-medium">{r.studentName ?? '—'}</span> → {r.teacherName ?? '—'}
@@ -74,15 +79,18 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
               </li>
             ))}
           </ul>
+          <Pager paged={requestsPaged} />
+          </div>
         )}
       </section>
       {rejecting && <ReasonModal title={t('Why is this supervision refused?')} onClose={() => setRejecting(null)} onSubmit={(reason) => { const r = rejecting; setRejecting(null); void decide(r, 'rejected', reason); }} />}
       <section aria-label={t('Teacher quotas')}>
         <h2 className="mb-2 text-sm font-semibold">{t('Teacher quotas')}</h2>
-        <table className="w-full rounded-xl border border-surface-200 bg-white text-sm dark:border-surface-800 dark:bg-surface-900">
+        <div className="overflow-hidden rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        <table className="w-full text-sm">
           <thead><tr className="text-left text-xs uppercase text-surface-400"><th className="px-4 py-2">{t('Teacher')}</th><th className="px-4 py-2">{t('Supervised')}</th><th className="px-4 py-2">{t('Quota')}</th></tr></thead>
           <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {teachers.map((x) => (
+            {teachersPaged.rows.map((x) => (
               <tr key={x.teacherId}>
                 <td className="px-4 py-2">{x.teacherName ?? x.teacherId}</td>
                 <td className="px-4 py-2">{x.active ?? 0} / {x.quota ?? 0} {x.remaining === 0 && <Badge tone="warning">{t('Full')}</Badge>}</td>
@@ -95,6 +103,8 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
             ))}
           </tbody>
         </table>
+        <Pager paged={teachersPaged} />
+        </div>
       </section>
     </div>
   );
