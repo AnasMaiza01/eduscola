@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../auth';
 import {
   AlertTriangle,
   Award,
@@ -116,6 +118,7 @@ export function InternshipDetail({
 }) {
   const { t, formatDate, formatCurrency } = useI18n();
   const toast = useToast();
+  const { user } = useAuth();
   const [ov, setOv] = useState<InternshipOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -161,6 +164,9 @@ export function InternshipDetail({
   // The student's guide speaks to the student; everyone else gets the same step in the third person.
   const next = (viewer === 'student' ? nextActionText : staffNextActionText)(t, ov.nextAction, formatDate);
   const canStaff = viewer === 'staff';
+  // Profile pages are Admin/Manager-only routes (StaffOnly in App.tsx): link only for them (feedback #643).
+  const linkProfiles = canStaff && (user?.role === 'Admin' || user?.role === 'Manager');
+  const profileLink = (to: string, label: ReactNode) => <Link to={to} className="text-brand-700 hover:underline dark:text-brand-300">{label}</Link>;
   const canStudent = viewer === 'student';
   const canSupervise = viewer === 'supervisor' || viewer === 'staff';
   const closed = i.status === 'closed' || i.status === 'cancelled';
@@ -225,7 +231,7 @@ export function InternshipDetail({
     <>
       {shell(
         <span className="flex flex-wrap items-center gap-2">
-            {canStudent ? i.company : studentLabel(i)}
+            {canStudent ? i.company : linkProfiles ? profileLink(`/dashboard/students/${encodeURIComponent(i.studentId)}`, studentLabel(i)) : studentLabel(i)}
             <Badge tone={STATUS_TONE[i.status]}>{statusText(t, i.status)}</Badge>
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
           </span>,
@@ -336,7 +342,7 @@ export function InternshipDetail({
           <section aria-label={t('Details')} className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <Fact label={t('Company')}>{i.company}</Fact>
             <Fact label={t('Subject')}>{i.subject}</Fact>
-            <Fact label={t('Academic supervisor')}>{i.supervisorTeacherName ?? <span className="text-surface-400">—</span>}</Fact>
+            <Fact label={t('Academic supervisor')}>{i.supervisorTeacherName ? (linkProfiles && i.supervisorTeacherId ? profileLink(`/dashboard/teachers/${encodeURIComponent(i.supervisorTeacherId)}`, i.supervisorTeacherName) : i.supervisorTeacherName) : <span className="text-surface-400">—</span>}</Fact>
             <Fact label={t('Company supervisor')}>
               {i.professionalSupervisorName ? (
                 <span>{i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}</span>
