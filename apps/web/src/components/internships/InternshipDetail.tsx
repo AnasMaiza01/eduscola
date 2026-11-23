@@ -226,8 +226,10 @@ export function InternshipDetail({
   const toFinish = ov.requirements.requirements.filter((r) => !toStart.includes(r));
   // The student is shown the end-of-internship steps only once everything needed to start is in
   // order (a document counts once it is accepted): asking for the report on day one is noise
-  // (feedback #625). Staff and supervisors always see the whole list.
-  const finishLocked = canStudent && toStart.some((r) => !r.met);
+  // (feedback #625). While the request is still a request (draft or under validation) nobody needs
+  // them: the office decides on the request, not on a report that cannot exist yet (feedback #645).
+  const isRequest = i.status === 'draft' || INTERNSHIP_REVIEW_STATUSES.includes(i.status);
+  const finishLocked = isRequest || (canStudent && toStart.some((r) => !r.met));
 
   return (
     <>
@@ -335,7 +337,7 @@ export function InternshipDetail({
                   </div>
                 ))}
               </div>
-              {finishLocked && toFinish.length > 0 && (
+              {finishLocked && canStudent && toFinish.length > 0 && (
                 <p className="mt-2 text-xs text-surface-500">{t('The end-of-internship steps will appear here once everything needed to start is in order.')}</p>
               )}
             </section>
@@ -373,16 +375,26 @@ export function InternshipDetail({
           {/* ----- tools ----- */}
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
             {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
-            <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>
+            {/* Under validation the office reads the student's papers; logbook and external link come once the stage is approved (feedback #645). */}
+            {!(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>}
             {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
-            {(canStaff || canStudent) && !closed && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
+            {(canStaff || canStudent) && !closed && !reviewOnly && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
           </section>
 
-          {canSupervise && <NoteComposer internshipId={i.id} onSaved={changed} />}
-
-          <History events={ov.events} showActor={viewer !== 'student' && viewer !== 'readonly'} />
+          {/* Notes and history are looked up, not read every time: folded by default (feedback #645). */}
+          {(canSupervise || ov.events.length > 0) && (
+            <details className="group rounded-xl border border-surface-200 dark:border-surface-800">
+              <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold hover:bg-surface-50 dark:hover:bg-surface-800/60">
+                {canSupervise ? t('History and notes') : t('History')}{ov.events.length > 0 && <span className="font-normal text-surface-500"> ({ov.events.length})</span>}
+              </summary>
+              <div className="space-y-4 border-t border-surface-100 p-4 dark:border-surface-800">
+                {canSupervise && <NoteComposer internshipId={i.id} onSaved={changed} />}
+                <History events={ov.events} showActor={viewer !== 'student' && viewer !== 'readonly'} />
+              </div>
+            </details>
+          )}
         </div>,
         `${canStudent ? '' : `${i.company} · `}${i.subject} · ${formatDate(i.startDate)} → ${formatDate(i.endDate)}`,
       )}
@@ -650,7 +662,6 @@ function History({ events, showActor }: { events: InternshipEvent[]; showActor: 
   if (events.length === 0) return null;
   return (
     <section aria-label={t('History')}>
-      <h3 className="mb-2 text-sm font-semibold">{t('History')}</h3>
       <ol className="space-y-3 border-l border-surface-200 pl-4 dark:border-surface-700">
         {events.map((e) => (
           <li key={e.id} className="relative text-sm">

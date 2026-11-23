@@ -482,6 +482,7 @@ const communication = {
   'Proceed anyway': 'Poursuivre quand même',
   'Still missing: {list}. Going ahead is recorded in the history with your reason.': 'Il manque encore : {list}. Poursuivre est enregistré dans l’historique avec votre motif.',
   'Supervision notes': 'Notes de suivi',
+  'History and notes': 'Historique et notes de suivi',
   'Meetings held, difficulties, feedback. Visible to the office and supervisors only, never to the student.': 'Réunions tenues, difficultés, retours. Visibles uniquement par le service des stages et les encadrants, jamais par l’étudiant.',
   'Write a note…': 'Écrivez une note…',
   'Add note': 'Ajouter la note',
