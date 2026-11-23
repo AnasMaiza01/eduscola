@@ -102,7 +102,9 @@ export const REASON_REQUIRED: InternshipStatus[] = ['rejected', 'cancelled', 'su
 export const ACTION_LABEL: Record<InternshipStatus, TranslationKey> = {
   draft: msg('Send back for changes'),
   submitted: msg('Submit request'),
-  under_review: msg('Start review'),
+  // Not 'Start review' ("Examiner la candidature", the admissions wording): this move
+  // opens nothing, it only tells the student the office has picked the file up (feedback #642).
+  under_review: msg('internship::Start review'),
   approved: msg('Approve'),
   agreement_pending: msg('Wait for agreement'),
   ready: msg('Mark ready'),
@@ -238,6 +240,46 @@ export function nextActionText(t: T, a: InternshipNextAction, formatDate: (iso: 
       return { title: t('Your result'), hint: p.grade != null ? t('Final grade: {grade} / 20.', { grade: p.grade }) : t('Your internship is evaluated.') };
     default:
       return { title: t('Nothing to do right now'), hint: t('Nothing is needed from you at this step.') };
+  }
+}
+
+/**
+ * The same step told to everyone who is NOT the student (staff, supervisors, jury):
+ * the student's guide says "your request" / "you will be notified", which reads
+ * as nonsense to the office that has to act (feedback #642).
+ */
+export function staffNextActionText(t: T, a: InternshipNextAction, formatDate: (iso: string) => string): NextActionText {
+  const p = a.params ?? {};
+  const date = typeof p.date === 'string' && p.date ? formatDate(p.date) : null;
+  switch (a.code) {
+    case 'submit_request':
+      return { title: t('Draft request'), hint: t('The student has not submitted the request yet.') };
+    case 'await_review':
+      return { title: t('Waiting for validation'), hint: t('The request awaits the internship office’s decision: approve it, send it back for changes or reject it. The student’s files are under “Documents”, at the bottom of this page.') };
+    case 'fix_request':
+      return { title: t('Changes requested'), hint: t('The request was sent back to the student for changes.') };
+    case 'upload_convention':
+      return { title: t('Signed agreement awaited'), hint: t('The request is approved. The signed internship agreement (convention) has not been uploaded yet.') };
+    case 'upload_documents':
+      return { title: t('Documents missing'), hint: t('{count} required document(s) are still missing before the internship can start.', { count: p.count ?? 1 }) };
+    case 'assign_supervisor':
+      return { title: t('Supervisors still to be named'), hint: t('The company supervisor’s details or the academic supervisor are still missing.') };
+    case 'await_start':
+      return { title: t('Ready to start'), hint: date ? t('The internship starts on {date}.', { date }) : t('The internship is ready to start.') };
+    case 'fill_logbook':
+      return { title: t('Internship in progress'), hint: t('The student fills in the logbook: {entries} entries so far.', { entries: p.entries ?? 0 }) };
+    case 'fix_logbook':
+      return { title: t('Logbook entries to correct'), hint: t('{count} logbook entry(ies) were sent back to the student with comments.', { count: p.count ?? 1 }) };
+    case 'upload_report':
+      return { title: t('Report awaited'), hint: t('The student has not uploaded the internship report yet.') };
+    case 'await_defense':
+      return { title: t('Defense'), hint: date ? t('The defense is scheduled on {date}.', { date }) : t('The defense is not scheduled yet.') };
+    case 'await_evaluation':
+      return { title: t('Evaluation awaited'), hint: t('The supervisors have not evaluated the internship yet.') };
+    case 'view_result':
+      return { title: t('internship::Result'), hint: p.grade != null ? t('Final grade: {grade} / 20.', { grade: p.grade }) : t('The internship is evaluated.') };
+    default:
+      return { title: t('Nothing pending'), hint: t('No action is pending at this step.') };
   }
 }
 

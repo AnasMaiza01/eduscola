@@ -44,6 +44,7 @@ import {
   eventText,
   explainInternshipError,
   nextActionText,
+  staffNextActionText,
   requirementShort,
   requirementText,
   statusText,
@@ -157,7 +158,8 @@ export function InternshipDetail({
   }
 
   const i = ov.internship;
-  const next = nextActionText(t, ov.nextAction, formatDate);
+  // The student's guide speaks to the student; everyone else gets the same step in the third person.
+  const next = (viewer === 'student' ? nextActionText : staffNextActionText)(t, ov.nextAction, formatDate);
   const canStaff = viewer === 'staff';
   const canStudent = viewer === 'student';
   const canSupervise = viewer === 'supervisor' || viewer === 'staff';
@@ -262,7 +264,13 @@ export function InternshipDetail({
                     type="button"
                     disabled={busy !== null || (blocked && !isAdmin)}
                     onClick={() => requestMove(o.status, o.missing)}
-                    title={blocked ? t('Missing: {list}', { list: o.missing.map((k) => requirementShort(t, k)).join(', ') }) : undefined}
+                    title={
+                      blocked
+                        ? t('Missing: {list}', { list: o.missing.map((k) => requirementShort(t, k)).join(', ') })
+                        : o.status === 'under_review'
+                          ? t('Tells the student the office is reviewing the request. It opens nothing: the student’s files are under “Documents”, at the bottom of this page.')
+                          : undefined
+                    }
                     className={
                       'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-50 ' +
                       (stopping
