@@ -391,10 +391,9 @@ export default function DevEditor() {
           or design changed — twice, already. The app already has an
           established corner for floating utility widgets: FeedbackWidget
           and AiAssistant both live bottom-right. In production that's the
-          whole corner (2 buttons, stacked vertically on `bottom-*` when both
-          are present — see FeedbackWidget.tsx). In dev, this + MistralChat
-          join the SAME corner, and with four buttons a vertical stack got
-          tall, so the row runs HORIZONTALLY instead: all four share
+          whole corner (2 buttons in a row on `bottom-6` when both are
+          present — see FeedbackWidget.tsx). In dev, this + MistralChat
+          join the SAME row, which keeps running HORIZONTALLY: all four share
           `bottom-6`, spaced by `right-*` at 4.5rem steps (button width +
           gap) — AiAssistant right-6, FeedbackWidget right-24 (or right-6
           when the assistant is absent, taking its slot), this one at

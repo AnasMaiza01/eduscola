@@ -985,10 +985,14 @@ export function AppShell() {
             the `sm:p-6` shorthand above on desktop. A flow spacer keeps <main>
             full height (no band on short pages; the buttons just float in the
             corner) while still lifting the LAST content above the stack when a
-            tall page is scrolled to the bottom. Taller when the assistant is
-            present (the feedback button moves up to make room for it).
+            tall page is scrolled to the bottom. Sized to the buttons, no more:
+            they sit in ONE row (bottom-6 + h-14 = 80px up), and <main>'s own
+            sm:p-6 padding (24px) already counts, so 64px clears them with a
+            small gap. It used to be h-40 for a vertical two-button stack — a
+            third of a short laptop screen left blank under every page
+            (feedback #34). If the buttons ever stack again, grow this with them.
           */}
-          <div aria-hidden className={hasFeature('ai') ? 'h-40' : 'h-24'} />
+          <div aria-hidden className="h-16" />
           {/* Same reasoning, for the CookieBanner (also fixed, full-width, at the
               viewport bottom, rendered outside the shell — see App.tsx). Its
               own layout stacks (icon+text, gap, buttons) below the `sm`
