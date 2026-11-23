@@ -140,6 +140,7 @@
     "parity": "ts-node -r tsconfig-paths/register apps/server/src/parity.test.ts",
     "migrate:control": "ts-node -r tsconfig-paths/register apps/server/src/migrate-control.ts",
     "years:split": "ts-node -r tsconfig-paths/register apps/server/src/split-tenant-years.ts",
+    "plugins:migrate": "ts-node -r tsconfig-paths/register apps/server/src/migrate-plugins.ts",
     "years:sync": "ts-node -r tsconfig-paths/register apps/server/src/sync-year-schemas.ts",
     "bootstrap:super-admin": "ts-node -r tsconfig-paths/register apps/server/src/bootstrap-super-admin.ts",
     "prisma:generate": "prisma generate --config prisma/control/prisma.config.ts && prisma generate --config prisma/tenant/prisma.config.ts",

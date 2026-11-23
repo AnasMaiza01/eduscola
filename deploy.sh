@@ -81,6 +81,7 @@ npm install --no-audit --no-fund
 echo "▶ 3/7  Database migrations"
 npm run prisma:generate
 npm run prisma:migrate                   # control-plane + every tenant schema
+npm run plugins:migrate                  # plugin-owned tables (not in the Prisma template)
 
 echo "▶ 4/7  Build"
 npm run build                            # typecheck — stops here if the tree is broken
@@ -173,6 +174,12 @@ elif [ -n "$DEV_URL" ] && [ "$PROD_MIGRATOR_URL" = "$DEV_URL" ]; then
   echo "❌ MIGRATOR_DATABASE_URL points at the DEV database (.env); refusing to treat it as prod"; exit 1
 fi
 DATABASE_URL="$PROD_MIGRATOR_URL" MIGRATOR_DATABASE_URL="$PROD_MIGRATOR_URL" npm run prisma:migrate
+# Marketplace plugins whose tables are NOT in the Prisma template (health-internships) are
+# created only by their own manifest migrations, which nothing else runs on an
+# already-enabled plugin since 4104ba5: without this, a new migration in such a plugin
+# never reaches prod (the health tables of 0006 were missing after a deploy). It skips,
+# and reports, a tenant whose installed version differs from the code (marketplace Update).
+DATABASE_URL="$PROD_MIGRATOR_URL" MIGRATOR_DATABASE_URL="$PROD_MIGRATOR_URL" npm run plugins:migrate
 # Year-split tenants (prod: iteam_university, y6..y8) need a new PER-YEAR table in every
 # year schema too. Run it before the restart: until it has run, writes land in the base table
 # and become invisible once the year table exists. Additive; a no-op for unsplit tenants.
