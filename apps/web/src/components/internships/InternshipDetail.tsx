@@ -107,6 +107,8 @@ const STUDENT_ACTION_LABEL: Partial<Record<InternshipStatus, 'Submit request' | 
 /** Forward steps first, undoing / stopping steps last. */
 const FORWARD: InternshipStatus[] = ['under_review', 'approved', 'ready', 'in-progress', 'completed', 'closed', 'agreement_pending'];
 const STOPPING: InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+/** The plain white card of the full-page file (the phases card has its own tint). */
+const PAGE_CARD = 'rounded-2xl border border-surface-200 bg-white p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900';
 /** Each decision carries an icon, so the buttons read at a glance and not only by their words (feedback #504). */
 const ACTION_ICON: Partial<Record<InternshipStatus, LucideIcon>> = {
   draft: Undo2,
@@ -173,7 +175,7 @@ export function InternshipDetail({
         <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         {description && <p className="mt-1 text-sm text-surface-500">{description}</p>}
       </header>
-      <div className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">{children}</div>
+      {children}
     </div>
   ) : (
     <Modal onClose={onClose} size="xl" title={title} description={description}>{children}</Modal>
@@ -181,7 +183,7 @@ export function InternshipDetail({
 
   if (!ov) {
     return (
-      shell(t('Internship'), error ? <p className="text-sm text-red-600">{error}</p> : <LoadingState />)
+      shell(t('Internship'), <div className={PAGE_CARD}>{error ? <p className="text-sm text-red-600">{error}</p> : <LoadingState />}</div>)
     );
   }
 
@@ -267,9 +269,9 @@ export function InternshipDetail({
             {i.typeLabel && <Badge tone="neutral">{i.typeLabel}</Badge>}
           </span>,
         <div className="space-y-6">
-          {/* The progress and the decisions form one card of their own, tinted and raised, so they
-              stand apart from the requirements and documents below (feedback #648). */}
-          <div className="space-y-4 rounded-2xl border border-brand-200 bg-brand-50/50 p-4 shadow-md sm:p-5 dark:border-brand-500/30 dark:bg-brand-500/5">
+          {/* Two cards: the phases and the decisions in a tinted, raised one of their own, the rest
+              of the file (requirements, documents, history) in a plain white one (feedback #648). */}
+          <div className="space-y-4 rounded-2xl border border-brand-300 bg-gradient-to-br from-brand-100/80 via-brand-50 to-white p-4 shadow-md sm:p-5 dark:border-brand-500/40 dark:from-brand-500/20 dark:via-brand-500/10 dark:to-surface-900">
           <p className="text-sm font-semibold text-brand-800 dark:text-brand-200">{t('Internship progress')}</p>
           <Timeline status={i.status} requirements={ov.requirements.requirements} events={ov.events} />
 
@@ -347,6 +349,7 @@ export function InternshipDetail({
           </section>
           </div>
 
+          <div className={asPage ? `space-y-6 ${PAGE_CARD}` : 'space-y-6'}>
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
 
           {/* ----- checklist ----- */}
@@ -432,6 +435,7 @@ export function InternshipDetail({
               </div>
             </details>
           )}
+          </div>
         </div>,
         `${canStudent ? '' : `${i.company} · `}${i.subject} · ${formatDate(i.startDate)} → ${formatDate(i.endDate)}`,
       )}
