@@ -62,12 +62,12 @@ export const RULES = [
     'pages/public/.*', 'components/(MarketingLayout|ContactSection|Seo|StructuredData|NeivosLogo|ProgramCard)\\.tsx',
     'components/marketing/.*', 'components/three/.*', 'marketing/.*', 'legal-entity\\.ts'),
   ...r('auth',
-    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
+    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor|HealthEvaluationExternal)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
     'registration-options\\.ts'),
   ...r('landing', 'pages/LandingPage\\.tsx', 'pages/landing/.*'),
   // ---- shared by both surfaces (common bundle)
   ...r('common',
-    'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'auth\\.tsx', 'api\\.ts', 'cookie-consent\\.ts',
+    'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'components/HealthEvaluationForm\\.tsx', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'auth\\.tsx', 'api\\.ts', 'cookie-consent\\.ts',
     'components/(Skeleton|RecordDetail|EntityPicker|LogoutConfirmModal|CookieBanner|FormProtection|AnalyticsRouteTracker)\\.tsx',
     'utils/format\\.ts', 'utils/searchMatch\\.ts', 'analytics\\.ts', 'utm\\.ts', 'theme\\.ts', 'logoTheme\\.ts', 'floatingWidgets\\.ts'),
   // ---- dashboard (app bundle)

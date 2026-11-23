@@ -170,6 +170,11 @@ const auth = {
   'Sent back — waiting for the student’s correction.': 'Renvoyée — en attente de la correction de l’étudiant.',
   'Comment (optional)': 'Commentaire (facultatif)',
   'Send back': 'Renvoyer',
+  // ---- Health internships: the hospital supervisor’s public page ----
+  "An evaluation link works for a limited time and can only be sent once. Ask the school for a new link if you need one.": "Un lien d’évaluation est valable pendant une durée limitée et ne peut être utilisé qu’une seule fois. Demandez un nouveau lien à l’établissement si nécessaire.",
+  "Health internship — evaluation booklet": "Stage en santé — carnet d’évaluation",
+  "Score each line, add your appreciation and sign with your name. The evaluation can only be sent once.": "Notez chaque ligne, ajoutez votre appréciation et signez de votre nom. L’évaluation ne peut être envoyée qu’une seule fois.",
+  "Thank you — the evaluation has been sent.": "Merci — l’évaluation a bien été envoyée.",
 } satisfies Record<string, string>;
 
 export default auth;

@@ -8885,3 +8885,200 @@ export async function apiPushTest(): Promise<number> {
   if (!res.ok) return messageError(res, msg('Failed to send the test notification'));
   return Number((await res.json()).sent ?? 0);
 }
+
+// --- Health internships: health file, placements, evaluation booklet, follow-up ---
+// Hand-mirrored from packages/contracts/src/health-internship.ts.
+
+export type HealthClearanceDocumentKind = 'rc_insurance' | 'vaccination' | 'medical_fitness';
+export type HealthClearanceStatus = 'draft' | 'submitted' | 'verified' | 'rejected';
+export type HealthClearanceMissing = 'rc_policy_number' | 'rc_expiry' | 'rc_expired' | HealthClearanceDocumentKind;
+export interface HealthClearanceFile {
+  studentId: string;
+  studentName: string | null;
+  status: HealthClearanceStatus;
+  rcPolicyNumber: string | null;
+  rcExpiresAt: string | null;
+  reviewNote: string | null;
+  submittedAt: string | null;
+  verifiedAt: string | null;
+  documents: Array<{ kind: HealthClearanceDocumentKind; filename: string; sizeBytes: number; uploadedAt: string }>;
+  missing: HealthClearanceMissing[];
+}
+export type HealthPlacementStatus = 'pending' | 'accepted' | 'refused' | 'cancelled' | 'completed';
+export type HealthPlacementAlert = 'dates_missing' | 'no_follow_up' | 'evaluation_missing' | 'insurance_expires_before_end';
+export interface HealthPlacement {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  hospitalId: string;
+  hospitalName: string | null;
+  departmentId: string;
+  departmentName: string | null;
+  status: HealthPlacementStatus;
+  motivation: string | null;
+  decisionNote: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  evaluation?: { status: 'draft' | 'submitted'; total: number; maxTotal: number; submittedAt: string | null } | null;
+  followUpCount?: number;
+  lastFollowUpOn?: string | null;
+  alerts?: HealthPlacementAlert[];
+}
+export interface HealthEvaluationCriterion {
+  id: string;
+  label: string;
+  description: string | null;
+  maxPoints: number;
+  position: number;
+  isActive: boolean;
+}
+export interface HealthEvaluation {
+  placementId: string;
+  status: 'draft' | 'submitted';
+  comment: string | null;
+  evaluatorName: string | null;
+  evaluatorRole: 'supervisor' | 'staff' | null;
+  total: number;
+  maxTotal: number;
+  submittedAt: string | null;
+  scores: Array<{ criterionId: string; label: string; description: string | null; maxPoints: number; points: number | null }>;
+}
+export interface HealthEvaluationInput {
+  scores: Array<{ criterionId: string; points: number }>;
+  comment?: string | null;
+  evaluatorName?: string | null;
+  submit?: boolean;
+}
+export interface HealthEvaluationLinkPreview {
+  studentName: string | null;
+  hospitalName: string | null;
+  departmentName: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  evaluation: HealthEvaluation;
+}
+export type HealthFollowUpKind = 'visit' | 'call' | 'incident' | 'remark';
+export interface HealthFollowUpEntry {
+  id: string;
+  placementId: string;
+  kind: HealthFollowUpKind;
+  occurredOn: string;
+  note: string;
+  authorName: string | null;
+  createdAt: string;
+}
+
+async function healthJson<T>(path: string, fallback: TranslationKey, method = 'GET', body?: unknown): Promise<T> {
+  const res = await fetch(`${HEALTH_STAGES_API}${path}`, {
+    method,
+    headers: body === undefined ? authHeader() : { 'Content-Type': 'application/json', ...authHeader() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) return healthInternshipsError(res, fallback);
+  return (await res.json()) as T;
+}
+const seg = encodeURIComponent;
+
+/** `studentId` omitted = the signed-in student's own file. */
+const healthFilePath = (studentId?: string) => (studentId ? `/health-files/${seg(studentId)}` : '/health-file/mine');
+
+export async function apiGetHealthFile(studentId?: string): Promise<HealthClearanceFile> {
+  return (await healthJson<{ file: HealthClearanceFile }>(healthFilePath(studentId), msg('Failed to load the health file'))).file;
+}
+export async function apiListHealthFiles(): Promise<HealthClearanceFile[]> {
+  return (await healthJson<{ files: HealthClearanceFile[] }>('/health-files', msg('Failed to load the health file'))).files;
+}
+export async function apiSaveHealthFile(input: { rcPolicyNumber: string | null; rcExpiresAt: string | null }, studentId?: string): Promise<HealthClearanceFile> {
+  return (await healthJson<{ file: HealthClearanceFile }>(healthFilePath(studentId), msg('Failed to save the health file'), 'PUT', input)).file;
+}
+export async function apiUploadHealthFileDocument(kind: HealthClearanceDocumentKind, input: HealthApprovalDocumentInput, studentId?: string): Promise<HealthClearanceFile> {
+  return (await healthJson<{ file: HealthClearanceFile }>(`${healthFilePath(studentId)}/documents/${seg(kind)}`, msg('Failed to upload the file'), 'PUT', input)).file;
+}
+export async function apiDownloadHealthFileDocument(kind: HealthClearanceDocumentKind, filename: string, studentId?: string): Promise<void> {
+  const res = await fetch(`${HEALTH_STAGES_API}${healthFilePath(studentId)}/documents/${seg(kind)}`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to download the file'));
+  await downloadHealthApprovalDocument(res, filename);
+}
+export async function apiSubmitHealthFile(): Promise<HealthClearanceFile> {
+  return (await healthJson<{ file: HealthClearanceFile }>('/health-file/mine/submit', msg('Failed to save the health file'), 'POST')).file;
+}
+export async function apiReviewHealthFile(studentId: string, input: { decision: 'verify' | 'reject'; note?: string | null }): Promise<HealthClearanceFile> {
+  return (await healthJson<{ file: HealthClearanceFile }>(`/health-files/${seg(studentId)}/review`, msg('Failed to save the health file'), 'POST', input)).file;
+}
+
+export async function apiListMyHealthPlacements(): Promise<HealthPlacement[]> {
+  return (await healthJson<{ placements: HealthPlacement[] }>('/placements/mine', msg('Failed to load placements'))).placements;
+}
+export async function apiListHealthPlacements(): Promise<HealthPlacement[]> {
+  return (await healthJson<{ placements: HealthPlacement[] }>('/placements', msg('Failed to load placements'))).placements;
+}
+export async function apiApplyHealthPlacement(input: { hospitalId: string; departmentId: string; motivation?: string | null }): Promise<HealthPlacement> {
+  return (await healthJson<{ placement: HealthPlacement }>('/placements', msg('Failed to send the application'), 'POST', input)).placement;
+}
+export async function apiCancelMyHealthPlacement(id: string): Promise<HealthPlacement> {
+  return (await healthJson<{ placement: HealthPlacement }>(`/placements/${seg(id)}/cancel`, msg('Failed to save the placement'), 'POST')).placement;
+}
+export async function apiDecideHealthPlacement(
+  id: string,
+  input: { decision: 'accept' | 'refuse'; note?: string | null; startDate?: string | null; endDate?: string | null },
+): Promise<HealthPlacement> {
+  return (await healthJson<{ placement: HealthPlacement }>(`/placements/${seg(id)}/decision`, msg('Failed to save the placement'), 'POST', input)).placement;
+}
+export async function apiUpdateHealthPlacement(
+  id: string,
+  patch: { startDate?: string | null; endDate?: string | null; status?: 'completed' | 'cancelled' },
+): Promise<HealthPlacement> {
+  return (await healthJson<{ placement: HealthPlacement }>(`/placements/${seg(id)}`, msg('Failed to save the placement'), 'PATCH', patch)).placement;
+}
+
+export async function apiListHealthEvaluationCriteria(): Promise<HealthEvaluationCriterion[]> {
+  return (await healthJson<{ criteria: HealthEvaluationCriterion[] }>('/evaluation-criteria', msg('Failed to load the evaluation grid'))).criteria;
+}
+export async function apiCreateHealthEvaluationCriterion(input: { label: string; description?: string | null; maxPoints: number }): Promise<HealthEvaluationCriterion> {
+  return (await healthJson<{ criterion: HealthEvaluationCriterion }>('/evaluation-criteria', msg('Failed to save the evaluation grid'), 'POST', input)).criterion;
+}
+export async function apiUpdateHealthEvaluationCriterion(
+  id: string,
+  patch: { label?: string; description?: string | null; maxPoints?: number; position?: number; isActive?: boolean },
+): Promise<HealthEvaluationCriterion> {
+  return (await healthJson<{ criterion: HealthEvaluationCriterion }>(`/evaluation-criteria/${seg(id)}`, msg('Failed to save the evaluation grid'), 'PATCH', patch)).criterion;
+}
+export async function apiDeleteHealthEvaluationCriterion(id: string): Promise<void> {
+  await healthJson<unknown>(`/evaluation-criteria/${seg(id)}`, msg('Failed to save the evaluation grid'), 'DELETE');
+}
+/** null = (student) the evaluator has not submitted the booklet yet. */
+export async function apiGetHealthEvaluation(placementId: string): Promise<HealthEvaluation | null> {
+  return (await healthJson<{ evaluation: HealthEvaluation | null }>(`/placements/${seg(placementId)}/evaluation`, msg('Failed to load the evaluation'))).evaluation;
+}
+export async function apiSaveHealthEvaluation(placementId: string, input: HealthEvaluationInput): Promise<HealthEvaluation> {
+  return (await healthJson<{ evaluation: HealthEvaluation }>(`/placements/${seg(placementId)}/evaluation`, msg('Failed to save the evaluation'), 'PUT', input)).evaluation;
+}
+export async function apiCreateHealthEvaluationLink(
+  placementId: string,
+  email?: string | null,
+): Promise<{ url: string; expiresAt: string; email: string | null; emailed: boolean }> {
+  return healthJson(`/placements/${seg(placementId)}/evaluation-link`, msg('Failed to create the link'), 'POST', { email: email || null });
+}
+
+export async function apiListHealthFollowUps(placementId: string): Promise<HealthFollowUpEntry[]> {
+  return (await healthJson<{ entries: HealthFollowUpEntry[] }>(`/placements/${seg(placementId)}/follow-ups`, msg('Failed to load the follow-up'))).entries;
+}
+export async function apiCreateHealthFollowUp(placementId: string, input: { kind: HealthFollowUpKind; occurredOn: string; note: string }): Promise<HealthFollowUpEntry> {
+  return (await healthJson<{ entry: HealthFollowUpEntry }>(`/placements/${seg(placementId)}/follow-ups`, msg('Failed to save the follow-up'), 'POST', input)).entry;
+}
+export async function apiDeleteHealthFollowUp(placementId: string, id: string): Promise<void> {
+  await healthJson<unknown>(`/placements/${seg(placementId)}/follow-ups/${seg(id)}`, msg('Failed to save the follow-up'), 'DELETE');
+}
+
+// The hospital supervisor's link: no session, the token is the credential.
+export async function apiHealthEvaluationLinkPreview(token: string): Promise<HealthEvaluationLinkPreview> {
+  const res = await fetch(`${BASE}/health-plugin/external/evaluation/${seg(token)}`, externalInit());
+  if (!res.ok) return publicError(res, msg('This link is not valid or has expired.'));
+  return (await res.json()) as HealthEvaluationLinkPreview;
+}
+export async function apiHealthEvaluationLinkSubmit(token: string, input: HealthEvaluationInput): Promise<void> {
+  const res = await fetch(`${BASE}/health-plugin/external/evaluation/${seg(token)}`, externalInit({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }));
+  if (!res.ok) await publicError(res, msg('Your answer could not be sent.'));
+}

@@ -8,7 +8,10 @@ import {
   apiCreateHealthHospital,
   apiDeleteHealthDepartment,
   apiDeleteHealthHospital,
+  apiApplyHealthPlacement,
   apiListHealthHospitals,
+  apiListMyHealthPlacements,
+  HealthPlacement,
   apiGetHealthRegionalQuotas,
   apiUploadHealthDepartmentAuthorization,
   apiUploadHealthHospitalConvention,
@@ -27,6 +30,9 @@ import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { translate } from '../../i18n/runtime';
 import { useAuth } from '../../auth';
 import { HealthPluginLayout } from './HealthPluginLayout';
+import { MyPlacementCard, PendingApplicationsPanel } from './HealthPlacements';
+import { useToast } from '../../toast';
+import { Modal } from '../../components/ui/Modal';
 
 export function HealthHospitalsPage() {
   const { user } = useAuth();
@@ -121,6 +127,7 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
         </button>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      <PendingApplicationsPanel onChanged={() => { void apiListHealthHospitals().then(setHospitals).catch(() => undefined); }} />
       {hospitals.length > 0 && (
         <RegionalQuotaManager
           regions={[...new Set(hospitals.map((hospital) => hospital.region))].sort()}
@@ -905,6 +912,11 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
 
 function HospitalsStudentView() {
   const { t } = useI18n();
+  const [placements, setPlacements] = useState<HealthPlacement[]>([]);
+  const [applying, setApplying] = useState<{ hospital: HealthHospital; department: HealthDepartment } | null>(null);
+  // One application at a time: a pending or accepted one closes the catalogue's Apply buttons.
+  const active = placements.find((placement) => placement.status === 'pending' || placement.status === 'accepted') ?? null;
+  const latest = active ?? placements[0] ?? null;
   const [hospitals, setHospitals] = useState<HealthHospital[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -953,7 +965,9 @@ function HospitalsStudentView() {
     setLoading(true);
     setError(null);
     try {
-      setHospitals(await apiListHealthHospitals());
+      const [list, mine] = await Promise.all([apiListHealthHospitals(), apiListMyHealthPlacements()]);
+      setHospitals(list);
+      setPlacements(mine);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -965,6 +979,15 @@ function HospitalsStudentView() {
 
   return (
     <section className="space-y-4">
+      {latest && <MyPlacementCard placement={latest} onChanged={() => void reload()} />}
+      {applying && (
+        <ApplyModal
+          hospital={applying.hospital}
+          department={applying.department}
+          onClose={() => setApplying(null)}
+          onDone={() => { setApplying(null); void reload(); }}
+        />
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('Hospitals open to internship applications')}</h2>
@@ -1055,6 +1078,8 @@ function HospitalsStudentView() {
             <HospitalStudentCard
               key={hospital.id}
               hospital={hospital}
+              canApply={!active}
+              onApply={(department) => setApplying({ hospital, department })}
               activeSearch={search}
               activeSpeciality={specialityFilter}
             />
@@ -1068,10 +1093,14 @@ function HospitalsStudentView() {
 
 function HospitalStudentCard({
   hospital,
+  canApply,
+  onApply,
   activeSearch,
   activeSpeciality,
 }: {
   hospital: HealthHospital;
+  canApply: boolean;
+  onApply: (department: HealthDepartment) => void;
   activeSearch?: string;
   activeSpeciality?: string;
 }) {
@@ -1108,6 +1137,8 @@ function HospitalStudentCard({
               <DepartmentStudentRow
                 key={department.id}
                 department={department}
+                canApply={canApply}
+                onApply={() => onApply(department)}
                 highlight={isMatch}
               />
             );
@@ -1132,9 +1163,13 @@ function HospitalImage({ imageUrl, name, className }: { imageUrl: string | null;
 
 function DepartmentStudentRow({
   department,
+  canApply,
+  onApply,
   highlight = false,
 }: {
   department: HealthDepartment;
+  canApply: boolean;
+  onApply: () => void;
   highlight?: boolean;
 }) {
   const { t } = useI18n();
@@ -1149,10 +1184,9 @@ function DepartmentStudentRow({
       : missing.some((item) => item.includes('Chef') || item.includes('Quota'))
         ? t('Pending — department approval or capacity')
         : t('Health file / insurance not compliant');
-  const title = [
-    ...missing.map((item) => t(clearanceLabel(item))),
-    t('Applications open during the internship registration period.'),
-  ].join('\n');
+  const title = !available
+    ? missing.map((item) => t(clearanceLabel(item))).join('\n')
+    : canApply ? '' : t('You already have an application in progress.');
   const availablePlaces = Math.max(0, department.maxQuota - department.currentEnrolled);
   return (
     <details className={`rounded-lg border p-3 ${
@@ -1168,10 +1202,10 @@ function DepartmentStudentRow({
         <p className="text-sm text-surface-500">{t('{available} of {quota} places available', { available: availablePlaces, quota: department.maxQuota })}</p>
         <button
           type="button"
-          disabled
-          title={title}
-          aria-label={`${t('Apply')}: ${title}`}
-          className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white opacity-50"
+          disabled={!available || !canApply}
+          title={title || undefined}
+          onClick={onApply}
+          className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           {t('Apply')}
         </button>
@@ -1181,9 +1215,66 @@ function DepartmentStudentRow({
           {missing.map((item) => <li key={item}>{t(clearanceLabel(item))}</li>)}
         </ul>
       )}
-      {available && <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} /> {t('All clearance gates are valid; application submission is not enabled yet.')}</p>}
+      {available && <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} /> {canApply ? t('All clearance gates are valid: you can apply.') : t('You already have an application in progress.')}</p>}
       {!available && missing.length === 0 && <p className="mt-2 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><ShieldAlert size={13} /> {t('Availability could not be confirmed.')}</p>}
     </details>
+  );
+}
+
+function ApplyModal({
+  hospital,
+  department,
+  onClose,
+  onDone,
+}: {
+  hospital: HealthHospital;
+  department: HealthDepartment;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [motivation, setMotivation] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await apiApplyHealthPlacement({ hospitalId: hospital.id, departmentId: department.id, motivation: motivation.trim() || null });
+      toast(t('Application sent'), 'success');
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={submit}
+      title={t('Apply for this placement')}
+      description={`${hospital.nameFr} · ${department.name}`}
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{t('Send my application')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-surface-500">{t('The school decides on each application. You can hold one application at a time.')}</p>
+        <div>
+          <label className="label" htmlFor="health-apply-motivation">{t('Motivation (optional)')}</label>
+          <textarea id="health-apply-motivation" className="field" rows={4} maxLength={2000} value={motivation} onChange={(e) => setMotivation(e.target.value)} />
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 

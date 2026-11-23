@@ -52,6 +52,7 @@ const VerifyPage = lazy(publicPage(() => import('./pages/VerifyPage').then((m) =
 const ForgotPasswordPage = lazy(publicPage(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))));
 const ResetPasswordPage = lazy(publicPage(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))));
 const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage }))));
+const HealthEvaluationExternalPage = lazy(publicPage(() => import('./pages/HealthEvaluationExternalPage').then((m) => ({ default: m.HealthEvaluationExternalPage }))));
 const ExternalSupervisorPage = lazy(publicPage(() => import('./pages/ExternalSupervisorPage').then((m) => ({ default: m.ExternalSupervisorPage }))));
 const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
 const ProgramsPublicPage = lazy(publicPage(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage }))));
@@ -132,6 +133,9 @@ const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
+const HealthFilePage = lazy(appPage(() => import('./pages/health/HealthFilePage').then((m) => ({ default: m.HealthFilePage }))));
+const HealthEvaluationsPage = lazy(appPage(() => import('./pages/health/HealthEvaluationsPage').then((m) => ({ default: m.HealthEvaluationsPage }))));
+const HealthFollowUpPage = lazy(appPage(() => import('./pages/health/HealthFollowUpPage').then((m) => ({ default: m.HealthFollowUpPage }))));
 const HealthHospitalsPage = lazy(appPage(() => import('./pages/health/HealthHospitalsPage').then((m) => ({ default: m.HealthHospitalsPage }))));
 
 /** Route gate: only Admins may enter; everyone else bounces to the dashboard. */
@@ -331,6 +335,7 @@ export default function App() {
             {/* A company supervisor's one-purpose link (sign / review the logbook / evaluate). No sign-in:
                 the link is the credential; the tenant comes from the subdomain like /apply. */}
             <Route path="/stage/external/:token" element={<ExternalSupervisorPage />} />
+            <Route path="/stage-sante/evaluation/:token" element={<HealthEvaluationExternalPage />} />
             {/* Scolarité pre-enrollment — served ON the school's own subdomain
                 (like /login), tenant resolved server-side from it. */}
             <Route path="/pre-enroll" element={<PreEnrollPage />} />
@@ -381,6 +386,9 @@ export default function App() {
               <Route path="/dashboard" element={<SubscriptionProvider><StagesAccessProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></StagesAccessProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardIndex />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
+                <Route path="health-plugin/health-file" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthFilePage /></HealthHospitalsAccess></FeatureGate>} />
+                <Route path="health-plugin/evaluations" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthEvaluationsPage /></HealthHospitalsAccess></FeatureGate>} />
+                <Route path="health-plugin/follow-up" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthFollowUpPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests
                     is role-gated on the gateway). It lives in Scolarité → Demandes
