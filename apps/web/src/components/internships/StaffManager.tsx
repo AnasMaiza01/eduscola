@@ -230,9 +230,6 @@ export function StaffManager() {
 
   const counters = stats ? [
     { label: t('To handle'), value: stats.pipeline, view: 'pipeline' },
-    { label: t('Upcoming'), value: stats.byStatus.planned, view: 'upcoming' },
-    { label: t('Running'), value: stats.byStatus.inProgress, view: 'running' },
-    { label: t('Finished'), value: stats.byStatus.completed, view: 'finished' },
     { label: t('internships::Validated'), value: stats.validated, view: 'finished' },
   ] : [];
 
@@ -275,7 +272,7 @@ export function StaffManager() {
       )}
 
       {stats && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {counters.map((c) => (
             <button key={c.label} type="button" onClick={() => { setView(c.view); setFlag(''); }} className="rounded-xl border border-surface-200 bg-white p-4 text-left transition hover:border-brand-300 dark:border-surface-800 dark:bg-surface-900">
               <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{c.label}</p>
