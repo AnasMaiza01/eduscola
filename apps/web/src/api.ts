@@ -8590,7 +8590,7 @@ export type PvJuryRole = 'president' | 'rapporteur' | 'member';
 export const PV_JURY_ROLES: readonly PvJuryRole[] = ['president', 'rapporteur', 'member'];
 
 /** Mirrors contracts INTERNSHIP_PROGRESS_FORMULAS: the school's admin picks how progress is computed. */
-export type PfeProgressFormula = 'weighted' | 'milestones_by_journal';
+export type PfeProgressFormula = 'weighted' | 'milestones_by_journal' | 'journal_ai';
 export interface InternshipPfeSettings {
   durationMonths: { min: number; max: number };
   midTermThresholdPct: number;
@@ -8630,6 +8630,8 @@ export interface PfeMilestone {
 export type JournalDayStatus = 'filled' | 'missing' | 'upcoming';
 export interface PfeProgress {
   pct: number | null; tasksPct: number; journalPct: number; weights: { tasksPct: number; journalPct: number }; formula: PfeProgressFormula; thresholdPct: number;
+  /** `journal_ai` only: validated journal entries the AI has not compared with the tasks yet. */
+  aiPendingEntries?: number | null;
   totalWeight: number; reachedWeight: number; filledDays: number; expectedDays: number;
   series: Array<{ date: string; pct: number }>; calendar: Array<{ date: string; status: JournalDayStatus }>; milestones: PfeMilestone[];
 }

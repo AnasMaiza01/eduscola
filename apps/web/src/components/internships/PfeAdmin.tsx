@@ -235,9 +235,12 @@ export function PfeSettingsAdmin() {
             <select className="field mt-1" value={s.progress.formula} onChange={(e) => setS({ ...s, progress: { ...s.progress, formula: e.target.value as PfeProgressFormula } })}>
               <option value="weighted">{t('Weighted: validated tasks and filled journal days')}</option>
               <option value="milestones_by_journal">{t('Specifications milestones covered by validated journal entries')}</option>
+              <option value="journal_ai">{t('AI comparison of the validated journal with the specifications')}</option>
             </select>
             <span className="text-xs font-normal text-surface-500">
-              {s.progress.formula === 'milestones_by_journal'
+              {s.progress.formula === 'journal_ai'
+                ? t('When a supervisor validates a journal entry, the AI compares its text with the tasks of the specifications and marks the ones it covers. Progress = covered tasks ÷ all tasks (by weight). The journal text is sent to the AI service and each comparison counts against the school’s AI budget.')
+                : s.progress.formula === 'milestones_by_journal'
                 ? t('A milestone counts once the supervisor has validated a journal entry linked to it. Progress = covered milestones ÷ all milestones (by weight).')
                 : t('Progress = rate of validated tasks × their weight + rate of journal days filled × their weight.')}
             </span>

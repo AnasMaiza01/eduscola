@@ -38,10 +38,15 @@ export const INTERNSHIP_GENERATED_DOCUMENT_KINDS = ['lettre-affectation', 'pv-ju
  *  - `weighted`: validated tasks (milestones) rate × tasksPct + filled journal days rate × journalPct;
  *  - `milestones_by_journal` (the cahier des charges' rule): a milestone counts once at least one
  *    journal entry the teacher VALIDATED is linked to it; progress = covered milestone weight ÷ total
- *    milestone weight × 100 (tasksPct / journalPct are ignored).
+ *    milestone weight × 100 (tasksPct / journalPct are ignored);
+ *  - `journal_ai` (feedback #519): the same ratio, but WHICH tasks a validated journal entry covers
+ *    is decided by the AI comparing the entry's text with the task list, not by the student's own
+ *    links. The comparison runs when a supervisor validates an entry and its answer is stored on
+ *    the entry (`ai_milestone_ids`); a validated entry not compared yet counts for nothing and is
+ *    reported in `aiPendingEntries`.
  * Always computed on read — never a stored value anyone can edit.
  */
-export const INTERNSHIP_PROGRESS_FORMULAS = ['weighted', 'milestones_by_journal'] as const;
+export const INTERNSHIP_PROGRESS_FORMULAS = ['weighted', 'milestones_by_journal', 'journal_ai'] as const;
 export type InternshipProgressFormula = (typeof INTERNSHIP_PROGRESS_FORMULAS)[number];
 
 export const InternshipDocumentTypeFieldsSchema = z.object({
@@ -682,6 +687,8 @@ export interface ProgressResponse {
   weights: { tasksPct: number; journalPct: number };
   /** Which formula produced `pct` (the school's setting). */
   formula: InternshipProgressFormula;
+  /** `journal_ai` only: validated journal entries the AI has not compared with the tasks yet (else null). */
+  aiPendingEntries: number | null;
   thresholdPct: number;
   totalWeight: number;
   reachedWeight: number;

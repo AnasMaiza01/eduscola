@@ -107,3 +107,11 @@ L'espace étudiant reprend la maquette « Stage PFE · tableau de bord ». Seule
 - `StudentOverview`, `journeySteps` et `Journey` sont supprimés, remplacés par les éléments ci-dessus.
 - **Tests** : `build`, `boundaries`, `web:typecheck`, `i18n:check`, `test:i18n`, unitaires 14 + 7 + 9, `e2e:internships-pfe-tenants` 68/68 (menu étudiant mis à jour), `e2e:internships-pfe` 185/185.
 - Le backend de dev doit redémarrer pour servir les 3 nouvelles entrées du menu ; avant cela, le tableau de bord s'affiche sans elles.
+
+## 2026-11-24 — Formule d'avancement `journal_ai` (feedback #519)
+
+- **Troisième valeur de `progress.formula`** : `journal_ai`. Même ratio que `milestones_by_journal` (poids des tâches couvertes ÷ poids total), mais c'est l'IA (Claude Haiku via `ctx.ai`, feature `internship-progress`) qui dit quelles tâches du cahier des charges chaque entrée de journal VALIDÉE couvre. Les liens saisis par l'étudiant ne comptent plus dans cette formule.
+- **Quand** : à la validation d'une entrée (`logbook.reviewEntry` → `compareJournalWithTasks` dans `pfe.ts`). Un appel pour au plus 15 entrées validées non encore comparées. Best-effort : IA éteinte ou budget épuisé → la validation réussit, l'entrée reste en attente (`aiPendingEntries` dans la réponse d'avancement) et repart à la validation suivante.
+- **Stockage** : `internships__logbook_entry.ai_milestone_ids` (migration plugin 0018 + jumeau Prisma). NULL = pas comparée. Remis à NULL quand l'entrée est renvoyée/modifiée, et pour tout le dossier quand une tâche est ajoutée ou reformulée.
+- **Garde-fous** : texte du journal = donnée (balises, consigne système), seules les entrées validées par un encadrant partent, la réponse est filtrée sur les ids demandés (`services/journal-ai.ts`, testé). Défaut inchangé : `weighted`.
+

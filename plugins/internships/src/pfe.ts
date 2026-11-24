@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import {
+  AiError,
   CompanyAuthorizationSchema,
   CreateInternshipDocumentTypeSchema,
   DecideDefenseSchema,
@@ -84,6 +85,7 @@ import {
   journalEntryEditable,
   previousWorkingDay,
 } from './services/progress';
+import { JOURNAL_AI_BATCH, buildJournalComparison, readJournalComparison } from './services/journal-ai';
 import type { InternshipRow, TypeRow } from './rows';
 
 /**
@@ -556,6 +558,60 @@ export const PFE_EVENTS = [
 ] as const;
 
 // --- shared helpers (also used by index.ts) -----------------------------------------
+
+/**
+ * 0018 (feedback #519): the `journal_ai` progress formula stores, on each validated journal
+ * entry, the tasks the AI found it covers. NULL = not compared yet (or the comparison was reset
+ * because the entry or the task list changed). Idempotent; ADD COLUMN on the base table reaches
+ * the per-year children (INHERITS).
+ */
+export const JOURNAL_AI_MIGRATION = {
+  id: '0018_journal_ai_coverage',
+  up: `
+          ALTER TABLE internships__logbook_entry
+            ADD COLUMN IF NOT EXISTS ai_milestone_ids JSONB;`,
+  down: `
+          ALTER TABLE internships__logbook_entry
+            DROP COLUMN IF EXISTS ai_milestone_ids;`,
+};
+
+/**
+ * `journal_ai` formula: compare the validated journal entries of one internship that were not
+ * compared yet with its task list, and store the answer on each entry. Called after a supervisor
+ * validates an entry. One AI call for up to JOURNAL_AI_BATCH entries, oldest first.
+ *
+ * Never throws: validating an entry must not fail because the AI is off, over budget or wrong.
+ * An entry that could not be compared stays NULL and is picked up by the next validation.
+ */
+export async function compareJournalWithTasks(ctx: PluginExecutionContext, internshipId: string, userId: string | null): Promise<void> {
+  try {
+    if ((await loadSettings(ctx.db)).progress.formula !== 'journal_ai') return;
+    const tasks = await ctx.db.query<{ id: string; title: string }>(
+      `SELECT id::text AS id, title FROM internships__milestone WHERE internship_id = $1 ORDER BY sort_order, id`, [internshipId]);
+    if (!tasks.length) return;
+    const entries = await ctx.db.query<{ id: string; date: string; tasks: string; skills: string | null; difficulties: string | null }>(
+      `SELECT id::text AS id, entry_date::text AS date, tasks_summary AS tasks, skills_used AS skills, difficulties
+         FROM internships__logbook_entry
+        WHERE internship_id = $1 AND status = 'approved' AND entry_date IS NOT NULL AND ai_milestone_ids IS NULL
+        ORDER BY entry_date LIMIT $2`,
+      [internshipId, JOURNAL_AI_BATCH],
+    );
+    if (!entries.length) return;
+    const { system, prompt, tool } = buildJournalComparison(tasks, entries);
+    const res = await ctx.ai.extract({ feature: 'internship-progress', system, prompt, tool, userId, cacheSystem: true, maxTokens: 2000 });
+    const covered = readJournalComparison(res.input, tasks, entries);
+    for (const [entryId, taskIds] of covered) {
+      // Still validated and still not compared: a revision or a task change in the meantime wins.
+      await ctx.db.query(
+        `UPDATE internships__logbook_entry SET ai_milestone_ids = $2::jsonb WHERE id::text = $1 AND status = 'approved' AND ai_milestone_ids IS NULL`,
+        [entryId, JSON.stringify(taskIds)],
+      );
+    }
+    ctx.logger.info('journal compared with the tasks', { internshipId, entries: entries.length, compared: covered.size });
+  } catch (e) {
+    ctx.logger.warn('journal comparison skipped', { internshipId, code: e instanceof AiError ? e.code : 'error', message: (e as Error).message });
+  }
+}
 
 export async function loadSettings(db: Queryable): Promise<InternshipSettings> {
   const rows = await db.query<{ value: unknown }>(`SELECT value FROM internships__settings WHERE key = 'default'`);
@@ -1229,28 +1285,35 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   }
   const MS_COLUMNS = `id::text AS id, internship_id::text AS internship_id, title, weight, due_date::text AS due_date, sort_order,
     validated_at::text AS validated_at, validated_by`;
-  interface EntryRow { id: string; date: string; status: string; milestone_ids: string[] | null }
+  interface EntryRow { id: string; date: string; status: string; milestone_ids: string[] | null; ai_milestone_ids: string[] | null }
   const today = (): string => new Date().toISOString().slice(0, 10);
 
   const progressOf = async (db: Queryable, row: InternshipRow, settingsIn?: InternshipSettings): Promise<ProgressResponse> => {
     const settings = settingsIn ?? (await loadSettings(db));
     const ms = await db.query<MsRow>(`SELECT ${MS_COLUMNS} FROM internships__milestone WHERE internship_id = $1 ORDER BY sort_order, id`, [row.id]);
     const entries = await db.query<EntryRow>(
-      `SELECT id::text AS id, COALESCE(entry_date, end_date)::text AS date, status, milestone_ids FROM internships__logbook_entry WHERE internship_id = $1`,
+      `SELECT id::text AS id, COALESCE(entry_date, end_date)::text AS date, status, milestone_ids, ai_milestone_ids FROM internships__logbook_entry WHERE internship_id = $1`,
       [row.id],
     );
     const { reportedOn, coveredOn } = milestoneCoverage(entries.map((e) => ({ date: e.date, status: e.status, milestoneIds: e.milestone_ids })));
     const formula = settings.progress.formula;
+    // `journal_ai`: same rule as `milestones_by_journal`, but the links are the AI's reading of each
+    // validated entry (compareJournalWithTasks), not the student's own.
+    const aiCoveredOn = milestoneCoverage(entries.map((e) => ({ date: e.date, status: e.status, milestoneIds: e.ai_milestone_ids }))).coveredOn;
+    const byJournal = formula === 'milestones_by_journal' || formula === 'journal_ai';
     const reachedOn = (m: MsRow): string | null =>
-      formula === 'milestones_by_journal' ? coveredOn.get(m.id) ?? null : m.validated_at ? m.validated_at.slice(0, 10) : null;
+      formula === 'journal_ai' ? aiCoveredOn.get(m.id) ?? null
+        : formula === 'milestones_by_journal' ? coveredOn.get(m.id) ?? null : m.validated_at ? m.validated_at.slice(0, 10) : null;
+    const aiPendingEntries = formula !== 'journal_ai' ? null
+      : ms.length ? entries.filter((e) => e.date && e.status === 'approved' && e.ai_milestone_ids === null).length : 0;
     const weights = { tasksPct: settings.progress.tasksPct, journalPct: settings.progress.journalPct };
     const p = computeProgress({
       tasks: ms.map((m) => ({ id: m.id, weight: m.weight, validatedOn: reachedOn(m) })),
       // A daily entry counts as a filled day; the older weekly logbook rows have no entry_date and do not.
       entryDates: entries.filter((e) => e.date).map((e) => e.date),
       start: row.start_date, end: row.end_date, today: today(),
-      // The cahier des charges' formula is milestones only: the milestone rate carries 100 %.
-      weights: formula === 'milestones_by_journal' ? { tasksPct: 100, journalPct: 0 } : weights,
+      // The cahier des charges' formulas are milestones only: the milestone rate carries 100 %.
+      weights: byJournal ? { tasksPct: 100, journalPct: 0 } : weights,
       workingDays: settings.journal.workingDays,
     });
     const milestones: MilestoneResponse[] = ms.map((m) => ({
@@ -1259,7 +1322,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       reportedOn: reportedOn.get(m.id) ?? null,
     }));
     return {
-      pct: p.pct, tasksPct: p.tasksPct, journalPct: p.journalPct, weights, formula, thresholdPct: settings.midTermThresholdPct,
+      pct: p.pct, tasksPct: p.tasksPct, journalPct: p.journalPct, weights, formula, aiPendingEntries, thresholdPct: settings.midTermThresholdPct,
       totalWeight: p.totalWeight, reachedWeight: p.reachedWeight, filledDays: p.filledDays, expectedDays: p.expectedDays,
       series: p.series, calendar: p.calendar, milestones,
     };
@@ -1286,6 +1349,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         `INSERT INTO internships__milestone (internship_id, title, weight, due_date, sort_order, created_by) VALUES ($1,$2,$3,$4::date,$5,$6) RETURNING id::text AS id`,
         [row.id, p.title, p.weight, p.dueDate ?? null, p.sortOrder, actor.id],
       );
+      // A new task was never compared with the journal: the stored AI comparisons are redone.
+      await t.query(`UPDATE internships__logbook_entry SET ai_milestone_ids = NULL WHERE internship_id = $1 AND ai_milestone_ids IS NOT NULL`, [row.id]);
       await d.recordEvent(t, row.id, 'milestone_changed', { actor, details: { milestoneId: ins[0].id, action: 'created', title: p.title, weight: p.weight } });
       return ins[0].id;
     });
@@ -1313,6 +1378,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         `UPDATE internships__milestone SET title = $2, weight = $3, due_date = $4::date, sort_order = $5, updated_at = now() WHERE id = $1`,
         [m.id, p.title ?? m.title, p.weight ?? m.weight, p.dueDate !== undefined ? p.dueDate : m.due_date, p.sortOrder ?? m.sort_order],
       );
+      // The AI compared the journal with the old wording.
+      if (p.title !== undefined && p.title !== m.title) await t.query(`UPDATE internships__logbook_entry SET ai_milestone_ids = NULL WHERE internship_id = $1 AND ai_milestone_ids IS NOT NULL`, [row.id]);
       await d.recordEvent(t, row.id, 'milestone_changed', { actor, details: { milestoneId: m.id, action: 'updated', before: { title: m.title, weight: m.weight } } });
     });
     return { milestone: (await progressOf(ctx.db, row)).milestones.find((x) => x.id === m.id) };
@@ -1463,7 +1530,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         `UPDATE internships__logbook_entry SET
             tasks_summary = COALESCE($2, tasks_summary), skills_used = COALESCE($3, skills_used), difficulties = COALESCE($4, difficulties),
             work_mode = COALESCE($5, work_mode), hours_logged = COALESCE($6, hours_logged), milestone_ids = COALESCE($7::jsonb, milestone_ids),
-            status = 'submitted', updated_at = now()
+            status = 'submitted', ai_milestone_ids = NULL, updated_at = now()
           WHERE id::text = $1`,
         [entryId, p.tasks ?? null, p.skills ?? null, p.difficulties ?? null, p.workMode ?? null, p.hours ?? null, p.milestoneIds ? JSON.stringify(p.milestoneIds) : null],
       );
@@ -2104,7 +2171,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const settings = await loadSettings(ctx.db);
     const empty: ProgressResponse = {
       pct: null, tasksPct: 0, journalPct: 0, weights: { tasksPct: settings.progress.tasksPct, journalPct: settings.progress.journalPct },
-      formula: settings.progress.formula, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
+      formula: settings.progress.formula, aiPendingEntries: null, thresholdPct: settings.midTermThresholdPct, totalWeight: 0,
       reachedWeight: 0, filledDays: 0, expectedDays: 0, series: [], calendar: [], milestones: [],
     };
     // Supervision proposals exist for every stage, not only PFE dossiers.

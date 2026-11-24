@@ -12,6 +12,7 @@ import {
   Database,
   MailService,
   EventBus,
+  MockAiProvider,
 } from '@eduscola/core';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
@@ -497,6 +498,61 @@ async function main(): Promise<void> {
     check('the history series ends at the current value', (pr.series as any[]).length >= 1 && (pr.series as any[])[(pr.series as any[]).length - 1].pct === pr.pct);
     const reported = (pr.milestones as any[]).find((m) => m.id === msB.body.milestone.id);
     check('a task reported in the journal is not counted until validated', reported?.reportedOn === workDays[0] && reported?.reached === false);
+
+    // `journal_ai` formula (feedback #519): the AI decides which tasks a VALIDATED entry covers.
+    {
+      const keyBefore = process.env.ANTHROPIC_API_KEY;
+      process.env.ANTHROPIC_API_KEY = 'test-mock';
+      const entryOn = (d: string): string => ((jl.body.entries as any[]) ?? []).find((e) => e.entryDate === d)?.id;
+      const prog = async () => (await send('GET', `/internships/${sid}/progress`, adaT)).body.progress ?? {};
+      const idA = String(msA.body.milestone.id);
+      const idB = String(msB.body.milestone.id);
+      const calls: Array<{ prompt: string; entries: string[] }> = [];
+      let cover: string[] = [idA, 'not-a-task'];
+      MockAiProvider.setExtractHandler((req) => {
+        const sent = JSON.parse(/<journal_entries>\n(.*)\n<\/journal_entries>/s.exec(req.prompt)![1]) as Array<{ entryId: string }>;
+        calls.push({ prompt: req.prompt, entries: sent.map((e) => e.entryId) });
+        return { entries: [...sent.map((e) => ({ entryId: e.entryId, taskIds: cover })), { entryId: j1.body.entryId, taskIds: [idA, idB] }] };
+      });
+      check('the Admin picks the AI formula', (await send('PUT', '/internships/settings', adminT, { progress: { formula: 'journal_ai' } })).body.settings?.progress?.formula === 'journal_ai');
+      const a0 = await prog();
+      check('journal_ai: nothing validated yet → 0 %, the company-validated task does not count', a0.formula === 'journal_ai' && a0.pct === 0 && a0.aiPendingEntries === 0 && (a0.milestones as any[]).every((m) => !m.reached));
+      const rv1 = await send('PATCH', `/internships/${sid}/logbook/${entryOn(workDays[1])}/review`, mentorT, { status: 'approved' });
+      const a1 = await prog();
+      check('validating an entry sends it, with the task list, to the AI', rv1.ok && calls.length === 1 && calls[0].entries.length === 1
+        && calls[0].prompt.includes(`Travail ${workDays[1]}`) && calls[0].prompt.includes('"title":"Analyse"') && !calls[0].prompt.includes('ada@acme.test'));
+      check('…and the task the AI found covered counts by weight (3 of 4 → 75 %)', a1.pct === 75 && a1.aiPendingEntries === 0
+        && (a1.milestones as any[]).find((m) => m.id === idA)?.reachedOn === workDays[1] && (a1.milestones as any[]).find((m) => m.id === idB)?.reached === false);
+      check('an entry the AI was not asked about, and an unknown task id, are ignored',
+        (await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM internships__logbook_entry WHERE ai_milestone_ids IS NOT NULL`))[0].n === 1
+        && JSON.stringify((await db.tenantQueryForTenant<{ v: unknown }>('acme', `SELECT ai_milestone_ids AS v FROM internships__logbook_entry WHERE id::text = $1`, [entryOn(workDays[1])]))[0].v) === JSON.stringify([idA]));
+      check('the call is metered against the school as internship-progress',
+        (await db.controlQuery<{ n: number }>(`SELECT count(*)::int AS n FROM ai_usage WHERE tenant_id = 'acme' AND feature = 'internship-progress' AND created_at > now() - interval '1 minute'`))[0].n >= 1);
+
+      process.env.ANTHROPIC_API_KEY = '';
+      const rv2 = await send('PATCH', `/internships/${sid}/logbook/${entryOn(workDays[2])}/review`, mentorT, { status: 'approved' });
+      const a2 = await prog();
+      check('AI unavailable: the validation still succeeds, the entry waits', rv2.ok && rv2.body.entry?.status === 'approved' && a2.pct === 75 && a2.aiPendingEntries === 1);
+      process.env.ANTHROPIC_API_KEY = 'test-mock';
+      cover = [idB];
+      await send('PATCH', `/internships/${sid}/logbook/${entryOn(workDays[3])}/review`, mentorT, { status: 'approved' });
+      const a3 = await prog();
+      check('the next validation compares the waiting entry too, in one call → 100 %', calls.length === 2 && calls[1].entries.length === 2 && a3.pct === 100 && a3.aiPendingEntries === 0);
+
+      await send('PATCH', `/internships/${sid}/logbook/${entryOn(workDays[1])}/review`, mentorT, { status: 'needs_revision', supervisorFeedback: 'Précisez' });
+      const a4 = await prog();
+      check('an entry sent back for revision loses its coverage', a4.pct === 25 && a4.aiPendingEntries === 0);
+      await send('PATCH', `/internships/${sid}/milestones/${idB}`, mentorT, { title: 'Mise en production' });
+      const a5 = await prog();
+      check('rewording a task resets the comparisons: validated entries wait again', a5.pct === 0 && a5.aiPendingEntries === 2);
+      await send('PATCH', `/internships/${sid}/milestones/${idB}`, mentorT, { title: 'Déploiement final' });
+
+      MockAiProvider.setExtractHandler(null);
+      if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
+      await send('PUT', '/internships/settings', adminT, { progress: { formula: null } });
+      const back = await prog();
+      check('back on the default formula, the figure is the weighted one again', back.formula === 'weighted' && back.aiPendingEntries === null && Math.abs(back.pct - expectPct) < 0.011);
+    }
 
     check('the student cannot authorize on the company’s behalf → 403', (await send('POST', `/internships/${sid}/company-authorization`, adaT, { authorized: true })).status === 403);
     check('final report blocked without company authorization → 400', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).status === 400);

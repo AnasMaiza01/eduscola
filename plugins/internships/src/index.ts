@@ -59,8 +59,8 @@ import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  DOCUMENT_LIST_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
-  readSpeciality, registerPfe,
+  DOCUMENT_LIST_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
+  compareJournalWithTasks, readSpeciality, registerPfe,
 } from './pfe';
 import {
   WorkflowFacts,
@@ -729,6 +729,7 @@ const internships: PluginModule = {
       STAGES_SPEC_MIGRATION,
       DOCUMENT_LIST_MIGRATION,
       ARCHIVE_MIGRATION,
+      JOURNAL_AI_MIGRATION,
     ],
   },
 
@@ -2034,7 +2035,7 @@ const internships: PluginModule = {
         const prev = (await t.query<{ status: string }>(`SELECT status FROM internships__logbook_entry WHERE id = $1::uuid FOR UPDATE`, [entryId]))[0];
         const out = await t.query<LogbookRow>(
           `UPDATE internships__logbook_entry
-              SET status = $2, supervisor_feedback = $3, reviewed_by = $4, updated_at = now()
+              SET status = $2, supervisor_feedback = $3, reviewed_by = $4, ai_milestone_ids = NULL, updated_at = now()
             WHERE id = $1::uuid
             RETURNING ${LOGBOOK_COLUMNS}`,
           [entryId, p.status, p.supervisorFeedback?.trim() || null, actor.id ?? actor.name],
@@ -2047,6 +2048,8 @@ const internships: PluginModule = {
         return out;
       });
       if (!rows[0]) throw new Error('logbook entry not found');
+      // `journal_ai` formula: a validated entry is compared with the tasks right away (best-effort).
+      if (p.status === 'approved') await compareJournalWithTasks(ctx, rows[0].internship_id, actor.id ?? null);
       ctx.logger.info('logbook entry reviewed', { id: entryId, status: p.status });
       return { entry: mapLogbook(rows[0]) };
     });

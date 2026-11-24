@@ -2044,6 +2044,8 @@ model InternshipsLogbookEntry {
   difficulties        String?
   work_mode           String?
   milestone_ids       Json                  @default("[]")
+  /// Plugin migration 0018 (`journal_ai` progress formula): tasks the AI found this validated entry covers; NULL = not compared.
+  ai_milestone_ids    Json?
   reviewed_by         String?
   /// Plugin migration 0013: an Admin's unlock of a locked entry (edit window reopened until then).
   unlocked_until      DateTime?             @db.Timestamptz(6)

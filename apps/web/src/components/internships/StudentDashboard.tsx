@@ -342,7 +342,7 @@ export function StudentSupervision({ dossier, onChanged, go, has }: StudentScree
 // ===================================================================================
 
 export function StudentProgress({ dossier, onChanged, go, has }: StudentScreenProps) {
-  const { t, formatDate } = useI18n();
+  const { t, plural, formatDate } = useI18n();
   const { internship: i, pfe } = dossier;
   const p = pfe.progress;
   const pct = p.pct === null ? null : Math.round(p.pct);
@@ -352,7 +352,9 @@ export function StudentProgress({ dossier, onChanged, go, has }: StudentScreenPr
   return (
     <>
       <PageHeading eyebrow={t('Step {n} · {label}', { n: 4, label: t('Follow-up') })} title={t('Progress')}
-        lede={p.formula === 'milestones_by_journal'
+        lede={p.formula === 'journal_ai'
+          ? t('Your progress compares your validated journal entries with the tasks of the specifications: a task counts once an entry shows work on it, by weight.')
+          : p.formula === 'milestones_by_journal'
           ? t('Your progress counts the milestones of the specifications covered by a validated journal entry, by weight.')
           : t('Your progress combines the milestones reached and the journal days filled.')}
         actions={RUNNING.includes(i.status) && pfe.phases.journal && has('journal') ? <button type="button" className={btn('primary')} onClick={() => go('journal')}><BookOpen size={17} aria-hidden />{t('Open the journal')}</button> : undefined} />
@@ -368,7 +370,12 @@ export function StudentProgress({ dossier, onChanged, go, has }: StudentScreenPr
             {months !== null && <StatTile label={t('Period')} value={t('{n} months', { n: months })} />}
           </div>
         </div>
-        {p.formula !== 'milestones_by_journal' && (
+        {p.formula === 'journal_ai' && !!p.aiPendingEntries && (
+          <p className="text-[13px] text-surface-600 dark:text-surface-400">
+            {plural(p.aiPendingEntries, { one: '{count} validated journal entry has not been compared with the specifications yet.', other: '{count} validated journal entries have not been compared with the specifications yet.' })}
+          </p>
+        )}
+        {p.formula === 'weighted' && (
           <p className="text-[13px] text-surface-600 dark:text-surface-400">
             {t('Tasks {tasks} % × {wt} % + journal {journal} % × {wj} %', { tasks: Math.round(p.tasksPct), wt: p.weights.tasksPct, journal: Math.round(p.journalPct), wj: p.weights.journalPct })}
           </p>
