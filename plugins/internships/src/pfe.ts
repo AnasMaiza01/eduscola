@@ -145,7 +145,7 @@ const BUILT_IN_LABELS: Record<string, [string, string, number | null]> = {
   'accord-confidentialite': ['Accord de confidentialité', 'Non-disclosure agreement', null],
   'declaration-accident': ['Déclaration d’accident', 'Accident report', null],
   autre: ['Autre document', 'Other document', null],
-  'fiche-eval-scan': ['Fiche d’évaluation signée (scan)', 'Signed evaluation sheet (scan)', 5],
+  'fiche-eval-scan': ['Fiche d’évaluation signée par l’entreprise (scan)', 'Evaluation sheet signed by the company (scan)', 5],
   'autorisation-entreprise': ['Autorisation de l’entreprise', 'Company authorization', 4],
   'lettre-affectation': ['Lettre d’affectation', 'Assignment letter', 1],
   'pv-jury': ['PV de soutenance', 'Defense report', 5],
@@ -593,6 +593,23 @@ export const COMPLETION_CERTIFICATE_MIGRATION = {
           UPDATE internships__type
              SET completion_documents = completion_documents - 'attestation-stage', updated_at = now()
            WHERE completion_documents ? 'attestation-stage';`,
+};
+
+/**
+ * 0020 (feedback #652): the scanned evaluation sheet is the one SIGNED BY THE COMPANY. Only a row
+ * still carrying the shipped label is renamed, so a school's own wording is kept. Idempotent.
+ */
+export const EVAL_SCAN_LABEL_MIGRATION = {
+  id: '0020_eval_scan_label_652',
+  up: `
+          UPDATE internships__document_type
+             SET label = 'Fiche d’évaluation signée par l’entreprise (scan)',
+                 label_en = 'Evaluation sheet signed by the company (scan)', updated_at = now()
+           WHERE code = 'fiche-eval-scan' AND label = 'Fiche d’évaluation signée (scan)';`,
+  down: `
+          UPDATE internships__document_type
+             SET label = 'Fiche d’évaluation signée (scan)', label_en = 'Signed evaluation sheet (scan)', updated_at = now()
+           WHERE code = 'fiche-eval-scan' AND label = 'Fiche d’évaluation signée par l’entreprise (scan)';`,
 };
 
 /**

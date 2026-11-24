@@ -157,7 +157,7 @@ export const UPLOAD_ONLY_LABEL: Record<string, TranslationKey> = {
   'accord-confidentialite': msg('Confidentiality agreement'),
   'declaration-accident': msg('Accident report'),
   autre: msg('Other document'),
-  'fiche-eval-scan': msg('Signed evaluation sheet (scan)'),
+  'fiche-eval-scan': msg('Evaluation sheet signed by the company (scan)'),
   'autorisation-entreprise': msg('Company authorization'),
   'lettre-affectation': msg('Assignment letter'),
   'pv-jury': msg('Defense report (PV)'),

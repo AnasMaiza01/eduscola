@@ -862,7 +862,7 @@ const communication = {
   'Set the jury': 'Constituer le jury',
   'Set-password link valid for (hours)': 'Validité du lien de création du mot de passe (heures)',
   'Settings saved': 'Paramètres enregistrés',
-  'Signed evaluation sheet (scan)': 'Fiche d’évaluation signée (scan)',
+  'Evaluation sheet signed by the company (scan)': 'Fiche d’évaluation signée par l’entreprise (scan)',
   'Staff validate each document': 'L’administration valide chaque document',
   'Student / teacher supervision matching': 'Mise en relation étudiant / encadrant',
   'Students looking for a supervisor': 'Étudiants sans encadrant',
