@@ -19,7 +19,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 |---|---|---|
 | `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. Applies to EVERY stage, a type-less one included (feedback #499); a type overrides it with its own bounds. |
 | `defaultTeacherQuota` | `6` | Live stages one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab): every PFE dossier, plus any other stage whose supervisor came through a validated proposal (a supervisor staff set directly on a non-PFE stage does not count). `0` = nobody. |
-| `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **strictly above** this value (0–100). |
+| `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **at least** this value (0–100). |
 | `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
 | `progress.formula` | `"weighted"` | How progress is computed: `weighted` (tasks × tasksPct + journal × journalPct), `milestones_by_journal` (tasks the student linked to a validated journal entry ÷ all tasks, by weight) or `journal_ai` (same ratio, but the AI decides which tasks each validated entry covers: one Claude Haiku call when a supervisor validates an entry, metered as `internship-progress` against the school's AI budget; the entry's text is sent to the AI provider; an entry not compared yet — AI off, budget spent — counts for nothing until the next validation; adding or rewording a task resets the comparisons). |
 | `phases.documentReview` | `true` | Staff validate or reject each document a student uploads (a staff upload is validated on arrival). |
@@ -109,7 +109,7 @@ Stored in `internships__document_type`. The built-in kinds are seeded as editabl
 
 - **The company-supervisor role name** (`Company supervisor`). Row-level scoping keys on it, so a renamed role would escape scoping. The interface translates it for display.
 - **The sub-workflow graphs** (document review, supervision request, defense, PV) and the v2 lifecycle graph.
-- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, one validated supervisor per stage, the follow-up gate (progress strictly above the threshold, plus the authorization when required), the report gate, one journal entry per working day, and the PV rules (own line only, others hidden until you submit, validation only once everyone submitted, frozen after validation, reopening only with a reason). The *values* they use are settings; whether they apply is not.
+- **The hard rules**: the period bounds, the speciality copied from the academic record, the quota enforced in a transaction when a supervision is validated, one validated supervisor per stage, the follow-up gate (progress at least the threshold, plus the authorization when required), the report gate, one journal entry per working day, and the PV rules (own line only, others hidden until you submit, validation only once everyone submitted, frozen after validation, reopening only with a reason). The *values* they use are settings; whether they apply is not.
 
 ## 5. Permissions (role → `stages.*`, per school)
 

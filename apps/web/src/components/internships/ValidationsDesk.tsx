@@ -109,7 +109,7 @@ export function ValidationsDesk({ onEditQuotas }: { onEditQuotas?: () => void })
           detail={resubmitted ? t('including {n} filed again after a rejection', { n: resubmitted }) : undefined} onClick={() => jump(refs.docs)} />
         <CounterCard icon={<Users size={17} aria-hidden />} label={t('Supervision proposals')} value={requests.length}
           detail={fromTeachers ? t('{n} from teachers', { n: fromTeachers }) : undefined} onClick={() => jump(refs.sup)} />
-        <CounterCard icon={<Mic size={17} aria-hidden />} label={t('Follow-up defense requests')} value={queue.midTermRequests.length}
+        <CounterCard icon={<Mic size={17} aria-hidden />} label={t('Follow-up defenses to schedule')} value={queue.midTermRequests.length}
           detail={queue.midTermRequests.length ? t('conditions met') : undefined} onClick={() => jump(refs.mid)} />
         <CounterCard icon={<Gavel size={17} aria-hidden />} label={t('PVs to validate')} value={queue.pvsReady.length}
           detail={queue.pvsReady.length ? t('every grade entered') : undefined} onClick={() => jump(refs.pv)} />
@@ -196,7 +196,7 @@ export function ValidationsDesk({ onEditQuotas }: { onEditQuotas?: () => void })
             )}
           </Card>
           <div ref={refs.mid} className="scroll-mt-4">
-            <Card title={t('Follow-up defense requests')} description={t('Accept with a date, a place and a jury, or refuse with a reason, from the file.')} className="gap-1.5">
+            <Card title={t('Follow-up defenses to schedule')} description={t('Accept with a date, a place and a jury, or refuse with a reason, from the file.')} className="gap-1.5">
               {queue.midTermRequests.length === 0 ? <Empty text={t('No request waiting')} /> : (
                 <div>
                   {queue.midTermRequests.map((m, n) => (

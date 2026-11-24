@@ -577,14 +577,11 @@ async function main(): Promise<void> {
     await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct + 0.01) * 100) / 100 });
     const under = await send('POST', `/internships/${sid}/defenses`, adaT, {});
     check('progress JUST UNDER the threshold → 400', under.status === 400 && /progress_below_threshold/.test(JSON.stringify(under.body)));
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: pr.pct });
-    const at = await send('POST', `/internships/${sid}/defenses`, adaT, {});
-    check('progress EXACTLY at the threshold → still 400 (strictly above is required)', at.status === 400 && /progress_below_threshold/.test(JSON.stringify(at.body)));
     const ovUnder = (await send('GET', `/internships/${sid}/pfe`, adaT)).body.pfe;
     check('…and the overview explains why the action is disabled', ovUnder?.midTerm?.eligible === false && ovUnder?.midTerm?.missing?.includes('progress_below_threshold'));
-    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.round((pr.pct - 0.01) * 100) / 100 });
+    await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: pr.pct });
     const mid = await send('POST', `/internships/${sid}/defenses`, adaT, {});
-    check('progress JUST ABOVE the threshold → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
+    check('progress EXACTLY at the threshold (a minimum) → the mid-term request is filed', mid.ok && mid.body.defense?.status === 'requested');
     check('validations desk: the follow-up defense request is listed',
       ((await send('GET', '/internships/validations', adminT)).body.midTermRequests as any[] ?? []).some((m) => m.defenseId === String(mid.body.defense.id)));
     check('a second request → 409', (await send('POST', `/internships/${sid}/defenses`, adaT, {})).status === 409);

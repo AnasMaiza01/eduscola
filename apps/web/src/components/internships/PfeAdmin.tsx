@@ -513,7 +513,7 @@ export function PfeSettingsAdmin() {
             <label className="label">{t('Weight of the tasks (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.tasksPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, tasksPct: num(e.target.value), journalPct: 100 - num(e.target.value) } })} /></label>
             <label className="label">{t('Weight of the journal (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.progress.journalPct} onChange={(e) => setS({ ...s, progress: { ...s.progress, journalPct: num(e.target.value) } })} /></label>
           </>)}
-          <label className="label">{t('Follow-up defense: progress strictly above (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
+          <label className="label">{t('Follow-up defense: progress at least (%)')}<input className="field mt-1" type="number" min={0} max={100} value={s.midTermThresholdPct} onChange={(e) => setS({ ...s, midTermThresholdPct: num(e.target.value) })} /></label>
           <div className="grid gap-1">
             <Check checked={s.companyAuthorization.requiredForMidTerm} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForMidTerm: v } })}>{t('The company’s authorization is required for the follow-up defense')}</Check>
             <Check checked={s.companyAuthorization.requiredForReport} onChange={(v) => setS({ ...s, companyAuthorization: { ...s.companyAuthorization, requiredForReport: v } })}>{t('The company’s authorization is required for the report')}</Check>

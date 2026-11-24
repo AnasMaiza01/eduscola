@@ -22,7 +22,7 @@ export const PV_ROLE_LABEL: Record<PvJuryRole, TranslationKey> = {
 /** Why something is not open yet — codes from the API, words here. */
 export function pfeBlockerText(t: T, code: PfeBlocker, thresholdPct: number): string {
   switch (code) {
-    case 'progress_below_threshold': return t('progress exceeds {pct} %', { pct: thresholdPct });
+    case 'progress_below_threshold': return t('progress reaches {pct} %', { pct: thresholdPct });
     case 'company_authorization': return t('the company has given its authorization');
     case 'documents_pending': return t('every document is validated');
     case 'letter_missing': return t('the assignment letter is issued');
