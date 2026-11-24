@@ -34,9 +34,11 @@ import {
 import {
   apiAddInternshipNote,
   apiInternshipOverview,
+  apiListInternshipDocuments,
   apiSetInternshipArchived,
   apiTransitionInternship,
   apiUploadInternshipDocument,
+  InternshipDocument,
   InternshipEvent,
   InternshipNoteCategory,
   InternshipOverview,
@@ -181,6 +183,8 @@ export function InternshipDetail({
   const toast = useToast();
   const { user } = useAuth();
   const [ov, setOv] = useState<InternshipOverview | null>(null);
+  // What is filed per kind (current version only): a file awaiting review still leaves its requirement open, so the row says so (feedback #512).
+  const [docStates, setDocStates] = useState<Record<string, 'pending' | 'rejected'>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // A move that needs words: a reason (reject / cancel / suspend) or an override of unmet requirements.
@@ -191,6 +195,15 @@ export function InternshipDetail({
     try {
       setOv(await apiInternshipOverview(internshipId));
       setError(null);
+      const docs = await apiListInternshipDocuments(internshipId).catch(() => [] as InternshipDocument[]);
+      const next: Record<string, 'pending' | 'rejected'> = {};
+      for (const d of docs) {
+        if (d.supersededAt || (d.reviewStatus !== 'pending' && d.reviewStatus !== 'rejected')) continue;
+        next[d.kind] = d.reviewStatus;
+      }
+      // A kind whose current version is validated is not in the map; a pending one wins over an older rejected one.
+      for (const d of docs) if (!d.supersededAt && d.reviewStatus === 'validated') delete next[d.kind];
+      setDocStates(next);
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
     }
@@ -443,6 +456,7 @@ export function InternshipDetail({
                         <RequirementRow
                           key={r.key}
                           r={r}
+                          filed={docStates[r.key === 'convention' ? 'convention' : r.key.replace(/^(completion_)?document:/, '')]}
                           busy={busy === `doc:${r.key.replace(/^(completion_)?document:/, '')}` || (r.key === 'convention' && busy === 'doc:convention')}
                           canUpload={((canStaff && !reviewOnly) || canStudent) && !closed}
                           reviewOnly={reviewOnly}
@@ -673,9 +687,11 @@ function StopReason({ events, status }: { events: InternshipEvent[]; status: Int
 }
 
 function RequirementRow({
-  r, busy, canUpload, viewer, reviewOnly, onUpload, onOpen,
+  r, filed, busy, canUpload, viewer, reviewOnly, onUpload, onOpen,
 }: {
   r: InternshipRequirement;
+  /** A file of this kind is on record but the requirement is still open: waiting for the office, or rejected. */
+  filed?: 'pending' | 'rejected';
   busy: boolean;
   canUpload: boolean;
   /** Staff on a request under validation: they review, the student corrects. */
@@ -690,10 +706,14 @@ function RequirementRow({
   return (
     <li className="flex items-start gap-2 px-3 py-2 text-sm">
       {r.met ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-accent-600" aria-label={t('Done')} /> : <Circle size={16} className="mt-0.5 shrink-0 text-surface-300" aria-label={t('To do')} />}
-      <span className={'min-w-0 flex-1 ' + (r.met ? 'text-surface-500' : '')}>{requirementText(t, r)}</span>
+      <span className={'min-w-0 flex-1 ' + (r.met ? 'text-surface-500' : '')}>
+        {requirementText(t, r)}
+        {!r.met && isDoc && filed === 'pending' && <span className="mt-0.5 block text-xs font-semibold text-amber-700 dark:text-amber-300">{t('File received — awaiting validation by the office')}</span>}
+        {!r.met && isDoc && filed === 'rejected' && <span className="mt-0.5 block text-xs font-semibold text-red-600 dark:text-red-400">{t('File rejected — please upload a new one')}</span>}
+      </span>
       {!r.met && isDoc && canUpload && (
         <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-brand-600 hover:underline">
-          {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {t('Upload')}
+          {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {filed === 'pending' ? t('Replace') : t('Upload')}
           <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" onChange={(e) => { onUpload(docKind, e.target.files?.[0]); e.target.value = ''; }} />
         </label>
       )}

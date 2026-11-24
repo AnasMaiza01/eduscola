@@ -467,6 +467,8 @@ const communication = {
   'Failed to update the logbook entry': 'Impossible de mettre à jour l’entrée du journal',
   'Status updated': 'Statut mis à jour',
   'Document uploaded': 'Document déposé',
+  'File received — awaiting validation by the office': 'Fichier reçu — en attente de validation par l’administration',
+  'File rejected — please upload a new one': 'Fichier rejeté — veuillez en téléverser un nouveau',
   'Next step': 'Prochaine étape',
   'What to do now': 'Ce qu’il faut faire maintenant',
   'Where it stands': 'Où en est le stage',
