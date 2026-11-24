@@ -259,6 +259,8 @@ export function InternshipDetail({
   const profileLink = (to: string, label: ReactNode) => <Link to={to} className="text-brand-700 hover:underline dark:text-brand-300">{label}</Link>;
   const canStudent = viewer === 'student';
   const canSupervise = viewer === 'supervisor' || viewer === 'staff';
+  // The company supervisor writes supervision notes too (feedback #524); they see only their own back.
+  const canNote = canSupervise || viewer === 'company';
   const closed = i.status === 'closed' || i.status === 'cancelled';
 
   async function move(status: InternshipStatus, opts: { reason?: string; override?: boolean } = {}) {
@@ -521,13 +523,13 @@ export function InternshipDetail({
           </section>
 
           {/* Notes and history are looked up, not read every time: folded by default (feedback #645). */}
-          {(canSupervise || ov.events.length > 0) && (
+          {(canNote || ov.events.length > 0) && (
             <details className="group rounded-xl border border-surface-200 dark:border-surface-800">
               <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold hover:bg-surface-50 dark:hover:bg-surface-800/60">
-                {canSupervise ? t('History and notes') : t('History')}{ov.events.length > 0 && <span className="font-normal text-surface-500"> ({ov.events.length})</span>}
+                {canNote ? t('History and notes') : t('History')}{ov.events.length > 0 && <span className="font-normal text-surface-500"> ({ov.events.length})</span>}
               </summary>
               <div className="space-y-4 border-t border-surface-100 p-4 dark:border-surface-800">
-                {canSupervise && <NoteComposer internshipId={i.id} onSaved={changed} />}
+                {canNote && <NoteComposer internshipId={i.id} onSaved={changed} />}
                 <History events={ov.events} showActor={viewer !== 'student' && viewer !== 'readonly'} />
               </div>
             </details>

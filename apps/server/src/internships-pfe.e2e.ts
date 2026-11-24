@@ -331,6 +331,15 @@ async function main(): Promise<void> {
     check('the company supervisor gets ONLY the company space (feedback #523)', compUi.ok && JSON.stringify((compUi.body.spaces as any[] ?? []).map((x) => x.id)) === '["company"]');
     const asSup = await send('POST', '/users/impersonate', adminT, { userId: supUser?.id });
     check('an Admin can log in as the company supervisor', asSup.ok && asSup.body.user?.role === 'Company supervisor' && asSup.body.user?.userId === supUser?.id && typeof asSup.body.token === 'string');
+    // Supervision notes (feedback #524): the company supervisor writes them; the student never sees any.
+    check('the company supervisor writes a supervision note', (await send('POST', `/internships/${sid}/notes`, companyT, { text: 'Bonne intégration dans l’équipe', category: 'feedback' })).ok);
+    await send('POST', `/internships/${sid}/notes`, adminT, { text: 'Note interne du service', category: 'meeting' });
+    const notesOf = async (tk: string) => (((await send('GET', `/internships/${sid}/events`, tk)).body.events as any[]) ?? []).filter((e) => e.kind === 'note').map((e) => e.reason);
+    const compNotes = await notesOf(companyT);
+    check('…sees their own note back, not the school’s', compNotes.length === 1 && compNotes[0] === 'Bonne intégration dans l’équipe');
+    check('…the school sees both notes', (await notesOf(adminT)).length === 2);
+    check('…the student sees none', (await notesOf(adaT)).length === 0);
+    check('the student cannot write a supervision note → 403', (await send('POST', `/internships/${sid}/notes`, adaT, { text: 'moi', category: 'feedback' })).status === 403);
     check('…and the session sees exactly their intern', ((await send('GET', '/internships', asSup.body.token)).body.internships as any[] ?? []).map((x) => String(x.id)).join() === String(sid));
     check('…and cannot review documents → 403', (await rev(docs.convention.id, companyT, { decision: 'validated' })).status === 403);
 

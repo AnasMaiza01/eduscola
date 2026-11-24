@@ -127,11 +127,17 @@ export class InternshipsController {
     return this.access.policy.has('stages.documents.validate');
   }
 
-  /** The history, as the viewer may see it: staff and the supervisor see everything; the student does not see internal notes, overrides or who exactly acted. */
+  /**
+   * The history, as the viewer may see it: staff and the supervisor see everything; the student does
+   * not see internal notes, overrides or who exactly acted. The company supervisor sees the same as the
+   * student plus the notes THEY wrote (feedback #524) — not the school's or the academic supervisor's.
+   */
   private viewerEvents(events: any[], scope: CallerScope): any[] {
     if (!scope.scoped || scope.kind === 'teacher') return events;
+    const me = scope.kind === 'company' ? this.access.actor().id : null;
+    const ownNote = (e: any) => e.kind === 'note' && !!me && e.actorId === me;
     return events
-      .filter((e) => e.kind !== 'note' && e.kind !== 'reminder')
+      .filter((e) => ownNote(e) || (e.kind !== 'note' && e.kind !== 'reminder'))
       .map((e) => ({
         ...e,
         kind: e.kind === 'override' ? 'status_changed' : e.kind,
@@ -417,12 +423,15 @@ export class InternshipsController {
     return this.call('logbook.reviewEntry', { ...body, entryId });
   }
 
-  /** Supervision journal: meeting held, difficulty raised, feedback given. Staff and the assigned teacher. */
+  /**
+   * Supervision journal: meeting held, difficulty raised, feedback given. Staff, the assigned teacher and
+   * the company supervisor named on the file (feedback #524). Never the student: the history hides notes from them.
+   */
   @Post(':id/notes')
   async addNote(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     const internship = await this.ownedInternship(id);
-    await this.access.assertMay(scope, internship, ['staff', 'supervisor']);
+    await this.access.assertMay(scope, internship, ['staff', 'supervisor', 'company']);
     return this.call('addNote', { id, text: body.text, category: body.category });
   }
 
