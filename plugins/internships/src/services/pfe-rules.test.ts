@@ -187,7 +187,7 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.equal(d.journal.editWindowHours, 48);
   assert.equal(d.journal.dailyReminder, true);
   assert.equal(d.uploads.defaultMaxMb, 10);
-  assert.deepEqual(d.uploads.allowedFormats, ['pdf', 'jpg', 'png']);
+  assert.deepEqual(d.uploads.allowedFormats, ['pdf', 'jpg', 'png', 'docx']);
   assert.equal(d.pv.minJurors, 3);
   assert.equal(d.pv.gradeMode, 'mean');
   assert.equal(d.pv.grid.find((c) => c.technical)?.max, 20);

@@ -43,7 +43,7 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | `pv.gradeMode` | `"mean"` | `mean` or `median` of the members' grades, 2 decimals. |
 | `pv.grid` | one criterion `technical` /20, weight 1 | The grading grid every member fills in: `{ code, label, labelEn?, max, weight, technical }`, exactly one `technical` criterion (the technical grade on 20). A member's grade = Σ(score/max × weight) / Σweight × 20. |
 | `uploads.defaultMaxMb` | `10` | Size limit for a document type without its own `maxMb`. |
-| `uploads.allowedFormats` | `["pdf","jpg","png"]` | Formats accepted on a PFE dossier, whatever a document type allows. Content is checked by magic bytes. |
+| `uploads.allowedFormats` | `["pdf","jpg","png","docx"]` | Formats accepted on a PFE dossier, whatever a document type allows. Content is checked by magic bytes. |
 | `letter.signatoryName` / `.signatoryTitle` | `""` | Printed on the assignment letter (empty title = "La Direction"). |
 | `accountSetupLinkHours` | `72` | Lifetime of the single-use set-password link of a new company supervisor (1–336). |
 | `mail.defaultLang` | `"fr"` | Language of the module's e-mails (`fr` or `en`). |

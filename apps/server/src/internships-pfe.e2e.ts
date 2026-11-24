@@ -143,9 +143,9 @@ async function main(): Promise<void> {
     const s0 = await send('GET', '/internships/settings', adminT);
     check('defaults: 4–6 months, threshold 60, phases on', s0.ok && s0.body.settings?.durationMonths?.min === 4 && s0.body.settings?.durationMonths?.max === 6 && s0.body.settings?.midTermThresholdPct === 60 && s0.body.settings?.phases?.pv === true);
     const d0 = s0.body.settings ?? {};
-    check('defaults of the brief: quota 6, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG, 3 jurors, mean, technical /20, 15 days',
+    check('defaults of the brief: quota 6, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG/DOCX, 3 jurors, mean, technical /20, 15 days',
       d0.defaultTeacherQuota === 6 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === 48
-      && d0.journal?.dailyReminder === true && d0.uploads?.defaultMaxMb === 10 && JSON.stringify(d0.uploads?.allowedFormats) === '["pdf","jpg","png"]'
+      && d0.journal?.dailyReminder === true && d0.uploads?.defaultMaxMb === 10 && JSON.stringify(d0.uploads?.allowedFormats) === '["pdf","jpg","png","docx"]'
       && d0.pv?.minJurors === 3 && d0.pv?.gradeMode === 'mean' && d0.pv?.grid?.[0]?.max === 20 && d0.pv?.grid?.[0]?.technical === true
       && d0.evaluationSheet?.windowDays === 15 && d0.companyAuthorization?.requiredForMidTerm === true && d0.companyAuthorization?.requiredForReport === true);
     check('min > max is refused → 400', (await send('PUT', '/internships/settings', adminT, { durationMonths: { min: 7, max: 6 } })).status === 400);
@@ -292,7 +292,11 @@ async function main(): Promise<void> {
     // Formats, size, signed links.
     const docx = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 1)]).toString('base64');
     const docxUp = await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'note.docx', base64: docx });
-    check('a DOCX is refused on a PFE dossier by default (PDF, JPG, PNG) → 400', docxUp.status === 400 && /PDF, JPG, PNG/.test(JSON.stringify(docxUp.body)));
+    check('a DOCX is accepted on a PFE dossier by default (feedback #511)', docxUp.ok);
+    const narrowed = await send('PUT', '/internships/settings', adminT, { uploads: { allowedFormats: ['pdf', 'jpg', 'png'] } });
+    const docxRefused = await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'note2.docx', base64: docx });
+    check('a school that narrows its formats to PDF, JPG, PNG refuses a DOCX → 400', narrowed.ok && docxRefused.status === 400 && /PDF, JPG, PNG/.test(JSON.stringify(docxRefused.body)));
+    await send('PUT', '/internships/settings', adminT, { uploads: { allowedFormats: ['pdf', 'jpg', 'png', 'docx'] } });
     const big = (mb: number) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(Math.floor(mb * 1024 * 1024), 0x20)]).toString('base64');
     check('a 6 MB file is accepted (10 MB default)', (await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'annexe.pdf', base64: big(6) })).ok);
     check('an 11 MB file is refused → 400', (await send('POST', `/internships/${sid}/documents`, adaT, { kind: 'autre', filename: 'trop.pdf', base64: big(11) })).status === 400);

@@ -216,7 +216,7 @@ export function FileButton({ label, primary, busy, confirmText, onFile }: { labe
   const [confirm, setConfirm] = useState(false);
   return (
     <>
-      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept=".pdf,.png,.jpg,.jpeg,.docx,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       <button type="button" className={btn(primary ? 'primary' : 'secondary', true)} disabled={busy} onClick={() => (confirmText ? setConfirm(true) : ref.current?.click())}>
         <Upload size={15} aria-hidden />{label}

@@ -412,7 +412,7 @@ function UploadButton({ label, busy, confirmText, onFile }: { label: string; bus
   const { t } = useI18n();
   return (
     <>
-      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept=".pdf,.png,.jpg,.jpeg,.docx,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void onFile(f); }} />
       <button type="button" className="btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs" disabled={busy}
         onClick={() => (confirmText ? setConfirm(true) : ref.current?.click())}>

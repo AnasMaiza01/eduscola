@@ -310,7 +310,8 @@ export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
     gradeMode: 'mean',
     grid: [{ code: 'technical', label: 'Note technique', labelEn: 'Technical grade', max: 20, weight: 1, technical: true }],
   },
-  uploads: { defaultMaxMb: 10, allowedFormats: ['pdf', 'jpg', 'png'] },
+  // DOCX accepted by default (feedback #511): students file Word forms; a school may narrow the list.
+  uploads: { defaultMaxMb: 10, allowedFormats: ['pdf', 'jpg', 'png', 'docx'] },
   letter: { signatoryName: '', signatoryTitle: '' },
   accountSetupLinkHours: 72,
   mail: { defaultLang: 'fr', timeZone: 'UTC', templates: {} },
