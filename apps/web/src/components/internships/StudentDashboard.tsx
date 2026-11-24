@@ -13,15 +13,15 @@ import {
 import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { documentKindText, explainInternshipError, nextActionText, STATUS_TONE, statusText } from './labels';
-import { PFE_PHASE_LABEL, pfeBlockerText } from './pfeLabels';
+import { pfeBlockerText } from './pfeLabels';
 import { readAsBase64 } from './Modals';
 import { TeacherModal } from './PfePanel';
 import {
-  ActionRow, btn, Card, CheckItem, type CheckState, Condition, Initials, ItemRow, Meter, PageHeading, type Phase, PhaseStepper, Pill,
-  type PillTone, ProgressChart, ProgressGauge, StatTile, TrendArea,
+  ActionRow, btn, Card, Condition, Initials, ItemRow, PageHeading, Pill,
+  type PillTone, ProgressChart, ProgressGauge, StatTile,
 } from './stages-ui';
 import {
-  allDocsValidated, currentDoc, daysUntil, DEFENSE_STATUS, docState, ENDED, FileButton, FORM_OPEN, monthsBetween, type PfeDossier, RUNNING, today,
+  allDocsValidated, currentDoc, daysUntil, DEFENSE_STATUS, ENDED, FileButton, FORM_OPEN, monthsBetween, type PfeDossier, RUNNING, today,
 } from './StudentSpace';
 
 /**
@@ -42,15 +42,6 @@ export interface StudentScreenProps {
   /** Whether the viewer's menu offers this section. */
   has: (section: StudentSection) => boolean;
 }
-
-// Phase names come from PFE_PHASE_LABEL, the same list the administration's PFE panel shows (feedback #515).
-const PHASES: Array<{ key: StudentSection; label: TranslationKey; now: TranslationKey }> = [
-  { key: 'dossier', label: PFE_PHASE_LABEL[1], now: msg('File your documents. The school checks them one by one.') },
-  { key: 'form', label: PFE_PHASE_LABEL[2], now: msg('Fill in your PFE form (company, subject, dates, company supervisor) and submit it.') },
-  { key: 'supervision', label: PFE_PHASE_LABEL[3], now: msg('Your academic supervisor is being assigned and validated by the school.') },
-  { key: 'journal', label: PFE_PHASE_LABEL[4], now: msg('Your internship is running: fill in your journal every working day.') },
-  { key: 'closing', label: PFE_PHASE_LABEL[5], now: msg('Last steps: evaluation sheet, final report and defense.') },
-];
 
 const PILL_OF: Record<string, PillTone> = { success: 'success', warning: 'warning', danger: 'danger', info: 'accent', neutral: 'neutral' };
 
@@ -73,34 +64,20 @@ function GoLink({ children, onClick }: { children: ReactNode; onClick: () => voi
 
 const companySupervisorName = (d: PfeDossier) => [d.pfe.companySupervisor.firstName, d.pfe.companySupervisor.lastName].filter(Boolean).join(' ');
 
-/** Where the file stands on the five big phases (the server computes the phase). */
-function phasesOf(t: ReturnType<typeof useI18n>['t'], d: PfeDossier, go: StudentScreenProps['go'], has: StudentScreenProps['has']): Phase[] {
-  const finished = d.internship.status === 'closed' || d.pfe.pv?.status === 'locked';
-  return PHASES.map((p, i) => {
-    const n = i + 1;
-    const target: StudentSection = p.key === 'journal' && !(d.pfe.phases.journal && has('journal')) ? 'progress' : p.key;
-    return {
-      key: p.key,
-      label: t(p.label),
-      state: finished || n < d.pfe.phase ? 'done' : n === d.pfe.phase ? 'current' : 'todo',
-      onOpen: has(target) ? () => go(target) : undefined,
-    };
-  });
-}
-
 // ===================================================================================
 // Dashboard
 // ===================================================================================
 
+/**
+ * Kept to the one question a student opens it with — "what do I do now?" (feedback #517, #518):
+ * the file's heading and the next actions. The steps, the progress curves, the documents and the
+ * supervisors each have their own entry in the menu bar and are not repeated here.
+ */
 export function StudentDashboard({ dossier, onChanged, go, has }: StudentScreenProps) {
   const { t, plural, formatDate } = useI18n();
   const { internship: i, pfe } = dossier;
-  const phases = phasesOf(t, dossier, go, has);
-  const currentIdx = phases.findIndex((p) => p.state === 'current');
-  const p = pfe.progress;
-  const pct = p.pct === null ? null : Math.round(p.pct);
-  const reached = p.milestones.filter((m) => m.reached).length;
   const title = [i.typeLabel ?? t('Internship'), pfe.speciality].filter(Boolean).join(' · ');
+  const left = daysUntil(i.endDate);
 
   return (
     <>
@@ -109,67 +86,15 @@ export function StudentDashboard({ dossier, onChanged, go, has }: StudentScreenP
         title={<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">{title}<Pill tone={PILL_OF[STATUS_TONE[i.status]] ?? 'neutral'} icon={false}>{statusText(t, i.status)}</Pill></span>}
         lede={[i.company, i.subject].filter(Boolean).join(' · ')}
       />
-
-      <Card>
-        <PhaseStepper phases={phases} label={t('Steps of the internship')} />
-        {currentIdx >= 0 && (
-          <p className="rounded-xl bg-surface-50 px-4 py-3 text-[14px] leading-snug text-surface-700 dark:bg-surface-800/60 dark:text-surface-200">
-            <strong className="font-semibold text-surface-900 dark:text-surface-50">{t('Step {n} of {total} · {label}', { n: currentIdx + 1, total: phases.length, label: phases[currentIdx].label })}</strong>
-            {' — '}{t(PHASES[currentIdx].now)}
-          </p>
-        )}
-      </Card>
-
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-5">
-          <Card title={t('Progress')} aside={has('progress') ? <GoLink onClick={() => go('progress')}>{t('Details')}</GoLink> : undefined}>
-            <div className="flex flex-wrap items-center gap-6">
-              <ProgressGauge pct={pct}
-                caption={p.milestones.length ? t('{n}/{total} milestones', { n: reached, total: p.milestones.length }) : undefined}
-                label={pct === null ? t('Progress not computed yet') : t('Progress {pct} %', { pct })} />
-              <div className="flex min-w-[180px] flex-1 flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <span className="flex justify-between text-[13.5px] text-surface-600 dark:text-surface-400">{t('Overall')}<strong className="text-surface-900 tabular-nums dark:text-surface-50">{pct === null ? '—' : `${pct} %`}</strong></span>
-                  <Meter value={pct ?? 0} max={100} label={t('Progress')} tone="accent" thick />
-                </div>
-                {pfe.phases.journal && (
-                  <div className="flex flex-col gap-1.5">
-                    <span className="flex justify-between text-[13.5px] text-surface-600 dark:text-surface-400">{t('Days filled')}<strong className="text-surface-900 tabular-nums dark:text-surface-50">{t('{n} of {total}', { n: p.filledDays, total: p.expectedDays })}</strong></span>
-                    <Meter value={p.filledDays} max={p.expectedDays} label={t('Days filled')} />
-                  </div>
-                )}
-                {pfe.midTerm.enabled && (
-                  <span className="text-[13px] text-surface-600 dark:text-surface-400">
-                    {t('Follow-up defense possible above {pct} %.', { pct: p.thresholdPct })}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col gap-2">
-              <h3 className="text-[14.5px] font-semibold">{t('Progress over time')}</h3>
-              {p.series.length > 0
-                ? <TrendArea series={p.series} ariaLabel={t('Progress over time, now {pct} %', { pct: pct ?? 0 })} />
-                : <p className="text-sm text-surface-600 dark:text-surface-400">{t('The curve appears with the first validated journal entry.')}</p>}
-            </div>
-          </Card>
-          <DocumentsCard dossier={dossier} go={go} has={has} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          <NextActions dossier={dossier} go={go} has={has} onChanged={onChanged} />
-          <SupervisorsCard dossier={dossier} go={go} has={has} />
-          {pfe.midTerm.enabled && <FollowUpDefenseCard dossier={dossier} onChanged={onChanged} />}
-          {RUNNING.includes(i.status) && (
-            <p className="px-1 text-[13px] text-surface-600 dark:text-surface-400">
-              {(() => {
-                const left = daysUntil(i.endDate);
-                return left > 0 ? plural(left, { one: 'Your internship ends tomorrow ({date}).', other: 'Your internship ends in {count} days ({date}).' }, { date: formatDate(i.endDate) })
-                  : t('Your internship ended on {date}.', { date: formatDate(i.endDate) });
-              })()}
-            </p>
-          )}
-        </div>
-      </div>
+      <NextActions dossier={dossier} go={go} has={has} onChanged={onChanged} />
+      {/* The follow-up defense is requested from Progress; it stays here only when that screen is not offered. */}
+      {pfe.midTerm.enabled && !has('progress') && <FollowUpDefenseCard dossier={dossier} onChanged={onChanged} />}
+      {RUNNING.includes(i.status) && (
+        <p className="px-1 text-[13px] text-surface-600 dark:text-surface-400">
+          {left > 0 ? plural(left, { one: 'Your internship ends tomorrow ({date}).', other: 'Your internship ends in {count} days ({date}).' }, { date: formatDate(i.endDate) })
+            : t('Your internship ended on {date}.', { date: formatDate(i.endDate) })}
+        </p>
+      )}
     </>
   );
 }
@@ -247,59 +172,6 @@ function NextActions({ dossier, go, has, onChanged }: StudentScreenProps) {
           onPick={(id) => apiRequestSupervision(i.id, id)
             .then(() => { toast(t('Proposal sent'), 'success'); setProposing(false); onChanged(); })
             .catch((e) => toast(explainInternshipError(t, (e as Error).message), 'error'))} />
-      )}
-    </Card>
-  );
-}
-
-function SupervisorsCard({ dossier, go, has }: Omit<StudentScreenProps, 'onChanged'>) {
-  const { t } = useI18n();
-  const { internship: i, pfe } = dossier;
-  const companySup = companySupervisorName(dossier);
-  const pending = pfe.supervisionRequests.find((r) => r.status === 'pending');
-  return (
-    <Card title={t('stages::Supervisors')} aside={has('supervision') ? <GoLink onClick={() => go('supervision')}>{t('Details')}</GoLink> : undefined}>
-      <dl className="flex flex-col">
-        <div className="grid grid-cols-[minmax(90px,120px)_minmax(0,1fr)] items-center gap-3 py-2">
-          <dt className="text-sm font-semibold">{t('Academic')}</dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-2 text-[14.5px]">
-            {i.supervisorTeacherName ?? (pending ? <><span>{pending.teacherName}</span><Pill tone="warning">{t('Awaiting validation')}</Pill></> : <span className="text-surface-500">{t('Not assigned yet')}</span>)}
-          </dd>
-        </div>
-        <div className="grid grid-cols-[minmax(90px,120px)_minmax(0,1fr)] items-center gap-3 border-t border-surface-200 py-2 dark:border-surface-800">
-          <dt className="text-sm font-semibold">{t('Company')}</dt>
-          <dd className="min-w-0 break-words text-[14.5px]">
-            {companySup ? <>{companySup}{i.company ? <span className="text-surface-500"> · {i.company}</span> : null}</> : <span className="text-surface-500">{t('Given in the PFE form')}</span>}
-          </dd>
-        </div>
-      </dl>
-    </Card>
-  );
-}
-
-function DocumentsCard({ dossier, go, has }: Omit<StudentScreenProps, 'onChanged'>) {
-  const { t } = useI18n();
-  const { pfe } = dossier;
-  const STATE: Record<ReturnType<typeof docState>, CheckState> = { validated: 'done', pending: 'waiting', rejected: 'rejected', missing: 'missing' };
-  const STATE_LABEL: Record<CheckState, string> = { done: t('Validated'), waiting: t('Awaiting review'), rejected: t('Rejected'), missing: t('To file'), locked: t('Not available yet') };
-  const items: Array<{ key: string; label: string; state: CheckState }> = pfe.documents.required.map((k) => ({ key: k, label: documentKindText(t, k), state: STATE[docState(pfe, k)] }));
-  if (pfe.phases.assignmentLetter) items.push({ key: 'letter', label: t('Assignment letter'), state: pfe.letterDocumentId ? 'done' : 'locked' });
-  const validated = pfe.documents.validated.length;
-  const total = pfe.documents.required.length;
-  return (
-    <Card
-      title={<span className="inline-flex items-center gap-2">{t('Documents')}<span className="rounded-md bg-surface-100 px-1.5 text-[13px] font-semibold tabular-nums text-surface-600 dark:bg-surface-800 dark:text-surface-300">{items.length}</span></span>}
-      aside={has('dossier') ? <GoLink onClick={() => go('dossier')}>{t('Manage')}</GoLink> : undefined}>
-      {items.length === 0 ? <p className="text-sm text-surface-600 dark:text-surface-400">{t('This internship type requires no document.')}</p> : (
-        <ul className="grid list-none gap-x-6 sm:grid-cols-2">
-          {items.map((x) => <CheckItem key={x.key} state={x.state} stateLabel={STATE_LABEL[x.state]}>{x.label}</CheckItem>)}
-        </ul>
-      )}
-      {total > 0 && (
-        <div className="flex items-center gap-3">
-          <span className="flex-none text-[13px] text-surface-600 dark:text-surface-400">{t('{n} of {total} validated', { n: validated, total })}</span>
-          <Meter value={validated} max={total} label={t('Documents validated')} />
-        </div>
       )}
     </Card>
   );
@@ -469,7 +341,7 @@ export function StudentSupervision({ dossier, onChanged, go, has }: StudentScree
 // Progress
 // ===================================================================================
 
-export function StudentProgress({ dossier, go, has }: StudentScreenProps) {
+export function StudentProgress({ dossier, onChanged, go, has }: StudentScreenProps) {
   const { t, formatDate } = useI18n();
   const { internship: i, pfe } = dossier;
   const p = pfe.progress;
@@ -509,6 +381,7 @@ export function StudentProgress({ dossier, go, has }: StudentScreenProps) {
             ariaLabel={t('Progress {pct} %, threshold {threshold} %', { pct: pct ?? 0, threshold: p.thresholdPct })} />
         ) : <p className="text-sm text-surface-600 dark:text-surface-400">{t('The curve appears with the first validated journal entry.')}</p>}
       </Card>
+      {pfe.midTerm.enabled && <FollowUpDefenseCard dossier={dossier} onChanged={onChanged} />}
       <Card title={t('Milestones of the specifications')} description={t('Each milestone counts once it is validated.')}>
         {p.milestones.length === 0 ? <p className="text-sm text-surface-600 dark:text-surface-400">{t('No milestone yet.')}</p> : (
           <ul className="flex flex-col">
