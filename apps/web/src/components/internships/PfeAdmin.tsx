@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Trash2 } from 'lucide-react';
+import { Loader2, Search, Trash2 } from 'lucide-react';
 import {
   apiCompanySupervisors,
   apiCreateInternshipDocType,
@@ -26,6 +26,7 @@ import { Pager, usePaged } from '../ui/Pager';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
+import { matchesSearch, searchWords } from '../../utils/searchMatch';
 import { documentKindText, explainInternshipError } from './labels';
 import { ReasonModal } from './PfePanel';
 
@@ -41,8 +42,13 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
   const [teachers, setTeachers] = useState<TeacherCapacity[]>([]);
   const [rejecting, setRejecting] = useState<SupervisionRequest | null>(null);
   // Both lists grow with the school (every teacher has a quota row): paged, 20 a page (feedback #506).
-  const requestsPaged = usePaged(requests ?? []);
-  const teachersPaged = usePaged(teachers);
+  // One search over the whole desk (feedback #521): requests, teachers and professional supervisors.
+  const [q, setQ] = useState('');
+  const words = searchWords(q);
+  const shownRequests = (requests ?? []).filter((r) => matchesSearch(`${r.studentName ?? ''} ${r.teacherName ?? ''}`, words));
+  const shownTeachers = teachers.filter((x) => matchesSearch(x.teacherName ?? String(x.teacherId), words));
+  const requestsPaged = usePaged(shownRequests);
+  const teachersPaged = usePaged(shownTeachers);
 
   const load = useCallback(async () => {
     try {
@@ -68,9 +74,16 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
   if (requests === null) return <LoadingState />;
   return (
     <div className="flex flex-col gap-6">
+      <label className="relative block sm:max-w-sm">
+        <span className="sr-only">{t('Search')}</span>
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" aria-hidden />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search a student, teacher, supervisor or company…')}
+          className="h-10 w-full rounded-xl border border-surface-200 bg-surface-50 pl-9 pr-3 text-sm outline-none focus:border-brand-500 dark:border-surface-700 dark:bg-surface-800" />
+      </label>
       <section aria-label={t('Supervision requests')}>
         <h2 className="mb-2 text-sm font-semibold">{t('Supervision requests')}</h2>
-        {requests.length === 0 ? <EmptyState title={t('No request waiting')} /> : (
+        {requests.length === 0 ? <EmptyState title={t('No request waiting')} />
+          : shownRequests.length === 0 ? <EmptyState title={t('No results')} /> : (
           <div className="overflow-hidden rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
           <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
             {requestsPaged.rows.map((r) => (
@@ -91,6 +104,7 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
       {rejecting && <ReasonModal title={t('Why is this supervision refused?')} onClose={() => setRejecting(null)} onSubmit={(reason) => { const r = rejecting; setRejecting(null); void decide(r, 'rejected', reason); }} />}
       <section aria-label={t('Teacher quotas')}>
         <h2 className="mb-2 text-sm font-semibold">{t('Teacher quotas')}</h2>
+        {shownTeachers.length === 0 ? <EmptyState title={t('No results')} /> : (
         <div className="overflow-hidden rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         <table className="w-full text-sm">
           <thead><tr className="text-left text-xs uppercase text-surface-400"><th className="px-4 py-2">{t('Teacher')}</th><th className="px-4 py-2">{t('Supervised')}</th><th className="px-4 py-2">{t('Quota')}</th></tr></thead>
@@ -110,8 +124,9 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
         </table>
         <Pager paged={teachersPaged} />
         </div>
+        )}
       </section>
-      <CompanySupervisors canCreate={isAdmin} />
+      <CompanySupervisors canCreate={isAdmin} words={words} />
     </div>
   );
 }
@@ -121,14 +136,15 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
  * account (feedback #520). Every approved file gives its supervisor an account; files approved
  * before that — or while the mail could not go — are caught up with "Create the missing accounts".
  */
-function CompanySupervisors({ canCreate }: { canCreate: boolean }) {
+function CompanySupervisors({ canCreate, words }: { canCreate: boolean; words: string[] }) {
   const { t, plural } = useI18n();
   const toast = useToast();
   const [data, setData] = useState<{ supervisors: CompanySupervisorLine[]; accountsEnabled: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState<{ email?: string; files: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const paged = usePaged(data?.supervisors ?? []);
+  const shown = (data?.supervisors ?? []).filter((s) => matchesSearch([s.name, s.email, s.phone, s.position, ...s.companies].filter(Boolean).join(' '), words));
+  const paged = usePaged(shown);
 
   const load = useCallback(async () => {
     try { setData(await apiCompanySupervisors()); setFailed(false); } catch { setFailed(true); }
@@ -163,7 +179,8 @@ function CompanySupervisors({ canCreate }: { canCreate: boolean }) {
       <p className="mb-2 text-xs text-surface-500">{t('Entered by the students in their internship files. Each supervisor gets an account once a file naming them is approved.')}</p>
       {failed ? <ErrorState title={t('Failed to load the professional supervisors')} action={<button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => void load()}>{t('Retry')}</button>} />
         : data === null ? <LoadingState />
-        : data.supervisors.length === 0 ? <EmptyState title={t('No professional supervisor yet')} /> : (
+        : data.supervisors.length === 0 ? <EmptyState title={t('No professional supervisor yet')} />
+        : shown.length === 0 ? <EmptyState title={t('No results')} /> : (
         <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
           <table className="w-full text-sm">
             <thead><tr className="text-left text-xs uppercase text-surface-400">

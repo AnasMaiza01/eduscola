@@ -890,6 +890,7 @@ const communication = {
   'Supervisor last name': 'Nom de l’encadrant',
   'Teacher quotas': 'Quotas des enseignants',
   'Professional supervisors': 'Encadrants professionnels',
+  'Search a student, teacher, supervisor or company…': 'Rechercher un étudiant, un enseignant, un encadrant ou une entreprise…',
   'stages::Supervisor': 'Encadrant',
   'Entered by the students in their internship files. Each supervisor gets an account once a file naming them is approved.': 'Saisis par les étudiants dans leurs dossiers de stage. Chaque encadrant reçoit un compte dès qu’un dossier qui le nomme est validé.',
   'Create the missing accounts': 'Créer les comptes manquants',
