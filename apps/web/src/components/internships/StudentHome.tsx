@@ -27,7 +27,7 @@ import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMIN
 import { PageHeading, StagesFrame } from './stages-ui';
 import { StudentDossier, StudentJournal, StudentPfeForm, usePfeDossier } from './StudentSpace';
 import { StudentClosing, StudentDashboard, StudentProgress, type StudentSection, StudentSupervision } from './StudentDashboard';
-import { SpaceRail, spacePath, type SpaceScreenProps } from './spaces';
+import { SpaceMenu, spacePath, type SpaceScreenProps } from './spaces';
 
 /**
  * The student's space (or, read-only, a parent's view of their child's files),
@@ -39,12 +39,6 @@ import { SpaceRail, spacePath, type SpaceScreenProps } from './spaces';
 
 /** Screens that only exist for a live PFE file. */
 const PFE_ONLY = new Set(['dossier', 'form', 'supervision', 'journal', 'progress', 'closing', 'all']);
-
-/** The rail's groups: the file's own screens, then the resources around it. */
-const RAIL_GROUPS = [
-  { label: msg('My file'), ids: ['overview', 'dossier', 'form', 'supervision', 'journal', 'progress', 'closing'] },
-  { label: msg('stages::Resources'), ids: ['all', 'offers'] },
-];
 
 export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProps & { readOnly?: boolean }) {
   const { t } = useI18n();
@@ -90,12 +84,12 @@ export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProp
   );
 }
 
-/** The student space's frame: the menu as a left rail beside the screen (a row of tabs on a phone). */
+/** The student space's frame: the same menu bar above the screen as every other Stages space (feedback #514). */
 function SpaceLayout({ menu, section, children }: { menu: SpaceScreenProps['menu']; section: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      {menu.length > 1 && <SpaceRail space="student" menu={menu} current={section} groups={RAIL_GROUPS} />}
-      <div className="flex min-w-0 flex-1 flex-col gap-6">{children}</div>
+    <div className="flex flex-col gap-6">
+      <SpaceMenu space="student" menu={menu} current={section} />
+      {children}
     </div>
   );
 }

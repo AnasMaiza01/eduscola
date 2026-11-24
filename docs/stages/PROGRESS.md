@@ -92,7 +92,7 @@ Décisions de la spec et correspondance avec l'existant : `PLAN.md`, section « 
 
 ### Tableau de bord étudiant (maquette du 2026-11-18) ✅
 L'espace étudiant reprend la maquette « Stage PFE · tableau de bord ». Seule la présentation change : tout vient des données que l'API renvoie déjà.
-- **Menu** : il devient un rail à gauche, sticky, groupé en « Mon dossier » et « Ressources » (`SpaceRail`). Sur téléphone, c'est une ligne d'onglets.
+- **Menu** : barre de menu en haut, la même (`SpaceMenu`) que les espaces administration, encadrant, jury et entreprise (retour #514 : le rail à gauche rendait l'espace étudiant différent du module administrateur ; `SpaceRail` est supprimé).
 - **Manifeste** : le menu étudiant gagne trois entrées, `supervision`, `progress` et `closing`. Il se lit désormais : overview, dossier, form, supervision, journal, progress, closing, all, offers. Les libellés sont Tableau de bord, Documents, Formulaire PFE, Encadrement, Journal, Avancement, Clôture.
 - **Tableau de bord** (`StudentDashboard.tsx`) :
   - En-tête : type · spécialité, avec la pastille de statut.
