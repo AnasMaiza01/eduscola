@@ -59,7 +59,7 @@ import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  DOCUMENT_LIST_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
+  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
   compareJournalWithTasks, readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -730,6 +730,7 @@ const internships: PluginModule = {
       DOCUMENT_LIST_MIGRATION,
       ARCHIVE_MIGRATION,
       JOURNAL_AI_MIGRATION,
+      COMPLETION_CERTIFICATE_MIGRATION,
     ],
   },
 

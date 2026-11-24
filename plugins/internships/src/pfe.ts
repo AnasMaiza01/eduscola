@@ -576,6 +576,26 @@ export const JOURNAL_AI_MIGRATION = {
 };
 
 /**
+ * 0019 (feedback #649): the internship certificate (« attestation de stage ») is part of the
+ * « To finish » checklist of every typed internship, filed before the stage is completed. Appended
+ * once per type that does not list it and only while the document type is active; a school that
+ * removes it afterwards keeps that choice (the migration never runs twice). Idempotent.
+ */
+export const COMPLETION_CERTIFICATE_MIGRATION = {
+  id: '0019_completion_certificate_649',
+  up: `
+          UPDATE internships__type
+             SET completion_documents = completion_documents || '["attestation-stage"]'::jsonb,
+                 updated_at = now()
+           WHERE NOT (completion_documents ? 'attestation-stage')
+             AND EXISTS (SELECT 1 FROM internships__document_type WHERE code = 'attestation-stage' AND is_active);`,
+  down: `
+          UPDATE internships__type
+             SET completion_documents = completion_documents - 'attestation-stage', updated_at = now()
+           WHERE completion_documents ? 'attestation-stage';`,
+};
+
+/**
  * `journal_ai` formula: compare the validated journal entries of one internship that were not
  * compared yet with its task list, and store the answer on each entry. Called after a supervisor
  * validates an entry. One AI call for up to JOURNAL_AI_BATCH entries, oldest first.
