@@ -13,7 +13,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
-import { ModuleId, moduleLabel, roleLabel } from '../utils/moduleLabels';
+import { COMPANY_SUPERVISOR_ROLE, ModuleId, moduleLabel, roleLabel } from '../utils/moduleLabels';
 import { useVisibleModules } from '../hooks/useModuleLabel';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
@@ -215,7 +215,13 @@ export function AppShell() {
   }
   type NavEntry = { flat: NavItem[] } | { group: NavGroup };
 
-  const sections: NavEntry[] = [
+  // A professional (company) supervisor holds the internships module only (feedback #523): one
+  // entry, their space — which the API scopes to the interns naming their e-mail. No dashboard,
+  // messages or year switch: the school's institution view is not theirs.
+  const companySupervisor = role === COMPANY_SUPERVISOR_ROLE;
+  const sections: NavEntry[] = companySupervisor ? [
+    { flat: [{ to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn }] },
+  ] : [
     { flat: [{ to: '/dashboard', icon: LayoutDashboard, label: msg('Dashboard'), end: true }] },
     {
       group: {
@@ -716,7 +722,7 @@ export function AppShell() {
         </div>
         {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
         <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
-          <AcademicYearSelector />
+          {!companySupervisor && <AcademicYearSelector />}
           <LanguageSwitcher />
         </div>
         <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
@@ -863,7 +869,7 @@ export function AppShell() {
           */}
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
             {/* Below lg these live in the nav drawer instead. */}
-            <div className="hidden lg:block"><AcademicYearSelector /></div>
+            {!companySupervisor && <div className="hidden lg:block"><AcademicYearSelector /></div>}
             <div className="hidden lg:block"><LanguageSwitcher /></div>
             {/* Groups the "what am I scoped to" controls (year, language) apart
                 from the action icons that follow — the two clusters were
@@ -877,14 +883,14 @@ export function AppShell() {
                 internal-messages menu below, which every authenticated account has. */}
             {portal && <div className="hidden md:block"><NotificationBell portal={portal} /></div>}
             {/* Notification bell — unread internal messages. */}
-            <NotificationsMenu
+            {!companySupervisor && <NotificationsMenu
               unreadCount={unreadMessages}
               overdue={overdue}
               pendingTeacher={pendingTeacher}
               countsReady={countsReady}
               showPayments={hasFeature('student-payments')}
               showTeacherPay={hasFeature('teacher-payments')}
-            />
+            />}
             <button
               onClick={toggleTheme}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10"

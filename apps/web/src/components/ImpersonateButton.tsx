@@ -10,19 +10,20 @@ import { useToast } from '../toast';
  * record, whose account is linked by e-mail. Hidden for anyone else, when the
  * record has no e-mail, and while already viewing as someone (no chaining —
  * the server refuses it too). The server resolves the account from the RECORD
- * and creates it on first use when the person never had a login (#434).
+ * and creates it on first use when the person never had a login (#434). A
+ * professional supervisor has no record, only an account: `userId` names it
+ * directly (feedback #523); the server still refuses Admin/Manager targets.
  */
 export function ImpersonateButton({
   email,
   kind,
   recordId,
+  userId,
   className,
 }: {
   email: string | null | undefined;
-  kind: 'student' | 'teacher' | 'parent';
-  recordId: string | number;
   className?: string;
-}) {
+} & ({ kind: 'student' | 'teacher' | 'parent'; recordId: string | number; userId?: never } | { userId: string; kind?: never; recordId?: never })) {
   const { user } = useAuth();
   const { t } = useI18n();
   const toast = useToast();
@@ -32,7 +33,7 @@ export function ImpersonateButton({
   async function open() {
     setBusy(true);
     try {
-      startImpersonation(await apiImpersonateUser({ record: { kind, id: String(recordId) } }));
+      startImpersonation(await apiImpersonateUser(userId ? { userId } : { record: { kind: kind!, id: String(recordId) } }));
     } catch (e) {
       toast((e as Error).message, 'error');
       setBusy(false);

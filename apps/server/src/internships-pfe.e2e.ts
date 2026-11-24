@@ -327,6 +327,11 @@ async function main(): Promise<void> {
     const compList = await send('GET', '/internships', companyT);
     check('the company supervisor sees exactly their intern', compList.ok && (compList.body.internships as any[]).length === 1 && String(compList.body.internships[0].id) === String(sid));
     check('…and nothing outside internships (students → 403)', (await send('GET', '/students', companyT)).status === 403);
+    const compUi = await send('GET', '/internships/ui', companyT);
+    check('the company supervisor gets ONLY the company space (feedback #523)', compUi.ok && JSON.stringify((compUi.body.spaces as any[] ?? []).map((x) => x.id)) === '["company"]');
+    const asSup = await send('POST', '/users/impersonate', adminT, { userId: supUser?.id });
+    check('an Admin can log in as the company supervisor', asSup.ok && asSup.body.user?.role === 'Company supervisor' && asSup.body.user?.userId === supUser?.id && typeof asSup.body.token === 'string');
+    check('…and the session sees exactly their intern', ((await send('GET', '/internships', asSup.body.token)).body.internships as any[] ?? []).map((x) => String(x.id)).join() === String(sid));
     check('…and cannot review documents → 403', (await rev(docs.convention.id, companyT, { decision: 'validated' })).status === 403);
 
     // ========================================================================

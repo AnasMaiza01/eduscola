@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock,
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
@@ -25,6 +25,7 @@ import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
 import { msg, useI18n, type Lang, type TranslationKey } from '../i18n';
 import { formatDate } from '../i18n/runtime';
+import { COMPANY_SUPERVISOR_ROLE } from '../utils/moduleLabels';
 import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
 import { money } from '../utils/format';
@@ -1191,6 +1192,8 @@ export function DashboardPage() {
     case 'Teacher': return <TeacherDashboard />;
     case 'Student': return <StudentDashboard />;
     case 'Parent': return <ParentDashboard />;
+    // The professional supervisor has no dashboard: their home is their internships space (feedback #523).
+    case COMPANY_SUPERVISOR_ROLE: return <Navigate to="/dashboard/internships" replace />;
     default: return <AdminDashboard />;
   }
 }

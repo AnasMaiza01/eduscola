@@ -32,6 +32,7 @@ import { useI18n } from '../../i18n';
 import { matchesSearch, searchWords } from '../../utils/searchMatch';
 import { documentKindText, explainInternshipError, STATUS_TONE, statusText } from './labels';
 import { spacePath } from './spaces';
+import { ImpersonateButton } from '../ImpersonateButton';
 import { ReasonModal } from './PfePanel';
 
 /**
@@ -217,6 +218,8 @@ export function CompanySupervisorProfile({ refId, canCreate, onBack }: { refId: 
           </div>
           <span className="flex flex-wrap items-center gap-2">
             <AccountBadge s={s} />
+            {/* Admins only (the button hides itself otherwise): see exactly what this supervisor sees (feedback #523). */}
+            {s.userId && <ImpersonateButton email={s.email} userId={s.userId} className="btn-secondary inline-flex items-center px-2 py-1 text-xs" />}
             {canCreate && data.accountsEnabled && s.email && s.missingInternshipIds.length > 0 && (
               <button type="button" className="btn-secondary px-2 py-1 text-xs" disabled={busy} onClick={() => setConfirming(true)}>
                 {s.userId ? t('Link') : t('Create the account')}
