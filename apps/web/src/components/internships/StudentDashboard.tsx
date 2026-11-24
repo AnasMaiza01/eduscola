@@ -13,7 +13,7 @@ import {
 import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { documentKindText, explainInternshipError, nextActionText, STATUS_TONE, statusText } from './labels';
-import { pfeBlockerText } from './pfeLabels';
+import { PFE_PHASE_LABEL, pfeBlockerText } from './pfeLabels';
 import { readAsBase64 } from './Modals';
 import { TeacherModal } from './PfePanel';
 import {
@@ -43,12 +43,13 @@ export interface StudentScreenProps {
   has: (section: StudentSection) => boolean;
 }
 
+// Phase names come from PFE_PHASE_LABEL, the same list the administration's PFE panel shows (feedback #515).
 const PHASES: Array<{ key: StudentSection; label: TranslationKey; now: TranslationKey }> = [
-  { key: 'dossier', label: msg('Filing'), now: msg('File your documents. The school checks them one by one.') },
-  { key: 'form', label: msg('Form'), now: msg('Fill in your PFE form (company, subject, dates, company supervisor) and submit it.') },
-  { key: 'supervision', label: msg('stages::Supervision'), now: msg('Your academic supervisor is being assigned and validated by the school.') },
-  { key: 'journal', label: msg('Follow-up'), now: msg('Your internship is running: fill in your journal every working day.') },
-  { key: 'closing', label: msg('Closing'), now: msg('Last steps: evaluation sheet, final report and defense.') },
+  { key: 'dossier', label: PFE_PHASE_LABEL[1], now: msg('File your documents. The school checks them one by one.') },
+  { key: 'form', label: PFE_PHASE_LABEL[2], now: msg('Fill in your PFE form (company, subject, dates, company supervisor) and submit it.') },
+  { key: 'supervision', label: PFE_PHASE_LABEL[3], now: msg('Your academic supervisor is being assigned and validated by the school.') },
+  { key: 'journal', label: PFE_PHASE_LABEL[4], now: msg('Your internship is running: fill in your journal every working day.') },
+  { key: 'closing', label: PFE_PHASE_LABEL[5], now: msg('Last steps: evaluation sheet, final report and defense.') },
 ];
 
 const PILL_OF: Record<string, PillTone> = { success: 'success', warning: 'warning', danger: 'danger', info: 'accent', neutral: 'neutral' };

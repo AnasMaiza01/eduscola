@@ -8,7 +8,7 @@ type T = ReturnType<typeof useI18n>['t'];
 export const PFE_PHASE_LABEL: Record<1 | 2 | 3 | 4 | 5, TranslationKey> = {
   1: msg('Documents'),
   2: msg('PFE form'),
-  3: msg('Supervision'),
+  3: msg('stages::Supervision'),
   4: msg('Follow-up'),
   5: msg('Defense'),
 };
