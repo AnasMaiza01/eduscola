@@ -10,7 +10,7 @@ import {
   CreditCard, Banknote, UserPlus,
 } from 'lucide-react';
 import {
-  apiAuthMe, apiUnreadCount, AuthMeResponse,
+  apiProfile, apiUnreadCount,
   apiGetClassStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
   apiStudentSchedule, apiInbox, Grade, AttendanceSession, Message,
   apiParentPortalChildren, weightedAverage,
@@ -38,6 +38,29 @@ import { money } from '../utils/format';
  * available on every subscription tier (the subscription usage snapshot + the
  * unread-messages count), so it works for Starter tenants too.
  */
+
+/**
+ * The name the greeting uses: the account's full name (the one the
+ * impersonation banner and the profile show), else a readable form of the
+ * email local-part. Generated accounts have emails like
+ * "etudiant113.1768486767302@…", so the email alone greeted students by a
+ * login, not their name (feedback #516).
+ */
+function useGreetingName(): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiProfile()
+      .then((p) => {
+        if (!live) return;
+        const full = p.fullName?.trim();
+        setName(full || p.email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  return name;
+}
 
 /** The greeting for the hour, with the person's name when there is one. */
 function greetingKey(hour: number, named: boolean): TranslationKey {
@@ -522,13 +545,12 @@ function AdminDashboard() {
   const { usage, hasFeature, subscription } = useSubscription();
   const { academicYearId } = useAcademicYear();
   const navigate = useNavigate();
-  const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
+  const displayName = useGreetingName();
   const [unread, setUnread] = useState<number | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [events, setEvents] = useState<DashboardUpcomingEvent[] | null>(null);
 
   useEffect(() => {
-    apiAuthMe().then(setIdentity).catch(() => undefined);
     apiUnreadCount().then(setUnread).catch(() => undefined);
   }, []);
 
@@ -539,12 +561,6 @@ function AdminDashboard() {
     apiGetDashboardUpcomingEvents({ academicYearId }).then(setEvents).catch(() => setEvents([]));
   }, [academicYearId]);
 
-  // A friendly display name from the email local-part (no separate profile source).
-  const displayName = useMemo(() => {
-    const email = identity?.email;
-    if (!email) return null;
-    return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  }, [identity]);
 
   return (
     <div className="space-y-6">
@@ -642,13 +658,7 @@ function RoleDashboardShell({
   const { user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
-  useEffect(() => { apiAuthMe().then(setIdentity).catch(() => undefined); }, []);
-  const displayName = useMemo(() => {
-    const email = identity?.email;
-    if (!email) return null;
-    return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  }, [identity]);
+  const displayName = useGreetingName();
 
   const actionsCard = (
     <div className="card">
@@ -1095,13 +1105,7 @@ function UnreadMessagesWidget() {
 function StudentDashboard() {
   const { user } = useAuth();
   const { academicYearId } = useAcademicYear();
-  const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
-  useEffect(() => { apiAuthMe().then(setIdentity).catch(() => undefined); }, []);
-  const displayName = useMemo(() => {
-    const email = identity?.email;
-    if (!email) return null;
-    return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  }, [identity]);
+  const displayName = useGreetingName();
 
   const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
   const grades = useScopedValue(() => apiStudentGrades(academicYearId).then((r) => r.grades), [academicYearId]);
