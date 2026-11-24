@@ -131,7 +131,7 @@ export interface PfeDeps {
 const BUILT_IN_LABELS: Record<string, [string, string, number | null]> = {
   convention: ['Convention de stage', 'Internship agreement', 1],
   demande: ['Demande de stage', 'Internship request', 1],
-  'attestation-assurance': ['Attestation d’assurance', 'Insurance certificate', 1],
+  'attestation-assurance': ['Lettre d’affectation à un stage (sous demande)', 'Internship assignment letter (on request)', 1],
   livret: ['Livret de stage', 'Internship booklet', null],
   journal: ['Journal de stage', 'Internship journal', 4],
   'fiche-evaluation': ['Fiche d’évaluation', 'Evaluation form', 5],
@@ -610,6 +610,24 @@ export const EVAL_SCAN_LABEL_MIGRATION = {
           UPDATE internships__document_type
              SET label = 'Fiche d’évaluation signée (scan)', label_en = 'Signed evaluation sheet (scan)', updated_at = now()
            WHERE code = 'fiche-eval-scan' AND label = 'Fiche d’évaluation signée par l’entreprise (scan)';`,
+};
+
+/**
+ * 0021 (feedback #653): the former « Attestation d'assurance » row (code unchanged, still an upload
+ * type, switched off by 0016 unless re-enabled) is the school's on-request internship assignment
+ * letter. Only a row still at the shipped label is renamed. Idempotent.
+ */
+export const ASSIGNMENT_LETTER_LABEL_MIGRATION = {
+  id: '0021_assignment_letter_label_653',
+  up: `
+          UPDATE internships__document_type
+             SET label = 'Lettre d’affectation à un stage (sous demande)',
+                 label_en = 'Internship assignment letter (on request)', updated_at = now()
+           WHERE code = 'attestation-assurance' AND label IN ('Attestation d’assurance', 'Attestation d''assurance');`,
+  down: `
+          UPDATE internships__document_type
+             SET label = 'Attestation d’assurance', label_en = 'Insurance certificate', updated_at = now()
+           WHERE code = 'attestation-assurance' AND label = 'Lettre d’affectation à un stage (sous demande)';`,
 };
 
 /**
