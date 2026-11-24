@@ -941,7 +941,11 @@ export function AppShell() {
           lazy page chunks suspend just this main area, so the sidebar/header
           stay mounted instead of the whole window being replaced by the root
           fallback. */}
-      <main className="min-h-0 flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
+      {/* `relative` makes <main>, the scroll region, the containing block of every absolutely
+          positioned descendant (sr-only text, hidden file inputs). Without it they belong to the
+          viewport: <main>'s overflow does not clip them, so on a long page they stretched the
+          document's scroll height and left a blank band under the shell (feedback #513). */}
+      <main className="relative min-h-0 flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new
