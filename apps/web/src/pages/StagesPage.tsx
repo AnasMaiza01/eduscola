@@ -45,7 +45,7 @@ import { StaffManager } from '../components/internships/StaffManager';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
 import { ValidationsDesk } from '../components/internships/ValidationsDesk';
 import { ColorStat, EmptyState, Initials, SpaceTabs, StagesFrame, TONE, type Tone } from '../components/internships/stages-ui';
-import { PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
+import { CompanySupervisorProfile, PfeSettingsAdmin, SupervisionDesk } from '../components/internships/PfeAdmin';
 import { STATUS_LABEL as LIFECYCLE_LABEL, LIFECYCLE } from '../components/internships/labels';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
@@ -74,7 +74,7 @@ const IS_CONFIG = (id: string) => CONFIG_SECTIONS.some((c) => c.id === id);
  * repeat the server's filter for the screens that need a specific permission;
  * the API enforces both.
  */
-export function StagesPage({ section, menu }: SpaceScreenProps) {
+export function StagesPage({ section, item, menu }: SpaceScreenProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { has } = useStagesAccess();
@@ -94,7 +94,9 @@ export function StagesPage({ section, menu }: SpaceScreenProps) {
       )}
       {section === 'queue' && validates && <ValidationsDesk onEditQuotas={quotasOpen ? () => navigate(spacePath('validations', 'supervision')) : undefined} />}
       {section === 'files' && <StaffManager />}
-      {section === 'supervision' && <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />}
+      {section === 'supervision' && (item
+        ? <CompanySupervisorProfile refId={item} canCreate={has('stages.encadrement.validate')} onBack={() => navigate(spacePath('validations', 'supervision'))} />
+        : <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />)}
       {section === 'offers' && <OffersTab />}
       {section === 'dashboard' && <DashboardTab />}
       {section === 'types' && isAdmin && <TypesAdmin />}

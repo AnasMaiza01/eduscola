@@ -226,7 +226,8 @@ async function main(): Promise<void> {
     && (await db.tenantQueryForTenant<{ u: string | null }>('acme', `SELECT company_supervisor_user_id AS u FROM internships__internship WHERE id = $1`, [stage.id]))[0]?.u === supAccount.id);
   const dir = await send('GET', '/internships/company-supervisors', adminT);
   const dirLine = ((dir.body.supervisors as any[]) ?? []).find((x) => x.email === SUP_EMAIL);
-  check('…listed for staff with its account and no file left to provision', dir.ok && dirLine?.userId === supAccount?.id && dirLine?.missingInternshipIds?.length === 0 && dirLine?.name === 'M. Ben Salah');
+  check('…listed for staff with its account and no file left to provision', dir.ok && dirLine?.userId === supAccount?.id && dirLine?.missingInternshipIds?.length === 0 && dirLine?.name === 'M. Ben Salah'
+    && JSON.stringify(dirLine?.internshipIds) === JSON.stringify([String(stage.id)]));
   check('a teacher cannot read the supervisors directory → 403', (await send('GET', '/internships/company-supervisors', mentorT)).status === 403);
   check('a student cannot create supervisor accounts → 403', (await send('POST', '/internships/company-supervisors/accounts', adaT, {})).status === 403);
   // A file approved while accounts were not created for its type: the link is gone, staff catch up.

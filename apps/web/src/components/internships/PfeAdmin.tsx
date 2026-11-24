@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Search, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Loader2, Mail, Phone, Search, Trash2 } from 'lucide-react';
 import {
   apiCompanySupervisors,
   apiCreateInternshipDocType,
@@ -7,6 +8,7 @@ import {
   apiDecideSupervision,
   apiInternshipDocTypes,
   apiInternshipSettings,
+  apiListInternships,
   apiListSupervisionRequests,
   apiProvisionCompanySupervisors,
   apiSetTeacherQuota,
@@ -14,6 +16,7 @@ import {
   apiUpdateInternshipDocType,
   apiUpdateInternshipSettings,
   CompanySupervisorLine,
+  Internship,
   InternshipDocType,
   InternshipPfeSettings,
   SupervisionRequest,
@@ -27,7 +30,8 @@ import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
 import { matchesSearch, searchWords } from '../../utils/searchMatch';
-import { documentKindText, explainInternshipError } from './labels';
+import { documentKindText, explainInternshipError, STATUS_TONE, statusText } from './labels';
+import { spacePath } from './spaces';
 import { ReasonModal } from './PfePanel';
 
 /**
@@ -132,6 +136,143 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
 }
 
 /**
+ * A supervisor's address in the app, for the profile page (feedback #522): their account id when
+ * they have one, else their oldest file — never the e-mail, which would land in URLs and logs.
+ */
+const supervisorRef = (s: CompanySupervisorLine): string =>
+  s.userId ? `u-${s.userId}` : `f-${[...s.internshipIds].sort((a, b) => Number(a) - Number(b))[0] ?? s.key}`;
+const findSupervisor = (list: CompanySupervisorLine[], ref: string): CompanySupervisorLine | undefined =>
+  ref.startsWith('u-') ? list.find((s) => s.userId === ref.slice(2))
+    : ref.startsWith('f-') ? list.find((s) => s.internshipIds.includes(ref.slice(2))) : undefined;
+
+function AccountBadge({ s }: { s: CompanySupervisorLine }) {
+  const { t } = useI18n();
+  return !s.email ? <Badge tone="danger">{t('No e-mail')}</Badge>
+    : s.missingInternshipIds.length > 0 ? <Badge tone="warning">{s.userId ? t('Not linked to every file') : t('No account')}</Badge>
+    : s.userId ? <Badge tone="success">{t('Account active')}</Badge>
+    : <Badge>{t('Created on approval')}</Badge>;
+}
+
+/**
+ * A professional supervisor's profile (feedback #522): what the students entered about them,
+ * their account, and every internship file naming them — each opens the file.
+ */
+export function CompanySupervisorProfile({ refId, canCreate, onBack }: { refId: string; canCreate: boolean; onBack: () => void }) {
+  const { t, formatDate, plural } = useI18n();
+  const toast = useToast();
+  const [data, setData] = useState<{ supervisors: CompanySupervisorLine[]; accountsEnabled: boolean } | null>(null);
+  const [files, setFiles] = useState<Internship[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [d, list] = await Promise.all([apiCompanySupervisors(), apiListInternships()]);
+      setData(d); setFiles(list); setFailed(false);
+    } catch { setFailed(true); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const s = data ? findSupervisor(data.supervisors, refId) : undefined;
+  const mine = useMemo(() => {
+    if (!s || !files) return [];
+    const order = new Map(s.internshipIds.map((id, i) => [id, i]));
+    return files.filter((f) => order.has(String(f.id))).sort((a, b) => order.get(String(a.id))! - order.get(String(b.id))!);
+  }, [s, files]);
+
+  const create = async () => {
+    if (!s?.email) return;
+    setBusy(true);
+    try {
+      const r = await apiProvisionCompanySupervisors(s.email);
+      toast(t('{created} account(s) created, {linked} existing account(s) linked.', { created: r.created, linked: r.linked }), r.failed ? 'error' : 'success');
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setBusy(false); setConfirming(false);
+      await load();
+    }
+  };
+
+  const back = (
+    <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 self-start rounded-lg px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-300">
+      <ArrowLeft size={15} aria-hidden />{t('Professional supervisors')}
+    </button>
+  );
+  if (failed) return <div className="flex flex-col gap-4">{back}<ErrorState title={t('Failed to load the professional supervisors')} /></div>;
+  if (!data || !files) return <LoadingState />;
+  if (!s) return <div className="flex flex-col gap-4">{back}<EmptyState title={t('This professional supervisor is no longer named on any file.')} /></div>;
+
+  // Contact details are what the students typed on their files (the newest file wins).
+  return (
+    <div className="flex flex-col gap-5">
+      {back}
+      <section className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">{t('Professional supervisor')}</p>
+            <h2 className="text-xl font-semibold">{s.name ?? s.email ?? '—'}</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-400">{[s.position, s.companies.join(', ')].filter(Boolean).join(' · ') || '—'}</p>
+          </div>
+          <span className="flex flex-wrap items-center gap-2">
+            <AccountBadge s={s} />
+            {canCreate && data.accountsEnabled && s.email && s.missingInternshipIds.length > 0 && (
+              <button type="button" className="btn-secondary px-2 py-1 text-xs" disabled={busy} onClick={() => setConfirming(true)}>
+                {s.userId ? t('Link') : t('Create the account')}
+              </button>
+            )}
+          </span>
+        </div>
+        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div className="flex items-center gap-2"><Mail size={15} className="text-surface-400" aria-hidden /><dt className="sr-only">{t('Email')}</dt>
+            <dd className="break-all">{s.email ? <a href={`mailto:${s.email}`} className="hover:underline">{s.email}</a> : <span className="text-surface-500">{t('No e-mail given')}</span>}</dd></div>
+          <div className="flex items-center gap-2"><Phone size={15} className="text-surface-400" aria-hidden /><dt className="sr-only">{t('Phone')}</dt>
+            <dd>{s.phone ? <a href={`tel:${s.phone.replace(/\s+/g, '')}`} className="hover:underline">{s.phone}</a> : <span className="text-surface-500">—</span>}</dd></div>
+        </dl>
+        <p className="mt-3 text-xs text-surface-500">{t('Entered by the students in their internship files. Each supervisor gets an account once a file naming them is approved.')}</p>
+      </section>
+
+      <section aria-label={t('Internship files')}>
+        <h2 className="mb-2 text-sm font-semibold">{plural(mine.length, { one: '{count} internship file', other: '{count} internship files' })}</h2>
+        {mine.length === 0 ? <EmptyState title={t('No file to show')} /> : (
+          <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs uppercase text-surface-400">
+                <th className="px-4 py-2">{t('Student')}</th><th className="px-4 py-2">{t('Company')}</th><th className="px-4 py-2">{t('Period')}</th><th className="px-4 py-2">{t('Status')}</th>
+              </tr></thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {mine.map((f) => (
+                  <tr key={f.id}>
+                    <td className="px-4 py-2">
+                      <Link to={spacePath('validations', 'files', String(f.id))} className="font-medium text-brand-700 hover:underline dark:text-brand-300">{f.studentName ?? '—'}</Link>
+                      <span className="block text-xs text-surface-500">{[f.typeLabel, f.subject].filter(Boolean).join(' · ')}</span>
+                    </td>
+                    <td className="px-4 py-2">{f.company || '—'}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">{formatDate(f.startDate)} – {formatDate(f.endDate)}</td>
+                    <td className="px-4 py-2"><Badge tone={STATUS_TONE[f.status] ?? 'neutral'}>{statusText(t, f.status)}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {confirming && (
+        <ConfirmModal
+          title={t('Create the account of {email}?', { email: s.email ?? '' })}
+          description={plural(s.missingInternshipIds.length, {
+            one: 'This concerns {count} approved file. A new supervisor receives an e-mail with a link to choose a password; a known e-mail is linked to the file and told about the intern.',
+            other: 'This concerns {count} approved files. Each new supervisor receives an e-mail with a link to choose a password; a known e-mail is linked to the file and told about the intern.',
+          })}
+          confirmLabel={t('Create')} destructive={false} busy={busy}
+          onConfirm={() => void create()} onClose={() => setConfirming(false)} />
+      )}
+    </div>
+  );
+}
+
+/**
  * The professional (company) supervisors the students named on their files, with their
  * account (feedback #520). Every approved file gives its supervisor an account; files approved
  * before that — or while the mail could not go — are caught up with "Create the missing accounts".
@@ -190,7 +331,7 @@ function CompanySupervisors({ canCreate, words }: { canCreate: boolean; words: s
               {paged.rows.map((s) => (
                 <tr key={s.key}>
                   <td className="px-4 py-2">
-                    <span className="font-medium">{s.name ?? '—'}</span>
+                    <Link to={spacePath('validations', 'supervision', supervisorRef(s))} className="font-medium text-brand-700 hover:underline dark:text-brand-300">{s.name ?? s.email ?? '—'}</Link>
                     {s.position && <span className="text-surface-500"> · {s.position}</span>}
                     <span className="block break-all text-xs text-surface-500">{[s.email, s.phone].filter(Boolean).join(' · ') || t('No e-mail given')}</span>
                   </td>
@@ -198,10 +339,7 @@ function CompanySupervisors({ canCreate, words }: { canCreate: boolean; words: s
                   <td className="px-4 py-2 tabular-nums">{s.internships}</td>
                   <td className="px-4 py-2">
                     <span className="flex flex-wrap items-center gap-2">
-                      {!s.email ? <Badge tone="danger">{t('No e-mail')}</Badge>
-                        : s.missingInternshipIds.length > 0 ? <Badge tone="warning">{s.userId ? t('Not linked to every file') : t('No account')}</Badge>
-                        : s.userId ? <Badge tone="success">{t('Account active')}</Badge>
-                        : <Badge>{t('Created on approval')}</Badge>}
+                      <AccountBadge s={s} />
                       {canCreate && data.accountsEnabled && s.email && s.missingInternshipIds.length > 0 && (
                         <button type="button" className="btn-secondary px-2 py-1 text-xs" disabled={busy} onClick={() => setConfirm({ email: s.email!, files: s.missingInternshipIds.length })}>
                           {s.userId ? t('Link') : t('Create the account')}

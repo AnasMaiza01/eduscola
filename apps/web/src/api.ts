@@ -8752,6 +8752,8 @@ export interface CompanySupervisorLine {
   position: string | null;
   companies: string[];
   internships: number;
+  /** Every file naming them (cancelled excluded), newest first — the profile page lists them (feedback #522). */
+  internshipIds: string[];
   /** The account linked to their files, if any. */
   userId: string | null;
   linkedInternships: number;

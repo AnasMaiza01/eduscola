@@ -1012,7 +1012,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     );
     interface Line {
       key: string; email: string | null; name: string | null; phone: string | null; position: string | null; companies: string[];
-      internships: number; userId: string | null; linkedInternships: number; missingInternshipIds: string[]; awaitingApproval: number;
+      internships: number; internshipIds: string[]; userId: string | null; linkedInternships: number; missingInternshipIds: string[]; awaitingApproval: number;
     }
     const lines = new Map<string, Line>();
     for (const r of rows) {
@@ -1022,10 +1022,11 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       let l = lines.get(key);
       if (!l) {
         // Rows come newest first: the first one seen gives the contact details.
-        l = { key, email, name, phone: r.phone, position: r.position, companies: [], internships: 0, userId: null, linkedInternships: 0, missingInternshipIds: [], awaitingApproval: 0 };
+        l = { key, email, name, phone: r.phone, position: r.position, companies: [], internships: 0, internshipIds: [], userId: null, linkedInternships: 0, missingInternshipIds: [], awaitingApproval: 0 };
         lines.set(key, l);
       }
       l.internships += 1;
+      l.internshipIds.push(r.id);
       if (r.company && !l.companies.includes(r.company)) l.companies.push(r.company);
       if (r.user_id) { l.linkedInternships += 1; l.userId = l.userId ?? r.user_id; }
       else if (email && COMPANY_ACCOUNT_NOT_YET.includes(r.status)) l.awaitingApproval += 1;

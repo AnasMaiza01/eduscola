@@ -21,6 +21,8 @@ const SCREENS: Record<string, (p: SpaceScreenProps) => JSX.Element | null> = {
 /** How each space looks at one internship file opened as a page (/:space/:section/:id). The jury space uses `item` for its PV screen. */
 const FILE_VIEWER: Record<string, Viewer> = { validations: 'staff', supervision: 'supervisor', company: 'company', student: 'student' };
 
+// validations/supervision/:item is a professional supervisor's profile (feedback #522), not a file: StagesPage renders it.
+
 /** One internship file as a page of its own: its own address, so Back (button or browser) returns to the list. */
 function InternshipFilePage({ space, section, id }: { space: string; section: string; id: string }) {
   const navigate = useNavigate();
@@ -74,7 +76,7 @@ export function InternshipsPage() {
   return (
     <>
       <SpaceSwitcher spaces={spaces} current={space} />
-      {item && FILE_VIEWER[space]
+      {item && FILE_VIEWER[space] && !(space === 'validations' && section === 'supervision')
         ? <InternshipFilePage key={item} space={space} section={section} id={item} />
         : <Screen section={section} item={item} menu={menu} />}
     </>
