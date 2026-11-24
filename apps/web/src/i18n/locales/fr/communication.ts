@@ -226,7 +226,7 @@ const communication = {
   'Internship paperwork': 'Documents de stage',
   'Generate a form': 'Générer un formulaire',
   'Upload signed copy': 'Téléverser la copie signée',
-  'The internship agreement you upload must be a true copy (copie conforme) of the original document.': 'La convention de stage téléversée doit être une copie conforme du document original.',
+  'The internship certificate you upload must be a true copy (copie conforme) of the original document.': 'L’attestation de stage téléversée doit être une copie conforme du document original.',
   'Important': 'Important',
   'To have your internship approved and start it, you must upload your internship agreement (convention de stage), your internship request (demande de stage) and your specifications (cahier des charges).': 'Pour faire valider votre stage et pouvoir le commencer, vous devez téléverser votre convention de stage, votre demande de stage et votre cahier des charges.',
   'To have your internship approved and start it, you must upload your internship agreement (convention de stage) and your internship request (demande de stage).': 'Pour faire valider votre stage et pouvoir le commencer, vous devez téléverser votre convention de stage et votre demande de stage.',

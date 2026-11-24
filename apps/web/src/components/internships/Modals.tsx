@@ -282,8 +282,8 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
                   <input type="file" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
               </div>
-              {uploadKind === 'convention' && (
-                <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t('The internship agreement you upload must be a true copy (copie conforme) of the original document.')}</p>
+              {uploadKind === 'attestation-stage' && (
+                <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t('The internship certificate you upload must be a true copy (copie conforme) of the original document.')}</p>
               )}
               <div className="text-xs text-surface-400">{t('A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.')}</div>
             </>
