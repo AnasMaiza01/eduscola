@@ -372,7 +372,9 @@ export class InternshipsController {
       return this.call('transition', { id, status, reason: body.reason });
     }
     await this.access.assertMay(scope, internship, ['staff']);
-    const res = await this.call('transition', { id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()) });
+    const res = await this.call('transition', {
+      id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()), shiftDates: body.shiftDates === true,
+    });
     // Any approved file (every type, feedback #520) gives its professional supervisor an account.
     // The plugin answers "nothing due" before approval, for a cancelled file or once linked.
     const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
@@ -637,7 +639,7 @@ export class InternshipsController {
     await this.access.assertMay(scope, internship, ['staff', 'student']);
     assertStaffMayChangeFiles(scope, internship);
     assertUploadAllowed(req, this.context.get().tenantId, this.context.get().userId ?? null);
-    const { documentType } = await this.call('pfe.docTypes.get', { code: String(body.kind ?? '').trim().toLowerCase() });
+    const { documentType } = await this.call('pfe.docTypes.get', { code: String(body.kind ?? '').trim().toLowerCase(), internshipTypeId: internship.typeId ?? null });
     if (!documentType || !documentType.isActive) throw new BadRequestException(`unknown document type: ${body.kind}`);
     const formats = ((documentType.formats as string[]) ?? []).filter((f) => (DOCUMENT_FORMATS as readonly string[]).includes(f)) as Array<(typeof DOCUMENT_FORMATS)[number]>;
     const upload = validateUpload(body, formats.length ? formats : DOCUMENT_FORMATS);
@@ -700,6 +702,8 @@ export class InternshipsController {
     const upload = validateUpload(body, REPORT_FORMATS);
     await scanUpload(upload.buffer);
     const res = await this.call('uploadReport', { id, filename: upload.filename, base64: upload.buffer.toString('base64') });
+    // A student's report reaches the office (bell + validations queue), not only the file (QA M5).
+    if (scope.scoped) await this.pfe.notifyStaff(String(internship.id), 'report_filed', res.internship?.studentName ?? null).catch(() => undefined);
     return res.internship;
   }
 

@@ -177,6 +177,7 @@ export function requirementText(t: T, r: Pick<InternshipRequirement, 'key' | 'pa
   if (r.key.startsWith('document:')) return t('Required document: {name}', { name: documentKindText(t, r.key.slice('document:'.length)) });
   if (r.key.startsWith('completion_document:')) return t('Document to file before completion: {name}', { name: documentKindText(t, r.key.slice('completion_document:'.length)) });
   switch (r.key) {
+    case 'start_date': return t('The start date is reached');
     case 'academic_supervisor': return t('An academic supervisor is assigned');
     case 'company_supervisor': return t('The company supervisor is named');
     case 'convention': return t('Signed internship agreement on file');
@@ -195,6 +196,7 @@ export function requirementShort(t: T, key: string): string {
   if (key.startsWith('document:')) return documentKindText(t, key.slice('document:'.length));
   if (key.startsWith('completion_document:')) return documentKindText(t, key.slice('completion_document:'.length));
   switch (key) {
+    case 'start_date': return t('start date');
     case 'academic_supervisor': return t('academic supervisor');
     case 'company_supervisor': return t('company supervisor');
     case 'convention': return t('signed agreement');
@@ -231,7 +233,9 @@ export function nextActionText(t: T, a: InternshipNextAction, formatDate: (iso: 
     case 'await_start':
       return { title: t('You are ready to start'), hint: date ? t('Your internship starts on {date}.', { date }) : t('Your internship is ready to start.') };
     case 'fill_logbook':
-      return { title: t('Fill in your logbook'), hint: t('Log what you did this week. {entries} entries so far.', { entries: p.entries ?? 0 }) };
+      return p.daily
+        ? { title: t('Write your daily journal'), hint: t('One entry for each working day. {entries} entries so far.', { entries: p.entries ?? 0 }) }
+        : { title: t('Fill in your logbook'), hint: t('Log what you did this week. {entries} entries so far.', { entries: p.entries ?? 0 }) };
     case 'fix_logbook':
       return { title: t('Correct your logbook'), hint: t('Your supervisor sent {count} entry(ies) back with comments. Fix them to resubmit.', { count: p.count ?? 1 }) };
     case 'upload_report':
@@ -301,7 +305,8 @@ export function eventText(t: T, e: InternshipEvent): string {
       from: `${d.from?.startDate ?? '—'} / ${d.from?.endDate ?? '—'}`,
       to: `${d.to?.startDate ?? '—'} / ${d.to?.endDate ?? '—'}`,
     });
-    case 'supervisor_changed': return t('Supervisors updated');
+    // Its own context: the bare key reads « Surveillants » (exam proctors) in French (QA T9).
+    case 'supervisor_changed': return t('internship::Supervisors updated');
     case 'type_changed': return t('Internship type changed');
     case 'document_added': return t('Document added: {name}', { name: documentKindText(t, String(d.kind ?? '')) });
     case 'document_removed': return t('Document removed: {name}', { name: documentKindText(t, String(d.kind ?? '')) });
@@ -320,7 +325,14 @@ export function eventText(t: T, e: InternshipEvent): string {
     case 'supervision_requested': return t('Supervision requested');
     case 'supervision_decided': return d.to === 'validated' ? t('Supervision validated') : d.to === 'withdrawn' ? t('Supervision request withdrawn') : t('Supervision refused');
     case 'quota_refused': return t('Supervision refused: quota reached');
-    case 'company_authorization': return d.to ? t('Company authorization given') : t('Company authorization withdrawn');
+    case 'company_authorization': {
+      const base = d.to ? t('Company authorization given') : t('Company authorization withdrawn');
+      return d.onBehalfOf === 'company' ? `${base} ${t('(on behalf of the company supervisor)')}` : base;
+    }
+    case 'task_validated': {
+      const base = d.to ? t('Task validated: {name}', { name: String(d.title ?? '') }) : t('Task validation withdrawn: {name}', { name: String(d.title ?? '') });
+      return d.onBehalfOf === 'company' ? `${base} ${t('(on behalf of the company supervisor)')}` : base;
+    }
     case 'milestone_changed': return t('Milestones updated');
     case 'journal_entry': return d.action === 'reviewed' ? t('Journal entry reviewed') : t('Journal entry written');
     case 'defense_requested': return t('Mid-term defense requested');
@@ -358,7 +370,19 @@ export function explainInternshipError(t: T, message: string): string {
   if (/a reason of at least 5 characters/.test(m)) return t('Write a reason of at least 5 characters to continue anyway.');
   if (/a reason is required to change the dates/.test(m)) return t('Explain why the dates change (extension, shortening…).');
   if (/a reason is required to move an internship to/.test(m)) return t('A reason is required for this change.');
+  if (/professional supervisor e-mail is invalid/.test(m)) return t('The company supervisor’s e-mail address is not valid.');
+  if (/professional supervisor phone is invalid/.test(m)) return t('The company supervisor’s phone number is not valid.');
+  if ((hit = m.match(/this document is filed once the internship has started \(from (\d{4}-\d{2}-\d{2})\)/))) return t('This document is filed once the internship has started (from {date}).', { date: hit[1] });
+  if ((hit = m.match(/a task is due between (\d{4}-\d{2}-\d{2}) and (\d{4}-\d{2}-\d{2})/))) return t('A task is due within the internship: between {start} and {end}.', { start: hit[1], end: hit[2] });
+  if ((hit = m.match(/a follow-up defense takes place before the end of the internship \((\d{4}-\d{2}-\d{2})\)/))) return t('A follow-up defense takes place before the end of the internship ({date}).', { date: hit[1] });
+  if (/a reason is required to act on behalf of the company supervisor/.test(m)) return t('Say why you act on behalf of the company supervisor: it is recorded in the history.');
+  if (/the entry date must fall within the internship period/.test(m)) return t('The date must fall within the internship period.');
+  if (/a journal entry cannot be dated in the future/.test(m)) return t('A journal entry cannot be dated in the future.');
+  if (/^unknown document type/.test(m)) return t('This document is not offered by the school any more. Contact the internship office.');
+  if ((hit = m.match(/this document type is required by: (.+?) — remove it there first/))) return t('This document type is still required by: {list}. Remove it from those internship types first.', { list: hit[1] });
+  if (/a reason is required to send a request back/.test(m)) return t('Say what the student must change: the reason is shown to them.');
   if (/cannot move an internship from/.test(m)) return t('This change is not possible from the current status.');
+  if ((hit = m.match(/the file name ends in \.(\S+) but the file is a (\S+) —/))) return t('The file name ends in .{ext} but the file is a {format}. Rename it or choose the right file.', { ext: hit[1], format: hit[2] });
   if ((hit = m.match(/unsupported file type — allowed: (.+)$/))) return t('Unsupported file. Allowed formats: {formats}.', { formats: hit[1] });
   if (/the file could not be read/.test(m)) return t('The file could not be read. Try again.');
   if (/the week must overlap the internship dates/.test(m)) return t('The week must fall within the internship dates.');
@@ -368,7 +392,10 @@ export function explainInternshipError(t: T, message: string): string {
   // Document types (Settings): checked before the generic « cannot be deleted » below, which is about a closed internship (feedback #508).
   if (/built-in document type cannot be deleted/.test(m)) return t('A built-in document type cannot be deleted: untick « Active » to hide it.');
   if (/this document type is in use/.test(m)) return t('This document type is already used (uploaded files or internship types): untick « Active » to hide it instead.');
-  if (/can no longer be edited|cannot be deleted|cannot add|cannot remove/.test(m)) return t('This internship is closed: it can no longer be changed.');
+  if (/this internship keeps a daily journal/.test(m)) return t('This internship keeps a daily journal: write it in the « Daily journal » section.');
+  if (/the logbook opens once the internship is approved/.test(m)) return t('The logbook opens once the internship is approved.');
+  // Only a closed / cancelled / rejected file is « closed »: an active one told so was wrong (QA M2).
+  if (/can no longer be edited|cannot be deleted/.test(m) || (/cannot add|cannot remove|cannot edit/.test(m) && /\b(closed|cancelled|rejected)\b/.test(m))) return t('This internship is closed: it can no longer be changed.');
   if (/only an entry sent back for revision can be edited/.test(m)) return t('Only an entry sent back for changes can be edited.');
   if ((hit = m.match(/must last at least (\d+) months/))) return t('The internship must last at least {n} months.', { n: hit[1] });
   if ((hit = m.match(/must last at most (\d+) months/))) return t('The internship must last at most {n} months.', { n: hit[1] });
@@ -396,4 +423,14 @@ export function explainInternshipError(t: T, message: string): string {
   if (/a validated document cannot be removed|issued by the platform and cannot be removed/.test(m)) return t('A validated or issued document cannot be removed.');
   if (/file is too large \(max (\d+) MB\)/.test(m)) return t('The file is too large.');
   return m;
+}
+
+/**
+ * What a file picker offers for a document kind — one list for every uploader (QA T12: the checklist
+ * offered .xlsx, « My file » did not). Mirrors the built-in formats: spreadsheets only for the journal
+ * and the evaluation form; the server still checks each type's own list.
+ */
+export function uploadAccept(kind: string): string {
+  const base = '.pdf,.png,.jpg,.jpeg,.docx,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  return kind === 'journal' || kind === 'fiche-evaluation' ? `${base},.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` : base;
 }

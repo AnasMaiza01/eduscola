@@ -61,7 +61,8 @@ test('quota: override beats default, the last seat is the quota itself', () => {
 
 test('mid-term defense: progress AT the threshold is enough, plus company authorization', () => {
   assert.deepEqual(midTermGate(61, 60, true), []);
-  assert.deepEqual(midTermGate(60, 60, true), ['progress_below_threshold'], 'exactly the threshold stays closed (strict)');
+  // Feedback #650 (2026-11-24): the threshold is a MINIMUM again — reaching it opens the defense.
+  assert.deepEqual(midTermGate(60, 60, true), [], 'exactly the threshold opens it (minimum)');
   assert.deepEqual(midTermGate(60.01, 60, true), [], 'just above opens it');
   assert.deepEqual(midTermGate(59.99, 60, true), ['progress_below_threshold'], 'just under stays closed');
   assert.deepEqual(midTermGate(90, 60, false), ['company_authorization']);

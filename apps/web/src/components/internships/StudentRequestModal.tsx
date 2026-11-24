@@ -75,8 +75,14 @@ export function StudentRequestModal({
       if (types.length > 0 && !form.typeId) return setError(t('Choose an internship type.'));
       if (!form.company.trim() || !form.subject.trim() || !form.startDate || !form.endDate) return setError(t('Fill in the company, the subject and the dates.'));
       if (form.endDate < form.startDate) return setError(t('The end date must be on or after the start date.'));
-      if (periodIssue) return setError(periodMessage());
+      // Already said under the dates: not repeated at the top (QA T7).
+      if (periodIssue) return;
     }
+    // « Save and submit » skips the browser's own checks: the same rules as the server (QA C3).
+    const email = form.supEmail.trim();
+    const phone = form.supPhone.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return setError(t('The company supervisor’s e-mail address is not valid.'));
+    if (phone && (!/^\+?[0-9 ().-]+$/.test(phone) || phone.replace(/\D/g, '').length < 6)) return setError(t('The company supervisor’s phone number is not valid.'));
     setSaving(submit ? 'submit' : 'save');
     try {
       const sup = {
@@ -147,6 +153,8 @@ export function StudentRequestModal({
       )}
     >
       <div className="space-y-4">
+        {/* At the top, where it is seen: at the bottom of a long form it went unnoticed (QA T7). */}
+        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         {!coreEditable && <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800 dark:text-surface-300">{t('This request was approved as it stands. You can still complete your company supervisor’s details.')}</p>}
 
         {coreEditable && (
@@ -196,11 +204,10 @@ export function StudentRequestModal({
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-sm font-medium">{t('Name')}<input value={form.supName} onChange={(e) => setForm({ ...form, supName: e.target.value })} className={input} /></label>
             <label className="text-sm font-medium">{t('Email')}<input type="email" value={form.supEmail} onChange={(e) => setForm({ ...form, supEmail: e.target.value })} className={input} /></label>
-            <label className="text-sm font-medium">{t('Phone')}<input type="tel" inputMode="tel" placeholder="+216 …" value={form.supPhone} onChange={(e) => setForm({ ...form, supPhone: e.target.value })} className={input} /></label>
+            <label className="text-sm font-medium">{t('Phone')}<input type="tel" inputMode="tel" placeholder="+216 …" pattern="\+?[0-9 ().\-]{6,40}" value={form.supPhone} onChange={(e) => setForm({ ...form, supPhone: e.target.value })} className={input} /></label>
           </div>
         </fieldset>
 
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       </div>
     </Modal>
   );

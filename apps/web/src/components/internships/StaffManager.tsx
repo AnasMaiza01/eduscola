@@ -230,7 +230,9 @@ export function StaffManager() {
 
   const counters = stats ? [
     { label: t('To handle'), value: stats.pipeline, view: 'pipeline' },
-    { label: t('internships::Validated'), value: stats.validated, view: 'finished' },
+    // « Validated » counted only PASSED stages, so a school with files in progress read 0 (QA L7): each counter says what it counts.
+    { label: t('In progress'), value: (stats.byStatusAll?.['in-progress'] ?? 0) + (stats.byStatusAll?.suspended ?? 0), view: 'running' },
+    { label: t('Evaluated and validated'), value: stats.validated, view: 'finished' },
   ] : [];
 
   const ATTENTION_ORDER: InternshipAttentionFlag[] = ['pending_review', 'start_overdue', 'end_overdue', 'missing_requirements', 'report_missing', 'logbook_to_review', 'supervisor_missing', 'starting_soon', 'ending_soon'];
@@ -405,7 +407,8 @@ export function StaffManager() {
                         <Badge tone={STATUS_TONE[r.status]}>{statusText(t, r.status)}</Badge>
                         {flags.length > 0 && (
                           <span className="mt-1 flex flex-wrap gap-1">
-                            {flags.slice(0, 3).map((f) => <Badge key={f} tone={FLAG_TONE[f]}>{t(FLAG_LABEL[f])}</Badge>)}
+                            {/* A stage made ready despite a gap was an override: said so, not as a contradiction (QA L7). */}
+                            {flags.slice(0, 3).map((f) => <Badge key={f} tone={FLAG_TONE[f]}>{f === 'missing_requirements' && ['ready', 'planned'].includes(r.status) ? t('Ready despite missing items') : f === 'missing_requirements' && r.status === 'in-progress' ? t('End documents missing') : t(FLAG_LABEL[f])}</Badge>)}
                           </span>
                         )}
                       </td>

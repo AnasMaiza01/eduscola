@@ -95,7 +95,8 @@ export class PdfService {
   }
 
   private footer(doc: PDFKit.PDFDocument): void {
-    const today = new Date().toISOString().slice(0, 10);
+    // The same date format as the body (« 24 novembre 2026 »), not an ISO date beside it (QA T6).
+    const today = PdfService.frDate(new Date().toISOString().slice(0, 10));
     doc.moveDown(2);
     doc.fontSize(10).fillColor('#666666');
     doc.text(`Fait le ${today}`, { align: 'right' });
@@ -748,7 +749,8 @@ export class PdfService {
    * dossier is validated, then stored locked (the bytes never change).
    */
   async internshipAssignmentLetter(header: PdfSchoolHeader, d: InternshipLetterData): Promise<Buffer> {
-    const { doc, done } = this.start(header, 'LETTRE D’AFFECTATION / ASSIGNMENT LETTER');
+    // French title for a French letter (QA T6: bilingual title over a French-only body).
+    const { doc, done } = this.start(header, 'LETTRE D’AFFECTATION');
     doc.font('Helvetica').fontSize(10).fillColor('#444444')
       .text(`Réf. : STG-${d.reference}${d.version && d.version > 1 ? ` (version ${d.version})` : ''}`, { align: 'right' });
     if (d.issuedOn) doc.text(`Le ${PdfService.frDate(d.issuedOn)}`, { align: 'right' });

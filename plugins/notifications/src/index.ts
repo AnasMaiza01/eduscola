@@ -354,99 +354,119 @@ const notifications: PluginModule = {
       });
     });
 
-    // An internship moves through its lifecycle → tell the student what it means for them.
-    // `approved` is skipped: approval always chains straight on to agreement_pending / ready.
-    reg.onEvent('internships.internship.status-changed', 1, async (payload, ctx) => {
-      const p = payload as { studentId?: unknown; from?: unknown; to?: unknown };
-      const to = String(p.to ?? '');
-      const messages: Record<string, { title: string; message: string }> = {
-        under_review: { title: 'Internship request under review', message: 'Your internship request is being reviewed.' },
-        agreement_pending: { title: 'Internship request approved', message: 'Your internship request was approved. Please upload the signed agreement and any required documents.' },
-        ready: p.from === 'agreement_pending'
-          ? { title: 'Internship paperwork complete', message: 'Your internship paperwork is complete. You are ready to start.' }
-          : { title: 'Internship request approved', message: 'Your internship request was approved.' },
-        'in-progress': { title: 'Internship started', message: 'Your internship has started.' },
-        suspended: { title: 'Internship suspended', message: 'Your internship was suspended.' },
-        rejected: { title: 'Internship request declined', message: 'Your internship request was declined.' },
-        draft: { title: 'Internship request sent back', message: 'Your internship request was sent back for changes.' },
-        completed: { title: 'Internship completed', message: 'Your internship is marked as completed.' },
-        evaluated: { title: 'Internship evaluated', message: 'Your internship evaluation is available.' },
-        cancelled: { title: 'Internship cancelled', message: 'Your internship was cancelled.' },
-      };
-      const note = messages[to];
-      if (!note) return;
-      const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
-      if (!email) return;
-      await ctx.tx(async (t) => {
-        await insertNotification(t, { userEmail: email, kind: 'internship.status', title: note.title, message: note.message, link: '/dashboard/internships' });
-      });
-    });
-
-    // Weekly nudge from the internships sweep: the start is near and paperwork is missing.
-    reg.onEvent('internships.internship.reminder', 1, async (payload, ctx) => {
-      const p = payload as { studentId?: unknown; startDate?: unknown };
-      const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
-      if (!email) return;
-      const start = String(p.startDate ?? '').slice(0, 10);
-      await ctx.tx(async (t) => {
-        await insertNotification(t, {
-          userEmail: email,
-          kind: 'internship.reminder',
-          title: 'Internship documents missing',
-          message: start ? `Your internship starts on ${start} and some required documents are still missing.` : 'Some required internship documents are still missing.',
-          link: '/dashboard/internships',
-        });
-      });
-    });
-
-    // Internships — PFE workflow: tell the student about every decision on their dossier.
-    // Stored in English like every other notification (the platform does not localise bodies);
-    // the SPA words the kind. Nothing here carries a grade or a document's content.
+    // Internships: every note is written in the school's language (its internships mail setting,
+    // French unless the school chose English) and carries the reason the office gave — a French
+    // interface showing "Internship document rejected" with no reason was QA T1. Nothing here
+    // carries a grade or a document's content.
+    type Lang = 'fr' | 'en';
+    const schoolLang = async (ctx: PluginExecutionContext): Promise<Lang> => {
+      const res = await ctx.request('internships', 'pfe.settings.get', 1, {});
+      if (!res.ok) return 'fr';
+      const lang = (res.payload as { settings?: { mail?: { defaultLang?: unknown } } }).settings?.mail?.defaultLang;
+      return lang === 'en' ? 'en' : 'fr';
+    };
+    type Note = { title: string; message: string };
+    const pick = (lang: Lang, fr: Note, en: Note): Note => (lang === 'en' ? en : fr);
+    const clip = (v: unknown, n = 300) => String(v ?? '').trim().slice(0, n);
+    const withReason = (lang: Lang, base: string, reason: unknown) => {
+      const r = clip(reason);
+      return r ? `${base} ${lang === 'en' ? 'Reason' : 'Motif'} : ${r}` : base;
+    };
     const internshipNote = (
       type: string,
       kind: 'internship.status' | 'internship.reminder',
-      text: (p: Record<string, unknown>) => { title: string; message: string } | null,
+      text: (p: Record<string, unknown>, lang: Lang) => Note | null,
     ) =>
       reg.onEvent(type, 1, async (payload, ctx) => {
         const p = (payload ?? {}) as Record<string, unknown>;
-        const note = text(p);
-        if (!note) return;
         const email = await studentEmailById(ctx, String(p.studentId ?? '').trim());
         if (!email) return;
+        const note = text(p, await schoolLang(ctx));
+        if (!note) return;
         await ctx.tx(async (t) => {
           await insertNotification(t, { userEmail: email, kind, title: note.title, message: note.message, link: '/dashboard/internships' });
         });
       });
-    internshipNote('internships.document.reviewed', 'internship.status', (p) =>
-      p.decision === 'validated'
-        ? { title: 'Internship document validated', message: 'One of your internship documents was validated.' }
-        : { title: 'Internship document rejected', message: 'One of your internship documents was rejected: see the reason and upload a new version.' });
-    internshipNote('internships.letter.issued', 'internship.status', (p) =>
+
+    // An internship moves through its lifecycle → tell the student what it means for them.
+    // `approved` is skipped: approval always chains straight on to agreement_pending / ready.
+    internshipNote('internships.internship.status-changed', 'internship.status', (p, lang) => {
+      const to = String(p.to ?? '');
+      const r = p.reason;
+      switch (to) {
+        case 'under_review': return pick(lang, { title: 'Demande de stage en cours d’examen', message: 'Votre demande de stage est en cours d’examen.' }, { title: 'Internship request under review', message: 'Your internship request is being reviewed.' });
+        case 'agreement_pending': return pick(lang, { title: 'Demande de stage approuvée', message: 'Votre demande de stage est approuvée. Déposez la convention signée et les documents demandés.' }, { title: 'Internship request approved', message: 'Your internship request was approved. Please upload the signed agreement and any required documents.' });
+        case 'ready': return p.from === 'agreement_pending'
+          ? pick(lang, { title: 'Dossier de stage complet', message: 'Votre dossier de stage est complet : vous êtes prêt à démarrer.' }, { title: 'Internship paperwork complete', message: 'Your internship paperwork is complete. You are ready to start.' })
+          : pick(lang, { title: 'Demande de stage approuvée', message: 'Votre demande de stage est approuvée.' }, { title: 'Internship request approved', message: 'Your internship request was approved.' });
+        case 'in-progress': return pick(lang, { title: 'Stage démarré', message: 'Votre stage a démarré.' }, { title: 'Internship started', message: 'Your internship has started.' });
+        case 'suspended': return pick(lang, { title: 'Stage suspendu', message: withReason('fr', 'Votre stage a été suspendu.', r) }, { title: 'Internship suspended', message: withReason('en', 'Your internship was suspended.', r) });
+        case 'rejected': return pick(lang, { title: 'Demande de stage refusée', message: withReason('fr', 'Votre demande de stage a été refusée.', r) }, { title: 'Internship request declined', message: withReason('en', 'Your internship request was declined.', r) });
+        case 'draft': return p.from === 'submitted' || p.from === 'under_review'
+          ? pick(lang, { title: 'Demande de stage à corriger', message: withReason('fr', 'Votre demande de stage vous a été renvoyée pour correction.', r) }, { title: 'Internship request sent back', message: withReason('en', 'Your internship request was sent back for changes.', r) })
+          : null;
+        case 'completed': return pick(lang, { title: 'Stage terminé', message: 'Votre stage est marqué comme terminé.' }, { title: 'Internship completed', message: 'Your internship is marked as completed.' });
+        case 'evaluated': return pick(lang, { title: 'Stage évalué', message: 'L’évaluation de votre stage est disponible.' }, { title: 'Internship evaluated', message: 'Your internship evaluation is available.' });
+        case 'cancelled': return pick(lang, { title: 'Stage annulé', message: withReason('fr', 'Votre stage a été annulé.', r) }, { title: 'Internship cancelled', message: withReason('en', 'Your internship was cancelled.', r) });
+        default: return null;
+      }
+    });
+
+    // Weekly nudge from the internships sweep: the start is near and paperwork is missing.
+    internshipNote('internships.internship.reminder', 'internship.reminder', (p, lang) => {
+      const start = String(p.startDate ?? '').slice(0, 10);
+      return pick(lang,
+        { title: 'Documents de stage manquants', message: start ? `Votre stage commence le ${start} et des documents demandés manquent encore.` : 'Des documents de stage demandés manquent encore.' },
+        { title: 'Internship documents missing', message: start ? `Your internship starts on ${start} and some required documents are still missing.` : 'Some required internship documents are still missing.' });
+    });
+
+    // Internships — PFE workflow: tell the student about every decision on their dossier.
+    internshipNote('internships.document.reviewed', 'internship.status', (p, lang) => {
+      const doc = clip(p.kindLabel, 120);
+      return p.decision === 'validated'
+        ? pick(lang,
+          { title: 'Document de stage validé', message: doc ? `Votre document « ${doc} » a été validé.` : 'Un de vos documents de stage a été validé.' },
+          { title: 'Internship document validated', message: doc ? `Your document "${doc}" was validated.` : 'One of your internship documents was validated.' })
+        : pick(lang,
+          { title: 'Document de stage rejeté', message: withReason('fr', doc ? `Votre document « ${doc} » a été rejeté : déposez une nouvelle version.` : 'Un de vos documents de stage a été rejeté : déposez une nouvelle version.', p.reason) },
+          { title: 'Internship document rejected', message: withReason('en', doc ? `Your document "${doc}" was rejected: upload a new version.` : 'One of your internship documents was rejected: upload a new version.', p.reason) });
+    });
+    internshipNote('internships.letter.issued', 'internship.status', (p, lang) =>
       Number(p.version ?? 1) > 1
-        ? { title: 'New assignment letter', message: 'A new version of your assignment letter is available.' }
-        : { title: 'Assignment letter available', message: 'Your assignment letter is available for download.' });
-    internshipNote('internships.supervision.decided', 'internship.status', (p) =>
+        ? pick(lang, { title: 'Nouvelle lettre d’affectation', message: 'Une nouvelle version de votre lettre d’affectation est disponible.' }, { title: 'New assignment letter', message: 'A new version of your assignment letter is available.' })
+        : pick(lang, { title: 'Lettre d’affectation disponible', message: 'Votre lettre d’affectation est disponible au téléchargement.' }, { title: 'Assignment letter available', message: 'Your assignment letter is available for download.' }));
+    internshipNote('internships.supervision.decided', 'internship.status', (p, lang) =>
       p.decision === 'validated'
-        ? { title: 'Academic supervisor validated', message: 'Your academic supervisor has been validated.' }
-        : { title: 'Supervision request declined', message: 'A supervision request for your internship was declined.' });
-    internshipNote('internships.defense.decided', 'internship.status', (p) =>
+        ? pick(lang, { title: 'Encadrant académique validé', message: 'Votre encadrant académique a été validé.' }, { title: 'Academic supervisor validated', message: 'Your academic supervisor has been validated.' })
+        : pick(lang, { title: 'Demande d’encadrement refusée', message: withReason('fr', 'Une demande d’encadrement pour votre stage a été refusée.', p.reason) }, { title: 'Supervision request declined', message: withReason('en', 'A supervision request for your internship was declined.', p.reason) }));
+    internshipNote('internships.defense.decided', 'internship.status', (p, lang) =>
       p.decision === 'accepted'
-        ? { title: 'Defense request accepted', message: 'Your defense request was accepted.' }
+        ? pick(lang, { title: 'Demande de soutenance acceptée', message: 'Votre demande de soutenance a été acceptée.' }, { title: 'Defense request accepted', message: 'Your defense request was accepted.' })
         : p.decision === 'rejected'
-          ? { title: 'Defense request declined', message: 'Your defense request was declined: see the reason in your internship.' }
+          ? pick(lang, { title: 'Demande de soutenance refusée', message: withReason('fr', 'Votre demande de soutenance a été refusée.', p.reason) }, { title: 'Defense request declined', message: withReason('en', 'Your defense request was declined.', p.reason) })
           : null);
-    internshipNote('internships.defense.scheduled', 'internship.status', (p) => ({
-      title: p.kind === 'final' ? 'Final defense scheduled' : 'Follow-up defense scheduled',
-      message: `Your defense is scheduled${p.scheduledAt ? ` on ${String(p.scheduledAt).slice(0, 16).replace('T', ' ')} (UTC)` : ''}.`,
-    }));
-    internshipNote('internships.pv.locked', 'internship.status', () => ({ title: 'Defense report validated', message: 'The jury report of your defense was validated: your final grade is available.' }));
-    internshipNote('internships.task.validated', 'internship.status', (p) =>
-      p.validated === true ? { title: 'Task validated', message: 'Your company supervisor validated a task of your specifications.' } : null);
-    internshipNote('internships.journal.commented', 'internship.status', () => ({ title: 'New comment on your journal', message: 'A supervisor commented one of your journal entries.' }));
-    internshipNote('internships.journal.reminder', 'internship.reminder', (p) => ({
-      title: 'Internship journal missing',
-      message: `You have not written your internship journal for ${String(p.day ?? '').slice(0, 10) || 'the last working day'}.`,
-    }));
+    internshipNote('internships.defense.scheduled', 'internship.status', (p, lang) => {
+      const at = p.scheduledAt ? String(p.scheduledAt).slice(0, 16).replace('T', ' ') : '';
+      return pick(lang,
+        { title: p.kind === 'final' ? 'Soutenance finale programmée' : 'Soutenance de suivi programmée', message: `Votre soutenance est programmée${at ? ` le ${at} (UTC)` : ''}.` },
+        { title: p.kind === 'final' ? 'Final defense scheduled' : 'Follow-up defense scheduled', message: `Your defense is scheduled${at ? ` on ${at} (UTC)` : ''}.` });
+    });
+    internshipNote('internships.pv.locked', 'internship.status', (_p, lang) => pick(lang,
+      { title: 'PV de soutenance validé', message: 'Le PV du jury de votre soutenance est validé : votre note finale est disponible.' },
+      { title: 'Defense report validated', message: 'The jury report of your defense was validated: your final grade is available.' }));
+    internshipNote('internships.task.validated', 'internship.status', (p, lang) =>
+      p.validated === true
+        ? pick(lang, { title: 'Tâche validée', message: 'Une tâche de votre cahier des charges a été validée.' }, { title: 'Task validated', message: 'A task of your specifications was validated.' })
+        : null);
+    internshipNote('internships.journal.commented', 'internship.status', (_p, lang) => pick(lang,
+      { title: 'Nouveau commentaire sur votre journal', message: 'Un encadrant a commenté une entrée de votre journal.' },
+      { title: 'New comment on your journal', message: 'A supervisor commented one of your journal entries.' }));
+    internshipNote('internships.journal.reminder', 'internship.reminder', (p, lang) => {
+      const day = String(p.day ?? '').slice(0, 10);
+      return pick(lang,
+        { title: 'Journal de stage manquant', message: `Vous n’avez pas rédigé votre journal de stage pour ${day || 'le dernier jour ouvré'}.` },
+        { title: 'Internship journal missing', message: `You have not written your internship journal for ${day || 'the last working day'}.` });
+    });
 
     // A document request reaches an outcome → tell the student (feedback #502).
     // `delivered` is not notified: it follows `ready` (the student already knows)

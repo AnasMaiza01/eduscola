@@ -89,11 +89,23 @@ export const TransitionInternshipSchema = z.object({
    * `reason`, and the override is recorded in the history so it is never silent.
    */
   override: z.boolean().optional(),
+  /**
+   * Staff starting a stage before its start date: begin it today and move the end date by the
+   * same number of days (same length), instead of overriding the calendar. Recorded as a date change.
+   */
+  shiftDates: z.boolean().optional(),
 });
 export type TransitionInternshipDto = z.infer<typeof TransitionInternshipSchema>;
 
 /** Statuses whose entry must always be justified in writing. */
 export const INTERNSHIP_REASON_REQUIRED_STATUSES: readonly InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+/**
+ * Sending a submitted request back to the student for changes (→ `draft`) must say what to change:
+ * the student reads that reason (QA M1). A student re-opening their own rejected request is not this.
+ */
+export const INTERNSHIP_RETURN_STATUSES: readonly InternshipStatus[] = ['submitted', 'under_review'];
+export const isReturnForCorrection = (from: InternshipStatus, to: InternshipStatus): boolean =>
+  to === 'draft' && (INTERNSHIP_RETURN_STATUSES as readonly string[]).includes(from);
 
 // --- internship types (configuration) -----------------------------------------
 
@@ -248,6 +260,8 @@ export interface InternshipActor {
   id: string | null;
   name: string | null;
   role: string | null;
+  /** The admin's e-mail while they view the app as this user (impersonation); recorded with every event. */
+  impersonator?: string | null;
 }
 
 // --- needs-attention view -------------------------------------------------------
@@ -308,4 +322,8 @@ export interface InternshipOverviewResponse {
   nextAction: InternshipNextAction;
   events: InternshipEventResponse[];
   logbook: { entries: number; approved: number; pending: number; needsRevision: number; hoursApproved: number; hoursLogged: number };
+  /** The file keeps the PFE DAILY journal: the weekly logbook is not offered beside it (QA M2). */
+  dailyJournal?: boolean;
+  /** The final report may be filed (PFE: once the company has authorized it, when the school requires it). */
+  reportAllowed?: boolean;
 }

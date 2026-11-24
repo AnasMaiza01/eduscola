@@ -80,16 +80,22 @@ export class InternshipsPfeService {
    * An in-app notification to the people whose role validates documents in this
    * school (letter to regenerate, a document to review…). Best-effort; never throws.
    */
-  async notifyStaff(internshipId: string, what: 'letter_stale'): Promise<void> {
+  async notifyStaff(internshipId: string, what: 'letter_stale' | 'report_filed', studentName?: string | null): Promise<void> {
     const users = await this.core.listUsers(this.tenantId()).catch(() => []);
     const holders = await this.access.policy.roleNamesHolding('stages.documents.validate').catch(() => new Set<string>());
     const emails = [...new Set(users.filter((u) => u.role && holders.has(u.role)).map((u) => u.email).filter((e) => /@/.test(e)))];
     if (!emails.length) return;
+    // In the school's language, like the students' notifications (QA T1).
+    const fr = (await this.settings().catch(() => null))?.mail.defaultLang !== 'en';
+    const who = studentName?.trim() || null;
     const text = {
-      letter_stale: {
-        title: 'Assignment letter to regenerate',
-        message: `A validated document of internship #${internshipId} was replaced: review the new version, the assignment letter will then be regenerated.`,
-      },
+      letter_stale: fr
+        ? { title: 'Lettre d’affectation à régénérer', message: `Un document validé du stage n° ${internshipId} a été remplacé : vérifiez la nouvelle version, la lettre d’affectation sera ensuite régénérée.` }
+        : { title: 'Assignment letter to regenerate', message: `A validated document of internship #${internshipId} was replaced: review the new version, the assignment letter will then be regenerated.` },
+      // The final report reaches the office's queue and its bell (QA M5).
+      report_filed: fr
+        ? { title: 'Rapport final déposé', message: `${who ?? 'Un étudiant'} a déposé son rapport final (stage n° ${internshipId}) : la soutenance finale peut être programmée.` }
+        : { title: 'Final report filed', message: `${who ?? 'A student'} filed their final report (internship #${internshipId}): the final defense can be scheduled.` },
     }[what];
     await this.access.cross('notifications', 'notifyMany', {
       entries: emails.slice(0, 500).map((userEmail) => ({ userEmail, kind: 'internship.update', title: text.title, message: text.message, link: '/dashboard/internships' })),

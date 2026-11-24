@@ -119,6 +119,7 @@ export class ContextMiddleware implements NestMiddleware {
             userId: claims.userId,
             email: claims.email ?? null,
             role: claims.role ?? null,
+            ...(claims.impersonatorEmail ? { impersonatorEmail: String(claims.impersonatorEmail) } : {}),
             ...(yearHeader ? { academicYearId: yearHeader } : {}),
           },
           () => next(),

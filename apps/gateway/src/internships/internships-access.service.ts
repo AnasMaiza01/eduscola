@@ -31,7 +31,8 @@ export class InternshipsAccess {
   /** Who is acting — from the verified session, so a body can never claim to be someone else. */
   actor() {
     const c = this.context.get();
-    return { id: c.userId ?? null, name: c.email ?? null, role: c.role ?? null };
+    // While an admin views the app as this user, the admin is named too (QA M11).
+    return { id: c.userId ?? null, name: c.email ?? null, role: c.role ?? null, ...(c.impersonatorEmail ? { impersonator: c.impersonatorEmail } : {}) };
   }
 
   async call(operation: string, payload: Record<string, unknown>): Promise<any> {

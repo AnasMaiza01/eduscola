@@ -310,8 +310,11 @@ export class InternshipsPfeController {
       studentName: student.name ?? '', teacherName: teacher.name ?? '', subject: internship.subject,
       decision: request.status === 'validated' ? w.validated : w.rejected, reason: request.reason ?? '',
     };
-    await this.pfe.mail('supervision_decided', student.email, { ...vars, recipientName: student.name ?? '' });
-    await this.pfe.mail('supervision_decided', teacher.email, { ...vars, recipientName: teacher.name ?? '' });
+    // In the background, like the document decisions (QA T4: decisions waited on the mail server).
+    void Promise.all([
+      this.pfe.mail('supervision_decided', student.email, { ...vars, recipientName: student.name ?? '' }),
+      this.pfe.mail('supervision_decided', teacher.email, { ...vars, recipientName: teacher.name ?? '' }),
+    ]).catch(() => undefined);
     if (request.status === 'validated') await this.pfe.ensureAssignmentLetter(request.internshipId).catch(() => null);
     return { request };
   }
@@ -414,7 +417,9 @@ export class InternshipsPfeController {
     const { internshipId: owner } = await this.access.call('getDocumentInternship', { id: docId });
     if (!owner || String(owner) !== String(id)) throw new NotFoundException('document not found');
     const res = await this.access.call('pfe.documents.review', { documentId: docId, decision: body.decision, reason: body.reason });
-    await this.pfe.mailDocumentReviewed(String(res.studentId), String(res.kind), String(body.decision), (body.reason as string) ?? '').catch(() => undefined);
+    // The student's e-mail goes in the background: waiting on the mail server made every decision take
+    // seconds, and clicks made meanwhile were lost (QA T4). Best-effort, as before.
+    void this.pfe.mailDocumentReviewed(String(res.studentId), String(res.kind), String(body.decision), (body.reason as string) ?? '').catch(() => undefined);
     const letterDocumentId = res.letterDue ? await this.pfe.ensureAssignmentLetter(id) : null;
     return { ok: true, letterDocumentId, letterAction: res.letterAction };
   }
@@ -497,7 +502,8 @@ export class InternshipsPfeController {
     const internship = await this.access.owned(id);
     const academic = (await this.pfe.settings()).tasks.academicMayValidate;
     await this.access.assertMay(scope, internship, academic ? ['staff', 'company', 'supervisor'] : ['staff', 'company'], { company: 'stages.journal.validate', supervisor: 'stages.journal.validate' });
-    return this.access.call('pfe.milestones.validate', { internshipId: id, milestoneId: mid, validated: body.validated !== false, reason: body.reason });
+    // Validating a task is the company's; the office doing it acts ON BEHALF of the company, says why, and it is recorded so (QA M4).
+    return this.access.call('pfe.milestones.validate', { internshipId: id, milestoneId: mid, validated: body.validated !== false, reason: body.reason, onBehalf: !scope.scoped });
   }
   @Post(':id/milestones')
   async createMilestone(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -561,6 +567,7 @@ export class InternshipsPfeController {
     await this.access.assertMay(scope, await this.access.owned(id), ['staff', 'company'], { company: 'stages.autorisation.give' });
     await this.access.call('pfe.companyAuth.set', {
       internshipId: id, authorized: body.authorized, reason: body.reason, source: scope.kind === 'company' ? 'supervisor' : 'staff',
+      onBehalf: scope.kind !== 'company',
     });
     return this.access.call('pfe.overview', { internshipId: id });
   }

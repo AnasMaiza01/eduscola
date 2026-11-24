@@ -112,13 +112,24 @@ export interface InternshipDocumentResponse {
   createdAt: string;
 }
 
+/**
+ * The company supervisor's contact: the e-mail receives an account (set-password link), so it must
+ * be a real address; the phone must look like one (digits, spaces, + ( ) . -, at least 6 digits).
+ * Checked server-side — the browser's own check is easily bypassed (QA C3).
+ */
+export const SUPERVISOR_EMAIL = z.string().trim().toLowerCase().max(200).email('professional supervisor e-mail is invalid');
+export const SUPERVISOR_PHONE = z.string().trim().max(40)
+  .regex(/^\+?[0-9 ().\-]+$/, 'professional supervisor phone is invalid')
+  .refine((v) => v.replace(/\D/g, '').length >= 6, 'professional supervisor phone is invalid');
+export const isValidSupervisorEmail = (v: string | null | undefined): boolean => !!v && SUPERVISOR_EMAIL.safeParse(v).success;
+
 export const CreateInternshipSchema = blankToUndefined(
   z.object({
     studentId: z.string().min(1),
     supervisorTeacherId: optionalId(),
     professionalSupervisorName: z.string().min(1).optional(),
-    professionalSupervisorEmail: z.string().min(1).optional(),
-    professionalSupervisorPhone: z.string().min(1).optional(),
+    professionalSupervisorEmail: SUPERVISOR_EMAIL.optional(),
+    professionalSupervisorPhone: SUPERVISOR_PHONE.optional(),
     company: z.string().min(1),
     companyId: optionalId(),
     /** The configured internship type (internships__type). Optional: legacy / untyped stages carry no requirements. */
@@ -140,8 +151,8 @@ export const UpdateInternshipSchema = z
   .object({
     supervisorTeacherId: z.string().min(1).nullable().optional(),
     professionalSupervisorName: z.string().min(1).nullable().optional(),
-    professionalSupervisorEmail: z.string().min(1).nullable().optional(),
-    professionalSupervisorPhone: z.string().min(1).nullable().optional(),
+    professionalSupervisorEmail: SUPERVISOR_EMAIL.nullable().optional(),
+    professionalSupervisorPhone: SUPERVISOR_PHONE.nullable().optional(),
     company: z.string().min(1).optional(),
     subject: z.string().min(1).optional(),
     description: z.string().nullable().optional(),

@@ -165,7 +165,9 @@ export function Modal({
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
         tabIndex={-1}
-        onSubmit={onSubmit}
+        // The SPA never wants the browser's own form submission: a handler that forgot
+        // preventDefault() reloaded the page mid-request, losing the save and its error (QA C1).
+        onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); onSubmit(e); } : undefined}
         // max-h + inner scroll is the fix for the 53 unscrollable modals.
         className={twMerge(
           'flex max-h-[calc(100vh-2rem)] w-full flex-col rounded-xl bg-white shadow-xl outline-none dark:bg-surface-900',

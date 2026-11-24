@@ -62,6 +62,7 @@ import { readAsBase64 } from './Modals';
 export type PfeViewer = 'staff' | 'student' | 'supervisor' | 'company' | 'jury' | 'readonly';
 
 const CLOSED = ['closed', 'cancelled'];
+const todayIso = () => new Date().toISOString().slice(0, 10);
 const RUNNING = ['planned', 'ready', 'in-progress'];
 
 /**
@@ -91,15 +92,17 @@ export function PfePanel({ internship, viewer, onChanged }: {
 
   const load = useCallback(async () => {
     try {
-      setPfe(await apiPfeOverview(internship.id));
-      setDocs(await apiListInternshipDocuments(internship.id).catch(() => []));
+      const [overview, list] = await Promise.all([apiPfeOverview(internship.id), apiListInternshipDocuments(internship.id).catch(() => [] as InternshipDocument[])]);
+      setPfe(overview);
+      setDocs(list);
     } catch (e) {
       toast(explainInternshipError(t, (e as Error).message), 'error');
     }
   }, [internship.id, t, toast]);
   useEffect(() => { void load(); }, [load]);
 
-  const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
+  /** Resolves true on success: a dialog closes only then, so a refused save keeps what was typed (QA C1). */
+  const act = async (key: string, fn: () => Promise<unknown>, ok?: string): Promise<boolean> => {
     setBusy(key);
     try {
       await fn();
@@ -107,12 +110,15 @@ export function PfePanel({ internship, viewer, onChanged }: {
       await load();
       setJournalKey((k) => k + 1);
       onChanged();
+      return true;
     } catch (e) {
       toast(explainInternshipError(t, (e as Error).message), 'error');
+      return false;
     } finally {
       setBusy(null);
     }
   };
+  const closeOnSuccess = (ok: boolean) => { if (ok) setModal(null); };
 
   if (!pfe) return <div className="flex items-center gap-2 text-sm text-surface-500" role="status"><Loader2 size={14} className="animate-spin" aria-hidden /> {t('Loading…')}</div>;
 
@@ -124,6 +130,9 @@ export function PfePanel({ internship, viewer, onChanged }: {
   const pendingReq = pfe.supervisionRequests.filter((r) => r.status === 'pending');
   const myRow = pfe.viewerTeacherId ? pfe.pv?.rows.find((r) => r.teacherId === String(pfe.viewerTeacherId)) : undefined;
   const mayUpload = (viewer === 'student' || staff) && !closed && status !== 'rejected';
+  // Follow-up and closing acts belong to a stage that exists: not to a request still under review (QA L1).
+  const approvedOn = !['draft', 'submitted', 'under_review', 'rejected'].includes(status);
+  const startedOn = ['in-progress', 'suspended', 'completed', 'evaluated'].includes(status);
   const mayAddTask = (viewer === 'student' || viewer === 'supervisor' || staff) && !closed;
   const mayValidateTask = (viewer === 'company' || staff) && ['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(status);
   const current = (kind: string) => docs.filter((d) => d.kind === kind && !d.supersededAt).sort((a, b) => Number(b.id) - Number(a.id))[0];
@@ -161,7 +170,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
       )}
     </Block>
   );
-  const proposeModal = modal === 'propose' && <TeacherModal title={internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')} studentView={viewer === 'student'} onClose={() => setModal(null)} onPick={(id) => act('prop', () => apiRequestSupervision(internship.id, id), t('Proposal sent')).then(() => setModal(null))} />;
+  const proposeModal = modal === 'propose' && <TeacherModal title={internship.supervisorTeacherId ? t('Propose another supervisor') : t('Propose a supervisor')} studentView={viewer === 'student'} onClose={() => setModal(null)} onPick={(id) => act('prop', () => apiRequestSupervision(internship.id, id), t('Proposal sent')).then(closeOnSuccess)} />;
   const reasonModal = ask && <ReasonModal title={ask.title} onClose={() => setAsk(null)} onSubmit={(r) => { const a = ask; setAsk(null); void act('reason', () => a.run(r)); }} />;
   if (!pfe.enabled) {
     const offered = pfe.phases.matching && (viewer === 'student' || staff) && (!!internship.supervisorTeacherId || pfe.supervisionRequests.length > 0 || !closed);
@@ -260,7 +269,11 @@ export function PfePanel({ internship, viewer, onChanged }: {
                 {m.reached ? <CheckCircle2 size={14} className="text-emerald-700 dark:text-emerald-400" aria-hidden /> : <Circle size={14} className="text-surface-500" aria-hidden />}
                 <span className="flex-1">{m.title} <span className="text-xs text-surface-500">× {m.weight}{m.dueDate ? ` · ${formatDate(m.dueDate)}` : ''}</span></span>
                 <span className="text-xs">{m.reached ? t('Validated on {date}', { date: formatDate(m.reachedOn ?? '') }) : m.reportedOn ? t('Reported done on {date}', { date: formatDate(m.reportedOn) }) : t('To do')}</span>
-                {mayValidateTask && !m.reached && <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(`mv-${m.id}`, () => apiValidateMilestone(internship.id, m.id, true), t('Task validated'))}>{t('Validate')}</button>}
+                {mayValidateTask && !m.reached && <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy}
+                  onClick={() => (staff
+                    // The company supervisor's act: the office does it on their behalf, says why, and it is recorded so (QA M4).
+                    ? setAsk({ title: t('Validate this task on behalf of the company supervisor? Say why (recorded in the history).'), run: (r) => apiValidateMilestone(internship.id, m.id, true, r) })
+                    : void act(`mv-${m.id}`, () => apiValidateMilestone(internship.id, m.id, true), t('Task validated')))}>{staff ? t('Validate on their behalf') : t('Validate')}</button>}
                 {mayValidateTask && m.reached && <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setAsk({ title: t('Why is this validation withdrawn?'), run: (r) => apiValidateMilestone(internship.id, m.id, false, r) })}>{t('Withdraw')}</button>}
                 {mayAddTask && !m.reached && (
                   <button type="button" className="text-xs text-surface-600 hover:text-red-700 dark:text-surface-300" aria-label={t('Remove {name}', { name: m.title })} onClick={() => void act(`md-${m.id}`, () => apiDeleteMilestone(internship.id, m.id))}>{t('Remove')}</button>
@@ -279,10 +292,13 @@ export function PfePanel({ internship, viewer, onChanged }: {
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 text-sm dark:border-surface-800">
           <span className="font-medium">{t('Company authorization')} :</span>
           <Badge tone={pfe.companyAuthorized ? 'success' : 'warning'}>{pfe.companyAuthorized ? <><CheckCircle2 size={11} className="mr-1 inline" aria-hidden />{t('Given')}</> : <><Clock size={11} className="mr-1 inline" aria-hidden />{t('Not given yet')}</>}</Badge>
-          {(viewer === 'company' || staff) && !closed && !pfe.companyAuthorized && (
-            <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act('auth', () => apiSetCompanyAuthorization(internship.id, true), t('Authorization recorded'))}>{t('Authorize')}</button>
+          {(viewer === 'company' || staff) && !closed && approvedOn && !pfe.companyAuthorized && (
+            <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy}
+              onClick={() => (staff
+                ? setAsk({ title: t('Record the company’s authorization on behalf of the company supervisor? Say how it was given (recorded in the history).'), run: (r) => apiSetCompanyAuthorization(internship.id, true, r) })
+                : void act('auth', () => apiSetCompanyAuthorization(internship.id, true), t('Authorization recorded')))}>{staff ? t('Record on their behalf') : t('Authorize')}</button>
           )}
-          {(viewer === 'company' || staff) && !closed && pfe.companyAuthorized && !internship.reportSubmitted && (
+          {(viewer === 'company' || staff) && !closed && approvedOn && pfe.companyAuthorized && !internship.reportSubmitted && (
             <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setAsk({ title: t('Why is the authorization withdrawn?'), run: (r) => apiSetCompanyAuthorization(internship.id, false, r) })}>{t('Withdraw')}</button>
           )}
         </div>
@@ -332,13 +348,13 @@ export function PfePanel({ internship, viewer, onChanged }: {
           <p className="mt-3 text-sm">
             {final ? t('Final defense: {date}{place}', { date: final.scheduledAt ? formatDate(final.scheduledAt.slice(0, 10)) : '—', place: final.location ? ` · ${final.location}` : '' }) : t('Final defense not scheduled yet')}
           </p>
-          {staff && !final && !closed && <button type="button" className="btn-secondary mt-2" onClick={() => setModal('final')}>{t('Schedule the final defense')}</button>}
+          {staff && !final && !closed && startedOn && <button type="button" className="btn-secondary mt-2" onClick={() => setModal('final')}>{t('Schedule the final defense')}</button>}
           {pfe.pv && <PvTable pv={pfe.pv} />}
           {pfe.pv && <p className="mt-2 text-sm font-semibold">{t('Final grade')} : {pfe.pv.finalGrade === null ? '—' : `${pfe.pv.finalGrade} / 20`} {pfe.pv.technicalGrade !== null && <span className="font-normal text-surface-600 dark:text-surface-300">· {t('Technical grade')} {pfe.pv.technicalGrade} / 20</span>} {pfe.pv.status === 'locked' && <Badge tone="accent"><Lock size={11} className="mr-1 inline" aria-hidden />{t('Validated and locked')}</Badge>}</p>}
           {pfe.pv && pfe.pv.missingRoles.length > 0 && <p className="text-xs text-amber-800 dark:text-amber-300">{t('Missing on the jury: {roles}', { roles: pfe.pv.missingRoles.map((r) => t(PV_ROLE_LABEL[r])).join(', ') })}</p>}
           {pfe.pv && pfe.pv.status === 'open' && staff && !pfe.pv.allGraded && <p className="text-xs text-surface-600 dark:text-surface-300">{t('The PV can be validated once every jury member has submitted their grade.')}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
-            {staff && pfe.pv?.status !== 'locked' && !closed && <button type="button" className="btn-secondary" onClick={() => setModal('jury')}>{pfe.pv ? t('Change the jury') : t('Set the jury')}</button>}
+            {staff && pfe.pv?.status !== 'locked' && !closed && (startedOn || !!pfe.pv) && <button type="button" className="btn-secondary" onClick={() => setModal('jury')}>{pfe.pv ? t('Change the jury') : t('Set the jury')}</button>}
             {myRow && pfe.pv?.status === 'open' && !myRow.submitted && <PvRowForm pv={pfe.pv} initial={myRow} onSave={(sc, c, submit) => act('row', () => apiSavePvRow(internship.id, sc, c, submit), submit ? t('Grade submitted') : t('Draft saved'))} />}
             {myRow?.submitted && pfe.pv?.status === 'open' && <p className="text-sm text-surface-600 dark:text-surface-300"><CheckCircle2 size={14} className="mr-1 inline text-emerald-700" aria-hidden />{t('Your grade is submitted.')}</p>}
             {staff && mayValidatePv && pfe.pv?.status === 'open' && pfe.pv.allGraded && pfe.pv.missingRoles.length === 0 && (
@@ -352,13 +368,13 @@ export function PfePanel({ internship, viewer, onChanged }: {
         </Block>
       )}
 
-      {modal === 'form' && <PfeFormModal internship={internship} pfe={pfe} onClose={() => setModal(null)} onSave={(input) => act('form', () => apiSavePfeForm(internship.id, input), t('PFE form saved')).then(() => setModal(null))} />}
+      {modal === 'form' && <PfeFormModal internship={internship} pfe={pfe} onClose={() => setModal(null)} onSave={(input) => act('form', () => apiSavePfeForm(internship.id, input), t('PFE form saved')).then(closeOnSuccess)} />}
       {proposeModal}
-      {modal === 'jury' && <JuryModal initial={pfe.pv?.rows ?? []} min={pfe.pv?.minJurors ?? 2} onClose={() => setModal(null)} onSave={(m) => act('jury', () => apiSetPvJury(internship.id, m), t('Jury saved')).then(() => setModal(null))} />}
-      {modal === 'final' && <DefenseModal title={t('Schedule the final defense')} min={pfe.pv?.minJurors ?? 2} initialJury={pfe.pv?.rows ?? []} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('final', () => apiScheduleFinalDefense(internship.id, at, loc, jury), t('Defense scheduled')).then(() => setModal(null))} />}
-      {modal === 'midterm' && midTerm && <DefenseModal title={t('Accept the follow-up defense')} min={1} initialJury={[]} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('mta', () => apiDecideDefense(midTerm.id, 'validated', { scheduledAt: at, location: loc, jury }), t('Defense accepted')).then(() => setModal(null))} />}
-      {modal === 'milestone' && <MilestoneModal onClose={() => setModal(null)} onSave={(m) => act('ms', () => apiCreateMilestone(internship.id, m), t('Task added')).then(() => setModal(null))} />}
-      {modal === 'journal' && <JournalModal progress={pfe.progress} onClose={() => setModal(null)} onSave={(e) => act('j', () => apiCreateJournalEntry(internship.id, e), t('Journal entry saved')).then(() => setModal(null))} />}
+      {modal === 'jury' && <JuryModal initial={pfe.pv?.rows ?? []} min={pfe.pv?.minJurors ?? 2} onClose={() => setModal(null)} onSave={(m) => act('jury', () => apiSetPvJury(internship.id, m), t('Jury saved')).then(closeOnSuccess)} />}
+      {modal === 'final' && <DefenseModal title={t('Schedule the final defense')} min={pfe.pv?.minJurors ?? 2} earliest={todayIso()} notBefore={internship.endDate} initialJury={pfe.pv?.rows ?? []} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('final', () => apiScheduleFinalDefense(internship.id, at, loc, jury), t('Defense scheduled')).then(closeOnSuccess)} />}
+      {modal === 'midterm' && midTerm && <DefenseModal title={t('Accept the follow-up defense')} min={1} earliest={todayIso()} latest={internship.endDate} initialJury={[]} onClose={() => setModal(null)} onSave={(at, loc, jury) => act('mta', () => apiDecideDefense(midTerm.id, 'validated', { scheduledAt: at, location: loc, jury }), t('Defense accepted')).then(closeOnSuccess)} />}
+      {modal === 'milestone' && <MilestoneModal startDate={internship.startDate} endDate={internship.endDate} onClose={() => setModal(null)} onSave={(m) => act('ms', () => apiCreateMilestone(internship.id, m), t('Task added')).then(closeOnSuccess)} />}
+      {modal === 'journal' && <JournalModal progress={pfe.progress} startDate={internship.startDate} endDate={internship.endDate} onClose={() => setModal(null)} onSave={(e) => act('j', () => apiCreateJournalEntry(internship.id, e), t('Journal entry saved')).then(closeOnSuccess)} />}
       {reasonModal}
     </section>
   );
@@ -484,15 +500,15 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
   const [unlocking, setUnlocking] = useState<PfeJournalEntry | null>(null);
   const load = useCallback(() => apiListJournal(internship.id).then((r) => setEntries(r.entries)).catch(() => setEntries([])), [internship.id]);
   useEffect(() => { void load(); }, [load]);
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); toast(ok, 'success'); await load(); onChanged(); } catch (e) { toast(explainInternshipError(t, (e as Error).message), 'error'); }
+  const run = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    try { await fn(); toast(ok, 'success'); await load(); onChanged(); return true; } catch (e) { toast(explainInternshipError(t, (e as Error).message), 'error'); return false; }
   };
   const cal = pfe.progress.calendar;
   const missing = cal.filter((d) => d.status === 'missing').length;
   const mayComment = viewer === 'supervisor' || viewer === 'company' || viewer === 'staff';
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <div className="mt-4">
+    <div className="mt-4 scroll-mt-20" id="pfe-daily-journal">
       <h5 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-surface-500"><CalendarDays size={13} aria-hidden />{t('Daily journal')}</h5>
       <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
         {t('One entry per working day. An entry can be changed for {hours} hours, then it is locked.', { hours: pfe.journal.editWindowHours })}
@@ -508,7 +524,10 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
           ))}
         </ul>
       )}
-      {viewer === 'student' && RUNNING.includes(internship.status) && <button type="button" className="btn-primary mt-2" onClick={onWrite}>{t('Write today’s journal')}</button>}
+      {viewer === 'student' && RUNNING.includes(internship.status) && (internship.startDate <= today
+        ? <button type="button" className="btn-primary mt-2" onClick={onWrite}>{t('Write today’s journal')}</button>
+        // Entries are dated within the period: before it starts there is no day to write about (QA C1).
+        : <p className="mt-2 text-sm text-surface-600 dark:text-surface-300">{t('The journal opens on {date}, the first day of the internship.', { date: formatDate(internship.startDate) })}</p>)}
       {entries === null ? <Loader2 size={14} className="mt-2 animate-spin" aria-label={t('Loading…')} /> : entries.length === 0 ? (
         <p className="mt-2 text-sm text-surface-500">{t('No journal entry yet.')}</p>
       ) : (
@@ -539,7 +558,7 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
           ))}
         </ul>
       )}
-      {editing && <JournalModal progress={pfe.progress} entry={editing} onClose={() => setEditing(null)} onSave={(v) => run(() => apiUpdateJournalEntry(internship.id, editing.id, v), t('Journal entry saved')).then(() => setEditing(null))} />}
+      {editing && <JournalModal progress={pfe.progress} startDate={internship.startDate} endDate={internship.endDate} entry={editing} onClose={() => setEditing(null)} onSave={(v) => run(() => apiUpdateJournalEntry(internship.id, editing.id, v), t('Journal entry saved')).then((ok) => { if (ok) setEditing(null); })} />}
       {unlocking && <ReasonModal title={t('Why unlock this entry? (recorded in the history)')} onClose={() => setUnlocking(null)} onSubmit={(r) => { const e = unlocking; setUnlocking(null); void run(() => apiUnlockJournal(internship.id, e.id, r), t('Entry unlocked')); }} />}
     </div>
   );
@@ -733,53 +752,75 @@ function JuryModal({ initial, min, onClose, onSave }: { initial: Array<{ teacher
 }
 
 /** Date + time, a room or a video link, and the jury (at least `min` members). */
-function DefenseModal({ title, min, initialJury, onClose, onSave }: { title: string; min: number; initialJury: Array<{ teacherId: string; role: PvJuryRole }>; onClose: () => void; onSave: (at: string, location: string | undefined, jury: JuryMember[]) => Promise<unknown> }) {
-  const { t } = useI18n();
+function DefenseModal({ title, min, initialJury, earliest, latest, notBefore, onClose, onSave }: {
+  title: string; min: number; initialJury: Array<{ teacherId: string; role: PvJuryRole }>;
+  /** Today: an earlier date is allowed (a defense recorded after the fact) but said (QA L3). */
+  earliest: string;
+  /** A follow-up defense happens during the internship. */
+  latest?: string;
+  /** A final defense before the end of the internship is allowed, but said (QA L3). */
+  notBefore?: string;
+  onClose: () => void; onSave: (at: string, location: string | undefined, jury: JuryMember[]) => Promise<unknown>;
+}) {
+  const { t, formatDate } = useI18n();
   const [at, setAt] = useState('');
   const [loc, setLoc] = useState('');
   const [rows, setRows] = useState<JuryMember[]>(initialJury.length ? initialJury.map((r) => ({ teacherId: r.teacherId, role: r.role })) : [{ teacherId: '', role: 'president' }, ...(min > 1 ? [{ teacherId: '', role: 'rapporteur' as PvJuryRole }] : [])]);
   const jury = rows.filter((r) => r.teacherId);
-  const ok = !!at && jury.length >= min;
+  const day = at.slice(0, 10);
+  const inRange = !!at && (!latest || day <= latest);
+  const past = !!at && day < earliest;
+  const ok = inRange && jury.length >= min;
   return (
     <Modal onClose={onClose} title={title} size="lg" onSubmit={() => ok && onSave(new Date(at).toISOString(), loc.trim() || undefined, jury)}
       footer={<><button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary" disabled={!ok}>{t('Save')}</button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="label">{t('Date and time')}<input className="field mt-1" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required /></label>
+        <label className="label">{t('Date and time')}<input className="field mt-1" type="datetime-local" value={at} max={latest ? `${latest}T23:59` : undefined} onChange={(e) => setAt(e.target.value)} required /></label>
         <label className="label">{t('Room or video link')}<input className="field mt-1" value={loc} onChange={(e) => setLoc(e.target.value)} maxLength={300} /></label>
       </div>
+      {at && !inRange && latest && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{t('Choose a date until {date}, the end of the internship.', { date: formatDate(latest) })}</p>}
+      {inRange && past && <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">{t('This date is in the past: only for a defense that already took place.')}</p>}
+      {inRange && !past && notBefore && day < notBefore && <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">{t('This date is before the end of the internship ({date}).', { date: formatDate(notBefore) })}</p>}
       <p className="mb-2 mt-3 text-sm font-medium">{t('Jury')} <span className="text-xs font-normal text-surface-500">({t('At least {n} members.', { n: min })})</span></p>
       <JuryRows rows={rows} setRows={setRows} />
     </Modal>
   );
 }
 
-function MilestoneModal({ onClose, onSave }: { onClose: () => void; onSave: (m: { title: string; weight: number; dueDate?: string | null }) => Promise<unknown> }) {
-  const { t } = useI18n();
+function MilestoneModal({ startDate, endDate, onClose, onSave }: { startDate: string; endDate: string; onClose: () => void; onSave: (m: { title: string; weight: number; dueDate?: string | null }) => Promise<unknown> }) {
+  const { t, formatDate } = useI18n();
   const [title, setTitle] = useState('');
   const [weight, setWeight] = useState('1');
   const [due, setDue] = useState('');
+  // A task of the internship is due within the internship (QA M6; the server checks too).
+  const dueOut = !!due && (due < startDate || due > endDate);
   return (
-    <Modal onClose={onClose} title={t('Add a task')} onSubmit={() => title.trim() && onSave({ title: title.trim(), weight: Number(weight) || 1, dueDate: due || null })}
+    <Modal onClose={onClose} title={t('Add a task')} onSubmit={() => title.trim() && !dueOut && onSave({ title: title.trim(), weight: Number(weight) || 1, dueDate: due || null })}
       footer={<><button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary">{t('Save')}</button></>}>
       <label className="label">{t('Task (from the specifications)')}<input className="field mt-1" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} autoFocus /></label>
       <div className="mt-3 grid grid-cols-2 gap-3">
         <label className="label">{t('Weight')}<input className="field mt-1" type="number" min={1} max={100} value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
-        <label className="label">{t('Due date')}<input className="field mt-1" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
+        <label className="label">{t('Due date')}<input className="field mt-1" type="date" value={due} min={startDate} max={endDate} onChange={(e) => setDue(e.target.value)} /></label>
       </div>
+      {dueOut && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{t('Choose a date between {start} and {end}.', { start: formatDate(startDate), end: formatDate(endDate) })}</p>}
     </Modal>
   );
 }
 
-function JournalModal({ progress, entry, onClose, onSave }: {
+function JournalModal({ progress, entry, startDate, endDate, onClose, onSave }: {
   progress: PfeProgress;
+  /** The internship period: an entry is dated inside it, never in the future (same rule as the server). */
+  startDate: string;
+  endDate: string;
   /** Editing an existing entry (its date is fixed). */
   entry?: PfeJournalEntry;
   onClose: () => void;
   onSave: (e: Parameters<typeof apiCreateJournalEntry>[1]) => Promise<unknown>;
 }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
+  const maxDate = endDate < todayIso() ? endDate : todayIso();
   const [f, setF] = useState({
-    entryDate: entry?.entryDate ?? new Date().toISOString().slice(0, 10), tasks: entry?.tasks ?? '', difficulties: entry?.difficulties ?? '',
+    entryDate: entry?.entryDate ?? maxDate, tasks: entry?.tasks ?? '', difficulties: entry?.difficulties ?? '',
     skills: entry?.skills ?? '', workMode: (entry?.workMode ?? 'on_site') as 'on_site' | 'remote', hours: entry ? String(entry.hours) : '', milestoneIds: entry?.milestoneIds ?? ([] as string[]),
   });
   const open = progress.milestones.filter((m) => !m.reached);
@@ -788,7 +829,7 @@ function JournalModal({ progress, entry, onClose, onSave }: {
       onSubmit={() => onSave({ entryDate: f.entryDate, tasks: f.tasks.trim(), difficulties: f.difficulties.trim() || undefined, skills: f.skills.trim(), workMode: f.workMode, milestoneIds: f.milestoneIds, ...(f.hours !== '' ? { hours: Number(f.hours) } : {}) })}
       footer={<><button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary">{t('Save')}</button></>}>
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="label">{t('Date')}<input className="field mt-1" type="date" value={f.entryDate} max={new Date().toISOString().slice(0, 10)} disabled={!!entry} onChange={(e) => setF({ ...f, entryDate: e.target.value })} required /></label>
+        <label className="label">{t('Date')}<input className="field mt-1" type="date" value={f.entryDate} min={startDate} max={maxDate} disabled={!!entry} onChange={(e) => setF({ ...f, entryDate: e.target.value })} required /></label>
         <label className="label">{t('Hours')}<input className="field mt-1" type="number" min={0} max={24} step={0.5} value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} /></label>
         <label className="label">{t('Work mode')}
           <select className="field mt-1" value={f.workMode} onChange={(e) => setF({ ...f, workMode: e.target.value as 'on_site' | 'remote' })}>
@@ -800,6 +841,9 @@ function JournalModal({ progress, entry, onClose, onSave }: {
         <label className="label sm:col-span-3">{t('Difficulties')}<textarea className="field mt-1" rows={2} value={f.difficulties} onChange={(e) => setF({ ...f, difficulties: e.target.value })} maxLength={4000} /></label>
         <label className="label sm:col-span-3">{t('Skills used')}<input className="field mt-1" value={f.skills} onChange={(e) => setF({ ...f, skills: e.target.value })} maxLength={2000} /></label>
       </div>
+      {!entry && (f.entryDate < startDate || f.entryDate > maxDate) && (
+        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{t('The date must fall within the internship ({start} → {end}) and not in the future.', { start: formatDate(startDate), end: formatDate(endDate) })}</p>
+      )}
       {open.length > 0 && (
         <fieldset className="mt-3">
           <legend className="label">{t('Tasks worked on')}</legend>

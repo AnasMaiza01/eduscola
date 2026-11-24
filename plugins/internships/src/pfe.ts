@@ -50,6 +50,7 @@ import {
   mergeInternshipSettings,
   pruneInternshipSettingsNulls,
   resolveInternshipSettings,
+  isValidSupervisorEmail,
 } from '@eduscola/contracts';
 import {
   PERIOD_MESSAGES,
@@ -701,10 +702,39 @@ const mapDocType = (r: DocTypeRow): InternshipDocumentTypeResponse => ({
 export async function docTypeByCode(db: Queryable, code: string): Promise<InternshipDocumentTypeResponse | null> {
   const r = (await db.query<DocTypeRow>(`SELECT ${DOC_TYPE_COLUMNS} FROM internships__document_type WHERE code = $1`, [code]))[0];
   if (r) return mapDocType(r);
-  // A tenant whose 0012 seed has not run yet still knows the built-in kinds.
+  // A tenant whose seed has not run yet (or lost a built-in row) still knows every built-in kind.
+  const builtIn = BUILT_IN_LABELS[code];
+  if (builtIn) {
+    const generated = (INTERNSHIP_GENERATED_DOCUMENT_KINDS as readonly string[]).includes(code);
+    return {
+      code, label: builtIn[0], labelEn: builtIn[1], formats: generated ? ['pdf'] : ['pdf', 'png', 'jpg', 'docx'], maxMb: null,
+      phase: builtIn[2], builtIn: true, generated, isActive: true, sortOrder: 0,
+    };
+  }
   return (INTERNSHIP_ALL_DOCUMENT_KINDS as readonly string[]).includes(code)
     ? { code, label: code, labelEn: null, formats: ['pdf', 'png', 'jpg', 'docx', 'xlsx'], maxMb: null, phase: null, builtIn: true, generated: false, isActive: true, sortOrder: 0 }
     : null;
+}
+
+/**
+ * The document type to file `code` on a given internship. A kind the file's own type asks for (start
+ * or completion list) or the school's evaluation-sheet kind is always fileable, even when the row was
+ * switched off later: the requirement would otherwise be impossible to meet (QA C2).
+ */
+export async function uploadableDocType(db: Queryable, code: string, internshipTypeId: string | null): Promise<InternshipDocumentTypeResponse | null> {
+  const dt = await docTypeByCode(db, code);
+  if (!dt) return null;
+  if (dt.isActive) return dt;
+  const settings = await loadSettings(db);
+  if (settings.evaluationSheet.documentCode === code) return { ...dt, isActive: true };
+  if (internshipTypeId) {
+    const ref = await db.query(
+      `SELECT 1 FROM internships__type WHERE id = $1 AND (required_documents ? $2 OR completion_documents ? $2)`,
+      [internshipTypeId, code],
+    );
+    if (ref.length) return { ...dt, isActive: true };
+  }
+  return dt;
 }
 
 /** Every code referenced by a type must exist and be active. */
@@ -735,8 +765,16 @@ export function assertInternshipPeriod(type: TypeRow | null, settings: Internshi
 export async function readSpeciality(ctx: PluginExecutionContext, studentId: string): Promise<string | null> {
   const res = await ctx.request('students', 'get', 1, { id: studentId });
   if (!res.ok) return null;
-  const s = (res.payload as { student?: { specialization?: unknown } }).student?.specialization;
-  return typeof s === 'string' && s.trim() ? s.trim() : null;
+  const student = (res.payload as { student?: { specialization?: unknown; programId?: unknown; program_id?: unknown } }).student;
+  const s = student?.specialization;
+  if (typeof s === 'string' && s.trim()) return s.trim();
+  // No speciality on file: the programme the student is enrolled in IS their speciality on the PFE
+  // sheet — the assignment letter already printed it while the sheet said « — » (QA M10).
+  const programId = student?.programId ?? student?.program_id;
+  if (programId == null || String(programId).trim() === '') return null;
+  const prog = await ctx.request('programs', 'getById', 1, { id: String(programId) });
+  const name = prog.ok ? (prog.payload as { program?: { name?: unknown } }).program?.name : null;
+  return typeof name === 'string' && name.trim() ? name.trim() : null;
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -814,7 +852,12 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     );
     return { documentTypes: rows.map(mapDocType) };
   });
-  reg.onRequest('pfe.docTypes.get', 1, async (payload, ctx) => ({ documentType: await docTypeByCode(ctx.db, str(payload, 'code')) }));
+  reg.onRequest('pfe.docTypes.get', 1, async (payload, ctx) => {
+    const typeId = (payload as { internshipTypeId?: unknown }).internshipTypeId;
+    // With an internship's type: the kind as that file may file it (a required kind stays fileable).
+    if (typeId !== undefined) return { documentType: await uploadableDocType(ctx.db, str(payload, 'code'), typeId === null ? null : String(typeId)) };
+    return { documentType: await docTypeByCode(ctx.db, str(payload, 'code')) };
+  });
 
   reg.onRequest('pfe.docTypes.create', 1, async (payload, ctx) => {
     const parsed = CreateInternshipDocumentTypeSchema.safeParse(payload);
@@ -837,6 +880,18 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!cur) throw new Error('document type not found');
     const p = parsed.data;
     if (cur.generated && p.formats) throw new Error('a generated document is always a PDF');
+    // Switching off a kind an internship type still asks for would leave every such file unable to
+    // file it (QA C2: « unknown document type: fiche-eval-scan »). Take it off the types first.
+    if (p.isActive === false && cur.is_active) {
+      const refs = await ctx.db.query<{ label: string }>(
+        `SELECT label FROM internships__type WHERE is_active AND (required_documents ? $1 OR completion_documents ? $1) ORDER BY sort_order, label`,
+        [code],
+      );
+      const sheet = (await loadSettings(ctx.db)).evaluationSheet.documentCode === code;
+      if (refs.length || sheet) {
+        throw new Error(`this document type is required by: ${[...refs.map((r) => r.label), ...(sheet ? ['evaluation sheet setting'] : [])].join(', ')} — remove it there first`);
+      }
+    }
     const rows = await ctx.db.query<DocTypeRow>(
       `UPDATE internships__document_type
           SET label = $2, label_en = $3, formats = $4::jsonb, max_mb = $5, phase = $6, is_active = $7, sort_order = $8, updated_at = now()
@@ -920,7 +975,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await d.recordEvent(t, doc.internship_id, 'document_reviewed', {
         actor, reason: reason ?? null, details: { documentId: docId, kind: doc.kind, from: doc.review_status, to: decision },
       });
-      t.emit('internships.document.reviewed', 1, { id: docId, internshipId: doc.internship_id, kind: doc.kind, decision, studentId: row.student_id });
+      // The reason and the document's name travel with the event: the student's notification says them (QA T1).
+      const kindLabel = (await docTypeByCode(t, doc.kind))?.label ?? doc.kind;
+      t.emit('internships.document.reviewed', 1, { id: docId, internshipId: doc.internship_id, kind: doc.kind, kindLabel, decision, reason: reason ?? null, studentId: row.student_id });
       if (decision === 'validated' && doc.kind === 'autorisation-entreprise') {
         await setCompanyAuthorizationIn(t, row, true, 'document', actor, null);
       }
@@ -1042,13 +1099,14 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!row) throw new Error('internship not found');
     const settings = await loadSettings(ctx.db);
     const eligible = !COMPANY_ACCOUNT_NOT_YET.includes(row.status);
-    if (!settings.phases.companyAccounts || !eligible || row.company_supervisor_user_id || !row.professional_supervisor_email?.trim()) {
+    // An address that is not one never gets an account (QA C3: one was being created for « not-an-email »).
+    if (!settings.phases.companyAccounts || !eligible || row.company_supervisor_user_id || !isValidSupervisorEmail(row.professional_supervisor_email)) {
       return { pending: null };
     }
     return {
       pending: {
         internshipId: row.id,
-        email: row.professional_supervisor_email.trim().toLowerCase(),
+        email: (row.professional_supervisor_email ?? '').trim().toLowerCase(),
         firstName: row.company_supervisor_first_name,
         lastName: row.company_supervisor_last_name,
         studentId: row.student_id,
@@ -1384,7 +1442,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await d.recordEvent(t, r.internship_id, 'supervision_decided', {
         actor, reason: reason ?? null, details: { requestId: r.id, teacherId: r.teacher_id, initiator: r.initiator, from: r.status, to: decision },
       });
-      t.emit('internships.supervision.decided', 1, { id: r.id, internshipId: r.internship_id, teacherId: r.teacher_id, decision, studentId: row.student_id });
+      t.emit('internships.supervision.decided', 1, { id: r.id, internshipId: r.internship_id, teacherId: r.teacher_id, decision, reason: reason ?? null, studentId: row.student_id });
       if (decision === 'validated') await d.autoAdvanceIn(ctx, t, r.internship_id);
     });
     const r = (await fetchReq(ctx.db, pre.id))!;
@@ -1470,6 +1528,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const p = parsed.data;
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
+    assertDueInPeriod(p.dueDate, row);
     const id = await ctx.tx(async (t) => {
       const ins = await t.query<{ id: string }>(
         `INSERT INTO internships__milestone (internship_id, title, weight, due_date, sort_order, created_by) VALUES ($1,$2,$3,$4::date,$5,$6) RETURNING id::text AS id`,
@@ -1482,6 +1541,19 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     });
     return { milestone: (await progressOf(ctx.db, row)).milestones.find((m) => m.id === id) };
   });
+
+  /** A task of the internship falls due within the internship (QA M6: 31 Dec 2028 for a stage ending 30 Jun 2027). */
+  const assertDueInPeriod = (due: string | null | undefined, row: InternshipRow) => {
+    if (due && (due < row.start_date || due > row.end_date)) throw new Error(`a task is due between ${row.start_date} and ${row.end_date}`);
+  };
+  /**
+   * A follow-up defense happens during the internship (QA L3). A past date stays possible — the
+   * office records a defense that already took place — and the dialog warns about it.
+   */
+  const assertDefenseDate = (at: string, row: InternshipRow, kind: InternshipDefenseKind) => {
+    const day = new Date(at).toISOString().slice(0, 10);
+    if (kind === 'mid_term' && day > row.end_date) throw new Error(`a follow-up defense takes place before the end of the internship (${row.end_date})`);
+  };
 
   const loadMilestone = async (db: Queryable, internshipId: string, id: unknown) => {
     const safe = d.parseId(id);
@@ -1499,6 +1571,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
     const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
     if (m.validated_at) throw new Error('a task validated by the company can no longer be changed');
+    if (p.dueDate !== undefined) assertDueInPeriod(p.dueDate, row);
     await ctx.tx(async (t) => {
       await t.query(
         `UPDATE internships__milestone SET title = $2, weight = $3, due_date = $4::date, sort_order = $5, updated_at = now() WHERE id = $1`,
@@ -1536,14 +1609,16 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     }
     const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
     const { validated, reason } = parsed.data;
+    const onBehalf = (payload as { onBehalf?: unknown }).onBehalf === true;
     if (validated === !!m.validated_at) throw new Error(validated ? 'this task is already validated' : 'this task is not validated');
     if (!validated && !reason) throw new Error('a reason is required to withdraw a task validation');
+    if (onBehalf && (reason?.trim().length ?? 0) < 3) throw new Error('a reason is required to act on behalf of the company supervisor');
     await ctx.tx(async (t) => {
       await t.query(
         `UPDATE internships__milestone SET validated_at = CASE WHEN $2 THEN now() ELSE NULL END, validated_by = CASE WHEN $2 THEN $3 ELSE NULL END, updated_at = now() WHERE id = $1`,
         [m.id, validated, actor.id ?? actor.name],
       );
-      await d.recordEvent(t, row.id, 'task_validated', { actor, reason: reason ?? null, details: { milestoneId: m.id, title: m.title, from: !!m.validated_at, to: validated } });
+      await d.recordEvent(t, row.id, 'task_validated', { actor, reason: reason ?? null, details: { milestoneId: m.id, title: m.title, from: !!m.validated_at, to: validated, ...(onBehalf ? { onBehalfOf: 'company' } : {}) } });
       t.emit('internships.task.validated', 1, { id: row.id, milestoneId: m.id, validated, studentId: row.student_id });
     });
     return { milestone: (await progressOf(ctx.db, row)).milestones.find((x) => x.id === m.id) };
@@ -1761,6 +1836,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
 
   const setCompanyAuthorizationIn = async (
     t: Queryable, row: InternshipRow, authorized: boolean, source: 'supervisor' | 'document' | 'staff', actor: InternshipActor, reason: string | null,
+    onBehalf = false,
   ) => {
     if (row.company_authorized === authorized) return;
     if (!authorized && row.report_submitted) throw new Error('the company authorization cannot be withdrawn after the final report was filed');
@@ -1769,7 +1845,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
               company_authorized_by = $3, updated_at = now() WHERE id = $1`,
       [row.id, authorized, actor.id ?? actor.name],
     );
-    await d.recordEvent(t, row.id, 'company_authorization', { actor, reason, details: { from: row.company_authorized, to: authorized, source } });
+    await d.recordEvent(t, row.id, 'company_authorization', { actor, reason, details: { from: row.company_authorized, to: authorized, source, ...(onBehalf ? { onBehalfOf: 'company' } : {}) } });
     (t as PluginTransaction).emit?.('internships.company.authorization-changed', 1, { id: row.id, authorized, source });
   };
 
@@ -1785,7 +1861,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       const { row } = await pfeRow(t, id);
       if (READ_ONLY.includes(row.status)) throw new Error(`cannot change an internship that is ${row.status}`);
       if (!parsed.data.authorized && !parsed.data.reason) throw new Error('a reason is required to withdraw the company authorization');
-      await setCompanyAuthorizationIn(t, row, parsed.data.authorized, source, actor, parsed.data.reason ?? null);
+      const onBehalf = (payload as { onBehalf?: unknown }).onBehalf === true;
+      if (onBehalf && (parsed.data.reason?.trim().length ?? 0) < 3) throw new Error('a reason is required to act on behalf of the company supervisor');
+      await setCompanyAuthorizationIn(t, row, parsed.data.authorized, source, actor, parsed.data.reason ?? null, onBehalf);
     });
     return { internshipId: id };
   });
@@ -1885,6 +1963,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const defId = await ctx.tx(async (t) => {
       await lockRow(t, id);
       const { row } = await pfeRow(t, id);
+      assertDefenseDate(sched.data.scheduledAt, row, 'final');
       if (READ_ONLY.includes(row.status) || ['draft', 'rejected', 'submitted', 'under_review'].includes(row.status)) {
         throw new Error(`cannot schedule a defense for an internship that is ${row.status}`);
       }
@@ -1938,7 +2017,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         [r.id, to, reason, actor.id],
       );
       await d.recordEvent(t, r.internship_id, opts.kind, { actor, reason, details: { defenseId: r.id, kind: r.kind, from: r.status, to } });
-      if (opts.emit) t.emit('internships.defense.decided', 1, { id: r.id, internshipId: r.internship_id, kind: r.kind, decision: to, studentId: row.student_id });
+      if (opts.emit) t.emit('internships.defense.decided', 1, { id: r.id, internshipId: r.internship_id, kind: r.kind, decision: to, reason: reason ?? null, studentId: row.student_id });
     });
     return { defense: mapDef((await fetchDef(ctx.db, pre.id))!) };
   };
@@ -1955,6 +2034,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       if (!p.scheduledAt || Number.isNaN(Date.parse(p.scheduledAt))) throw new Error('scheduledAt must be a valid date to accept a defense');
       if (!p.jury?.length) throw new Error('the jury is required to accept a defense');
       await assertJury(ctx, p.jury, 1);
+      const pre = await fetchDef(ctx.db, (payload as { id?: unknown }).id);
+      const owner = pre ? await d.fetchRowDb(ctx.db, pre.internship_id) : null;
+      if (pre && owner) assertDefenseDate(p.scheduledAt, owner, pre.kind);
     }
     const res = await moveDefense(ctx, payload, p.decision === 'validated' ? 'accepted' : 'rejected', {
       reasonRequired: p.decision === 'rejected', kind: 'defense_decided', emit: true,
@@ -1987,6 +2069,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const pre = await fetchDef(ctx.db, (payload as { id?: unknown }).id);
     if (!pre) throw new Error('defense not found');
     if (pre.status !== 'accepted') throw new Error('only an accepted defense can be scheduled');
+    assertDefenseDate(sched.data.scheduledAt, (await d.fetchRowDb(ctx.db, pre.internship_id))!, pre.kind);
     await ctx.tx(async (t) => {
       await t.query(`UPDATE internships__defense SET scheduled_at = $2::timestamptz, location = $3, updated_at = now() WHERE id = $1`, [pre.id, sched.data.scheduledAt, sched.data.location ?? null]);
       if (pre.kind === 'final') {
@@ -2078,12 +2161,15 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
    */
   reg.onRequest('pfe.validations.queue', 1, async (_payload, ctx) => {
     const settings = await loadSettings(ctx.db);
-    const docs = await ctx.db.query<{ id: string; internship_id: string; student_id: string; kind: string; filename: string; created_at: string; resubmitted: boolean; type_label: string | null }>(
+    // « Filed again after a rejection » only when the replaced version WAS rejected: a validated one
+    // replaced by the student is said as such (QA M7).
+    const docs = await ctx.db.query<{ id: string; internship_id: string; student_id: string; kind: string; filename: string; created_at: string; resubmitted: boolean; replaced_status: string | null; type_label: string | null }>(
       `SELECT d.id::text AS id, d.internship_id::text AS internship_id, i.student_id, d.kind, d.filename, d.created_at::text AS created_at,
-              (d.supersedes_id IS NOT NULL) AS resubmitted, ty.label AS type_label
+              (prev.review_status = 'rejected') AS resubmitted, prev.review_status AS replaced_status, ty.label AS type_label
          FROM internships__document d
          JOIN internships__internship i ON i.id = d.internship_id
          JOIN internships__type ty ON ty.id = i.type_id
+         LEFT JOIN internships__document prev ON prev.id = d.supersedes_id
          LEFT JOIN internships__document_type dt ON dt.code = d.kind
         WHERE ty.pfe_workflow AND d.review_status = 'pending' AND d.superseded_at IS NULL
           AND COALESCE(dt.generated, false) = false
@@ -2112,15 +2198,28 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         LIMIT 200`,
       [settings.pv.minJurors],
     );
-    const sn = await studentNames(ctx, [...docs, ...defenses, ...pvs].map((r) => String(r.student_id)));
+    // A filed final report waits for the office until the final defense is scheduled (QA M5: it reached no queue).
+    const reports = await ctx.db.query<{ internship_id: string; student_id: string; filename: string | null; uploaded_at: string | null; type_label: string | null }>(
+      `SELECT i.id::text AS internship_id, i.student_id, i.report_filename AS filename, i.report_uploaded_at::text AS uploaded_at, ty.label AS type_label
+         FROM internships__internship i
+         JOIN internships__type ty ON ty.id = i.type_id
+        WHERE ty.pfe_workflow AND i.report_submitted AND i.archived_at IS NULL
+          AND i.status NOT IN ('closed','cancelled','rejected','evaluated')
+          AND NOT EXISTS (SELECT 1 FROM internships__defense f WHERE f.internship_id = i.id AND f.kind = 'final' AND f.status NOT IN ('cancelled','withdrawn','rejected'))
+        ORDER BY i.report_uploaded_at NULLS LAST, i.id
+        LIMIT 200`,
+      [],
+    );
+    const sn = await studentNames(ctx, [...docs, ...defenses, ...pvs, ...reports].map((r) => String(r.student_id)));
     const name = (id: string) => sn.get(String(id)) ?? null;
     return {
       documents: docs.map((r) => ({
         documentId: r.id, internshipId: r.internship_id, studentName: name(r.student_id), kind: r.kind, filename: r.filename,
-        createdAt: r.created_at, resubmitted: r.resubmitted, typeLabel: r.type_label,
+        createdAt: r.created_at, resubmitted: r.resubmitted === true, replacedStatus: r.replaced_status, typeLabel: r.type_label,
       })),
       midTermRequests: defenses.map((r) => ({ defenseId: r.id, internshipId: r.internship_id, studentName: name(r.student_id), company: r.company, createdAt: r.created_at })),
       pvsReady: pvs.map((r) => ({ internshipId: r.internship_id, studentName: name(r.student_id), members: r.members, submittedAt: r.updated_at })),
+      reportsFiled: reports.map((r) => ({ internshipId: r.internship_id, studentName: name(r.student_id), filename: r.filename, uploadedAt: r.uploaded_at, typeLabel: r.type_label })),
     };
   });
 
@@ -2306,9 +2405,12 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const bounds = type ? effectiveDuration({ minMonths: type.min_months, maxMonths: type.max_months }, settings.durationMonths) : settings.durationMonths;
     const opensOn = evaluationSheetOpensOn(row.end_date, settings.evaluationSheet.windowDays);
     const base: PfeOverviewResponse = {
-      internshipId: row.id, enabled: false, phase: 1, speciality: row.speciality,
+      // Frozen at submission; before that (or for a file submitted without one) read live (QA M10).
+      internshipId: row.id, enabled: false, phase: 1, speciality: row.speciality ?? (await readSpeciality(ctx, row.student_id).catch(() => null)),
       companySupervisor: {
-        firstName: row.company_supervisor_first_name, lastName: row.company_supervisor_last_name, email: row.professional_supervisor_email,
+        // A file declared through the simple request form has one name field, not first / last (QA M10).
+        firstName: row.company_supervisor_first_name ?? (row.company_supervisor_last_name ? null : row.professional_supervisor_name),
+        lastName: row.company_supervisor_last_name, email: row.professional_supervisor_email,
         phone: row.professional_supervisor_phone, position: row.company_contact_position, hasAccount: !!row.company_supervisor_user_id,
       },
       durationMonths: bounds, companyAuthorized: row.company_authorized, companyAuthorizedAt: row.company_authorized_at,

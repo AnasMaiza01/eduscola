@@ -185,8 +185,13 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
     }
   }
 
-  async function onPickFile(file: File | undefined) {
+  // A validated document is never replaced silently: it goes back to review (QA M7).
+  const [pendingReplace, setPendingReplace] = useState<File | null>(null);
+  async function onPickFile(file: File | undefined, confirmed = false) {
     if (!file) return;
+    const current = docs?.filter((d) => d.kind === uploadKind && !d.supersededAt).sort((a, b) => Number(b.id) - Number(a.id))[0];
+    if (!confirmed && current?.reviewStatus === 'validated') { setPendingReplace(file); return; }
+    setPendingReplace(null);
     setUploading(true);
     try {
       const base64 = await readAsBase64(file);
@@ -282,6 +287,15 @@ export function DocumentsModal({ internship, onClose, onError, student = false, 
                   <input type="file" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
               </div>
+              {pendingReplace && (
+                <div role="alertdialog" aria-label={t('Replace')} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                  <p>{t('This document is already validated. Replacing it sends it back for review and the assignment letter will be regenerated.')}</p>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setPendingReplace(null)}>{t('Cancel')}</button>
+                    <button type="button" className="btn-primary px-2 py-1 text-xs" onClick={() => void onPickFile(pendingReplace, true)}>{t('Replace')}</button>
+                  </div>
+                </div>
+              )}
               {uploadKind === 'attestation-stage' && (
                 <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t('The internship certificate you upload must be a true copy (copie conforme) of the original document.')}</p>
               )}

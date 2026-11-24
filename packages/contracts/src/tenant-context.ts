@@ -12,6 +12,11 @@ export interface RequestContext {
   readonly email?: string | null;
   /** The authenticated user's role name (RBAC), from the verified JWT. */
   readonly role?: string | null;
+  /**
+   * Set while an admin views the app AS this user (impersonation): the admin's e-mail. Audit trails
+   * record who really acted, not only whose session it was (QA M11).
+   */
+  readonly impersonatorEmail?: string | null;
   /** The id of the message currently being processed (for causation chaining). */
   readonly causationId?: string;
   /**

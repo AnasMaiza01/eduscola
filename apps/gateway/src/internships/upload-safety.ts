@@ -66,7 +66,23 @@ export function validateUpload(
   if (!file || !allowed.includes(file.ext)) {
     throw new BadRequestException(`unsupported file type — allowed: ${allowed.map((e) => e.toUpperCase()).join(', ')}`);
   }
-  return { buffer, filename, file };
+  return { buffer, filename: nameMatchingContent(filename, file), file };
+}
+
+/** The extensions each sniffed format may carry. */
+const EXTENSIONS: Record<SniffedFile['ext'], readonly string[]> = { pdf: ['pdf'], png: ['png'], jpg: ['jpg', 'jpeg'], docx: ['docx'], xlsx: ['xlsx'] };
+
+/**
+ * The name must say what the bytes are (QA M8: a PNG stored as « cahier_des_charges.exe », another as
+ * « .pdf »). A name that claims another format is refused, so the student sees the mistake; a name with
+ * no extension gets the real one.
+ */
+export function nameMatchingContent(filename: string, file: SniffedFile): string {
+  const dot = filename.lastIndexOf('.');
+  const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
+  if (!ext) return `${filename}.${file.ext}`.slice(0, 200);
+  if (EXTENSIONS[file.ext].includes(ext)) return filename;
+  throw new BadRequestException(`the file name ends in .${ext.slice(0, 10)} but the file is a ${file.ext.toUpperCase()} — rename it or choose the right file`);
 }
 
 /** Headers for sending a stored file back: fixed type, nosniff, inline only for formats a browser shows safely. */

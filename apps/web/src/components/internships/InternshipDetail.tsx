@@ -66,6 +66,7 @@ import {
   requirementShort,
   requirementText,
   statusText,
+  uploadAccept,
 } from './labels';
 import {
   DocumentsModal,
@@ -194,9 +195,13 @@ export function InternshipDetail({
 
   const load = useCallback(async () => {
     try {
-      setOv(await apiInternshipOverview(internshipId));
+      // Both at once: one after the other made every file page wait twice (QA T11).
+      const [overview, docs] = await Promise.all([
+        apiInternshipOverview(internshipId),
+        apiListInternshipDocuments(internshipId).catch(() => [] as InternshipDocument[]),
+      ]);
+      setOv(overview);
       setError(null);
-      const docs = await apiListInternshipDocuments(internshipId).catch(() => [] as InternshipDocument[]);
       const next: Record<string, 'pending' | 'rejected'> = {};
       for (const d of docs) {
         if (d.supersededAt || (d.reviewStatus !== 'pending' && d.reviewStatus !== 'rejected')) continue;
@@ -264,7 +269,7 @@ export function InternshipDetail({
   const canNote = canSupervise || viewer === 'company';
   const closed = i.status === 'closed' || i.status === 'cancelled';
 
-  async function move(status: InternshipStatus, opts: { reason?: string; override?: boolean } = {}) {
+  async function move(status: InternshipStatus, opts: { reason?: string; override?: boolean; shiftDates?: boolean } = {}) {
     setBusy(status);
     try {
       await apiTransitionInternship(i.id, { status, ...opts });
@@ -280,7 +285,13 @@ export function InternshipDetail({
 
   /** Click on a status button: ask for a reason when the move needs one, and for an override when requirements are missing. */
   function requestMove(status: InternshipStatus, missing: string[]) {
-    const needsReason = REASON_REQUIRED.includes(status);
+    // Sending a request back to the student says what to change: the student reads it (QA M1).
+    const needsReason = REASON_REQUIRED.includes(status) || (canStaff && status === 'draft' && INTERNSHIP_REVIEW_STATUSES.includes(i.status));
+    // Only the calendar is missing: the office may move the dates instead of overriding (QA C4).
+    if (missing.length === 1 && missing[0] === 'start_date') {
+      setAsk({ status, override: true, missing });
+      return;
+    }
     if (missing.length > 0) {
       if (isAdmin) setAsk({ status, override: true, missing });
       return;
@@ -306,7 +317,10 @@ export function InternshipDetail({
   // ---- which moves to offer ----------------------------------------------------------
   // Under validation "Reject" already ends the request: a second red "Cancel the internship" button
   // beside it only raised the question of which one to press (feedback #647).
-  const options = ov.requirements.transitions.filter((o) => o.status !== 'evaluated' && o.status !== 'planned');
+  // « Wait for the agreement » once the agreement is on file reads as a contradiction (QA L1).
+  const conventionMet = ov.requirements.requirements.find((r) => r.key === 'convention')?.met ?? true;
+  const options = ov.requirements.transitions.filter((o) => o.status !== 'evaluated' && o.status !== 'planned'
+    && !(o.status === 'agreement_pending' && conventionMet && o.missing.length === 0 && i.status !== 'approved'));
   const staffMoves = [
     ...FORWARD.map((s) => options.find((o) => o.status === s)).filter(Boolean),
     ...options.filter((o) => !FORWARD.includes(o.status) && !STOPPING.includes(o.status)),
@@ -333,6 +347,10 @@ export function InternshipDetail({
     STOPPING.includes(i.status) ? 'stopped' : i.status === 'closed' ? 'closed' : isRequest || i.status === 'approved' ? 'waiting' : 'running'
   ];
   const finishLocked = isRequest || (canStudent && toStart.some((r) => !r.met));
+  const openStart = toStart.filter((r) => !r.met && r.key !== 'start_date');
+  // Same moment as the server (QA M3): end-of-internship documents once the stage has started.
+  const started = ['in-progress', 'suspended', 'completed', 'evaluated'].includes(i.status) && i.startDate <= new Date().toISOString().slice(0, 10);
+  const uploadOpen = (key: string) => !key.startsWith('completion_document:') || started;
 
   return (
     <>
@@ -352,7 +370,7 @@ export function InternshipDetail({
             <span aria-hidden className="pointer-events-none absolute right-24 -bottom-14 h-28 w-28 rounded-full bg-white/10" />
             <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20 ring-1 ring-white/30"><Route size={20} aria-hidden /></span>
             <div className="relative min-w-0 flex-1">
-              <p className="text-base font-bold leading-tight">{t('Internship progress')}</p>
+              <p className="text-base font-bold leading-tight">{t('Internship steps')}</p>
               <p className="mt-0.5 truncate text-sm text-white/80">
                 {stepIndex >= 0 ? t('Phase {n} of {total}: {name}', { n: stepIndex + 1, total: LIFECYCLE_STEPS.length, name: t(LIFECYCLE_STEPS[stepIndex].label) }) : statusText(t, i.status)}
               </p>
@@ -362,7 +380,8 @@ export function InternshipDetail({
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/25">
                   <div className="h-full rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-all duration-700" style={{ width: `${progress}%` }} />
                 </div>
-                <span className="text-sm font-bold tabular-nums">{progress} %</span>
+                {/* Steps, not a percentage: a « 60 % » here read like the follow-up progress score, a different number (QA T8). */}
+                <span className="text-sm font-bold tabular-nums" aria-label={t('Step {n} of {total}', { n: stepIndex + 1, total: LIFECYCLE_STEPS.length })}>{stepIndex + 1}/{LIFECYCLE_STEPS.length}</span>
               </div>
             )}
           </header>
@@ -377,6 +396,22 @@ export function InternshipDetail({
                 <p className={`text-xs font-bold uppercase tracking-wider ${tone.ink}`}>{canStudent ? t('What to do now') : t('Where it stands')}</p>
                 <p className="mt-1 text-base font-semibold text-surface-900 dark:text-surface-50">{next.title}</p>
                 <p className="mt-0.5 text-sm text-surface-600 dark:text-surface-300">{next.hint}</p>
+                {/* Everything still open before the start, not only the first item (QA L5). */}
+                {!isRequest && ['approved', 'agreement_pending', 'ready', 'planned'].includes(i.status) && openStart.length > 1 && (
+                  <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-surface-700 dark:text-surface-200">
+                    {openStart.map((r) => {
+                      const kind = r.key === 'convention' ? 'convention' : r.key.replace(/^document:/, '');
+                      const state = docStates[kind];
+                      return (
+                        <li key={r.key}>
+                          {requirementText(t, r)}
+                          {state === 'rejected' && <span className="ml-1 font-semibold text-red-700 dark:text-red-300">— {t('rejected, to file again')}</span>}
+                          {state === 'pending' && <span className="ml-1 text-amber-700 dark:text-amber-300">— {t('awaiting validation')}</span>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
             </div>
             {canStudent && (
@@ -384,8 +419,8 @@ export function InternshipDetail({
                 {ov.nextAction.code === 'submit_request' && <button type="button" onClick={() => requestMove('submitted', [])} className="btn-primary">{t('Submit request')}</button>}
                 {(ov.nextAction.code === 'fix_request') && <button type="button" onClick={() => requestMove('draft', [])} className="btn-primary">{t('Edit and resubmit')}</button>}
                 {(ov.nextAction.code === 'upload_convention' || ov.nextAction.code === 'upload_documents') && <button type="button" onClick={() => setPanel('documents')} className="btn-primary">{t('Open my documents')}</button>}
-                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => setPanel('logbook')} className="btn-primary">{t('Open my logbook')}</button>}
-                {ov.nextAction.code === 'upload_report' && <button type="button" onClick={() => setPanel('report')} className="btn-primary">{t('Upload my report')}</button>}
+                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => (ov.dailyJournal ? document.getElementById('pfe-daily-journal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : setPanel('logbook'))} className="btn-primary">{t('Open my logbook')}</button>}
+                {ov.nextAction.code === 'upload_report' && ov.reportAllowed !== false && <button type="button" onClick={() => setPanel('report')} className="btn-primary">{t('Upload my report')}</button>}
                 {ov.nextAction.code === 'assign_supervisor' && <button type="button" onClick={() => setPanel('request')} className="btn-primary">{t('Add supervisor details')}</button>}
               </div>
             )}
@@ -405,7 +440,7 @@ export function InternshipDetail({
                     <button
                       key={o.status}
                       type="button"
-                      disabled={busy !== null || (blocked && !isAdmin)}
+                      disabled={busy !== null || (blocked && !isAdmin && !(o.missing.length === 1 && o.missing[0] === 'start_date'))}
                       onClick={() => requestMove(o.status, o.missing)}
                       title={
                         blocked
@@ -447,6 +482,7 @@ export function InternshipDetail({
 
           <div className={asPage ? `space-y-6 ${PAGE_CARD}` : 'space-y-6'}>
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
+          {i.status === 'draft' && <ReturnReason events={ov.events} />}
 
           {/* ----- checklist ----- */}
           {ov.requirements.requirements.length > 0 && (
@@ -466,8 +502,9 @@ export function InternshipDetail({
                           r={r}
                           filed={docStates[r.key === 'convention' ? 'convention' : r.key.replace(/^(completion_)?document:/, '')]}
                           busy={busy === `doc:${r.key.replace(/^(completion_)?document:/, '')}` || (r.key === 'convention' && busy === 'doc:convention')}
-                          canUpload={((canStaff && !reviewOnly) || canStudent) && !closed}
+                          canUpload={((canStaff && !reviewOnly) || canStudent) && !closed && uploadOpen(r.key)}
                           reviewOnly={reviewOnly}
+                          reportAllowed={ov.reportAllowed !== false}
                           onUpload={(kind, file) => uploadFor(kind, file)}
                           onOpen={(what) => setPanel(what)}
                           viewer={viewer}
@@ -516,8 +553,9 @@ export function InternshipDetail({
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
             {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
             {/* Under validation the office reads the student's papers; logbook and external link come once the stage is approved (feedback #645). */}
-            {!(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>}
-            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
+            {/* A PFE daily-journal file keeps ONE journal (in the PFE panel): no weekly logbook beside it (QA M2). */}
+            {!ov.dailyJournal && !(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>}
+            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && (ov.reportAllowed !== false || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && !reviewOnly && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
@@ -550,8 +588,11 @@ export function InternshipDetail({
           ask={ask}
           label={t(ACTION_LABEL[ask.status])}
           busy={busy === ask.status}
+          isAdmin={isAdmin}
+          startDate={i.startDate}
+          endDate={i.endDate}
           onCancel={() => setAsk(null)}
-          onConfirm={(reason) => move(ask.status, { reason, override: ask.override })}
+          onConfirm={(reason, o) => move(ask.status, { reason: reason || undefined, override: o.override, shiftDates: o.shiftDates || undefined })}
         />
       )}
       {panel === 'edit' && <InternshipModal internship={i} reviewOnly={reviewOnly} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); void changed(); }} />}
@@ -680,6 +721,22 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
   );
 }
 
+/** The office sent the request back: what to change, in the office's words (QA M1). */
+function ReturnReason({ events }: { events: InternshipEvent[] }) {
+  const { t, formatDate } = useI18n();
+  const last = events.find((e) => e.toStatus !== null);
+  if (!last || last.toStatus !== 'draft' || !last.fromStatus || !INTERNSHIP_REVIEW_STATUSES.includes(last.fromStatus)) return null;
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+      <Undo2 size={16} className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
+      <div>
+        <p className="font-semibold text-amber-900 dark:text-amber-100">{t('Sent back for changes on {date}', { date: formatDate(last.createdAt.slice(0, 10)) })}</p>
+        <p className="text-amber-800 dark:text-amber-200">{last.reason || t('No reason was recorded.')}</p>
+      </div>
+    </div>
+  );
+}
+
 function StopReason({ events, status }: { events: InternshipEvent[]; status: InternshipStatus }) {
   const { t } = useI18n();
   const last = events.find((e) => e.toStatus === status);
@@ -695,9 +752,11 @@ function StopReason({ events, status }: { events: InternshipEvent[]; status: Int
 }
 
 function RequirementRow({
-  r, filed, busy, canUpload, viewer, reviewOnly, onUpload, onOpen,
+  r, filed, busy, canUpload, viewer, reviewOnly, reportAllowed = true, onUpload, onOpen,
 }: {
   r: InternshipRequirement;
+  /** The final report may be filed now (PFE: after the company's authorization). */
+  reportAllowed?: boolean;
   /** A file of this kind is on record but the requirement is still open: waiting for the office, or rejected. */
   filed?: 'pending' | 'rejected';
   busy: boolean;
@@ -722,52 +781,82 @@ function RequirementRow({
       {!r.met && isDoc && canUpload && (
         <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-brand-600 hover:underline">
           {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {filed === 'pending' ? t('Replace') : t('Upload')}
-          <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" onChange={(e) => { onUpload(docKind, e.target.files?.[0]); e.target.value = ''; }} />
+          <input type="file" className="hidden" accept={uploadAccept(docKind)} onChange={(e) => { onUpload(docKind, e.target.files?.[0]); e.target.value = ''; }} />
         </label>
       )}
       {!r.met && r.key === 'academic_supervisor' && viewer === 'staff' && <button type="button" onClick={() => onOpen('edit')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Assign')}</button>}
       {!r.met && r.key === 'company_supervisor' && ((viewer === 'staff' && !reviewOnly) || viewer === 'student') && <button type="button" onClick={() => onOpen(viewer === 'staff' ? 'edit' : 'request')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Add')}</button>}
       {!r.met && r.key === 'min_weeks' && viewer === 'staff' && !reviewOnly && <button type="button" onClick={() => onOpen('edit')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Change dates')}</button>}
       {!r.met && (r.key === 'logbook' || r.key === 'min_hours') && <button type="button" onClick={() => onOpen('logbook')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Open logbook')}</button>}
-      {!r.met && r.key === 'report' && ((viewer === 'staff' && !reviewOnly) || viewer === 'student') && <button type="button" onClick={() => onOpen('report')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Upload')}</button>}
+      {!r.met && r.key === 'report' && reportAllowed && ((viewer === 'staff' && !reviewOnly) || viewer === 'student') && <button type="button" onClick={() => onOpen('report')} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline">{t('Upload')}</button>}
     </li>
   );
 }
 
 /** Reason for a move that must be justified, or for proceeding despite unmet requirements (recorded). */
 function ReasonDialog({
-  ask, label, busy, onCancel, onConfirm,
+  ask, label, busy, isAdmin, startDate, endDate, onCancel, onConfirm,
 }: {
   ask: { status: InternshipStatus; override: boolean; missing: string[] };
   label: string;
   busy: boolean;
+  /** May proceed despite missing requirements (a recorded override). */
+  isAdmin: boolean;
+  startDate: string;
+  endDate: string;
   onCancel: () => void;
-  onConfirm: (reason: string) => void;
+  onConfirm: (reason: string, opts: { shiftDates: boolean; override: boolean }) => void;
 }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [reason, setReason] = useState('');
-  const short = reason.trim().length >= (ask.override ? 5 : 1);
+  // Starting before the start date (QA C4): move the dates (same length) or start early with a reason.
+  const early = ask.missing.includes('start_date');
+  const others = ask.missing.filter((k) => k !== 'start_date');
+  const [shift, setShift] = useState(true);
+  const today = new Date().toISOString().slice(0, 10);
+  const shiftDays = early ? Math.round((Date.parse(`${startDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : 0;
+  const newEnd = early ? new Date(Date.parse(`${endDate}T00:00:00Z`) - shiftDays * 86_400_000).toISOString().slice(0, 10) : endDate;
+  // Still an override when other items are missing, or when the dates are kept.
+  const override = others.length > 0 || (early && !shift) || (!early && ask.override);
+  const short = reason.trim().length >= (override ? 5 : early ? 0 : 1);
+  const allowed = !override || isAdmin;
+  const missingShown = early && shift ? others : ask.missing;
   return (
     <Modal
       onClose={onCancel}
       size="md"
-      title={ask.override ? t('Proceed despite missing requirements?') : label}
-      onSubmit={(e) => { e.preventDefault(); if (short) onConfirm(reason.trim()); }}
+      title={early ? t('Start the internship before its start date?') : ask.override ? t('Proceed despite missing requirements?') : label}
+      onSubmit={() => { if (short && allowed) onConfirm(reason.trim(), { shiftDates: early && shift, override }); }}
       footer={(
         <>
           <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
-          <button type="submit" disabled={!short || busy} className="btn-primary">{busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}{ask.override ? t('Proceed anyway') : label}</button>
+          <button type="submit" disabled={!short || busy || !allowed} className="btn-primary">{busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}{override ? t('Proceed anyway') : label}</button>
         </>
       )}
     >
-      {ask.override && (
+      {early && (
+        <fieldset className="mb-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+          <legend className="sr-only">{t('Start date')}</legend>
+          <p>{t('This internship is planned to start on {date}.', { date: formatDate(startDate) })}</p>
+          <label className="flex items-start gap-2">
+            <input type="radio" name="early-start" className="mt-1" checked={shift} onChange={() => setShift(true)} />
+            <span>{t('Start today and move the dates: {start} → {end} (same length)', { start: formatDate(today), end: formatDate(newEnd) })}</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="radio" name="early-start" className="mt-1" checked={!shift} onChange={() => setShift(false)} disabled={!isAdmin} />
+            <span>{t('Keep the dates and start early (recorded in the history with your reason)')}</span>
+          </label>
+        </fieldset>
+      )}
+      {override && missingShown.length > 0 && (
         <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-          {t('Still missing: {list}. Going ahead is recorded in the history with your reason.', { list: ask.missing.map((k) => requirementShort(t, k)).join(', ') })}
+          {t('Still missing: {list}. Going ahead is recorded in the history with your reason.', { list: missingShown.map((k) => requirementShort(t, k)).join(', ') })}
         </p>
       )}
+      {!allowed && <p className="mb-3 text-sm text-red-700 dark:text-red-300">{t('Only a user allowed to override requirements can go ahead.')}</p>}
       <label className="block text-sm font-medium">
-        {t('Reason')}
-        <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} required autoFocus className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" />
+        {t('Reason')}{!override && early && <span className="font-normal text-surface-500"> ({t('optional')})</span>}
+        <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} required={override || !early} autoFocus className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800" />
       </label>
     </Modal>
   );
@@ -825,6 +914,7 @@ function History({ events, showActor }: { events: InternshipEvent[]; showActor: 
             <p className="text-xs text-surface-400">
               {formatDateTime(e.createdAt)}
               {showActor && (e.actorName || e.actorRole) && <> · {e.actorName ?? e.actorRole}</>}
+              {showActor && typeof e.details?.actedByAdmin === 'string' && <> {t('(done by {admin} while viewing as this user)', { admin: e.details.actedByAdmin })}</>}
             </p>
           </li>
         ))}

@@ -192,9 +192,9 @@ async function main(): Promise<void> {
     const sAT = tok(`demo-draft-${run}`, sA.email, A, 'Student');
     const st4 = iso(30);
     check('durations follow A’s configuration: 4 months refused in A (max 3)',
-      (await send('PUT', `/internships/${seed.internships.draft}/pfe-form`, sAT, { company: 'X', subject: 'Y', startDate: st4, endDate: endAfterMonths(st4, 4), companySupervisor: { firstName: 'a', lastName: 'b', email: `x-${run}@x.test`, phone: '0000', position: 'p' } })).status === 400);
+      (await send('PUT', `/internships/${seed.internships.draft}/pfe-form`, sAT, { company: 'X', subject: 'Y', startDate: st4, endDate: endAfterMonths(st4, 4), companySupervisor: { firstName: 'a', lastName: 'b', email: `x-${run}@x.test`, phone: '+216 71 000 000', position: 'p' } })).status === 400);
     check('…3 months accepted in A',
-      (await send('PUT', `/internships/${seed.internships.draft}/pfe-form`, sAT, { company: 'X', subject: 'Y', startDate: st4, endDate: endAfterMonths(st4, 3), companySupervisor: { firstName: 'a', lastName: 'b', email: `x-${run}@x.test`, phone: '0000', position: 'p' } })).ok);
+      (await send('PUT', `/internships/${seed.internships.draft}/pfe-form`, sAT, { company: 'X', subject: 'Y', startDate: st4, endDate: endAfterMonths(st4, 3), companySupervisor: { firstName: 'a', lastName: 'b', email: `x-${run}@x.test`, phone: '+216 71 000 000', position: 'p' } })).ok);
     const declB = await send('POST', '/internships/declare', tok(`b-stu-${run}`, `eleve-${run}@b.test`, B, 'Student'), { typeId: typeB.id, company: 'Z', subject: 'W', startDate: st4, endDate: endAfterMonths(st4, 4) });
     check('…while 4 months stays valid in B (default 4–6)', declB.ok);
     // Quota: A's teacher[0] already supervises one live PFE dossier; A's quota is now 1.

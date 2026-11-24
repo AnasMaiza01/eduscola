@@ -883,7 +883,8 @@ function RowMenu({ label, items, busy }: { label: string; items: MenuItem[]; bus
           role="menu"
           aria-label={label}
           style={style}
-          className="z-[60] w-60 rounded-xl border border-surface-200 bg-white p-1 shadow-elevated dark:border-surface-700 dark:bg-surface-900"
+          // Above the floating report-a-problem button (z-70), which hid the menu's last items (QA T10).
+          className="z-[80] w-60 rounded-xl border border-surface-200 bg-white p-1 shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {items.map((it) => (
             it.href ? (

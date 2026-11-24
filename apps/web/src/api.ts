@@ -6618,7 +6618,7 @@ export type InternshipEventKind =
   // PFE workflow
   | 'document_reviewed' | 'letter_issued' | 'pfe_form_saved' | 'company_account' | 'supervision_requested'
   | 'supervision_decided' | 'quota_refused' | 'company_authorization' | 'milestone_changed' | 'journal_entry'
-  | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
+  | 'task_validated' | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
   // Archive flag (feedback #509)
   | 'archived' | 'unarchived';
 export interface InternshipEvent {
@@ -6644,6 +6644,10 @@ export interface InternshipOverview {
   nextAction: InternshipNextAction;
   events: InternshipEvent[];
   logbook: { entries: number; approved: number; pending: number; needsRevision: number; hoursApproved: number; hoursLogged: number };
+  /** PFE daily journal file: no weekly logbook beside it. */
+  dailyJournal?: boolean;
+  /** False while the company has not authorized the final report (PFE). */
+  reportAllowed?: boolean;
 }
 export type InternshipAttentionFlag =
   | 'pending_review' | 'missing_requirements' | 'start_overdue' | 'starting_soon' | 'ending_soon'
@@ -6667,7 +6671,7 @@ export async function apiInternshipOverview(id: string): Promise<InternshipOverv
   if (!res.ok) return internshipError(res, msg('Failed to load the internship'));
   return (await res.json()) as InternshipOverview;
 }
-export async function apiTransitionInternship(id: string, input: { status: InternshipStatus; reason?: string; override?: boolean }): Promise<Internship> {
+export async function apiTransitionInternship(id: string, input: { status: InternshipStatus; reason?: string; override?: boolean; shiftDates?: boolean }): Promise<Internship> {
   const res = await fetch(`${BASE}/internships/${id}/transition`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return internshipError(res, msg('Failed to change the internship status'));
   return (await res.json()).internship as Internship;
@@ -8715,27 +8719,57 @@ export const apiSavePfeForm = (id: string, input: PfeFormInput) =>
   pfeJson<{ internship: Internship }>(`/${id}/pfe-form`, msg('Failed to save the PFE form'), { method: 'PUT', body: input });
 export const apiReviewInternshipDocument = (id: string, docId: string, decision: 'validated' | 'rejected', reason?: string) =>
   pfeJson<{ ok: true; letterDocumentId: string | null }>(`/${id}/documents/${docId}/review`, msg('Failed to review the document'), { method: 'POST', body: { decision, reason } });
-export const apiOpenAssignmentLetter = (id: string) => apiOpenSignedLink(`/${id}/assignment-letter/link`);
+export const apiOpenAssignmentLetter = (id: string) => apiOpenSignedLink(`/${id}/assignment-letter/link`, { pdf: true, filename: `lettre-affectation-${id}.pdf` });
 /**
  * Open an internship file through a short-lived signed link (minted by the
  * gateway after the same access checks): the session token never goes in a URL.
  */
-export async function apiOpenSignedLink(linkPath: string, opts: { pdf?: boolean } = { pdf: true }): Promise<void> {
-  const { url } = await pfeJson<{ url: string; expiresAt: string }>(linkPath, msg('Failed to download the document'), { method: 'POST', body: {} });
-  const href = `${BASE}${url}`;
-  // A PDF opens in the dashboard's preview dialog; anything else (an image, a scan) in a new tab.
-  if (opts.pdf && showPdfPreview({ url: href, filename: 'document.pdf' })) return;
-  const a = document.createElement('a');
-  a.href = href;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+/** Links being opened right now: a second click while the first loads opens nothing more (QA T5). */
+const openingLinks = new Set<string>();
+export async function apiOpenSignedLink(linkPath: string, opts: { pdf?: boolean; filename?: string } = { pdf: true }): Promise<void> {
+  if (openingLinks.has(linkPath)) return;
+  openingLinks.add(linkPath);
+  // Opened NOW, inside the click, so the browser lets it through; filled once the file is here (QA T5:
+  // the first click opened nothing for seconds, a second one opened two tabs).
+  const tab = opts.pdf ? null : window.open('', '_blank');
+  try {
+    const { url } = await pfeJson<{ url: string; expiresAt: string }>(linkPath, msg('Failed to download the document'), { method: 'POST', body: {} });
+    // The file is read here and shown from a same-origin object URL: the gateway's own origin may not
+    // be framed by the school's host, which left the preview blank (QA M9).
+    const res = await fetch(`${BASE}${url}`);
+    if (!res.ok) await internshipError(res, msg('Failed to download the document'));
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const filename = opts.filename || (opts.pdf ? 'document.pdf' : 'document');
+    if (opts.pdf && showPdfPreview({ url: objectUrl, filename })) return;
+    if (tab && !tab.closed) {
+      // A named page around the file: the tab shows the document's name, not a signed token.
+      const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+      const body = blob.type.startsWith('image/')
+        ? `<img src="${objectUrl}" alt="${esc(filename)}" style="max-width:100%;height:auto">`
+        : `<iframe src="${objectUrl}" title="${esc(filename)}" style="border:0;width:100%;height:100vh"></iframe>`;
+      tab.document.write(`<!doctype html><title>${esc(filename)}</title><body style="margin:0;background:#f4f4f5">${body}<p style="font:14px sans-serif;padding:8px"><a href="${objectUrl}" download="${esc(filename)}">${esc(filename)}</a></p></body>`);
+      tab.document.close();
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  } catch (e) {
+    tab?.close();
+    throw e;
+  } finally {
+    openingLinks.delete(linkPath);
+  }
 }
 export const apiOpenInternshipDocumentLink = (doc: Pick<InternshipDocument, 'id' | 'filename'>) =>
-  apiOpenSignedLink(`/documents/${doc.id}/link`, { pdf: /\.pdf$/i.test(doc.filename) });
-export const apiOpenReportLink = (id: string) => apiOpenSignedLink(`/${id}/report/link`);
+  apiOpenSignedLink(`/documents/${doc.id}/link`, { pdf: /\.pdf$/i.test(doc.filename), filename: doc.filename });
+export const apiOpenReportLink = (id: string, filename?: string | null) =>
+  apiOpenSignedLink(`/${id}/report/link`, { pdf: !filename || /\.pdf$/i.test(filename), filename: filename ?? `rapport-${id}.pdf` });
 export const apiRegenerateAssignmentLetter = (id: string, reason: string) =>
   pfeJson<{ documentId: string | null }>(`/${id}/assignment-letter/regenerate`, msg('Failed to regenerate the letter'), { method: 'POST', body: { reason } });
 export const apiSuggestCompanies = async (q: string) =>
@@ -8785,9 +8819,11 @@ export const apiWithdrawSupervision = (rid: string) =>
   pfeJson<{ ok: true }>(`/supervision-requests/${rid}/withdraw`, msg('Failed to withdraw the request'), { method: 'POST', body: {} });
 /** Staff validations desk (hand-mirror of the plugin's pfe.validations.queue). */
 export interface ValidationsQueue {
-  documents: Array<{ documentId: string; internshipId: string; studentName: string | null; kind: string; filename: string; createdAt: string; resubmitted: boolean; typeLabel: string | null }>;
+  documents: Array<{ documentId: string; internshipId: string; studentName: string | null; kind: string; filename: string; createdAt: string; resubmitted: boolean; replacedStatus?: string | null; typeLabel: string | null }>;
   midTermRequests: Array<{ defenseId: string; internshipId: string; studentName: string | null; company: string; createdAt: string }>;
   pvsReady: Array<{ internshipId: string; studentName: string | null; members: number; submittedAt: string | null }>;
+  /** Final reports filed, final defense not scheduled yet. Optional: an older backend omits it. */
+  reportsFiled?: Array<{ internshipId: string; studentName: string | null; filename: string | null; uploadedAt: string | null; typeLabel: string | null }>;
 }
 export const apiValidationsQueue = () => pfeJson<ValidationsQueue>('/validations', msg('Failed to load the validation queues'));
 export const apiSetTeacherQuota = (teacherId: string, maxStudents: number | null) =>

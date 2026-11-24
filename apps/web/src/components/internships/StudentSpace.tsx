@@ -24,9 +24,10 @@ import {
 import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { LoadingState } from '../ui/States';
-import { documentKindText, explainInternshipError } from './labels';
+import { documentKindText, explainInternshipError, uploadAccept } from './labels';
 import { readAsBase64 } from './Modals';
 import { checkPeriod } from './period';
+import { StudentRequestModal } from './StudentRequestModal';
 import {
   areaCls, btn, Card, Condition, Field, fieldCls, ItemRow, KeyValues, Meter, PageHeading, Pill, Segmented,
 } from './stages-ui';
@@ -150,7 +151,7 @@ export function StudentDossier({ dossier, onChanged }: { dossier: PfeDossier; on
                         <span className="flex flex-wrap items-center gap-2">
                           <DocPill state={st} />
                           {d && <button type="button" className={btn('ghost', true)} onClick={() => void open(d)}>{t('action::Open')}</button>}
-                          {mayUpload && <FileButton label={st === 'missing' ? t('File') : t('Replace')} primary={st === 'missing' || st === 'rejected'} busy={busy === k}
+                          {mayUpload && <FileButton kind={k} label={st === 'missing' ? t('File') : t('Replace')} primary={st === 'missing' || st === 'rejected'} busy={busy === k}
                             confirmText={st === 'validated' ? t('This document is already validated. Replacing it sends it back for review and the assignment letter will be regenerated.') : undefined}
                             onFile={(f) => void upload(k, f)} />}
                         </span>
@@ -210,13 +211,13 @@ export function DocPill({ state }: { state: 'validated' | 'pending' | 'rejected'
 }
 
 /** A file picker as a button (keyboard-reachable, the native input hidden), with an optional confirmation. */
-export function FileButton({ label, primary, busy, confirmText, onFile }: { label: string; primary?: boolean; busy: boolean; confirmText?: string; onFile: (f: File) => void }) {
+export function FileButton({ label, primary, busy, confirmText, kind = '', onFile }: { label: string; primary?: boolean; busy: boolean; confirmText?: string; kind?: string; onFile: (f: File) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const { t } = useI18n();
   const [confirm, setConfirm] = useState(false);
   return (
     <>
-      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept=".pdf,.png,.jpg,.jpeg,.docx,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      <input ref={ref} type="file" className="sr-only" tabIndex={-1} aria-hidden accept={uploadAccept(kind)}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       <button type="button" className={btn(primary ? 'primary' : 'secondary', true)} disabled={busy} onClick={() => (confirmText ? setConfirm(true) : ref.current?.click())}>
         <Upload size={15} aria-hidden />{label}
@@ -251,6 +252,7 @@ export function StudentPfeForm({ dossier, onChanged }: { dossier: PfeDossier; on
     phone: pfe.companySupervisor.phone ?? '', position: pfe.companySupervisor.position ?? '',
   });
   const [busy, setBusy] = useState<null | 'draft' | 'submit'>(null);
+  const [completing, setCompleting] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   useEffect(() => {
     const q = f.company.trim();
@@ -268,7 +270,9 @@ export function StudentPfeForm({ dossier, onChanged }: { dossier: PfeDossier; on
       : period === 'too_long' ? t('The internship period must last at most {max} months.', { max: pfe.durationMonths.max }) : null;
   const periodOk = !!f.startDate && !!f.endDate && !order && !period;
   const emailOk = EMAIL_RE.test(f.email.trim());
-  const complete = [f.company, f.subject, f.firstName, f.lastName, f.email, f.phone, f.position].every((v) => v.trim()) && periodOk && emailOk;
+  // Same rule as the server (QA C3): digits, spaces, + ( ) . - and at least 6 digits.
+  const phoneOk = /^\+?[0-9 ().-]+$/.test(f.phone.trim()) && f.phone.replace(/\D/g, '').length >= 6;
+  const complete = [f.company, f.subject, f.firstName, f.lastName, f.email, f.phone, f.position].every((v) => v.trim()) && periodOk && emailOk && phoneOk;
   const docsOk = allDocsValidated(pfe);
   const maySubmit = i.nextStatuses.includes('submitted') || (i.status === 'rejected' && i.nextStatuses.includes('draft'));
 
@@ -310,7 +314,15 @@ export function StudentPfeForm({ dossier, onChanged }: { dossier: PfeDossier; on
             { k: t('Phone'), v: pfe.companySupervisor.phone ?? '—' },
             { k: t('Supervisor account'), v: pfe.companySupervisor.hasAccount ? t('Created') : t('Created when the request is approved') },
           ]} />
+          {/* After approval the form is locked, but missing supervisor details can still be completed (QA M10). */}
+          {!['closed', 'cancelled', 'rejected'].includes(i.status) && (!sup || !pfe.companySupervisor.email || !pfe.companySupervisor.phone) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">
+              <span>{t('Some details of your company supervisor are missing.')}</span>
+              <button type="button" className={btn('secondary', true)} onClick={() => setCompleting(true)}>{t('Complete the details')}</button>
+            </div>
+          )}
         </Card>
+        {completing && <StudentRequestModal internship={i} onClose={() => setCompleting(false)} onSaved={() => { setCompleting(false); onChanged(); }} />}
       </>
     );
   }
@@ -356,7 +368,7 @@ export function StudentPfeForm({ dossier, onChanged }: { dossier: PfeDossier; on
               <Field label={t('Professional e-mail')} error={f.email && !emailOk ? t('Check the address: the account link is sent there.') : undefined}>
                 <input className={fieldCls} type="email" value={f.email} onChange={set('email')} required maxLength={200} autoComplete="off" />
               </Field>
-              <Field label={t('Phone')}><input className={fieldCls} value={f.phone} onChange={set('phone')} required maxLength={40} autoComplete="off" /></Field>
+              <Field label={t('Phone')} error={f.phone && !phoneOk ? t('The company supervisor’s phone number is not valid.') : undefined}><input className={fieldCls} type="tel" value={f.phone} onChange={set('phone')} required maxLength={40} autoComplete="off" /></Field>
               <Field label={t('Position')} className="sm:col-span-2"><input className={fieldCls} value={f.position} onChange={set('position')} required maxLength={120} /></Field>
             </div>
             <div className="flex items-start gap-3 rounded-xl bg-brand-500/5 p-4 dark:bg-brand-500/10">
@@ -396,7 +408,8 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
   const [date, setDate] = useState(today());
   const load = useCallback(() => apiListJournal(i.id).then((r) => setEntries(r.entries)).catch(() => setEntries([])), [i.id]);
   useEffect(() => { void load(); }, [load]);
-  const running = RUNNING.includes(i.status);
+  // Entries are dated inside the period: before the first day there is nothing to write (QA C1).
+  const running = RUNNING.includes(i.status) && i.startDate <= today() && date >= i.startDate && date <= i.endDate;
   const entry = entries?.find((e) => e.entryDate === date) ?? null;
   const fmtLong = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const fmtShort = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -406,6 +419,9 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
     <>
       <PageHeading eyebrow={t('Daily follow-up')} title={t('Internship journal')}
         lede={t('One entry per working day. Your supervisors read and validate it, and it counts in your progress.')} />
+      {RUNNING.includes(i.status) && i.startDate > today() && (
+        <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{t('The journal opens on {date}, the first day of the internship.', { date: formatDate(i.startDate) })}</p>
+      )}
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
           {entries === null ? <LoadingState /> : (

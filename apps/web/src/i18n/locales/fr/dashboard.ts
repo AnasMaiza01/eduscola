@@ -122,6 +122,7 @@ const dashboard = {
   'Absent: {n}': 'Absents : {n}',
   'Not justified': 'Non justifiée',
   'justified': 'justifiée',
+  'The upcoming exams could not be loaded.': 'Les prochains examens n’ont pas pu être chargés.',
 } satisfies Record<string, string>;
 
 export default dashboard;

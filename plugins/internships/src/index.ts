@@ -31,6 +31,7 @@ import {
   InternshipDashboardResponse,
   INTERNSHIP_STATUSES,
   INTERNSHIP_REASON_REQUIRED_STATUSES,
+  isReturnForCorrection,
   CreateInternshipTypeSchema,
   UpdateInternshipTypeSchema,
   TransitionInternshipSchema,
@@ -59,7 +60,7 @@ import { effectiveDuration } from './services/pfe-rules';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, docTypeByCode, isPfeType, loadSettings,
+  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, uploadableDocType, isPfeType, loadSettings,
   compareJournalWithTasks, readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -867,7 +868,8 @@ const internships: PluginModule = {
     const actorOf = (payload: unknown): InternshipActor => {
       const a = (payload as { actor?: Partial<InternshipActor> } | null | undefined)?.actor;
       const clip = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
-      return { id: clip(a?.id, 100), name: clip(a?.name, 200), role: clip(a?.role, 40) };
+      const impersonator = clip((a as { impersonator?: unknown } | undefined)?.impersonator, 200);
+      return { id: clip(a?.id, 100), name: clip(a?.name, 200), role: clip(a?.role, 40), ...(impersonator ? { impersonator } : {}) };
     };
 
     const recordEvent = async (
@@ -881,8 +883,10 @@ const internships: PluginModule = {
            (internship_id, kind, from_status, to_status, actor_id, actor_name, actor_role, reason, details)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
         [
-          internshipId, kind, e.from ?? null, e.to ?? null, e.actor.id, e.actor.name, e.actor.role,
-          e.reason ?? null, e.details ? JSON.stringify(e.details) : null,
+          internshipId, kind, e.from ?? null, e.to ?? null, e.actor.id, e.actor.name, e.actor.role, e.reason ?? null,
+          // An admin acting AS this user is named in the record (QA M11: only the impersonated user was).
+          e.actor.impersonator ? JSON.stringify({ ...(e.details ?? {}), actedByAdmin: e.actor.impersonator })
+            : e.details ? JSON.stringify(e.details) : null,
         ],
       );
     };
@@ -907,6 +911,11 @@ const internships: PluginModule = {
       return (await db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM internships__type WHERE id = $1`, [safe]))[0] ?? null;
     };
 
+    /** A supervisor contact that failed validation, said as such (not as « fields are required »). */
+    const contactIssue = (err: { issues: Array<{ path: Array<string | number>; message: string }> }): string | null => {
+      const hit = err.issues.find((i) => i.path[0] === 'professionalSupervisorEmail' || i.path[0] === 'professionalSupervisorPhone');
+      return hit ? hit.message : null;
+    };
     const emptyLogbook = (): LogbookSummary => ({ entries: 0, approved: 0, pending: 0, needsRevision: 0, hoursApproved: 0, hoursLogged: 0 });
     const toLogbookSummary = (r: { entries: number; approved: number; needs_revision: number; hours_approved: number; hours_logged: number } | undefined): LogbookSummary =>
       r
@@ -966,9 +975,9 @@ const internships: PluginModule = {
       t: PluginTransaction,
       id: string,
       to: InternshipStatus,
-      opts: { actor: InternshipActor; reason?: string | null; override?: boolean; auto?: boolean },
+      opts: { actor: InternshipActor; reason?: string | null; override?: boolean; auto?: boolean; shiftDates?: boolean },
     ): Promise<InternshipStatus> => {
-      const row = await fetchRowDb(t, id);
+      let row = await fetchRowDb(t, id);
       if (!row) throw new Error('internship not found');
       const from = row.status;
       if (from === to) throw new Error(`internship is already ${to}`);
@@ -978,6 +987,22 @@ const internships: PluginModule = {
       const reason = opts.reason?.trim() || null;
       if (!opts.auto && (INTERNSHIP_REASON_REQUIRED_STATUSES as readonly string[]).includes(to) && !reason) {
         throw new Error(`a reason is required to move an internship to ${to}`);
+      }
+      if (!opts.auto && isReturnForCorrection(from, to) && !reason) {
+        throw new Error('a reason is required to send a request back for changes');
+      }
+      // Starting before the start date: either a recorded override (below), or the dates move so the
+      // stage begins today with the same length — never a silent start "before the internship exists" (QA C4).
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (opts.shiftDates && to === 'in-progress' && row.start_date > todayIso) {
+        const shift = Math.round((Date.parse(`${row.start_date}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86_400_000);
+        const newEnd = new Date(Date.parse(`${row.end_date}T00:00:00Z`) - shift * 86_400_000).toISOString().slice(0, 10);
+        await t.query(`UPDATE internships__internship SET start_date = $2::date, end_date = $3::date, updated_at = now() WHERE id = $1`, [id, todayIso, newEnd]);
+        await recordEvent(t, id, 'dates_changed', {
+          actor: opts.actor, reason: reason ?? 'early start',
+          details: { from: { startDate: row.start_date, endDate: row.end_date }, to: { startDate: todayIso, endDate: newEnd }, earlyStart: true },
+        });
+        row = (await fetchRowDb(t, id))!;
       }
       const { requirements, typeRow } = await loadWorkflow(t, row);
       if (to === 'submitted' || to === 'approved') assertInternshipPeriod(typeRow, await loadSettings(t), row.start_date, row.end_date);
@@ -1004,7 +1029,7 @@ const internships: PluginModule = {
         details: overridden ? { missing } : opts.auto ? { auto: true } : null,
       });
       t.emit('internships.internship.status-changed', 1, {
-        id, studentId: row.student_id, supervisorTeacherId: row.supervisor_teacher_id, from, to, auto: !!opts.auto,
+        id, studentId: row.student_id, supervisorTeacherId: row.supervisor_teacher_id, from, to, auto: !!opts.auto, reason,
       });
       ctx.logger.info('internship status changed', { id, from, to, overridden, auto: !!opts.auto });
       if (to !== 'approved') return to;
@@ -1297,7 +1322,7 @@ const internships: PluginModule = {
       if (!parsed.success) throw new Error('a valid status is required');
       const p = parsed.data;
       const actor = actorOf(payload);
-      await ctx.tx((t) => transitionIn(ctx, t, id, p.status, { actor, reason: p.reason, override: p.override === true }));
+      await ctx.tx((t) => transitionIn(ctx, t, id, p.status, { actor, reason: p.reason, override: p.override === true, shiftDates: p.shiftDates === true }));
       return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
     });
 
@@ -1352,12 +1377,20 @@ const internships: PluginModule = {
         `SELECT ${EVENT_COLUMNS} FROM internships__event WHERE internship_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100`,
         [row.id],
       );
+      const pfeSettings = isPfeType(w.typeRow) ? await loadSettings(ctx.db) : null;
+      const dailyJournal = !!pfeSettings?.phases.journal;
+      // Same rule as assertReportAllowed: the report button is not offered before the company's authorization (QA L6).
+      const reportAllowed = !pfeSettings || row.company_authorized || !pfeSettings.companyAuthorization.requiredForReport;
+      const nextAction = computeNextAction(w.type, w.facts, w.requirements);
+      if (dailyJournal && (nextAction.code === 'fill_logbook' || nextAction.code === 'fix_logbook')) nextAction.params = { ...(nextAction.params ?? {}), daily: 1 };
       const overview: InternshipOverviewResponse = {
         internship: await resolveOne(ctx, row),
         requirements: requirementsFor(row, w),
-        nextAction: computeNextAction(w.type, w.facts, w.requirements),
+        nextAction,
         events: events.map(mapEvent),
         logbook: w.facts.logbook,
+        dailyJournal,
+        reportAllowed,
       };
       return { overview };
     });
@@ -1531,7 +1564,7 @@ const internships: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateInternshipSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('studentId, company, subject, startDate and endDate are required');
+      if (!parsed.success) throw new Error(contactIssue(parsed.error) ?? 'studentId, company, subject, startDate and endDate are required');
       const p = parsed.data;
       const actor = actorOf(payload);
       if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
@@ -1585,7 +1618,7 @@ const internships: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const parsed = UpdateInternshipSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('at least one field is required');
+      if (!parsed.success) throw new Error(contactIssue(parsed.error) ?? 'at least one field is required');
       const p = parsed.data;
       const actor = actorOf(payload);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
@@ -1778,7 +1811,7 @@ const internships: PluginModule = {
       if (target.status === 'closed' || target.status === 'cancelled' || target.status === 'rejected') {
         throw new Error(`cannot add documents to an internship that is ${target.status}`);
       }
-      const docType = await docTypeByCode(ctx.db, p.kind);
+      const docType = await uploadableDocType(ctx.db, p.kind, target.type_id);
       if (!docType || !docType.isActive) throw new Error(`unknown document type: ${p.kind}`);
       if (docType.generated) throw new Error('this document is generated by the platform and cannot be uploaded');
       const settings = await loadSettings(ctx.db);
@@ -1791,6 +1824,16 @@ const internships: PluginModule = {
       const format = String((payload as { format?: unknown }).format ?? '');
       if (pfe && format && !(settings.uploads.allowedFormats as readonly string[]).includes(format)) {
         throw new Error(`unsupported file type — allowed: ${settings.uploads.allowedFormats.map((f) => f.toUpperCase()).join(', ')}`);
+      }
+      // Paperwork belongs to its moment (QA M3): a document « to file before completion » (internship
+      // certificate…) once the stage has actually started. The start documents, agreement included, are
+      // reviewed with the request, so they stay open from the draft on. The evaluation sheet keeps its
+      // own, narrower window just below.
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const completionKind = (typeRow?.completion_documents ?? []).includes(p.kind) && !(typeRow?.required_documents ?? []).includes(p.kind);
+      if (completionKind && p.kind !== settings.evaluationSheet.documentCode
+        && (!['in-progress', 'suspended', 'completed', 'evaluated'].includes(target.status) || target.start_date > todayIso)) {
+        throw new Error(`this document is filed once the internship has started (from ${target.start_date})`);
       }
       // The signed evaluation sheet belongs to the end of the stage: only in its last N days.
       if (pfe && p.kind === settings.evaluationSheet.documentCode) {
@@ -1975,7 +2018,11 @@ const internships: PluginModule = {
       const internship = await fetchRow(ctx, p.internshipId);
       if (!internship) throw new Error('internship not found');
       if (String(internship.student_id) !== String(p.studentId)) throw new Error('student does not own this internship');
-      if (!WORK_STATUSES.includes(internship.status)) throw new Error(`cannot add logbook entries to an internship that is ${internship.status}`);
+      // One journal per file: a PFE file with the daily journal does not also keep a weekly one (QA M2).
+      if (isPfeType(await loadTypeRow(ctx.db, internship.type_id)) && (await loadSettings(ctx.db)).phases.journal) {
+        throw new Error('this internship keeps a daily journal — write it from the journal section');
+      }
+      if (!WORK_STATUSES.includes(internship.status)) throw new Error(`the logbook opens once the internship is approved (status: ${internship.status})`);
       if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
       if (p.endDate < internship.start_date || p.startDate > internship.end_date) throw new Error('the week must overlap the internship dates');
       const rows = await ctx.db.query<LogbookRow>(

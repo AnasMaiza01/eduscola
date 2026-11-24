@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUPERVISOR_EMAIL, SUPERVISOR_PHONE } from './internship';
 
 /**
  * Internships — the five-phase PFE workflow layered on the v2 lifecycle
@@ -537,8 +538,8 @@ export const PfeFormSchema = z.object({
   companySupervisor: z.object({
     firstName: z.string().trim().min(1).max(80),
     lastName: z.string().trim().min(1).max(80),
-    email: z.string().trim().toLowerCase().email().max(200),
-    phone: z.string().trim().min(4).max(40),
+    email: SUPERVISOR_EMAIL,
+    phone: SUPERVISOR_PHONE,
     position: z.string().trim().min(1).max(120),
   }),
 });

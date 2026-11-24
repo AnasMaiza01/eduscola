@@ -480,6 +480,9 @@ function ExamConvocations() {
   // upcoming exam. Stays visible on load (skeleton) and on a fetch error, so a
   // real failure is never silently swallowed as "nothing to show".
   if (exams !== null && exams.length === 0 && !error) return null;
+  // A role without the exams module (e.g. an internship office) has nothing to convoke: no widget,
+  // rather than the server's English refusal on a French dashboard (QA T2).
+  if (error && /does not have access|not allowed|forbidden|feature is not available/i.test(error)) return null;
 
   return (
     <div className="card">
@@ -489,7 +492,7 @@ function ExamConvocations() {
         </p>
         <button onClick={() => navigate('/dashboard/pedagogiques?tab=exams')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all exams')}</button>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{t('The upcoming exams could not be loaded.')}</p>}
       {exams === null ? (
         <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
       ) : exams.length === 0 ? (
@@ -549,6 +552,9 @@ function AdminDashboard() {
   const displayName = useGreetingName();
   const [unread, setUnread] = useState<number | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  // The school-wide figures are refused to a role without those modules: their tiles then go,
+  // instead of loading forever as blank tiles (QA T2).
+  const [statsFailed, setStatsFailed] = useState(false);
   const [events, setEvents] = useState<DashboardUpcomingEvent[] | null>(null);
 
   useEffect(() => {
@@ -557,8 +563,9 @@ function AdminDashboard() {
 
   useEffect(() => {
     setStats(null);
+    setStatsFailed(false);
     setEvents(null);
-    apiGetDashboardStats(academicYearId).then(setStats).catch(() => setStats(null));
+    apiGetDashboardStats(academicYearId).then(setStats).catch(() => { setStats(null); setStatsFailed(true); });
     apiGetDashboardUpcomingEvents({ academicYearId }).then(setEvents).catch(() => setEvents([]));
   }, [academicYearId]);
 
@@ -594,15 +601,16 @@ function AdminDashboard() {
           is the same non-cancelled-students-in-the-selected-year count the
           chart below it already uses, at no extra request.
         */}
-        <StatTile icon={<Users size={22} />} label={t('Students')} value={stats?.enrolments.total ?? '—'} loading={!stats} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
+        {!statsFailed && <StatTile icon={<Users size={22} />} label={t('Students')} value={stats?.enrolments.total ?? '—'} loading={!stats} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />}
         <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/pedagogiques?tab=teachers')} />
         <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/scolarite?tab=classes')} />
-        <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />
+        {!statsFailed && <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />}
         <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <CalendarWidget events={events} loading={events === null} />
+        {!statsFailed && (
         <div className="space-y-4">
           <Suspense fallback={<ChartFallback height={252} />}>
             <NationalityChart data={stats?.nationality ?? null} loading={!stats} />
@@ -611,6 +619,7 @@ function AdminDashboard() {
             <EnrolmentsByProgram data={stats?.enrolments.byProgram ?? null} loading={!stats} />
           </Suspense>
         </div>
+        )}
       </div>
 
       {/* Enterprise only — gates the request as well as the render (see

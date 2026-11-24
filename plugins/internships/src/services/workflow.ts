@@ -75,6 +75,8 @@ export function plannedWeeks(startDate: string, endDate: string): number {
 }
 
 const START_GATES: InternshipStatus[] = ['ready', 'in-progress'];
+/** Not started yet: the statuses from which `in-progress` is a START (not a resume). */
+const PRESTART: InternshipStatus[] = ['approved', 'agreement_pending', 'ready', 'planned'];
 
 /**
  * The checklist for an internship of this type, in the order a person would work
@@ -82,7 +84,12 @@ const START_GATES: InternshipStatus[] = ['ready', 'in-progress'];
  * matters to a move INTO one of those statuses.
  */
 export function computeRequirements(type: WorkflowType | null, f: WorkflowFacts, now: Date = new Date()): InternshipRequirement[] {
-  if (!type) return [];
+  // The calendar is a fact, not configuration: a stage that has not reached its start date is not
+  // "in progress" (QA C4). Starting it early stays possible, as a recorded override (or by moving the dates).
+  const startLine: InternshipRequirement[] = (PRESTART as readonly string[]).includes(f.status)
+    ? [{ key: 'start_date', met: f.startDate <= now.toISOString().slice(0, 10), requiredFor: ['in-progress'], params: { date: f.startDate } }]
+    : [];
+  if (!type) return startLine;
   const out: InternshipRequirement[] = [];
 
   if (type.requiresAcademicSupervisor) {
@@ -137,7 +144,7 @@ export function computeRequirements(type: WorkflowType | null, f: WorkflowFacts,
   }
   out.push({ key: 'evaluation', met: f.evaluationGrade !== null, requiredFor: ['evaluated', 'closed'] });
 
-  return out;
+  return [...startLine, ...out];
 }
 
 /** Requirement keys that stop a move into `to` (empty = free to proceed). */
@@ -243,7 +250,8 @@ export function computeAttentionFlags(a: AttentionInput, now: Date = new Date())
   if (status === 'approved' || status === 'agreement_pending' || status === 'ready' || status === 'planned') {
     missing = missingFor(a.requirements, 'ready');
   } else if (status === 'in-progress') {
-    missing = missingFor(a.requirements, 'completed');
+    // End-of-internship items are not « missing » on day one: only once the end is near (QA L7).
+    missing = daysBetween(today, a.endDate) <= SOON_DAYS ? missingFor(a.requirements, 'completed') : [];
   } else if (status === 'completed') {
     missing = missingForTransition(a.requirements, 'evaluated');
   }
