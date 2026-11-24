@@ -313,6 +313,11 @@ export function InternshipDetail({
     ...STOPPING.map((s) => options.find((o) => o.status === s)).filter(Boolean),
   ].filter((o) => !(reviewOnly && o!.status === 'cancelled')) as typeof options;
   const studentMoves = (STUDENT_MOVES[i.status] ?? []).filter((s) => i.nextStatuses.includes(s));
+  // The « Actions » panel exists only when it holds a button: an empty one told the student to look
+  // for something that is not theirs to do (feedback #658).
+  const shownStudentMoves = studentMoves.filter((s) => STUDENT_ACTION_LABEL[s] && !((ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')));
+  const hasActions = (canStaff && staffMoves.length > 0)
+    || (canStudent && (shownStudentMoves.length > 0 || i.status === 'draft' || i.status === 'rejected'));
 
   const needsEvaluation = (i.status === 'completed' || i.status === 'evaluated' || (!i.typeId && ['planned', 'in-progress', 'ready'].includes(i.status)));
   const toStart = ov.requirements.requirements.filter((r) => r.requiredFor.some((s) => s === 'ready' || s === 'in-progress'));
@@ -385,7 +390,7 @@ export function InternshipDetail({
               </div>
             )}
             {/* The decisions sit in the same card as the state they answer (feedback #647). */}
-            {(canStaff || canStudent || canSupervise) && !closed && (
+            {hasActions && !closed && (
               // Its own bordered panel, not just a rule, so the decisions read as a separate block
               // from the state above while staying in the same card (feedback #505, #647).
               <section aria-label={t('Actions')} className="mt-4 rounded-xl border border-surface-200 bg-white/80 p-3 backdrop-blur dark:border-surface-700 dark:bg-surface-800/60">
