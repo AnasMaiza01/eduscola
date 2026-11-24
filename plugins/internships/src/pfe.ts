@@ -631,6 +631,21 @@ export const ASSIGNMENT_LETTER_LABEL_MIGRATION = {
 };
 
 /**
+ * 0022 (feedback #526): « Attestation de stage d'été (1 ou 2) », an upload-only document type.
+ * Required by no type: an Admin adds it to the types it concerns. Idempotent.
+ */
+export const SUMMER_CERTIFICATE_MIGRATION = {
+  id: '0022_summer_certificate_526',
+  up: `
+          INSERT INTO internships__document_type (code, label, label_en, formats, phase, built_in, generated, sort_order) VALUES
+            ('attestation-stage-ete', 'Attestation de stage d’été (1 ou 2)', 'Summer internship certificate (1 or 2)', '["pdf","png","jpg","docx"]', 5, true, false, 137)
+          ON CONFLICT (code) DO NOTHING;`,
+  down: `
+          DELETE FROM internships__document_type WHERE code = 'attestation-stage-ete' AND built_in
+            AND NOT EXISTS (SELECT 1 FROM internships__document WHERE kind = 'attestation-stage-ete');`,
+};
+
+/**
  * `journal_ai` formula: compare the validated journal entries of one internship that were not
  * compared yet with its task list, and store the answer on each entry. Called after a supervisor
  * validates an entry. One AI call for up to JOURNAL_AI_BATCH entries, oldest first.

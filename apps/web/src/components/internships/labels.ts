@@ -154,6 +154,7 @@ export const UPLOAD_ONLY_LABEL: Record<string, TranslationKey> = {
   'pv-soutenance': msg('Defense minutes'),
   'attestation-stage': msg('Internship certificate (certified copy)'),
   'attestation-paiement': msg('Payment certificate'),
+  'attestation-stage-ete': msg('Summer internship certificate (1 or 2)'),
   'accord-confidentialite': msg('Confidentiality agreement'),
   'declaration-accident': msg('Accident report'),
   autre: msg('Other document'),

@@ -652,6 +652,7 @@ const communication = {
   'No supervisor': 'Sans encadrant',
   'Agreement amendment': 'Avenant à la convention',
   'Defense minutes': 'PV de soutenance',
+  'Summer internship certificate (1 or 2)': 'Attestation de stage d’été (1 ou 2)',
   'Internship certificate (certified copy)': 'Attestation de stage (copie conforme)',
   'Confidentiality agreement': 'Accord de confidentialité',
   'Accident report': 'Déclaration d’accident',
