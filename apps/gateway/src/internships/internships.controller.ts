@@ -367,12 +367,10 @@ export class InternshipsController {
     }
     await this.access.assertMay(scope, internship, ['staff']);
     const res = await this.call('transition', { id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()) });
-    // PFE phase 2: approval of the request creates the company supervisor's account (no-op otherwise).
-    if (status === 'approved') {
-      const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
-      return { ...res, companyAccount };
-    }
-    return res;
+    // Any approved file (every type, feedback #520) gives its professional supervisor an account.
+    // The plugin answers "nothing due" before approval, for a cancelled file or once linked.
+    const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
+    return companyAccount ? { ...res, companyAccount } : res;
   }
 
   // Logbook

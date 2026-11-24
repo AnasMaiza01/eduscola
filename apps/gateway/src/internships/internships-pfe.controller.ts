@@ -196,6 +196,46 @@ export class InternshipsPfeController {
     return res;
   }
 
+  /**
+   * Professional supervisors named on the school's files, with their account state (feedback #520).
+   * Contact details students typed: staff only, never a scoped caller.
+   */
+  @Get('company-supervisors')
+  async companySupervisors() {
+    const scope = await this.access.resolveScope();
+    if (scope.scoped) throw new ForbiddenException('only the administration sees the professional supervisors');
+    await this.access.policy.assertHas(STAGES_MANAGEMENT_PERMISSIONS);
+    return this.access.call('pfe.companySupervisors.list', {});
+  }
+
+  /**
+   * Create the accounts still missing — for every approved file, or for one supervisor (`email`).
+   * Same path as on approval: a new account gets a set-password link by mail, never a password;
+   * a known e-mail is linked. Files approved before accounts were created for every type catch up here.
+   */
+  @StagesCan('stages.encadrement.validate')
+  @Post('company-supervisors/accounts')
+  async provisionCompanySupervisors(@Body() body: { email?: unknown }) {
+    const scope = await this.access.resolveScope();
+    if (scope.scoped) throw new ForbiddenException('only the administration creates professional supervisor accounts');
+    const only = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const { supervisors, accountsEnabled } = await this.access.call('pfe.companySupervisors.list', {});
+    if (!accountsEnabled) throw new BadRequestException('professional supervisor accounts are switched off in the internship settings');
+    const ids = (supervisors as Array<{ email: string | null; missingInternshipIds: string[] }>)
+      .filter((s) => s.email && (!only || s.email === only))
+      .flatMap((s) => s.missingInternshipIds);
+    const out = { created: 0, linked: 0, emailed: 0, failed: 0 };
+    // One at a time: two files of the same supervisor must find the account the first one created.
+    for (const id of ids) {
+      const r = await this.pfe.provisionCompanySupervisor(id).catch(() => undefined);
+      if (r === undefined) { out.failed += 1; continue; }
+      if (!r) continue;
+      if (r.created) out.created += 1; else out.linked += 1;
+      if (r.emailed) out.emailed += 1;
+    }
+    return out;
+  }
+
   /** Flow B: a teacher browses unassigned PFE students (minimal fields only). */
   @Get('supervision/unassigned')
   async unassigned() {

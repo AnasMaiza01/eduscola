@@ -8743,6 +8743,27 @@ export const apiSuggestCompanies = async (q: string) =>
 export const apiOpenPvPdf = (id: string) => apiOpenInternshipFile(`/${id}/pv.pdf`);
 
 export const apiSupervisionCapacity = async () => (await pfeJson<{ teachers: TeacherCapacity[] }>('/supervision/teachers', msg('Failed to load teachers'))).teachers;
+/** A professional supervisor named on the school's files (hand-mirror of pfe.companySupervisors.list, feedback #520). */
+export interface CompanySupervisorLine {
+  key: string;
+  email: string | null;
+  name: string | null;
+  phone: string | null;
+  position: string | null;
+  companies: string[];
+  internships: number;
+  /** The account linked to their files, if any. */
+  userId: string | null;
+  linkedInternships: number;
+  /** Approved files whose supervisor has no account yet. */
+  missingInternshipIds: string[];
+  /** Files not approved yet: the account is created on approval. */
+  awaitingApproval: number;
+}
+export const apiCompanySupervisors = () =>
+  pfeJson<{ supervisors: CompanySupervisorLine[]; accountsEnabled: boolean }>('/company-supervisors', msg('Failed to load the professional supervisors'));
+export const apiProvisionCompanySupervisors = (email?: string) =>
+  pfeJson<{ created: number; linked: number; emailed: number; failed: number }>('/company-supervisors/accounts', msg('Failed to create the accounts'), { method: 'POST', body: email ? { email } : {} });
 export const apiUnassignedInternships = async () => (await pfeJson<{ internships: UnassignedInternship[] }>('/supervision/unassigned', msg('Failed to load internships'))).internships;
 export const apiJuryInternships = async () => (await pfeJson<{ internships: Internship[] }>('/jury', msg('Failed to load internships'))).internships;
 export const apiListSupervisionRequests = async (q: { status?: string; internshipId?: string } = {}) => {

@@ -523,7 +523,7 @@ export const PFE_RPC = [
   'pfe.settings.get', 'pfe.settings.update',
   'pfe.docTypes.list', 'pfe.docTypes.get', 'pfe.docTypes.create', 'pfe.docTypes.update', 'pfe.docTypes.delete',
   'pfe.documents.review', 'pfe.letter.state', 'pfe.letter.store',
-  'pfe.form.save', 'pfe.companyAccount.pending', 'pfe.companyAccount.link', 'pfe.company.scope',
+  'pfe.form.save', 'pfe.companyAccount.pending', 'pfe.companyAccount.link', 'pfe.companySupervisors.list', 'pfe.company.scope',
   'pfe.supervision.capacity', 'pfe.supervision.unassigned', 'pfe.supervision.request', 'pfe.supervision.list',
   'pfe.supervision.get', 'pfe.supervision.decide', 'pfe.supervision.withdraw', 'pfe.quota.set',
   'pfe.milestones.list', 'pfe.milestones.create', 'pfe.milestones.update', 'pfe.milestones.delete',
@@ -646,6 +646,8 @@ export async function assertDocumentCodes(db: Queryable, codes: string[]): Promi
 }
 
 export const isPfeType = (t: TypeRow | null | undefined): boolean => !!t?.pfe_workflow;
+/** Statuses in which a file's professional supervisor does not get an account (yet): before approval, or cancelled. */
+const COMPANY_ACCOUNT_NOT_YET: readonly string[] = ['draft', 'submitted', 'under_review', 'rejected', 'cancelled'];
 
 /**
  * The hard period rule, for EVERY stage (a type-less one included): its length lies within the
@@ -959,14 +961,18 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { internshipId: id };
   });
 
-  /** After approval: the supervisor contact whose account the gateway should create (null = nothing to do). */
+  /**
+   * The supervisor contact whose account the gateway should create (null = nothing to do).
+   * Every internship type, not only PFE (feedback #520): any approved file naming a professional
+   * supervisor's e-mail gets that supervisor an account. Not before approval (a request still in
+   * review is not the company's to see, see pfe.company.scope) and not for a cancelled file.
+   */
   reg.onRequest('pfe.companyAccount.pending', 1, async (payload, ctx) => {
     const row = await d.fetchRowDb(ctx.db, str(payload, 'internshipId'));
     if (!row) throw new Error('internship not found');
-    const type = await d.loadTypeRow(ctx.db, row.type_id);
     const settings = await loadSettings(ctx.db);
-    const eligible = ['approved', 'agreement_pending', 'ready', 'planned', 'in-progress'].includes(row.status);
-    if (!isPfeType(type) || !settings.phases.companyAccounts || !eligible || row.company_supervisor_user_id || !row.professional_supervisor_email) {
+    const eligible = !COMPANY_ACCOUNT_NOT_YET.includes(row.status);
+    if (!settings.phases.companyAccounts || !eligible || row.company_supervisor_user_id || !row.professional_supervisor_email?.trim()) {
       return { pending: null };
     }
     return {
@@ -980,6 +986,55 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         subject: row.subject,
       },
       linkHours: settings.accountSetupLinkHours,
+    };
+  });
+
+  /**
+   * Staff directory of the professional supervisors named on the school's internship files
+   * (feedback #520), one line per e-mail — what the student typed, so the latest file's name and
+   * phone win. `missingInternshipIds` are the approved files whose supervisor has no account yet:
+   * what "create the missing accounts" provisions. A supervisor named without an e-mail cannot
+   * get an account and is listed by name.
+   */
+  reg.onRequest('pfe.companySupervisors.list', 1, async (_payload, ctx) => {
+    const rows = await ctx.db.query<{
+      id: string; status: string; email: string | null; name: string | null; first_name: string | null; last_name: string | null;
+      phone: string | null; position: string | null; company: string | null; user_id: string | null;
+    }>(
+      `SELECT id::text AS id, status, NULLIF(trim(professional_supervisor_email), '') AS email, professional_supervisor_name AS name,
+              company_supervisor_first_name AS first_name, company_supervisor_last_name AS last_name,
+              professional_supervisor_phone AS phone, company_contact_position AS position, company, company_supervisor_user_id AS user_id
+         FROM internships__internship
+        WHERE (NULLIF(trim(professional_supervisor_email), '') IS NOT NULL
+               OR NULLIF(trim(COALESCE(professional_supervisor_name, company_supervisor_last_name)), '') IS NOT NULL)
+          AND status <> 'cancelled'
+        ORDER BY updated_at DESC, id DESC`,
+    );
+    interface Line {
+      key: string; email: string | null; name: string | null; phone: string | null; position: string | null; companies: string[];
+      internships: number; userId: string | null; linkedInternships: number; missingInternshipIds: string[]; awaitingApproval: number;
+    }
+    const lines = new Map<string, Line>();
+    for (const r of rows) {
+      const name = (r.name?.trim() || [r.first_name, r.last_name].filter(Boolean).join(' ').trim()) || null;
+      const email = r.email?.toLowerCase() ?? null;
+      const key = email ?? `name:${(name ?? '').toLowerCase()}|${(r.company ?? '').toLowerCase()}`;
+      let l = lines.get(key);
+      if (!l) {
+        // Rows come newest first: the first one seen gives the contact details.
+        l = { key, email, name, phone: r.phone, position: r.position, companies: [], internships: 0, userId: null, linkedInternships: 0, missingInternshipIds: [], awaitingApproval: 0 };
+        lines.set(key, l);
+      }
+      l.internships += 1;
+      if (r.company && !l.companies.includes(r.company)) l.companies.push(r.company);
+      if (r.user_id) { l.linkedInternships += 1; l.userId = l.userId ?? r.user_id; }
+      else if (email && COMPANY_ACCOUNT_NOT_YET.includes(r.status)) l.awaitingApproval += 1;
+      else if (email) l.missingInternshipIds.push(r.id);
+    }
+    const settings = await loadSettings(ctx.db);
+    return {
+      accountsEnabled: settings.phases.companyAccounts,
+      supervisors: [...lines.values()].sort((a, b) => (a.name ?? a.email ?? '').localeCompare(b.name ?? b.email ?? '', 'fr')),
     };
   });
 

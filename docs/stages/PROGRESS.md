@@ -115,3 +115,9 @@ L'espace étudiant reprend la maquette « Stage PFE · tableau de bord ». Seule
 - **Stockage** : `internships__logbook_entry.ai_milestone_ids` (migration plugin 0018 + jumeau Prisma). NULL = pas comparée. Remis à NULL quand l'entrée est renvoyée/modifiée, et pour tout le dossier quand une tâche est ajoutée ou reformulée.
 - **Garde-fous** : texte du journal = donnée (balises, consigne système), seules les entrées validées par un encadrant partent, la réponse est filtrée sur les ids demandés (`services/journal-ai.ts`, testé). Défaut inchangé : `weighted`.
 
+## 2026-11-24 — Un compte pour chaque encadrant professionnel (feedback #520)
+
+- **Tous les types de stage** : `pfe.companyAccount.pending` ne demande plus un type PFE. Tout dossier validé (statut hors brouillon / soumis / en examen / refusé / annulé) qui nomme l'e-mail d'un encadrant professionnel lui donne un compte (même chemin qu'avant : lien pour choisir le mot de passe, jamais de mot de passe ; e-mail connu = rattaché). Le crochet de la gateway tourne après TOUTE transition faite par le personnel, plus seulement `approved`.
+- **Encadrement et quotas** : nouvelle section « Encadrants professionnels » (`GET /internships/company-supervisors`, personnel uniquement, `pfe.companySupervisors.list`) — une ligne par e-mail avec entreprise, nombre de dossiers et état du compte. Bouton « Créer les comptes manquants » (et par ligne) pour les dossiers validés avant ce changement (`POST /internships/company-supervisors/accounts`, `stages.encadrement.validate`, confirmation car des e-mails partent).
+- Réglage inchangé : `phases.companyAccounts` reste l'interrupteur.
+

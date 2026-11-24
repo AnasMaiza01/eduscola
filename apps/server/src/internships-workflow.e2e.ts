@@ -47,6 +47,8 @@ const pdf = (label: string): string => Buffer.from(`%PDF-1.4\n% ${label}\n%%EOF`
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
+  // Log-only mail: approving a file now mails its professional supervisor a set-password link (feedback #520).
+  process.env.MAIL_ENABLED = 'false';
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the internships-workflow e2e');
 
@@ -77,6 +79,16 @@ async function main(): Promise<void> {
     }
     await db.tenantQueryForTenant(t, `DELETE FROM internships__type WHERE code LIKE 'e2e-%'`);
   }
+
+  // The professional supervisor's account this suite causes (every type gets one, feedback #520).
+  const SUP_EMAIL = 'ben.salah@techcorp.tn';
+  const dropSupervisorAccount = async () => {
+    for (const u of await db.controlQuery<{ id: string }>(`SELECT id FROM users WHERE lower(email) = $1`, [SUP_EMAIL])) {
+      await db.controlQuery(`DELETE FROM user_tenants WHERE user_id = $1`, [u.id]);
+      await db.controlQuery(`DELETE FROM users WHERE id = $1`, [u.id]);
+    }
+  };
+  await dropSupervisorAccount();
 
   const PORT = Number(process.env.E2E_INTERNSHIPS_WF_PORT ?? 4124);
   await app.listen(PORT);
@@ -207,8 +219,22 @@ async function main(): Promise<void> {
 
   // Admin completes the supervisors; the last missing piece promotes the stage by itself.
   const sup = await send('PATCH', `/internships/${stage.id}`, adminT, {
-    supervisorTeacherId: mentor.id, professionalSupervisorName: 'M. Ben Salah', professionalSupervisorEmail: 'ben.salah@techcorp.tn',
+    supervisorTeacherId: mentor.id, professionalSupervisorName: 'M. Ben Salah', professionalSupervisorEmail: SUP_EMAIL,
   });
+  const supAccount = await repo.getUserByEmail(SUP_EMAIL);
+  check('a non-PFE file’s professional supervisor gets an account too (feedback #520)', !!supAccount
+    && (await db.tenantQueryForTenant<{ u: string | null }>('acme', `SELECT company_supervisor_user_id AS u FROM internships__internship WHERE id = $1`, [stage.id]))[0]?.u === supAccount.id);
+  const dir = await send('GET', '/internships/company-supervisors', adminT);
+  const dirLine = ((dir.body.supervisors as any[]) ?? []).find((x) => x.email === SUP_EMAIL);
+  check('…listed for staff with its account and no file left to provision', dir.ok && dirLine?.userId === supAccount?.id && dirLine?.missingInternshipIds?.length === 0 && dirLine?.name === 'M. Ben Salah');
+  check('a teacher cannot read the supervisors directory → 403', (await send('GET', '/internships/company-supervisors', mentorT)).status === 403);
+  check('a student cannot create supervisor accounts → 403', (await send('POST', '/internships/company-supervisors/accounts', adaT, {})).status === 403);
+  // A file approved while accounts were not created for its type: the link is gone, staff catch up.
+  await db.tenantQueryForTenant('acme', `UPDATE internships__internship SET company_supervisor_user_id = NULL WHERE id = $1`, [stage.id]);
+  const missing = ((await send('GET', '/internships/company-supervisors', adminT)).body.supervisors as any[]).find((x) => x.email === SUP_EMAIL);
+  const catchUp = await send('POST', '/internships/company-supervisors/accounts', adminT, {});
+  check('staff create the missing accounts: the known e-mail is linked, not duplicated', missing?.missingInternshipIds?.length === 1 && catchUp.ok && catchUp.body.linked === 1 && catchUp.body.created === 0
+    && (await db.controlQuery<{ n: number }>(`SELECT count(*)::int AS n FROM users WHERE lower(email) = $1`, [SUP_EMAIL]))[0].n === 1);
   check('Admin assigns the academic + company supervisors', sup.ok && sup.body.internship?.supervisorTeacherId === String(mentor.id));
   check('paperwork + supervisors complete → stage promoted to ready automatically', sup.body.internship?.status === 'ready');
 
@@ -381,6 +407,7 @@ async function main(): Promise<void> {
   const failed = Object.entries(results).filter(([, ok]) => !ok).map(([k]) => k);
   const allPass = failed.length === 0;
   console.log(allPass ? `\nALL ${Object.keys(results).length} CHECKS PASSED ✅` : `\nSOME CHECKS FAILED ❌ (${failed.length})`);
+  await dropSupervisorAccount();
   await app.close();
   process.exit(allPass ? 0 : 1);
 }

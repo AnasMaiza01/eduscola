@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
 import {
+  apiCompanySupervisors,
   apiCreateInternshipDocType,
   apiDeleteInternshipDocType,
   apiDecideSupervision,
   apiInternshipDocTypes,
   apiInternshipSettings,
   apiListSupervisionRequests,
+  apiProvisionCompanySupervisors,
   apiSetTeacherQuota,
   apiSupervisionCapacity,
   apiUpdateInternshipDocType,
   apiUpdateInternshipSettings,
+  CompanySupervisorLine,
   InternshipDocType,
   InternshipPfeSettings,
   SupervisionRequest,
@@ -108,7 +111,110 @@ export function SupervisionDesk({ isAdmin }: { isAdmin: boolean }) {
         <Pager paged={teachersPaged} />
         </div>
       </section>
+      <CompanySupervisors canCreate={isAdmin} />
     </div>
+  );
+}
+
+/**
+ * The professional (company) supervisors the students named on their files, with their
+ * account (feedback #520). Every approved file gives its supervisor an account; files approved
+ * before that — or while the mail could not go — are caught up with "Create the missing accounts".
+ */
+function CompanySupervisors({ canCreate }: { canCreate: boolean }) {
+  const { t, plural } = useI18n();
+  const toast = useToast();
+  const [data, setData] = useState<{ supervisors: CompanySupervisorLine[]; accountsEnabled: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [confirm, setConfirm] = useState<{ email?: string; files: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const paged = usePaged(data?.supervisors ?? []);
+
+  const load = useCallback(async () => {
+    try { setData(await apiCompanySupervisors()); setFailed(false); } catch { setFailed(true); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const create = async (email?: string) => {
+    setBusy(true);
+    try {
+      const r = await apiProvisionCompanySupervisors(email);
+      toast(t('{created} account(s) created, {linked} existing account(s) linked.', { created: r.created, linked: r.linked }), r.failed ? 'error' : 'success');
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+      await load();
+    }
+  };
+
+  const missingFiles = (data?.supervisors ?? []).reduce((n, s) => n + s.missingInternshipIds.length, 0);
+  return (
+    <section aria-label={t('Professional supervisors')}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">{t('Professional supervisors')}</h2>
+        {canCreate && data?.accountsEnabled && missingFiles > 0 && (
+          <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={busy} onClick={() => setConfirm({ files: missingFiles })}>
+            {t('Create the missing accounts')}
+          </button>
+        )}
+      </div>
+      <p className="mb-2 text-xs text-surface-500">{t('Entered by the students in their internship files. Each supervisor gets an account once a file naming them is approved.')}</p>
+      {failed ? <ErrorState title={t('Failed to load the professional supervisors')} action={<button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => void load()}>{t('Retry')}</button>} />
+        : data === null ? <LoadingState />
+        : data.supervisors.length === 0 ? <EmptyState title={t('No professional supervisor yet')} /> : (
+        <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs uppercase text-surface-400">
+              <th className="px-4 py-2">{t('stages::Supervisor')}</th><th className="px-4 py-2">{t('Company')}</th><th className="px-4 py-2">{t('Files')}</th><th className="px-4 py-2">{t('Account')}</th>
+            </tr></thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {paged.rows.map((s) => (
+                <tr key={s.key}>
+                  <td className="px-4 py-2">
+                    <span className="font-medium">{s.name ?? '—'}</span>
+                    {s.position && <span className="text-surface-500"> · {s.position}</span>}
+                    <span className="block break-all text-xs text-surface-500">{[s.email, s.phone].filter(Boolean).join(' · ') || t('No e-mail given')}</span>
+                  </td>
+                  <td className="px-4 py-2">{s.companies.join(', ') || '—'}</td>
+                  <td className="px-4 py-2 tabular-nums">{s.internships}</td>
+                  <td className="px-4 py-2">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {!s.email ? <Badge tone="danger">{t('No e-mail')}</Badge>
+                        : s.missingInternshipIds.length > 0 ? <Badge tone="warning">{s.userId ? t('Not linked to every file') : t('No account')}</Badge>
+                        : s.userId ? <Badge tone="success">{t('Account active')}</Badge>
+                        : <Badge>{t('Created on approval')}</Badge>}
+                      {canCreate && data.accountsEnabled && s.email && s.missingInternshipIds.length > 0 && (
+                        <button type="button" className="btn-secondary px-2 py-1 text-xs" disabled={busy} onClick={() => setConfirm({ email: s.email!, files: s.missingInternshipIds.length })}>
+                          {s.userId ? t('Link') : t('Create the account')}
+                        </button>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager paged={paged} />
+        </div>
+      )}
+      {data && !data.accountsEnabled && <p className="mt-2 text-xs text-surface-500">{t('Professional supervisor accounts are switched off in the PFE settings.')}</p>}
+      {confirm && (
+        <ConfirmModal
+          title={confirm.email ? t('Create the account of {email}?', { email: confirm.email }) : t('Create the missing accounts?')}
+          description={plural(confirm.files, {
+            one: 'This concerns {count} approved file. A new supervisor receives an e-mail with a link to choose a password; a known e-mail is linked to the file and told about the intern.',
+            other: 'This concerns {count} approved files. Each new supervisor receives an e-mail with a link to choose a password; a known e-mail is linked to the file and told about the intern.',
+          })}
+          confirmLabel={t('Create')}
+          destructive={false}
+          busy={busy}
+          onConfirm={() => void create(confirm.email)}
+          onClose={() => setConfirm(null)}
+        />
+      )}
+    </section>
   );
 }
 
