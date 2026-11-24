@@ -79,6 +79,7 @@ import {
 } from './Modals';
 import { StudentRequestModal } from './StudentRequestModal';
 import { PfePanel } from './PfePanel';
+import { spacePath } from './spaces';
 
 /**
  * The internship sheet: where a stage is understood and acted on.
@@ -484,7 +485,7 @@ export function InternshipDetail({
             <Fact label={t('Academic supervisor')}>{i.supervisorTeacherName ? (linkProfiles && i.supervisorTeacherId ? profileLink(`/dashboard/teachers/${encodeURIComponent(i.supervisorTeacherId)}`, i.supervisorTeacherName) : i.supervisorTeacherName) : <span className="text-surface-400">—</span>}</Fact>
             <Fact label={t('Company supervisor')}>
               {i.professionalSupervisorName ? (
-                <span>{i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}</span>
+                <span>{canStaff ? profileLink(spacePath('validations', 'supervision', `f-${i.id}`), i.professionalSupervisorName) : i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}</span>
               ) : <span className="text-surface-400">—</span>}
             </Fact>
             {i.compensation !== null && <Fact label={t('Compensation')}>{formatCurrency(i.compensation)}</Fact>}
