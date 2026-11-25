@@ -364,6 +364,32 @@ export function InternshipDetail({
         <div className="space-y-6">
           {/* Two cards: the phases and the decisions in a tinted, raised one of their own, the rest
               of the file (requirements, documents, history) in a plain white one (feedback #648). */}
+          {/* A student sees no phase card, only what they can do (feedback #527). */}
+          {canStudent && !closed && (
+            <div className="flex flex-wrap items-center gap-2">
+                {ov.nextAction.code === 'submit_request' && <button type="button" onClick={() => requestMove('submitted', [])} className="btn-primary">{t('Submit request')}</button>}
+                {(ov.nextAction.code === 'fix_request') && <button type="button" onClick={() => requestMove('draft', [])} className="btn-primary">{t('Edit and resubmit')}</button>}
+                {(ov.nextAction.code === 'upload_convention' || ov.nextAction.code === 'upload_documents') && <button type="button" onClick={() => setPanel('documents')} className="btn-primary">{t('Open my documents')}</button>}
+                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => (ov.dailyJournal ? document.getElementById('pfe-daily-journal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : setPanel('logbook'))} className="btn-primary">{t('Open my logbook')}</button>}
+                {ov.nextAction.code === 'upload_report' && ov.reportAllowed !== false && <button type="button" onClick={() => setPanel('report')} className="btn-primary">{t('Upload my report')}</button>}
+                {ov.nextAction.code === 'assign_supervisor' && <button type="button" onClick={() => setPanel('request')} className="btn-primary">{t('Add supervisor details')}</button>}
+                {canStudent && studentMoves.map((s) => {
+                  const label = STUDENT_ACTION_LABEL[s];
+                  if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
+                  return (
+                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 ' + (s === 'cancelled' ? ACTION_TONE.cancelled : ACTION_TONE_DEFAULT)}>
+                      {t(label)}
+                    </button>
+                  );
+                })}
+                {canStudent && (i.status === 'draft' || i.status === 'rejected') && (
+                  <button type="button" onClick={() => setPanel('request')} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                    <Pencil size={14} /> {t('Edit my request')}
+                  </button>
+                )}
+            </div>
+          )}
+          {!canStudent && (
           <div className="overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-lg shadow-brand-500/10 dark:border-brand-500/30 dark:bg-surface-900">
           <header className="relative flex flex-wrap items-center gap-3 overflow-hidden bg-gradient-to-r from-brand-700 via-brand-600 to-accent-600 px-5 py-4 text-white">
             <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/10" />
@@ -414,16 +440,6 @@ export function InternshipDetail({
                 )}
               </div>
             </div>
-            {canStudent && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {ov.nextAction.code === 'submit_request' && <button type="button" onClick={() => requestMove('submitted', [])} className="btn-primary">{t('Submit request')}</button>}
-                {(ov.nextAction.code === 'fix_request') && <button type="button" onClick={() => requestMove('draft', [])} className="btn-primary">{t('Edit and resubmit')}</button>}
-                {(ov.nextAction.code === 'upload_convention' || ov.nextAction.code === 'upload_documents') && <button type="button" onClick={() => setPanel('documents')} className="btn-primary">{t('Open my documents')}</button>}
-                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => (ov.dailyJournal ? document.getElementById('pfe-daily-journal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : setPanel('logbook'))} className="btn-primary">{t('Open my logbook')}</button>}
-                {ov.nextAction.code === 'upload_report' && ov.reportAllowed !== false && <button type="button" onClick={() => setPanel('report')} className="btn-primary">{t('Upload my report')}</button>}
-                {ov.nextAction.code === 'assign_supervisor' && <button type="button" onClick={() => setPanel('request')} className="btn-primary">{t('Add supervisor details')}</button>}
-              </div>
-            )}
             {/* The decisions sit in the same card as the state they answer (feedback #647). */}
             {hasActions && !closed && (
               // Its own bordered panel, not just a rule, so the decisions read as a separate block
@@ -459,26 +475,13 @@ export function InternshipDetail({
                     </button>
                   );
                 })}
-                {canStudent && studentMoves.map((s) => {
-                  const label = STUDENT_ACTION_LABEL[s];
-                  if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
-                  return (
-                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 ' + (s === 'cancelled' ? ACTION_TONE.cancelled : ACTION_TONE_DEFAULT)}>
-                      {t(label)}
-                    </button>
-                  );
-                })}
-                {canStudent && (i.status === 'draft' || i.status === 'rejected') && (
-                  <button type="button" onClick={() => setPanel('request')} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                    <Pencil size={14} /> {t('Edit my request')}
-                  </button>
-                )}
                 </div>
               </section>
             )}
           </section>
           </div>
           </div>
+          )}
 
           <div className={asPage ? `space-y-6 ${PAGE_CARD}` : 'space-y-6'}>
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
