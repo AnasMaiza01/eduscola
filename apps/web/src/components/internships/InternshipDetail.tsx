@@ -165,7 +165,7 @@ export function InternshipDetail({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t, formatDate, formatCurrency } = useI18n();
+  const { t, formatDate } = useI18n();
   const toast = useToast();
   const { user } = useAuth();
   const { has } = useStagesAccess();
@@ -547,7 +547,6 @@ export function InternshipDetail({
                 <span>{canStaff ? profileLink(spacePath('validations', 'supervision', `f-${i.id}`), i.professionalSupervisorName) : i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}</span>
               ) : <span className="text-surface-400">—</span>}
             </Fact>
-            {i.compensation !== null && <Fact label={t('Compensation')}>{formatCurrency(i.compensation)}</Fact>}
             {(i.defenseDate || i.defenseLocation) && (
               <Fact label={t('Defense')}>
                 {i.defenseDate ? formatDateTime(i.defenseDate) : '—'}
