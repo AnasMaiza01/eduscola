@@ -338,7 +338,11 @@ export function InternshipDetail({
     ...FORWARD.map((s) => options.find((o) => o.status === s)).filter(Boolean),
     ...options.filter((o) => !FORWARD.includes(o.status) && !STOPPING.includes(o.status)),
     ...STOPPING.map((s) => options.find((o) => o.status === s)).filter(Boolean),
-  ].filter((o) => !(reviewOnly && o!.status === 'cancelled')) as typeof options;
+  ].filter((o) => !(reviewOnly && o!.status === 'cancelled'))
+    // A move whose requirements are missing can only be forced by an Admin (or, when only the start
+    // date is missing, by moving the dates). Anyone else got a greyed, locked button that did nothing;
+    // the card above already lists what is missing (feedback #664).
+    .filter((o) => isAdmin || o!.missing.length === 0 || (o!.missing.length === 1 && o!.missing[0] === 'start_date')) as typeof options;
   const studentMoves = (STUDENT_MOVES[i.status] ?? []).filter((s) => i.nextStatuses.includes(s));
   // The « Actions » panel exists only when it holds a button: an empty one told the student to look
   // for something that is not theirs to do (feedback #658).
@@ -476,7 +480,7 @@ export function InternshipDetail({
                     <button
                       key={o.status}
                       type="button"
-                      disabled={busy !== null || (blocked && !isAdmin && !(o.missing.length === 1 && o.missing[0] === 'start_date'))}
+                      disabled={busy !== null}
                       onClick={() => requestMove(o.status, o.missing)}
                       title={
                         blocked
