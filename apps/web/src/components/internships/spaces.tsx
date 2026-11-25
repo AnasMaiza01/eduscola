@@ -27,7 +27,8 @@ export const SPACE_LABEL: Record<string, TranslationKey> = {
 /** `${space}.${entry}` → wording; also the list of screens the SPA implements. */
 export const SECTION_LABEL: Record<string, TranslationKey> = {
   'validations.queue': msg('To validate'),
-  'validations.files': msg('Files'),
+  // « Fichiers » read as computer files (feedback #661): the screen lists internship files (dossiers).
+  'validations.files': msg('Internship files'),
   'validations.supervision': msg('Supervision & quotas'),
   'validations.offers': msg('Offers & applications'),
   'validations.dashboard': msg('Dashboard'),
