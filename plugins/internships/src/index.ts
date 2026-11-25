@@ -388,9 +388,9 @@ const internships: PluginModule = {
           id: 'validations', label: 'Validations', icon: 'clipboard-check',
           can: [...STAGES_MANAGEMENT_PERMISSIONS],
           menu: [
-            // The space opens on its dashboard; the queue comes next (feedback #660).
+            // The space opens on its dashboard. The « To validate » tab was removed (feedback #663): the
+            // desk screen and its `pfe.validations.queue` read stay, only the menu entry is gone.
             { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
-            { id: 'queue', label: 'To validate', icon: 'check', can: ['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate'] },
             { id: 'files', label: 'Files', icon: 'award' },
             { id: 'supervision', label: 'Supervision & quotas', icon: 'users' },
             { id: 'documents', label: 'Documents', icon: 'file-text' },

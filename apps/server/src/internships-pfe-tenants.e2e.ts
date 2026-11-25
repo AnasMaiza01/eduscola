@@ -287,8 +287,8 @@ async function main(): Promise<void> {
     check('an unrestricted role (Admin) holds the 5 management permissions and gets the Validations space only',
       JSON.stringify([...(uiAdmin?.permissions ?? [])].sort()) === JSON.stringify([...STAGES_MANAGEMENT_PERMISSIONS].sort())
       && spaceIds(uiAdmin) === 'validations');
-    check('…whose own menu opens on the dashboard, then the validation queue, and includes the configuration screens',
-      menuOf(uiAdmin, 'validations')[0] === 'dashboard' && menuOf(uiAdmin, 'validations')[1] === 'queue' && ['types', 'settings', 'permissions'].every((x) => menuOf(uiAdmin, 'validations').includes(x)));
+    check('…whose own menu opens on the dashboard, then the files (no « To validate » tab, feedback #663), and includes the configuration screens',
+      menuOf(uiAdmin, 'validations')[0] === 'dashboard' && menuOf(uiAdmin, 'validations')[1] === 'files' && !menuOf(uiAdmin, 'validations').includes('queue') && ['types', 'settings', 'permissions'].every((x) => menuOf(uiAdmin, 'validations').includes(x)));
     const stuT = tok(`demo-submitted-${run}`, seed.students.find((s) => s.stage === 'submitted')!.email, A, 'Student');
     const uiStu = (await send('GET', '/internships/ui', stuT)).body;
     check('a student: dossier + journal + propose, the student space only (journey, file, form, journal…)',
@@ -310,7 +310,7 @@ async function main(): Promise<void> {
       (await send('GET', '/internships/settings', mgrT)).ok && (await send('GET', '/internships/permissions', mgrT)).status === 403);
     const uiMgr = (await send('GET', '/internships/ui', mgrT)).body;
     check('a Manager gets the Validations space without the configuration screens (menu filtered server-side)',
-      spaceIds(uiMgr) === 'validations' && menuOf(uiMgr, 'validations').includes('queue') && !['types', 'settings', 'permissions'].some((x) => menuOf(uiMgr, 'validations').includes(x)));
+      spaceIds(uiMgr) === 'validations' && menuOf(uiMgr, 'validations').includes('files') && !['types', 'settings', 'permissions'].some((x) => menuOf(uiMgr, 'validations').includes(x)));
     check('a student cannot read the matrix → 403', (await send('GET', '/internships/permissions', stuT)).status === 403);
     check('before: the teacher may browse unassigned students', (await send('GET', '/internships/supervision/unassigned', t0Tok)).ok);
     const revoked = await send('PUT', `/internships/permissions/${teacherRole.roleId}`, adminA, { permissions: teacherRole.permissions.filter((p: string) => p !== 'stages.encadrement.propose') });
