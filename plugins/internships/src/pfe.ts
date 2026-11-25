@@ -535,7 +535,7 @@ export const PFE_RPC = [
   'pfe.overview',
   // 0013: tasks, journal lock / comments / reminders, letter versions, PV reopening, company suggestions.
   'pfe.milestones.validate', 'pfe.journal.list', 'pfe.journal.unlock', 'pfe.journal.comment', 'pfe.journal.comments',
-  'pfe.journal.remind', 'pfe.letter.markStale', 'pfe.pv.reopen', 'pfe.companies.suggest',
+  'pfe.journal.remind', 'pfe.journal.validateAll', 'pfe.letter.markStale', 'pfe.pv.reopen', 'pfe.companies.suggest',
   // Staff validations desk (read-only queues).
   'pfe.validations.queue',
 ] as const;
@@ -1772,6 +1772,37 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { entryId, unlockedUntil: until };
   });
 
+  /**
+   * A supervisor validates every daily entry still awaiting review in one act: a stage written
+   * after the fact (backdated) arrives with dozens of entries at once, and the `logbook`
+   * requirement to complete it wants none left pending. Entries sent back for revision are
+   * untouched (the student owes a new version). The `journal_ai` comparison then runs over the
+   * batch here, instead of once per entry. The gateway checks who may validate.
+   */
+  reg.onRequest('pfe.journal.validateAll', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
+    const validated = await ctx.tx(async (t) => {
+      await lockRow(t, row.id);
+      const r = await t.query<{ id: string; entry_date: string }>(
+        `UPDATE internships__logbook_entry SET status = 'approved', reviewed_by = $2, ai_milestone_ids = NULL, updated_at = now()
+          WHERE internship_id = $1 AND entry_date IS NOT NULL AND status = 'submitted'
+          RETURNING id::text AS id, entry_date::text AS entry_date`,
+        [row.id, actor.id ?? actor.name],
+      );
+      if (r.length) {
+        await d.recordEvent(t, row.id, 'journal_entry', {
+          actor, details: { action: 'reviewed', to: 'approved', count: r.length, entryIds: r.map((e) => e.id) },
+        });
+      }
+      return r.length;
+    });
+    // One AI call compares up to JOURNAL_AI_BATCH entries: enough passes to cover what was just validated.
+    for (let pass = 0; pass < Math.ceil(validated / JOURNAL_AI_BATCH); pass++) await compareJournalWithTasks(ctx, row.id, actor.id ?? null);
+    return { validated };
+  });
+
   /** A supervisor (academic or company) or staff comments one entry. The role is the gateway's, from the session. */
   reg.onRequest('pfe.journal.comment', 1, async (payload, ctx) => {
     const actor = d.actorOf(payload);
@@ -2424,7 +2455,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       progress: empty, midTerm: { enabled: settings.phases.midTermDefense, eligible: false, missing: [], thresholdPct: settings.midTermThresholdPct },
       finalReportAllowed: finalReportAllowed(row.company_authorized, settings.companyAuthorization.requiredForReport), letterDocumentId: null,
       letterNeedsRegeneration: false, letterVersions: 0,
-      journal: { editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder },
+      journal: { editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder, companyMayValidate: settings.journal.companyMayValidate },
       evaluationSheet: { documentCode: settings.evaluationSheet.documentCode, opensOn, open: evaluationSheetOpen(today(), row.end_date, settings.evaluationSheet.windowDays) },
       documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests, defenses: [], pv: null,
       phases: settings.phases, matching: settings.matching,

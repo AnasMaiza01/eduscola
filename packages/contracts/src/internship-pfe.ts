@@ -812,7 +812,7 @@ export interface PfeOverviewResponse {
   /** A validated document was replaced after the letter was issued: a new letter is owed. */
   letterNeedsRegeneration: boolean;
   letterVersions: number;
-  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean };
+  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean };
   /** The signed evaluation sheet: its document code and the first day it is accepted (null = any time). */
   evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };

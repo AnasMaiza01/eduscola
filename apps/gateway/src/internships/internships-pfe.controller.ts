@@ -552,6 +552,19 @@ export class InternshipsPfeController {
     const authorRole = !scope.scoped ? 'staff' : scope.kind === 'company' ? 'company' : 'academic';
     return this.access.call('pfe.journal.comment', { internshipId: id, entryId, body: body.body, authorRole });
   }
+  /**
+   * Validate every entry still awaiting review in one act — same callers as one entry's review
+   * (`PATCH :id/logbook/:entryId/review`): staff, the academic supervisor, the company supervisor
+   * when the school allows it. The reviewer is stamped from the session.
+   */
+  @Post(':id/journal/validate-all')
+  async validateAllJournal(@Param('id') id: string) {
+    const scope = await this.access.resolveScope();
+    const internship = await this.access.owned(id);
+    const companyMay = scope.kind === 'company' && (await this.pfe.settings()).journal.companyMayValidate;
+    await this.access.assertMay(scope, internship, companyMay ? ['staff', 'supervisor', 'company'] : ['staff', 'supervisor'], { supervisor: 'stages.journal.validate', company: 'stages.journal.validate' });
+    return this.access.call('pfe.journal.validateAll', { internshipId: id });
+  }
   /** Unlocking a locked entry is the administration's, with a reason. */
   @Post(':id/journal/:entryId/unlock')
   async unlockJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {

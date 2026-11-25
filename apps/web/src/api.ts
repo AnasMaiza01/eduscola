@@ -8685,7 +8685,7 @@ export interface PfeOverview {
   letterDocumentId: string | null;
   letterNeedsRegeneration: boolean;
   letterVersions: number;
-  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean };
+  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean };
   evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };
   supervisionRequests: SupervisionRequest[];
@@ -8857,6 +8857,9 @@ export const apiCommentJournal = (id: string, entryId: string, body: string) =>
   pfeJson<{ commentId: string }>(`/${id}/journal/${entryId}/comments`, msg('Failed to save the comment'), { method: 'POST', body: { body } });
 export const apiUnlockJournal = (id: string, entryId: string, reason: string) =>
   pfeJson<{ unlockedUntil: string }>(`/${id}/journal/${entryId}/unlock`, msg('Failed to unlock the entry'), { method: 'POST', body: { reason } });
+/** Validate every daily entry still awaiting review (a supervisor or the office). */
+export const apiValidateAllJournal = (id: string) =>
+  pfeJson<{ validated: number }>(`/${id}/journal/validate-all`, msg('Failed to validate the journal'), { method: 'POST' });
 export const apiValidateMilestone = (id: string, mid: string, validated: boolean, reason?: string) =>
   pfeJson<{ milestone: PfeMilestone }>(`/${id}/milestones/${mid}/validate`, msg('Failed to validate the task'), { method: 'POST', body: { validated, reason } });
 export const apiSetCompanyAuthorization = (id: string, authorized: boolean, reason?: string) =>

@@ -23,6 +23,7 @@ import {
   apiRequestMidTermDefense,
   apiRequestSupervision,
   apiReviewInternshipDocument,
+  apiReviewInternshipLogbookEntry,
   apiSavePfeForm,
   apiSavePvRow,
   apiScheduleFinalDefense,
@@ -33,6 +34,7 @@ import {
   apiUnlockJournal,
   apiUpdateJournalEntry,
   apiUploadInternshipDocument,
+  apiValidateAllJournal,
   apiValidateMilestone,
   apiWithdrawSupervision,
   Internship,
@@ -135,6 +137,12 @@ export function PfePanel({ internship, viewer, onChanged }: {
   const startedOn = ['in-progress', 'suspended', 'completed', 'evaluated'].includes(status);
   const mayAddTask = (viewer === 'student' || viewer === 'supervisor' || staff) && !closed;
   const mayValidateTask = (viewer === 'company' || staff) && ['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(status);
+  // Who validates the daily journal — the same callers as the server's review route: the office,
+  // the academic supervisor, the company supervisor when the school allows it. Without it every
+  // entry stayed « awaiting », so the `logbook` requirement to complete the stage was never met.
+  const mayReviewJournal = !closed && (staff
+    || (viewer === 'supervisor' && has('stages.journal.validate'))
+    || (viewer === 'company' && pfe.journal.companyMayValidate && has('stages.journal.validate')));
   const current = (kind: string) => docs.filter((d) => d.kind === kind && !d.supersededAt).sort((a, b) => Number(b.id) - Number(a.id))[0];
   const versions = (kind: string) => docs.filter((d) => d.kind === kind).length;
 
@@ -181,7 +189,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
     return (
       <section aria-label={offered ? t('Academic supervision') : t('Daily journal')} className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
         {offered && supervisionBlock}
-        {journal && <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')} onWrite={() => undefined} onChanged={() => void load()} />}
+        {journal && <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')} mayReview={mayReviewJournal} onWrite={() => undefined} onChanged={() => void load()} />}
         {proposeModal}
         {reasonModal}
       </section>
@@ -291,7 +299,7 @@ export function PfePanel({ internship, viewer, onChanged }: {
         {mayAddTask && <button type="button" className="btn-secondary mt-2" onClick={() => setModal('milestone')}>{t('Add a task')}</button>}
 
         {pfe.phases.journal && (
-          <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')}
+          <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')} mayReview={mayReviewJournal}
             onWrite={() => setModal('journal')} onChanged={() => void load()} />
         )}
 
@@ -496,14 +504,17 @@ function ProgressPanel({ progress }: { progress: PfeProgress }) {
 }
 
 /** The daily journal: a calendar of filled / missing working days, the entries, lock state, comments. */
-function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: {
-  internship: Internship; pfe: PfeOverview; viewer: PfeViewer; isAdmin: boolean; onWrite: () => void; onChanged: () => void;
+function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, onChanged }: {
+  internship: Internship; pfe: PfeOverview; viewer: PfeViewer; isAdmin: boolean; mayReview: boolean; onWrite: () => void; onChanged: () => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, plural, formatDate } = useI18n();
   const toast = useToast();
   const [entries, setEntries] = useState<PfeJournalEntry[] | null>(null);
   const [editing, setEditing] = useState<PfeJournalEntry | null>(null);
   const [unlocking, setUnlocking] = useState<PfeJournalEntry | null>(null);
+  const [sendingBack, setSendingBack] = useState<PfeJournalEntry | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [validating, setValidating] = useState(false);
   const load = useCallback(() => apiListJournal(internship.id).then((r) => setEntries(r.entries)).catch(() => setEntries([])), [internship.id]);
   useEffect(() => { void load(); }, [load]);
   const run = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
@@ -513,6 +524,15 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
   const missing = cal.filter((d) => d.status === 'missing').length;
   const mayComment = viewer === 'supervisor' || viewer === 'company' || viewer === 'staff';
   const today = new Date().toISOString().slice(0, 10);
+  const awaiting = (entries ?? []).filter((e) => e.status === 'submitted').length;
+  // A stage written after the fact brings every day at once: all of them stay reachable (not only
+  // the latest 15) and one act validates whatever still awaits review.
+  const shown = showAll ? entries ?? [] : (entries ?? []).slice(0, 15);
+  const validateAll = async () => {
+    setValidating(true);
+    await run(() => apiValidateAllJournal(internship.id), t('Journal entries validated'));
+    setValidating(false);
+  };
   return (
     <div className="mt-4 scroll-mt-20" id="pfe-daily-journal">
       <h5 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-surface-500"><CalendarDays size={13} aria-hidden />{t('Daily journal')}</h5>
@@ -534,23 +554,39 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
         ? <button type="button" className="btn-primary mt-2" onClick={onWrite}>{t('Write today’s journal')}</button>
         // Entries are dated within the period: before it starts there is no day to write about (QA C1).
         : <p className="mt-2 text-sm text-surface-600 dark:text-surface-300">{t('The journal opens on {date}, the first day of the internship.', { date: formatDate(internship.startDate) })}</p>)}
+      {mayReview && awaiting > 0 && (
+        <button type="button" className="btn-primary mt-2" disabled={validating} onClick={() => void validateAll()}>
+          {validating ? <Loader2 size={14} className="mr-1 inline animate-spin" aria-hidden /> : <CheckCircle2 size={14} className="mr-1 inline" aria-hidden />}
+          {plural(awaiting, { one: 'Validate {count} entry awaiting validation', other: 'Validate {count} entries awaiting validation' })}
+        </button>
+      )}
       {entries === null ? <Loader2 size={14} className="mt-2 animate-spin" aria-label={t('Loading…')} /> : entries.length === 0 ? (
         <p className="mt-2 text-sm text-surface-500">{t('No journal entry yet.')}</p>
       ) : (
         <ul className="mt-2 space-y-2">
-          {entries.slice(0, 15).map((e) => (
+          {shown.map((e) => (
             <li key={e.id} className="rounded-lg border border-surface-200 p-2 text-sm dark:border-surface-700">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{formatDate(e.entryDate)}</span>
-                {e.editable ? <Badge tone="info">{t('Editable')}</Badge> : <Badge tone="neutral"><Lock size={10} className="mr-1 inline" aria-hidden />{t('Locked')}</Badge>}
+                {e.status === 'approved' ? <Badge tone="success"><CheckCircle2 size={10} className="mr-1 inline" aria-hidden />{t('Validated')}</Badge>
+                  : e.status === 'needs_revision' ? <Badge tone="danger">{t('To revise')}</Badge>
+                  : <Badge tone="warning">{t('Awaiting validation')}</Badge>}
+                {e.status !== 'approved' && (e.editable ? <Badge tone="info">{t('Editable')}</Badge> : <Badge tone="neutral"><Lock size={10} className="mr-1 inline" aria-hidden />{t('Locked')}</Badge>)}
                 <span className="text-xs text-surface-500">{e.hours} h</span>
                 <span className="flex-1" />
                 {viewer === 'student' && e.editable && <button type="button" className="text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={() => setEditing(e)}>{t('Edit')}</button>}
+                {mayReview && e.status !== 'approved' && (
+                  <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => void run(() => apiReviewInternshipLogbookEntry(internship.id, e.id, { status: 'approved' }), t('Entry validated'))}>{t('Validate')}</button>
+                )}
+                {mayReview && e.status !== 'needs_revision' && (
+                  <button type="button" className="text-xs font-semibold text-amber-700 hover:underline dark:text-amber-300" onClick={() => setSendingBack(e)}>{t('Send back to the student')}</button>
+                )}
                 {viewer === 'staff' && isAdmin && !e.editable && e.status !== 'approved' && (
                   <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setUnlocking(e)}><Unlock size={11} className="mr-1 inline" aria-hidden />{t('Unlock')}</button>
                 )}
               </div>
               <p className="mt-1 whitespace-pre-line">{e.tasks}</p>
+              {e.feedback && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200"><span className="font-semibold">{t('Supervisor feedback')} :</span> {e.feedback}</p>}
               {e.difficulties && <p className="mt-1 text-xs text-surface-600 dark:text-surface-300"><span className="font-semibold">{t('Difficulties')} :</span> {e.difficulties}</p>}
               {e.comments.length > 0 && (
                 <ul className="mt-2 space-y-1 border-l-2 border-surface-200 pl-2 text-xs dark:border-surface-700">
@@ -564,6 +600,12 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, onWrite, onChanged }: 
           ))}
         </ul>
       )}
+      {entries && entries.length > 15 && (
+        <button type="button" className="mt-2 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? t('Show the latest 15 only') : t('Show all {n} entries', { n: entries.length })}
+        </button>
+      )}
+      {sendingBack && <ReasonModal title={t('What should the student change in this entry?')} onClose={() => setSendingBack(null)} onSubmit={(r) => { const e = sendingBack; setSendingBack(null); void run(() => apiReviewInternshipLogbookEntry(internship.id, e.id, { status: 'needs_revision', supervisorFeedback: r }), t('Entry sent back to the student')); }} />}
       {editing && <JournalModal progress={pfe.progress} startDate={internship.startDate} endDate={internship.endDate} entry={editing} onClose={() => setEditing(null)} onSave={(v) => run(() => apiUpdateJournalEntry(internship.id, editing.id, v), t('Journal entry saved')).then((ok) => { if (ok) setEditing(null); })} />}
       {unlocking && <ReasonModal title={t('Why unlock this entry? (recorded in the history)')} onClose={() => setUnlocking(null)} onSubmit={(r) => { const e = unlocking; setUnlocking(null); void run(() => apiUnlockJournal(internship.id, e.id, r), t('Entry unlocked')); }} />}
     </div>

@@ -587,6 +587,22 @@ async function main(): Promise<void> {
       check('back on the default formula, the figure is the weighted one again', back.formula === 'weighted' && back.aiPendingEntries === null && Math.abs(back.pct - expectPct) < 0.011);
     }
 
+    // Validating the whole journal at once: a backdated stage arrives with every day written together,
+    // and the `logbook` requirement to complete it wants none left awaiting review.
+    {
+      check('the overview says whether the company may validate the journal', (await send('GET', `/internships/${sid}/pfe`, adaT)).body.pfe?.journal?.companyMayValidate === false);
+      check('the student cannot validate their own journal → 403', (await send('POST', `/internships/${sid}/journal/validate-all`, adaT, {})).status === 403);
+      check('the company supervisor cannot either while the school does not allow it → 403', (await send('POST', `/internships/${sid}/journal/validate-all`, companyT, {})).status === 403);
+      const before = ((await send('GET', `/internships/${sid}/journal`, adminT)).body.entries as any[]) ?? [];
+      const awaiting = before.filter((e) => e.status === 'submitted').length;
+      const va = await send('POST', `/internships/${sid}/journal/validate-all`, mentorT, {});
+      const after = ((await send('GET', `/internships/${sid}/journal`, adminT)).body.entries as any[]) ?? [];
+      check('the academic supervisor validates every entry awaiting review in one act', va.ok && awaiting >= 1 && va.body.validated === awaiting
+        && after.every((e) => e.status !== 'submitted'));
+      check('…an entry sent back for revision is left to the student', after.find((e) => e.entryDate === workDays[1])?.status === 'needs_revision');
+      check('…and a second pass has nothing left to validate', (await send('POST', `/internships/${sid}/journal/validate-all`, mentorT, {})).body.validated === 0);
+    }
+
     check('the student cannot authorize on the company’s behalf → 403', (await send('POST', `/internships/${sid}/company-authorization`, adaT, { authorized: true })).status === 403);
     check('final report blocked without company authorization → 400', (await send('PUT', `/internships/${sid}/report`, adaT, { filename: 'rapport.pdf', base64: pdf('report') })).status === 400);
     await send('PUT', '/internships/settings', adminT, { midTermThresholdPct: Math.max(0, Math.floor(pr.pct) - 1) });

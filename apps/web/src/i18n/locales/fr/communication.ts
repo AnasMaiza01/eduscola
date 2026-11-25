@@ -1563,6 +1563,17 @@ const communication = {
   'The logbook opens once the internship is approved.': 'Le journal de stage ouvre une fois le stage approuvé.',
   'Assign the academic supervisor': 'Affecter l’encadrant académique',
   'Supervisor assigned': 'Encadrant affecté',
+  // Validating the daily journal (backdated stage: the `logbook` requirement to complete it)
+  'Failed to validate the journal': 'Impossible de valider le journal',
+  'Journal entries validated': 'Entrées du journal validées',
+  'Validate {count} entry awaiting validation': 'Valider {count} entrée en attente de validation',
+  'Validate {count} entries awaiting validation': 'Valider les {count} entrées en attente de validation',
+  'Send back to the student': 'Renvoyer à l’étudiant',
+  'Entry validated': 'Entrée validée',
+  'Show the latest 15 only': 'N’afficher que les 15 dernières',
+  'Show all {n} entries': 'Afficher les {n} entrées',
+  'What should the student change in this entry?': 'Que doit modifier l’étudiant dans cette entrée ?',
+  'Entry sent back to the student': 'Entrée renvoyée à l’étudiant',
 } satisfies Record<string, string>;
 
 export default communication;
