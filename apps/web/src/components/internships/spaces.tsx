@@ -31,6 +31,7 @@ export const SECTION_LABEL: Record<string, TranslationKey> = {
   'validations.files': msg('Internship files'),
   'validations.supervision': msg('Supervision & quotas'),
   'validations.offers': msg('Offers & applications'),
+  'validations.companies': msg('Companies'),
   'validations.dashboard': msg('Dashboard'),
   'validations.types': msg('Internship types'),
   'validations.settings': msg('Internship configuration'),

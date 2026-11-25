@@ -98,6 +98,7 @@ export function StagesPage({ section, item, menu }: SpaceScreenProps) {
         ? <CompanySupervisorProfile refId={item} canCreate={has('stages.encadrement.validate')} onBack={() => navigate(spacePath('validations', 'supervision'))} />
         : <SupervisionDesk isAdmin={has('stages.encadrement.validate')} />)}
       {section === 'offers' && <OffersTab />}
+      {section === 'companies' && <CompaniesSection />}
       {section === 'dashboard' && <DashboardTab />}
       {section === 'types' && isAdmin && <TypesAdmin />}
       {section === 'settings' && isAdmin && <PfeSettingsAdmin />}
@@ -110,13 +111,13 @@ export function StagesPage({ section, item, menu }: SpaceScreenProps) {
 
 function OffersTab() {
   const { t } = useI18n();
-  const [section, setSection] = useState<'companies' | 'offers' | 'applications'>('offers');
+  // Companies have their own entry in the space's menu (feedback #531).
+  const [section, setSection] = useState<'offers' | 'applications'>('offers');
   // The counts on the tabs are a convenience: without them the tab still works.
   const [figures, setFigures] = useState<InternshipDashboard | null>(null);
   useEffect(() => { apiInternshipDashboard().then(setFigures).catch(() => undefined); }, [section]);
   const tabs: Array<{ key: typeof section; label: string; icon: typeof Megaphone; tone: Tone; count?: number }> = [
     { key: 'offers', label: t('Offers'), icon: Megaphone, tone: 'brand', count: figures?.offers.total },
-    { key: 'companies', label: t('Companies'), icon: Building2, tone: 'sky', count: figures?.companies },
     { key: 'applications', label: t('Applications'), icon: ClipboardList, tone: 'amber', count: figures ? figures.applications.submitted + figures.applications.underReview : undefined },
   ];
   return (
@@ -138,7 +139,6 @@ function OffersTab() {
           );
         })}
       </div>
-      {section === 'companies' && <CompaniesSection />}
       {section === 'offers' && <OffersSection />}
       {section === 'applications' && <ApplicationsSection />}
     </div>
