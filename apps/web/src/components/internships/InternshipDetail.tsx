@@ -35,10 +35,12 @@ import {
   apiAddInternshipNote,
   apiInternshipOverview,
   apiListInternshipDocuments,
+  apiListInternshipLogbook,
   apiSetInternshipArchived,
   apiTransitionInternship,
   apiUploadInternshipDocument,
   InternshipDocument,
+  InternshipLogbookEntry,
   InternshipEvent,
   InternshipNoteCategory,
   InternshipOverview,
@@ -192,15 +194,19 @@ export function InternshipDetail({
   // A move that needs words: a reason (reject / cancel / suspend) or an override of unmet requirements.
   const [ask, setAsk] = useState<{ status: InternshipStatus; override: boolean; missing: string[] } | null>(null);
   const [panel, setPanel] = useState<null | 'edit' | 'evaluate' | 'documents' | 'logbook' | 'report' | 'link' | 'request'>(null);
+  const [logEntries, setLogEntries] = useState<InternshipLogbookEntry[] | null>(null);
 
   const load = useCallback(async () => {
     try {
       // Both at once: one after the other made every file page wait twice (QA T11).
-      const [overview, docs] = await Promise.all([
+      const [overview, docs, entries] = await Promise.all([
         apiInternshipOverview(internshipId),
         apiListInternshipDocuments(internshipId).catch(() => [] as InternshipDocument[]),
+        apiListInternshipLogbook(internshipId).catch(() => null),
       ]);
       setOv(overview);
+      // Unreadable for this viewer → no count rather than a false « everything missing ».
+      setLogEntries(entries ? entries.filter((e) => !e.entryDate) : null);
       setError(null);
       const next: Record<string, 'pending' | 'rejected'> = {};
       for (const d of docs) {
@@ -351,6 +357,11 @@ export function InternshipDetail({
   // Same moment as the server (QA M3): end-of-internship documents once the stage has started.
   const started = ['in-progress', 'suspended', 'completed', 'evaluated'].includes(i.status) && i.startDate <= new Date().toISOString().slice(0, 10);
   const uploadOpen = (key: string) => !key.startsWith('completion_document:') || started;
+  // What is still missing, shown on the buttons below (feedback #528). A document counts as
+  // missing until it is filed (a pending one waits for the office, it is not missing).
+  const docReqs = [...toStart, ...(finishLocked ? [] : toFinish)].filter((r) => r.key === 'convention' || /^(completion_)?document:/.test(r.key)).filter((r) => uploadOpen(r.key));
+  const docsMissing = docReqs.filter((r) => !r.met && docStates[r.key === 'convention' ? 'convention' : r.key.replace(/^(completion_)?document:/, '')] !== 'pending').length;
+  const logDaysMissing = started && logEntries ? missingWorkingDays(i.startDate, i.endDate, logEntries) : null;
 
   return (
     <>
@@ -554,11 +565,14 @@ export function InternshipDetail({
 
           {/* ----- tools ----- */}
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
-            {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}>{t('Documents')}</ToolButton>}
+            {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}
+              badge={docReqs.length === 0 ? undefined : docsMissing > 0 ? { warn: true, text: t('{n} missing', { n: docsMissing }) } : { warn: false, text: t('Complete') }}>{t('Documents')}</ToolButton>}
             {/* Under validation the office reads the student's papers; logbook and external link come once the stage is approved (feedback #645). */}
             {/* A PFE daily-journal file keeps ONE journal (in the PFE panel): no weekly logbook beside it (QA M2). */}
-            {!ov.dailyJournal && !(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}>{t('Logbook')}</ToolButton>}
-            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && (ov.reportAllowed !== false || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
+            {!ov.dailyJournal && !(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}
+              badge={logDaysMissing === null ? undefined : logDaysMissing > 0 ? { warn: true, text: t('{n} days missing', { n: logDaysMissing }) } : { warn: false, text: t('Up to date') }}>{t('Logbook')}</ToolButton>}
+            {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && (ov.reportAllowed !== false || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}
+              badge={i.reportFilename ? { warn: false, text: t('Filed') } : started ? { warn: true, text: t('Missing') } : undefined}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && !reviewOnly && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}
             {canSupervise && needsEvaluation && !closed && <ToolButton icon={<Award size={15} />} onClick={() => setPanel('evaluate')}>{i.evaluationGrade !== null ? t('Change evaluation') : t('Evaluate')}</ToolButton>}
             {canStaff && !closed && <ToolButton icon={<Pencil size={15} />} onClick={() => setPanel('edit')}>{t('Edit details')}</ToolButton>}
@@ -620,12 +634,31 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function ToolButton({ icon, onClick, children }: { icon: React.ReactNode; onClick: () => void; children: React.ReactNode }) {
+function ToolButton({ icon, onClick, children, badge }: { icon: React.ReactNode; onClick: () => void; children: React.ReactNode; badge?: { warn: boolean; text: string } }) {
   return (
     <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-100 bg-brand-50/60 px-3 py-1.5 text-sm font-medium text-brand-800 transition hover:-translate-y-0.5 hover:border-brand-200 hover:bg-brand-100 hover:shadow-sm dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-200 dark:hover:bg-brand-500/20">
       {icon} {children}
+      {badge && (
+        <span className={'ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ' + (badge.warn
+          ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200')}>{badge.text}</span>
+      )}
     </button>
   );
+}
+
+/** Working days (Mon–Fri) from the start up to today (or the end) that no weekly entry covers. */
+function missingWorkingDays(start: string, end: string, entries: Array<{ startDate: string; endDate: string }>): number {
+  const today = new Date().toISOString().slice(0, 10);
+  const last = end < today ? end : today;
+  let missing = 0;
+  for (let d = Date.parse(`${start}T00:00:00Z`); d <= Date.parse(`${last}T00:00:00Z`); d += 86_400_000) {
+    const day = new Date(d);
+    if (day.getUTCDay() === 0 || day.getUTCDay() === 6) continue;
+    const iso = day.toISOString().slice(0, 10);
+    if (!entries.some((e) => e.startDate <= iso && iso <= e.endDate)) missing += 1;
+  }
+  return missing;
 }
 
 /**
