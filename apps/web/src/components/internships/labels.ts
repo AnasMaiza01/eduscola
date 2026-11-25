@@ -342,6 +342,7 @@ export function eventText(t: T, e: InternshipEvent): string {
     case 'pv_locked': return t('Defense report locked: {grade} / 20', { grade: d.finalGrade ?? '—' });
     case 'archived': return t('File archived');
     case 'unarchived': return t('File restored from the archive');
+    case 'problem_reported': return t('Problem reported to the student');
     default: return e.kind;
   }
 }

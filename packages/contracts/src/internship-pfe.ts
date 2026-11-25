@@ -152,6 +152,9 @@ export const INTERNSHIP_MAIL_EVENTS = [
   'defense_scheduled',
   'document_reviewed',
   'pv_locked',
+  // The office's two words to the student from the file's Actions (feedback after #664).
+  'problem_reported',
+  'internship_cancelled',
 ] as const;
 export type InternshipMailEvent = (typeof INTERNSHIP_MAIL_EVENTS)[number];
 export const INTERNSHIP_MAIL_LANGS = ['fr', 'en'] as const;
@@ -455,6 +458,26 @@ export const DEFAULT_INTERNSHIP_MAIL_TEMPLATES: Record<InternshipMailEvent, Reco
     en: {
       subject: '{{school}} — internship document {{decision}}',
       body: 'Hello {{studentName}},\n\nYour document "{{documentName}}" was {{decision}}.\n{{reason}}\n\n{{appUrl}}',
+    },
+  },
+  problem_reported: {
+    fr: {
+      subject: '{{school}} — un problème sur votre dossier de stage',
+      body: 'Bonjour {{studentName}},\n\nLe service des stages a relevé un problème sur votre dossier de stage (« {{subject}} ») :\n{{reason}}\n\n{{appUrl}}',
+    },
+    en: {
+      subject: '{{school}} — a problem with your internship file',
+      body: 'Hello {{studentName}},\n\nThe internship office found a problem with your internship file ("{{subject}}"):\n{{reason}}\n\n{{appUrl}}',
+    },
+  },
+  internship_cancelled: {
+    fr: {
+      subject: '{{school}} — votre stage a été annulé',
+      body: 'Bonjour {{studentName}},\n\nVotre stage (« {{subject}} ») a été annulé par le service des stages.\nMotif : {{reason}}\n\n{{appUrl}}',
+    },
+    en: {
+      subject: '{{school}} — your internship was cancelled',
+      body: 'Hello {{studentName}},\n\nYour internship ("{{subject}}") was cancelled by the internship office.\nReason: {{reason}}\n\n{{appUrl}}',
     },
   },
   pv_locked: {

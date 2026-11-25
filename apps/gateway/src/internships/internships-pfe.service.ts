@@ -145,6 +145,32 @@ export class InternshipsPfeService {
     }
   }
 
+  /**
+   * The office's word to the student from the file's Actions (a problem to fix, or the cancellation):
+   * an e-mail in the school's mail language, and — for a problem, which changes no status, so no
+   * status notification follows — an in-app notification too. Best-effort; never throws.
+   */
+  async tellStudent(event: 'problem_reported' | 'internship_cancelled', internship: { studentId: string; subject?: string | null }, message: string, notify: boolean): Promise<void> {
+    try {
+      const student = await this.studentContact(String(internship.studentId));
+      if (!student.email) return;
+      if (notify) {
+        const fr = (await this.settings().catch(() => null))?.mail.defaultLang !== 'en';
+        await this.access.cross('notifications', 'notifyMany', {
+          entries: [{
+            userEmail: student.email, kind: 'internship.status',
+            title: fr ? 'Un problème sur votre dossier de stage' : 'A problem with your internship file',
+            message: message.slice(0, 500),
+            link: '/dashboard/internships',
+          }],
+        });
+      }
+      await this.mail(event, student.email, { studentName: student.name ?? '', subject: internship.subject ?? '', reason: message });
+    } catch {
+      // A missed notification never undoes what the office did.
+    }
+  }
+
   /** The student is told each decision on a document, in the school's mail language. */
   async mailDocumentReviewed(studentId: string, kind: string, decision: string, reason: string): Promise<void> {
     const settings = await this.settings();

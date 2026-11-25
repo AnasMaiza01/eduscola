@@ -360,6 +360,7 @@ const internships: PluginModule = {
       { operation: 'sweep', version: 1 },
       { operation: 'logbook.updateEntry', version: 1 },
       { operation: 'addNote', version: 1 },
+      { operation: 'reportProblem', version: 1 },
       ...PFE_RPC.map((operation) => ({ operation, version: 1 })),
       ...STAGES_PERMISSION_RPC.map((operation) => ({ operation, version: 1 })),
     ],
@@ -1409,6 +1410,25 @@ const internships: PluginModule = {
         await recordEvent(t, id, 'note', { actor, reason: text, details: { category } });
       });
       return { ok: true };
+    });
+
+    // The office tells the student about a problem on the file (feedback after #664). Unlike a note it is
+    // addressed TO the student, so it stays in the history they read; the status is not touched. The
+    // gateway sends the notification and the e-mail.
+    reg.onRequest('reportProblem', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown } | null)?.id);
+      if (!id) throw new Error('id is required');
+      const message = String((payload as { message?: unknown }).message ?? '').trim();
+      if (!message) throw new Error('message is required');
+      if (message.length > 2000) throw new Error('message must be 2000 characters or fewer');
+      const actor = actorOf(payload);
+      return ctx.tx(async (t) => {
+        const row = await fetchRowDb(t, id);
+        if (!row) throw new Error('internship not found');
+        if (READ_ONLY_STATUSES.includes(row.status)) throw new Error(`internship is ${row.status}: nothing can be reported on it`);
+        await recordEvent(t, id, 'problem_reported', { actor, reason: message });
+        return { ok: true, studentId: row.student_id, subject: row.subject };
+      });
     });
 
     // Everything the detail panel needs in one round trip.

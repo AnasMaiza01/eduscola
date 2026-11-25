@@ -6620,7 +6620,9 @@ export type InternshipEventKind =
   | 'supervision_decided' | 'quota_refused' | 'company_authorization' | 'milestone_changed' | 'journal_entry'
   | 'task_validated' | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
   // Archive flag (feedback #509)
-  | 'archived' | 'unarchived';
+  | 'archived' | 'unarchived'
+  // The office told the student about a problem on the file
+  | 'problem_reported';
 export interface InternshipEvent {
   id: string;
   internshipId: string;
@@ -6717,6 +6719,16 @@ export type InternshipNoteCategory = 'meeting' | 'difficulty' | 'feedback';
 export async function apiAddInternshipNote(id: string, text: string, category: InternshipNoteCategory): Promise<void> {
   const res = await fetch(`${BASE}/internships/${id}/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ text, category }) });
   if (!res.ok) await internshipError(res, msg('Failed to save the note'));
+}
+/**
+ * Staff tell the student there is a problem on the file (notification + e-mail). A request under
+ * validation is sent back to the student for changes at the same time (`sentBack`).
+ */
+export async function apiReportInternshipProblem(id: string, message: string): Promise<{ sentBack: boolean }> {
+  const res = await fetch(`${BASE}/internships/${id}/problem`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ message }) });
+  if (!res.ok) await internshipError(res, msg('Failed to send the message'));
+  const body = await res.json().catch(() => ({}));
+  return { sentBack: body?.sentBack === true };
 }
 export async function apiUpdateInternshipLogbookEntry(
   internshipId: string,

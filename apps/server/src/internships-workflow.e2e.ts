@@ -327,6 +327,17 @@ async function main(): Promise<void> {
   check('changing dates of a started stage without a reason → 400', (await send('PATCH', `/internships/${s3.id}`, adminT, { endDate: iso(55) })).status === 400);
   const ext = await send('PATCH', `/internships/${s3.id}`, adminT, { endDate: iso(55), reason: 'Prolongation de 2 semaines accordée' });
   check('extension with a reason is accepted', ext.ok && ext.body.internship?.endDate === iso(55));
+
+  // The office's three decisions on a file (validate, report a problem, cancel): « report a problem »
+  // reaches the student without touching the status, except a request under validation goes back for changes.
+  check('a student cannot report a problem → 403', (await send('POST', `/internships/${s3.id}/problem`, adaT, { message: 'x' })).status === 403);
+  check('a teacher cannot report a problem → 403/404', [403, 404].includes((await send('POST', `/internships/${s3.id}/problem`, mentorT, { message: 'x' })).status));
+  check('a problem needs a message → 400', (await send('POST', `/internships/${s3.id}/problem`, adminT, { message: '  ' })).status === 400);
+  const prob = await send('POST', `/internships/${s3.id}/problem`, managerT, { message: 'La convention n’est pas signée par l’entreprise.' });
+  check('staff report a problem on a running stage: status untouched', prob.ok && prob.body.sentBack === false
+    && (await send('GET', `/internships/${s3.id}`, adminT)).body.internship?.status === 'in-progress');
+  const evProbStudent = await send('GET', `/internships/${s3.id}/events`, adaT);
+  check('the student reads the problem in the history, with its words', (evProbStudent.body.events as any[]).some((e) => e.kind === 'problem_reported' && /convention/.test(e.reason ?? '')));
   const evExt = await send('GET', `/internships/${s3.id}/events`, adminT);
   check('the extension is in the history with old and new dates', (evExt.body.events as any[]).some((e) => e.kind === 'dates_changed' && e.details?.from?.endDate === iso(40) && e.details?.to?.endDate === iso(55)));
   const ch = await send('PATCH', `/internships/${s3.id}`, adminT, { supervisorTeacherId: mentor.id, reason: 'Affectation' });
@@ -359,6 +370,9 @@ async function main(): Promise<void> {
   const unarch = await send('POST', `/internships/${s2.id}/archive`, managerT, { archived: false });
   check('a Manager restores it; status still submitted', unarch.ok && unarch.body.internship?.archivedAt === null && unarch.body.internship?.status === 'submitted');
   check('restoring is in the history', (await send('GET', `/internships/${s2.id}/events`, adminT)).body.events.some((e: any) => e.kind === 'unarchived'));
+  const probBack = await send('POST', `/internships/${s2.id}/problem`, adminT, { message: 'Le sujet est trop vague, précisez-le.' });
+  check('a problem on a request under validation sends it back to the student (→ draft)', probBack.ok && probBack.body.sentBack === true
+    && (await send('GET', `/internships/${s2.id}`, adminT)).body.internship?.status === 'draft');
 
   // ==========================================================================
   banner('12. Types in use cannot be deleted; tenant isolation');

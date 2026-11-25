@@ -215,6 +215,20 @@ async function main(): Promise<void> {
 
     // ========================================================================
     banner('4. Notifications stay in their school');
+    // « Report a problem » (the office's word to the student): a notification and an e-mail with the office's words.
+    const ipStudent = seed.students.find((s) => s.stage === 'in_progress')!;
+    const mP = mail.sentLog.length;
+    const prob = await send('POST', `/internships/${seed.internships.in_progress}/problem`, adminA, { message: `Problème E2E ${run} : journal incomplet.` });
+    const probMail = mail.sentLog.slice(mP).find((m) => m.to === ipStudent.email);
+    check('a reported problem e-mails the student, with the office’s words', prob.ok && prob.body.sentBack === false && !!probMail && /problème/i.test(probMail.subject) && probMail.text.includes(`Problème E2E ${run}`));
+    const probNote = await db.tenantQueryForTenant<{ n: number }>(A, `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = $1 AND message LIKE $2`, [ipStudent.email, `%Problème E2E ${run}%`]);
+    check('…and notifies them in the app', probNote[0].n === 1);
+    // Cancelling reaches the student by e-mail too, with the reason (the draft file is not used after this point).
+    const draftStudent = seed.students.find((s) => s.stage === 'draft')!;
+    const mC = mail.sentLog.length;
+    const cancel = await send('POST', `/internships/${seed.internships.draft}/transition`, adminA, { status: 'cancelled', reason: `Annulation E2E ${run}` });
+    const cancelMail = mail.sentLog.slice(mC).find((m) => m.to === draftStudent.email);
+    check('cancelling e-mails the student with the reason', cancel.ok && !!cancelMail && /annulé/i.test(cancelMail.subject) && cancelMail.text.includes(`Annulation E2E ${run}`));
     const aStudentEmails = seed.students.map((s) => s.email);
     const nA = await db.tenantQueryForTenant<{ n: number }>(A, `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = ANY($1::text[])`, [aStudentEmails]);
     const nBleak = await db.tenantQueryForTenant<{ n: number }>(B, `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = ANY($1::text[])`, [aStudentEmails]);

@@ -19,6 +19,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import {
   DocumentTemplateKind,
   INTERNSHIP_DOCUMENT_KINDS,
+  INTERNSHIP_REVIEW_STATUSES,
   STUDENT_EDITABLE_STATUSES,
   STUDENT_INTERNSHIP_TRANSITIONS,
 } from '@eduscola/contracts';
@@ -375,10 +376,35 @@ export class InternshipsController {
     const res = await this.call('transition', {
       id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()), shiftDates: body.shiftDates === true,
     });
+    // A cancellation reaches the student by e-mail too, with the office's reason (the notification follows the status event).
+    if (status === 'cancelled') await this.pfe.tellStudent('internship_cancelled', internship, String(body.reason ?? '').trim(), false);
     // Any approved file (every type, feedback #520) gives its professional supervisor an account.
     // The plugin answers "nothing due" before approval, for a cancelled file or once linked.
     const companyAccount = await this.pfe.provisionCompanySupervisor(id).catch(() => null);
     return companyAccount ? { ...res, companyAccount } : res;
+  }
+
+  /**
+   * The office tells the student there is a problem on the file: a notification and an e-mail with
+   * the office's words. A request under validation cannot be edited by the student, so there it is
+   * sent back for changes (→ draft, the message as the reason); elsewhere the status is untouched
+   * and the message is kept in the file's history. Staff only.
+   */
+  @Post(':id/problem')
+  async reportProblem(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    const internship = await this.ownedInternship(id);
+    await this.access.assertMay(scope, internship, ['staff']);
+    const message = String(body.message ?? '').trim();
+    if (!message) throw new BadRequestException('message is required');
+    if (message.length > 2000) throw new BadRequestException('message must be 2000 characters or fewer');
+    const sentBack = (INTERNSHIP_REVIEW_STATUSES as readonly string[]).includes(internship.status);
+    const res = sentBack
+      ? await this.call('transition', { id, status: 'draft', reason: message })
+      : await this.call('reportProblem', { id, message });
+    // Sent back: the status event already notifies the student in the app; the e-mail is ours either way.
+    await this.pfe.tellStudent('problem_reported', internship, message, !sentBack);
+    return { ...res, sentBack };
   }
 
   // Logbook

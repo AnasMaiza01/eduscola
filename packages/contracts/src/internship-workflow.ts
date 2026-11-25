@@ -238,6 +238,8 @@ export const INTERNSHIP_EVENT_KINDS = [
   'task_validated', 'journal_unlocked', 'journal_comment', 'letter_regeneration', 'pv_row_submitted', 'pv_reopened',
   // Archive flag (0017): the office files a dossier away or brings it back; the status is not touched.
   'archived', 'unarchived',
+  // The office tells the student about a problem on the file; the status is not touched.
+  'problem_reported',
 ] as const;
 export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
 
