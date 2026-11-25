@@ -409,7 +409,7 @@ const deliberation: PluginModule = {
         byStudent.get(key)!.push({ value: g.value, coefficient: g.coefficient, category: g.category ?? 'cc' });
       }
 
-      const results: DeliberationStudentResult[] = roster.map((student) => {
+      let results: DeliberationStudentResult[] = roster.map((student) => {
         const sid = String(student.id);
         const mine = byStudent.get(sid) ?? [];
         const programId = programByStudent.get(sid) ?? null;
@@ -476,6 +476,26 @@ const deliberation: PluginModule = {
               r.mention = deliberationMention(r.yearAverage);
             }
           }
+        }
+      }
+      // The resit session concerns only the students the main session did not admit (feedback #667):
+      // whoever validated the year the first time is not on the resit PV, its counts or its ranking.
+      // A student with no first-session result was not admitted either, so they stay listed.
+      if (engineering && breakdown && session === 'rattrapage') {
+        const first = await yearBreakdown(
+          ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick,
+          Number(/\d+/.exec(cls.level ?? '')?.[0]) || undefined,
+          'principale',
+        );
+        if (first) {
+          const admittedFirst = new Set<string>();
+          for (const r of results) {
+            const main = first.perStudent.get(r.studentId);
+            if (main?.yearAverage === null || main?.yearAverage === undefined) continue;
+            const ues = (main.semesters ?? []).flatMap((x) => Object.values(x.unitAverages));
+            if (engineeringDecision(main.yearAverage, ues, main.creditsOwed ?? 0, 'principale') === 'admis') admittedFirst.add(r.studentId);
+          }
+          results = results.filter((r) => !admittedFirst.has(r.studentId));
         }
       }
       const ranked = results

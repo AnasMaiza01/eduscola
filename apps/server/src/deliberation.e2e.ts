@@ -111,6 +111,9 @@ function pdfText(buf: Buffer): string {
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
+  // The Admin makes over 100 calls a minute here (RATE_LIMIT_AUTH is per user, read per request):
+  // past it the late computes answer 429 instead of a deliberation.
+  process.env.RATE_LIMIT_AUTH = '100000';
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the deliberation e2e');
 
@@ -582,12 +585,27 @@ async function main(): Promise<void> {
   const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');
   check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5).finalAverage === 11 && adaOf(eng5).decision === 'ajourne');
+  // Feedback #667: the resit session lists only the students the main session did not admit.
+  for (const c of [courseA, courseB]) {
+    await send('POST', '/grades', acme, { classId: cls.id, studentId: alan.id, courseId: c.id, value: 14, category: 'cc' });
+    await send('POST', '/grades', acme, { classId: cls.id, studentId: alan.id, courseId: c.id, value: 14, category: 'exam' });
+  }
+  const eng6 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
+  const eng7 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  const alanOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(alan.id));
+  check('principale: Alan validates the year and stays on the main-session PV', alanOf(eng6)?.decision === 'admis');
+  check('rattrapage: a student admitted in the main session is not listed', alanOf(eng7) === undefined && eng7.summary.total === eng7.results.length);
+  check('rattrapage: a first-session failure is listed with the resit outcome', adaOf(eng7)?.decision === 'admis');
+  const firstAdmitted = new Set(eng6.results.filter((r: any) => r.decision === 'admis').map((r: any) => String(r.studentId)));
+  check('rattrapage: no listed student was admitted in the main session', eng7.results.every((r: any) => !firstAdmitted.has(String(r.studentId))));
   const engSaved = (await send('POST', '/deliberation/save', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('the saved snapshot keeps the rules and session', engSaved.data.rules === 'ingenieur' && engSaved.data.session === 'rattrapage');
   const engPvResponse = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=rattrapage`, acme);
   const engPv = pdfText(engPvResponse.buf);
   check('PV titles the session and shows the credit / repeat counts',
     engPvResponse.status === 200 && engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
+  check('engineering resit PV keeps the student the resit admitted and omits the main-session admis',
+    engPv.includes(nameOf(adaOf(eng7))) && !engPv.includes(nameOf(alanOf(eng6))));
   check('engineering PV prints the year and included semester', engPv.includes('1ère année') && engPv.includes('Semestre 1'));
   check('engineering PV prints the live curriculum modules', engPv.includes('Systèmes') && engPv.includes('Réseaux'));
   check('engineering PV combines semesters in one dynamic template', engPv.includes('Semestres couverts'));

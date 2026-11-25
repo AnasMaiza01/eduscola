@@ -2443,7 +2443,10 @@ export class DocumentsController {
         const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          const pvResults = session === 'rattrapage'
+          // Engineering cycle: the resit computation already lists only the students the main session
+          // did not admit, with their resit outcome (feedback #667) — filtering on it again would
+          // drop everyone the resit admitted.
+          const pvResults = session === 'rattrapage' && data.rules !== 'ingenieur'
             ? results.filter((r) => r.decision === 'ajourne')
             : results;
           const pvData = { results: pvResults, summary: data.summary, year: data.year, rules: data.rules, session: session ?? data.session };
