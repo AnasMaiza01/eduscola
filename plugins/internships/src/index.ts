@@ -424,6 +424,10 @@ const internships: PluginModule = {
           id: 'student', label: 'My internship', icon: 'briefcase',
           can: ['stages.dossier.own'],
           menu: [
+            // The space opens on the list of the student's internships; the file screens below
+            // are reached by opening one (feedback #662).
+            { id: 'all', label: 'All my internships', icon: 'calendar' },
+            { id: 'offers', label: 'Opportunities', icon: 'briefcase' },
             { id: 'overview', label: 'Dashboard', icon: 'home' },
             { id: 'dossier', label: 'Documents', icon: 'folder' },
             { id: 'form', label: 'PFE form', icon: 'file-text' },
@@ -431,8 +435,6 @@ const internships: PluginModule = {
             { id: 'journal', label: 'Journal', icon: 'book', can: ['stages.journal.write'] },
             { id: 'progress', label: 'Progress', icon: 'chart' },
             { id: 'closing', label: 'Closing', icon: 'award' },
-            { id: 'all', label: 'All my internships', icon: 'calendar' },
-            { id: 'offers', label: 'Opportunities', icon: 'briefcase' },
           ],
         },
       ],

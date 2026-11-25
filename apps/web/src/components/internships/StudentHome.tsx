@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Briefcase, CalendarDays, Loader2, MapPin, Plus } from 'lucide-react';
+import { ArrowLeft, Briefcase, CalendarDays, Loader2, MapPin, Plus } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   apiCreateApplication,
@@ -37,8 +37,11 @@ import { SpaceMenu, spacePath, type SpaceScreenProps } from './spaces';
  * Plain words, no jargon: the point is that nobody has to guess the next step.
  */
 
-/** Screens that only exist for a live PFE file. */
-const PFE_ONLY = new Set(['dossier', 'form', 'supervision', 'journal', 'progress', 'closing', 'all']);
+/**
+ * The space itself is two screens: the student's internships and the offers (feedback #662:
+ * one simple list first). Every other entry belongs to ONE file and is offered once it is open.
+ */
+const TOP = new Set(['all', 'offers']);
 
 export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProps & { readOnly?: boolean }) {
   const { t } = useI18n();
@@ -72,7 +75,7 @@ export function StudentHome({ section, menu, readOnly = false }: SpaceScreenProp
   }
   if (pfeId === undefined) return <StagesFrame><LoadingState /></StagesFrame>;
   if (pfeId) return <StudentPfeSpace internshipId={pfeId} section={section} menu={menu} />;
-  const visible = menu.filter((e) => !PFE_ONLY.has(e.id));
+  const visible = menu.filter((e) => TOP.has(e.id));
   if (!visible.some((e) => e.id === section)) return visible[0] ? <Navigate to={spacePath('student', visible[0].id)} replace /> : null;
   return (
     <StagesFrame>
@@ -96,6 +99,7 @@ function SpaceLayout({ menu, section, children }: { menu: SpaceScreenProps['menu
 
 /** The design's student space for a PFE file; each section has its own address. */
 function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string; section: string; menu: SpaceScreenProps['menu'] }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const ids = new Set(menu.map((e) => e.id));
   const has = (s: StudentSection) => ids.has(s);
@@ -103,8 +107,6 @@ function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string
   const { dossier, error, reload } = usePfeDossier(internshipId);
   const changed = () => void reload();
   const screen = (() => {
-    if (section === 'all') return <MyInternships readOnly={false} section={section} />;
-    if (section === 'offers') return <Opportunities onApplied={() => undefined} />;
     if (!dossier) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
     const props = { dossier, onChanged: changed, go, has };
     switch (section) {
@@ -117,14 +119,36 @@ function StudentPfeSpace({ internshipId, section, menu }: { internshipId: string
       default: return <StudentDashboard {...props} />;
     }
   })();
+  const top = menu.filter((e) => TOP.has(e.id));
+  if (TOP.has(section)) {
+    return (
+      <StagesFrame>
+        <SpaceLayout menu={top} section={section}>
+          <PageHeading title={t('Internships')} lede={t('Your internships, what to do next, and the offers you can apply to.')} />
+          {section === 'offers' ? <Opportunities onApplied={() => undefined} /> : <MyInternships readOnly={false} section={section} pfeId={internshipId} />}
+        </SpaceLayout>
+      </StagesFrame>
+    );
+  }
+  // One file is open: its own screens, and one way back to the list.
   return (
     <StagesFrame>
-      <SpaceLayout menu={menu} section={section}>{screen}</SpaceLayout>
+      <div className="flex flex-col gap-6">
+        {ids.has('all') && (
+          <div>
+            <button type="button" onClick={() => navigate(spacePath('student', 'all'))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
+              <ArrowLeft size={15} aria-hidden /> {t('All my internships')}
+            </button>
+          </div>
+        )}
+        <SpaceMenu space="student" menu={menu.filter((e) => !TOP.has(e.id))} current={section} />
+        {screen}
+      </div>
     </StagesFrame>
   );
 }
 
-function MyInternships({ readOnly, section }: { readOnly: boolean; section?: string }) {
+function MyInternships({ readOnly, section, pfeId }: { readOnly: boolean; section?: string; /** The file that has its own screens (PFE). */ pfeId?: string }) {
   const { t, formatDate } = useI18n();
   const navigate = useNavigate();
   const [list, setList] = useState<Internship[] | null>(null);
@@ -132,7 +156,7 @@ function MyInternships({ readOnly, section }: { readOnly: boolean; section?: str
   const [error, setError] = useState<string | null>(null);
   // A student's file opens as a page of its own (/student/<section>/<id>); a parent, who has no space, keeps the modal.
   const [open, setModalOpen] = useState<string | null>(null);
-  const setOpen = (id: string) => (section && !readOnly ? navigate(spacePath('student', section, id)) : setModalOpen(id));
+  const setOpen = (id: string) => (section && !readOnly ? navigate(id === pfeId ? spacePath('student', 'overview') : spacePath('student', section, id)) : setModalOpen(id));
   const [declaring, setDeclaring] = useState(false);
 
   const load = useCallback(async () => {
@@ -173,8 +197,6 @@ function MyInternships({ readOnly, section }: { readOnly: boolean; section?: str
           {list.map((i) => {
             const ov = overviews[i.id];
             const next = ov ? nextActionText(t, ov.nextAction, formatDate) : null;
-            const reqs = ov?.requirements.requirements ?? [];
-            const done = reqs.filter((r) => r.met).length;
             const live = !TERMINAL.includes(i.status);
             return (
               <li key={i.id} className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
@@ -200,17 +222,6 @@ function MyInternships({ readOnly, section }: { readOnly: boolean; section?: str
                     <span className="block font-semibold">{next.title}</span>
                     <span className="block text-sm text-surface-600 dark:text-surface-300">{next.hint}</span>
                   </button>
-                )}
-                {live && reqs.length > 0 && (
-                  <div className="mt-3">
-                    <div className="flex items-center justify-between text-xs text-surface-500">
-                      <span>{t('Requirements met')}</span>
-                      <span className="tabular-nums">{done} / {reqs.length}</span>
-                    </div>
-                    <div role="progressbar" aria-valuemin={0} aria-valuemax={reqs.length} aria-valuenow={done} aria-label={t('Requirements met')} className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
-                      <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.round((done / reqs.length) * 100)}%` }} />
-                    </div>
-                  </div>
                 )}
                 {i.evaluationGrade !== null && (
                   <p className="mt-3 text-sm"><span className="text-surface-500">{t('Final grade')}: </span><span className="font-semibold">{i.evaluationGrade} / 20</span></p>
