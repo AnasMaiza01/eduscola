@@ -103,6 +103,8 @@ async function main(): Promise<void> {
   const run = Date.now().toString(36);
   const supEmail = `sup-${run}@company.test`;
   const createdUsers: string[] = [];
+  // Every file now lists its company: the ones this run added are removed with the files.
+  const runStarted = new Date().toISOString();
 
   const PORT = Number(process.env.E2E_INTERNSHIPS_PFE_PORT ?? 4126);
   await app.listen(PORT);
@@ -404,6 +406,15 @@ async function main(): Promise<void> {
     const plainType = (await send('POST', '/internships/types', adminT, { code: 'e2e-plain', label: 'E2E plain', pfeWorkflow: false })).body.type;
     const plainStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     check('a non-PFE stage exists for the scenario', !!plainStage?.id);
+    // The company a file names joins the school's list, once: case and legal form do not make a second one.
+    const coName = `E2E Comp ${Date.now().toString(36)}`;
+    const coA = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: coName, subject: 'Co A', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
+    const coB = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: `  ${coName.toLowerCase()} sarl `, subject: 'Co B', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
+    const coList = ((await send('GET', '/internships/companies', adminT)).body.companies as any[]) ?? [];
+    check('a company typed on a file is added to the companies list', !!coA?.companyId && coList.some((c) => String(c.id) === String(coA.companyId) && c.name === coName));
+    check('the same company typed in lowercase with « SARL » is linked, not added twice',
+      String(coB?.companyId) === String(coA?.companyId) && coB?.company === coName
+      && coList.filter((c) => String(c.name).toLowerCase().startsWith(coName.toLowerCase())).length === 1);
     await db.tenantQueryForTenant('acme', `DELETE FROM notifications__notification WHERE user_email = 'third@acme.test'`).catch(() => undefined);
     const plainReq = await send('POST', `/internships/${plainStage.id}/supervision-requests`, bobT, { teacherId: third.teacherId });
     check('the student proposes a teacher on a non-PFE stage (pending)', plainReq.ok && plainReq.body.request?.status === 'pending' && plainReq.body.request?.initiator === 'student');
@@ -728,6 +739,9 @@ async function main(): Promise<void> {
       await db.controlQuery(`DELETE FROM users WHERE id = $1`, [id]).catch(() => undefined);
     }
     for (const tbl of PFE_TABLES) await db.tenantQueryForTenant('acme', `DELETE FROM ${tbl}`).catch(() => undefined);
+    await db.tenantQueryForTenant('acme', `DELETE FROM internships__company c WHERE c.created_at >= $1::timestamptz
+      AND NOT EXISTS (SELECT 1 FROM internships__offer o WHERE o.company_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM internships__internship i WHERE i.company_id = c.id)`, [runStarted]).catch(() => undefined);
     await db.tenantQueryForTenant('acme', `DELETE FROM internships__type WHERE code LIKE 'e2e-%'`).catch(() => undefined);
     await db.tenantQueryForTenant('acme', `DELETE FROM internships__document_type WHERE code LIKE 'e2e-%'`).catch(() => undefined);
     await app.close();

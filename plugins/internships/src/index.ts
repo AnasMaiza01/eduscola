@@ -57,6 +57,7 @@ import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
 import { effectiveDuration } from './services/pfe-rules';
+import { buildCompanyMatch, companyDisplayName, companyKey, exactCompany, readCompanyMatch, shortlistCompanies, type CompanyCandidate } from './services/company-match';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
@@ -870,6 +871,43 @@ const internships: PluginModule = {
     // Everything below is the engine the handlers share: who acted, the type's
     // requirements, the status graph. The pure rules live in services/workflow.ts.
 
+    /*
+     * The company a file names joins the school's list (a student types it freely): the same
+     * company once listed — case, accents, legal form and, through the AI, a typo do not make
+     * a second one — else a new entry. The AI call happens before any transaction; it is
+     * best-effort (off, over budget, unsure → a new entry, which the office can merge later).
+     */
+    const COMPANY_LIST_SQL = `SELECT id::text AS id, name FROM internships__company WHERE deleted_at IS NULL ORDER BY id`;
+    const matchCompany = async (ctx: PluginExecutionContext, typed: string, userId: string | null): Promise<CompanyCandidate | null> => {
+      if (!companyKey(typed)) return null;
+      const list = await ctx.db.query<CompanyCandidate>(COMPANY_LIST_SQL);
+      const exact = exactCompany(typed, list);
+      if (exact) return exact;
+      const shortlist = shortlistCompanies(typed, list);
+      if (!shortlist.length) return null;
+      try {
+        const { system, prompt, tool } = buildCompanyMatch(typed, shortlist);
+        const res = await ctx.ai.extract({ feature: 'internship-company', system, prompt, tool, userId, cacheSystem: true, maxTokens: 500 });
+        return readCompanyMatch(res.input, shortlist);
+      } catch (e) {
+        ctx.logger.warn('company matching by AI skipped', { message: (e as Error).message });
+        return null;
+      }
+    };
+    /** Inside the file's transaction: the matched company, or a new one (one per key, even under concurrent requests). */
+    const companyFor = async (t: PluginTransaction, tenantId: string, typed: string, matched: CompanyCandidate | null): Promise<CompanyCandidate | null> => {
+      if (matched) return matched;
+      const key = companyKey(typed);
+      if (!key) return null;
+      await t.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`internships-company:${tenantId}:${key}`]);
+      const again = exactCompany(typed, await t.query<CompanyCandidate>(COMPANY_LIST_SQL));
+      if (again) return again;
+      const name = companyDisplayName(typed);
+      const ins = await t.query<{ id: string }>(`INSERT INTO internships__company (name) VALUES ($1) RETURNING id::text AS id`, [name]);
+      t.emit('internships.company.created', 1, { id: ins[0].id, name });
+      return { id: ins[0].id, name };
+    };
+
     const actorOf = (payload: unknown): InternshipActor => {
       const a = (payload as { actor?: Partial<InternshipActor> } | null | undefined)?.actor;
       const clip = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
@@ -1579,7 +1617,9 @@ const internships: PluginModule = {
       const typeRow = p.typeId ? await assertType(ctx.db, p.typeId, p.studentId, ctx) : null;
       assertInternshipPeriod(typeRow, await loadSettings(ctx.db), p.startDate, p.endDate);
       const speciality = isPfeType(typeRow) ? await readSpeciality(ctx, p.studentId) : null;
+      const matched = p.companyId ? null : await matchCompany(ctx, p.company, actor.id);
       const id = await ctx.tx(async (t) => {
+        const company = p.companyId ? null : await companyFor(t, ctx.tenantId, p.company, matched);
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__internship
              (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
@@ -1590,7 +1630,7 @@ const internships: PluginModule = {
           [
             p.studentId, p.supervisorTeacherId ?? null, p.professionalSupervisorName?.trim() ?? null,
             p.professionalSupervisorEmail?.trim() ?? null, p.professionalSupervisorPhone?.trim() ?? null,
-            p.company.trim(), p.companyId ?? null, p.subject.trim(), p.description?.trim() ?? null,
+            company?.name ?? p.company.trim(), p.companyId ?? company?.id ?? null, p.subject.trim(), p.description?.trim() ?? null,
             p.startDate, p.endDate, p.compensation ?? null, p.status, formatSkills(p.skills), p.typeId ?? null,
             speciality,
           ],
@@ -1628,6 +1668,9 @@ const internships: PluginModule = {
       const p = parsed.data;
       const actor = actorOf(payload);
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
+      // A company typed on the file (no id chosen) joins the school's list, as on creation.
+      const renamesCompany = p.company !== undefined && p.companyId === undefined;
+      const matchedCompany = renamesCompany ? await matchCompany(ctx, p.company!, actor.id) : null;
       await ctx.tx(async (t) => {
         const cur = await fetchRowDb(t, id);
         if (!cur) throw new Error('internship not found');
@@ -1672,8 +1715,10 @@ const internships: PluginModule = {
           }
         }
         if (p.professionalSupervisorPhone !== undefined) set('professional_supervisor_phone', p.professionalSupervisorPhone?.trim() || null);
-        if (p.company !== undefined) set('company', p.company.trim());
+        const listed = renamesCompany ? await companyFor(t, ctx.tenantId, p.company!, matchedCompany) : null;
+        if (p.company !== undefined) set('company', listed?.name ?? p.company.trim());
         if (p.companyId !== undefined) set('company_id', p.companyId, '::bigint');
+        else if (listed) set('company_id', listed.id, '::bigint');
         if (p.subject !== undefined) set('subject', p.subject.trim());
         if (p.description !== undefined) set('description', p.description?.trim() ?? null);
         if (p.startDate !== undefined) set('start_date', p.startDate, '::date');
