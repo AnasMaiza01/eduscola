@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import {
   AlertTriangle,
@@ -195,6 +195,9 @@ export function InternshipDetail({
   const [ask, setAsk] = useState<{ status: InternshipStatus; override: boolean; missing: string[] } | null>(null);
   const [panel, setPanel] = useState<null | 'edit' | 'evaluate' | 'documents' | 'logbook' | 'report' | 'link' | 'request'>(null);
   const [logEntries, setLogEntries] = useState<InternshipLogbookEntry[] | null>(null);
+  const navigate = useNavigate();
+  /** The student writes the daily journal on its own page (feedback #529). */
+  const openJournalPage = () => navigate(spacePath('student', 'journal', internshipId));
 
   const load = useCallback(async () => {
     try {
@@ -206,7 +209,7 @@ export function InternshipDetail({
       ]);
       setOv(overview);
       // Unreadable for this viewer → no count rather than a false « everything missing ».
-      setLogEntries(entries ? entries.filter((e) => !e.entryDate) : null);
+      setLogEntries(entries);
       setError(null);
       const next: Record<string, 'pending' | 'rejected'> = {};
       for (const d of docs) {
@@ -362,6 +365,8 @@ export function InternshipDetail({
   const docReqs = [...toStart, ...(finishLocked ? [] : toFinish)].filter((r) => r.key === 'convention' || /^(completion_)?document:/.test(r.key)).filter((r) => uploadOpen(r.key));
   const docsMissing = docReqs.filter((r) => !r.met && docStates[r.key === 'convention' ? 'convention' : r.key.replace(/^(completion_)?document:/, '')] !== 'pending').length;
   const logDaysMissing = started && logEntries ? missingWorkingDays(i.startDate, i.endDate, logEntries) : null;
+  const weeklyEntries = (logEntries ?? []).filter((e) => !e.entryDate).length;
+  const journalBadge = logDaysMissing === null ? undefined : logDaysMissing > 0 ? { warn: true, text: t('{n} days missing', { n: logDaysMissing }) } : { warn: false, text: t('Up to date') };
 
   return (
     <>
@@ -381,7 +386,7 @@ export function InternshipDetail({
                 {ov.nextAction.code === 'submit_request' && <button type="button" onClick={() => requestMove('submitted', [])} className="btn-primary">{t('Submit request')}</button>}
                 {(ov.nextAction.code === 'fix_request') && <button type="button" onClick={() => requestMove('draft', [])} className="btn-primary">{t('Edit and resubmit')}</button>}
                 {(ov.nextAction.code === 'upload_convention' || ov.nextAction.code === 'upload_documents') && <button type="button" onClick={() => setPanel('documents')} className="btn-primary">{t('Open my documents')}</button>}
-                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => (ov.dailyJournal ? document.getElementById('pfe-daily-journal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : setPanel('logbook'))} className="btn-primary">{t('Open my logbook')}</button>}
+                {(ov.nextAction.code === 'fill_logbook' || ov.nextAction.code === 'fix_logbook') && <button type="button" onClick={() => (ov.dailyJournal ? openJournalPage() : setPanel('logbook'))} className="btn-primary">{t('Open my logbook')}</button>}
                 {ov.nextAction.code === 'upload_report' && ov.reportAllowed !== false && <button type="button" onClick={() => setPanel('report')} className="btn-primary">{t('Upload my report')}</button>}
                 {ov.nextAction.code === 'assign_supervisor' && <button type="button" onClick={() => setPanel('request')} className="btn-primary">{t('Add supervisor details')}</button>}
                 {canStudent && studentMoves.map((s) => {
@@ -569,8 +574,9 @@ export function InternshipDetail({
               badge={docReqs.length === 0 ? undefined : docsMissing > 0 ? { warn: true, text: t('{n} missing', { n: docsMissing }) } : { warn: false, text: t('Complete') }}>{t('Documents')}</ToolButton>}
             {/* Under validation the office reads the student's papers; logbook and external link come once the stage is approved (feedback #645). */}
             {/* A PFE daily-journal file keeps ONE journal (in the PFE panel): no weekly logbook beside it (QA M2). */}
-            {!ov.dailyJournal && !(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}
-              badge={logDaysMissing === null ? undefined : logDaysMissing > 0 ? { warn: true, text: t('{n} days missing', { n: logDaysMissing }) } : { warn: false, text: t('Up to date') }}>{t('Logbook')}</ToolButton>}
+            {(!ov.dailyJournal || weeklyEntries > 0) && !(reviewOnly && ov.logbook.entries === 0) && <ToolButton icon={<BookOpen size={15} />} onClick={() => setPanel('logbook')}
+              badge={ov.dailyJournal ? undefined : journalBadge}>{ov.dailyJournal ? t('Weekly logbook') : t('Logbook')}</ToolButton>}
+            {ov.dailyJournal && canStudent && <ToolButton icon={<BookOpen size={15} />} onClick={openJournalPage} badge={journalBadge}>{t('Logbook')}</ToolButton>}
             {(viewer !== 'company' || i.reportFilename) && (!finishLocked || i.reportFilename) && (!reviewOnly || i.reportFilename) && (ov.reportAllowed !== false || i.reportFilename) && <ToolButton icon={<Upload size={15} />} onClick={() => setPanel('report')}
               badge={i.reportFilename ? { warn: false, text: t('Filed') } : started ? { warn: true, text: t('Missing') } : undefined}>{i.reportFilename ? t('Report') : t('Upload report')}</ToolButton>}
             {(canStaff || canStudent) && !closed && !reviewOnly && <ToolButton icon={<Link2 size={15} />} onClick={() => setPanel('link')}>{t('External supervisor link')}</ToolButton>}

@@ -411,6 +411,14 @@ async function main(): Promise<void> {
     check('the proposed teacher is notified in-app', (notes[0]?.n ?? 0) >= 1);
     const plainOv = await send('GET', `/internships/${plainStage.id}/pfe`, bobT);
     check('the student sees the proposal on the non-PFE file', plainOv.ok && plainOv.body.pfe?.enabled === false && (plainOv.body.pfe?.supervisionRequests as any[])?.length === 1);
+    // Every internship keeps the daily journal, not only a PFE file (feedback #529).
+    check('a non-PFE file has the daily journal (overview flag + calendar data)',
+      (await send('GET', `/internships/${plainStage.id}/overview`, adminT)).body.dailyJournal === true && Array.isArray(plainOv.body.pfe?.progress?.calendar));
+    const plainJournal = await send('GET', `/internships/${plainStage.id}/journal`, adminT);
+    check('the office reads the journal of a non-PFE file', plainJournal.ok && Array.isArray(plainJournal.body.entries));
+    const plainWrite = await send('POST', `/internships/${plainStage.id}/journal`, bobT, { entryDate: start, tasks: 'Set up the workstation', skills: 'Linux', workMode: 'on_site', milestoneIds: [] });
+    check('a journal entry on a non-PFE file is judged on the stage, not refused for its type',
+      !/PFE workflow/.test(JSON.stringify(plainWrite.body ?? {})));
     const thirdInbox = await send('GET', '/internships/supervision-requests?status=pending', thirdT);
     check('the teacher lists the proposal naming them (read-only)', thirdInbox.ok && thirdInbox.body.teacherDecides === undefined
       && (thirdInbox.body.requests as any[]).some((r) => String(r.id) === String(plainReq.body.request?.id) && r.initiator === 'student'));

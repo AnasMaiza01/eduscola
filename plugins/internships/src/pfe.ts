@@ -799,6 +799,12 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!isPfeType(type)) throw new Error('this internship type does not follow the PFE workflow');
     return { row, type: type! };
   };
+  /** The daily journal is kept on EVERY internship, not only a PFE file (feedback #529). */
+  const journalRow = async (db: Queryable, id: unknown) => {
+    const row = await d.fetchRowDb(db, String(id ?? ''));
+    if (!row) throw new Error('internship not found');
+    return { row };
+  };
   const lockRow = async (t: Queryable, id: string) => {
     await t.query(`SELECT id FROM internships__internship WHERE id = $1 FOR UPDATE`, [id]);
   };
@@ -1638,7 +1644,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const p = parsed.data;
     const settings = await loadSettings(ctx.db);
     if (!settings.phases.journal) throw new Error('the daily journal is turned off in this school');
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (String(row.student_id) !== str(payload, 'studentId')) throw new Error('student does not own this internship');
     if (!JOURNAL_STATUSES.includes(row.status)) throw new Error(`cannot add journal entries to an internship that is ${row.status}`);
     if (p.entryDate < row.start_date || p.entryDate > row.end_date) throw new Error('the entry date must fall within the internship period');
@@ -1676,7 +1682,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
 
   /** The daily journal with what the caller may do on each entry, and its comments. */
   reg.onRequest('pfe.journal.list', 1, async (payload, ctx) => {
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     const settings = await loadSettings(ctx.db);
     const rows = await ctx.db.query<JournalRow>(
       `SELECT ${JOURNAL_COLUMNS} FROM internships__logbook_entry WHERE internship_id = $1 AND entry_date IS NOT NULL ORDER BY entry_date DESC`,
@@ -1714,7 +1720,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const parsed = JournalEntrySchema.partial().safeParse(payload);
     if (!parsed.success) throw new Error(`invalid journal entry: ${firstIssue(parsed.error)}`);
     const p = parsed.data;
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (String(row.student_id) !== str(payload, 'studentId')) throw new Error('student does not own this internship');
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
     const entryId = str(payload, 'entryId');
@@ -1745,7 +1751,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const actor = d.actorOf(payload);
     const parsed = ReasonSchema.safeParse(payload);
     if (!parsed.success) throw new Error('a reason of at least 5 characters is required to unlock a journal entry');
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
     const settings = await loadSettings(ctx.db);
     const hours = Math.max(24, settings.journal.editWindowHours);
@@ -1772,7 +1778,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!parsed.success) throw new Error('a comment of 1 to 2000 characters is required');
     const role = str(payload, 'authorRole');
     if (!['academic', 'company', 'staff'].includes(role)) throw new Error('authorRole must be academic, company or staff');
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot comment the journal of an internship that is ${row.status}`);
     const entryId = str(payload, 'entryId');
     const id = await ctx.tx(async (t) => {
@@ -1789,7 +1795,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { commentId: id };
   });
   reg.onRequest('pfe.journal.comments', 1, async (payload, ctx) => {
-    const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
+    const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     const rows = await ctx.db.query<{ id: string; entry_id: string; author_role: JournalCommentResponse['authorRole']; author_name: string | null; body: string; created_at: string }>(
       `SELECT id::text AS id, entry_id::text AS entry_id, author_role, author_name, body, created_at FROM internships__journal_comment
         WHERE internship_id = $1 AND ($2 = '' OR entry_id::text = $2) ORDER BY created_at`,
@@ -1799,7 +1805,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   });
 
   /**
-   * The daily reminder job, for ONE tenant: every PFE stage in progress whose
+   * The daily reminder job, for ONE tenant: every stage in progress whose
    * student wrote nothing for the last working day gets one notification. The
    * job carries its tenant and is refused anywhere else; the ledger makes a
    * second run the same day a no-op.
@@ -1813,8 +1819,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const day = previousWorkingDay(ref, settings.journal.workingDays);
     if (!day) return { day: null, reminded: 0 };
     const due = await ctx.db.query<{ id: string; student_id: string }>(
-      `SELECT i.id::text AS id, i.student_id FROM internships__internship i JOIN internships__type ty ON ty.id = i.type_id
-        WHERE ty.pfe_workflow AND i.status = 'in-progress' AND i.start_date <= $1::date AND i.end_date >= $1::date
+      `SELECT i.id::text AS id, i.student_id FROM internships__internship i
+        WHERE i.status = 'in-progress' AND i.start_date <= $1::date AND i.end_date >= $1::date
           AND NOT EXISTS (SELECT 1 FROM internships__logbook_entry e WHERE e.internship_id = i.id AND e.entry_date = $1::date)`,
       [day],
     );
@@ -2422,7 +2428,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests, defenses: [], pv: null,
       phases: settings.phases, matching: settings.matching,
     };
-    if (!isPfeType(type)) return { pfe: base };
+    // Every internship keeps the daily journal (feedback #529): its calendar comes with the file.
+    if (!isPfeType(type)) return { pfe: settings.phases.journal ? { ...base, progress: await progressOf(ctx.db, row, settings) } : base };
     const docs = (await reviewDocs(ctx.db, row.id)).map((x) => ({ kind: x.kind, reviewStatus: x.review_status }));
     const state = documentReviewState(type!.required_documents ?? [], docs);
     const letter = await letterId(ctx.db, row.id);

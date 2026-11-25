@@ -174,10 +174,14 @@ export function PfePanel({ internship, viewer, onChanged }: {
   const reasonModal = ask && <ReasonModal title={ask.title} onClose={() => setAsk(null)} onSubmit={(r) => { const a = ask; setAsk(null); void act('reason', () => a.run(r)); }} />;
   if (!pfe.enabled) {
     const offered = pfe.phases.matching && (viewer === 'student' || staff) && (!!internship.supervisorTeacherId || pfe.supervisionRequests.length > 0 || !closed);
-    if (!offered) return null;
+    // Every internship keeps the daily journal (feedback #529). The student writes it on its own
+    // page; the office and both supervisors read and comment it here.
+    const journal = pfe.phases.journal && approvedOn && viewer !== 'student' && viewer !== 'readonly';
+    if (!offered && !journal) return null;
     return (
-      <section aria-label={t('Academic supervision')} className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
-        {supervisionBlock}
+      <section aria-label={offered ? t('Academic supervision') : t('Daily journal')} className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
+        {offered && supervisionBlock}
+        {journal && <JournalPanel key={journalKey} internship={internship} pfe={pfe} viewer={viewer} isAdmin={has('stages.documents.validate')} onWrite={() => undefined} onChanged={() => void load()} />}
         {proposeModal}
         {reasonModal}
       </section>

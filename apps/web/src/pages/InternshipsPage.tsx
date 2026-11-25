@@ -1,6 +1,10 @@
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { InternshipDetail, type Viewer } from '../components/internships/InternshipDetail';
+import { ArrowLeft } from 'lucide-react';
 import { StagesFrame } from '../components/internships/stages-ui';
+import { StudentJournal, usePfeDossier } from '../components/internships/StudentSpace';
+import { LoadingState } from '../components/ui/States';
+import { useI18n } from '../i18n';
 import { StudentHome } from '../components/internships/StudentHome';
 import { SupervisorHome } from '../components/internships/SupervisorHome';
 import { CompanySupervisorHome } from '../components/internships/CompanySupervisorHome';
@@ -27,6 +31,7 @@ const FILE_VIEWER: Record<string, Viewer> = { validations: 'staff', supervision:
 function InternshipFilePage({ space, section, id }: { space: string; section: string; id: string }) {
   const navigate = useNavigate();
   const { has } = useStagesAccess();
+  if (space === 'student' && section === 'journal') return <JournalPage id={id} />;
   return (
     <StagesFrame>
       <InternshipDetail asPage internshipId={id} viewer={FILE_VIEWER[space]} isAdmin={space === 'validations' && has('stages.documents.validate')}
@@ -80,5 +85,25 @@ export function InternshipsPage() {
         ? <InternshipFilePage key={item} space={space} section={section} id={item} />
         : <Screen section={section} item={item} menu={menu} />}
     </>
+  );
+}
+
+/** The student's daily journal of ONE internship, on a page of its own (feedback #529): it opens on today. */
+function JournalPage({ id }: { id: string }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const { dossier, error, reload } = usePfeDossier(id);
+  return (
+    <StagesFrame>
+      <div className="flex flex-col gap-6">
+        <div>
+          <button type="button" onClick={() => navigate(spacePath('student', 'all', id))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
+            <ArrowLeft size={15} aria-hidden /> {t('Back to the internship')}
+          </button>
+        </div>
+        {dossier ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
+          : error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}
+      </div>
+    </StagesFrame>
   );
 }

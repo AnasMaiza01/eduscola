@@ -487,6 +487,7 @@ const communication = {
   'Compensation': 'Gratification',
   'Defense': 'Soutenance',
   'Logbook': 'Journal de stage',
+  'Back to the internship': 'Retour au stage',
   '{n} missing': '{n} manquant(s)',
   '{n} days missing': '{n} jour(s) manquant(s)',
   'Complete': 'Complet',

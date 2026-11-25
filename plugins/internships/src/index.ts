@@ -1381,7 +1381,8 @@ const internships: PluginModule = {
         [row.id],
       );
       const pfeSettings = isPfeType(w.typeRow) ? await loadSettings(ctx.db) : null;
-      const dailyJournal = !!pfeSettings?.phases.journal;
+      // Every internship keeps the daily journal when the school has it on (feedback #529).
+      const dailyJournal = (pfeSettings ?? (await loadSettings(ctx.db))).phases.journal;
       // Same rule as assertReportAllowed: the report button is not offered before the company's authorization (QA L6).
       const reportAllowed = !pfeSettings || row.company_authorized || !pfeSettings.companyAuthorization.requiredForReport;
       const nextAction = computeNextAction(w.type, w.facts, w.requirements);
