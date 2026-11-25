@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { RequestContextService } from '@eduscola/bus';
 import {
   COMPANY_SUPERVISOR_PERMISSIONS,
@@ -169,6 +169,20 @@ export class InternshipsPfeService {
     } catch {
       // A missed notification never undoes what the office did.
     }
+  }
+
+  /**
+   * QA L11: the company supervisor's e-mail is never a student account of this school (the plugin
+   * also refuses any student record's e-mail). The role is read for THIS school's membership.
+   */
+  async assertSupervisorNotStudentAccount(email: unknown): Promise<void> {
+    const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!e) return;
+    const tenantId = this.context.get().tenantId;
+    const user = await this.core.getUserByEmail(e);
+    if (!user || !tenantId) return;
+    const member = await this.core.getUserForTenant(String(user.id), tenantId);
+    if (member?.role === 'Student') throw new BadRequestException('the company supervisor e-mail belongs to a student account');
   }
 
   /** The student is told each decision on a document, in the school's mail language. */

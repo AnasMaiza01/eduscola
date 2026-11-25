@@ -82,21 +82,28 @@ const mint = () =>
     expiresIn: 900,
   });
 
-async function call(method, url, body, attempt = 0) {
+/** A short-lived token AS one seeded student: their drafts are declared by them, as in real life. */
+const mintStudent = (email) =>
+  jwt.sign({ userId: `seed-stages-demo-${email}`, email, tenantId: TENANT, role: 'Student', emailVerified: true }, AUTH_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: 300,
+  });
+
+async function call(method, url, body, attempt = 0, asToken = null) {
   if (!token || Date.now() - tokenAt > 600_000) {
     token = mint();
     tokenAt = Date.now();
   }
   const res = await fetch(`${GATEWAY}${url}`, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Tenant-Code': TENANT, Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', 'X-Tenant-Code': TENANT, Authorization: `Bearer ${asToken ?? token}` },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (res.status === 429 && attempt < 6) {
     const wait = Number(res.headers.get('retry-after')) * 1000 || 5000 * 2 ** attempt;
     process.stdout.write(`[429 ${Math.round(wait / 1000)}s] `);
     await sleep(wait);
-    return call(method, url, body, attempt + 1);
+    return call(method, url, body, attempt + 1, asToken);
   }
   const text = await res.text();
   let parsed = null;
@@ -214,10 +221,13 @@ async function seed() {
     const endDate = iso(addDays(addMonths(d.start, d.months), -1));
     log('create', `dossier « ${d.subject} » (${d.type.label}, ${startDate} → ${endDate})`);
     if (!APPLY) continue;
-    await call('POST', '/internships', {
-      studentId, typeId: d.type.id, company: d.company, subject: d.subject, startDate, endDate, status: 'draft',
+    // Declared BY the student, so it stays a draft in their hands: an office-created file goes
+    // straight into validation (QA L6). The date rules apply when the student submits it.
+    const email = STUDENTS.find((x) => x.key === d.student).email;
+    await call('POST', '/internships/declare', {
+      typeId: d.type.id, company: d.company, subject: d.subject, startDate, endDate,
       ...(d.supervisor ? { professionalSupervisorName: d.supervisor.name, professionalSupervisorEmail: d.supervisor.email } : {}),
-    });
+    }, 0, mintStudent(email));
   }
   return notes;
 }

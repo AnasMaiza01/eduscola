@@ -23,6 +23,8 @@ import {
   Send,
   Undo2,
   Upload,
+  ShieldCheck,
+  XCircle,
   ArrowLeft,
   X,
   type LucideIcon,
@@ -39,6 +41,7 @@ import {
   apiSetInternshipArchived,
   apiTransitionInternship,
   apiUploadInternshipDocument,
+  apiVerifyInternshipCompany,
   InternshipDocument,
   InternshipLogbookEntry,
   InternshipEvent,
@@ -106,14 +109,16 @@ export type Viewer = 'staff' | 'student' | 'supervisor' | 'company' | 'jury' | '
 
 /** What a student may do to their own request — hand-mirror of STUDENT_INTERNSHIP_TRANSITIONS. */
 const STUDENT_MOVES: Partial<Record<InternshipStatus, InternshipStatus[]>> = {
-  draft: ['submitted', 'cancelled'],
-  submitted: ['cancelled'],
-  under_review: ['cancelled'],
+  draft: ['submitted', 'withdrawn'],
+  returned: ['submitted', 'withdrawn'],
+  submitted: ['withdrawn'],
+  under_review: ['withdrawn'],
   rejected: ['draft'],
 };
+/** The student WITHDRAWS (→ Retiré); only the office cancels (QA L17). */
 const STUDENT_ACTION_LABEL: Partial<Record<InternshipStatus, 'Submit request' | 'Withdraw request' | 'Edit and resubmit'>> = {
   submitted: 'Submit request',
-  cancelled: 'Withdraw request',
+  withdrawn: 'Withdraw request',
   draft: 'Edit and resubmit',
 };
 
@@ -147,7 +152,7 @@ const STATE_TONE: Record<'stopped' | 'waiting' | 'running' | 'closed', StateTone
 /** The plain white card of the full-page file (the phases card has its own tint). */
 const PAGE_CARD = 'rounded-2xl border border-surface-200 bg-white p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900';
 /** Stopped files: the « where it stands » box turns rose. */
-const STOPPING: InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+const STOPPING: InternshipStatus[] = ['rejected', 'cancelled', 'withdrawn', 'suspended'];
 
 export function InternshipDetail({
   internshipId,
@@ -171,6 +176,8 @@ export function InternshipDetail({
   const { user } = useAuth();
   const { has } = useStagesAccess();
   const mayReviewDocs = has('stages.documents.validate');
+  // Same permissions as POST /internships/:id/company/verify (QA L12): never a button that 403s.
+  const mayVerifyCompany = mayReviewDocs || has('stages.encadrement.validate');
   const [ov, setOv] = useState<InternshipOverview | null>(null);
   // What is filed per kind (current version only): a file awaiting review still leaves its requirement open, so the row says so (feedback #512).
   const [docStates, setDocStates] = useState<Record<string, 'pending' | 'rejected'>>({});
@@ -215,6 +222,7 @@ export function InternshipDetail({
 
   const changed = async () => { await load(); onChanged(); };
   const [archiving, setArchiving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   /** Staff only, any status: the file leaves (or returns to) the working list; the workflow is untouched (feedback #509). */
   const toggleArchived = async (archived: boolean) => {
     setArchiving(true);
@@ -264,7 +272,21 @@ export function InternshipDetail({
   const canSupervise = viewer === 'supervisor' || viewer === 'staff';
   // The company supervisor writes supervision notes too (feedback #524); they see only their own back.
   const canNote = canSupervise || viewer === 'company';
-  const closed = i.status === 'closed' || i.status === 'cancelled';
+  const closed = i.status === 'closed' || i.status === 'cancelled' || i.status === 'withdrawn';
+
+  /** QA L12: the office verifies the company and the supervisor's e-mail; only then the supervisor may act. */
+  async function verifyCompany() {
+    setVerifying(true);
+    try {
+      await apiVerifyInternshipCompany(i.id);
+      toast(t('Company and supervisor verified'), 'success');
+      await changed();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   async function move(status: InternshipStatus, opts: { reason?: string; override?: boolean; shiftDates?: boolean } = {}) {
     setBusy(status);
@@ -283,7 +305,7 @@ export function InternshipDetail({
   /** Click on a status button: ask for a reason when the move needs one, and for an override when requirements are missing. */
   function requestMove(status: InternshipStatus, missing: string[]) {
     // Sending a request back to the student says what to change: the student reads it (QA M1).
-    const needsReason = REASON_REQUIRED.includes(status) || (canStaff && status === 'draft' && INTERNSHIP_REVIEW_STATUSES.includes(i.status));
+    const needsReason = REASON_REQUIRED.includes(status);
     // Only the calendar is missing: the office may move the dates instead of overriding (QA C4).
     if (missing.length === 1 && missing[0] === 'start_date') {
       setAsk({ status, override: true, missing });
@@ -312,23 +334,26 @@ export function InternshipDetail({
   }
 
   // ---- which moves to offer ----------------------------------------------------------
-  // The office has exactly three decisions on a file: validate the phase it is in (the next step
-  // forward), tell the student about a problem (notification + e-mail), or cancel the internship
-  // (with a reason the student receives the same way). Nothing else: no review, suspend, wait or
-  // reject buttons beside them (feedback after #664).
+  // The office has four decisions on a file: validate the phase it is in (the next step forward),
+  // tell the student about a problem (notification + e-mail), reject a request under validation
+  // (QA L15, a written reason the student reads), or cancel the internship (with a reason the student
+  // receives the same way). Nothing else: no review, suspend or wait buttons beside them. The
+  // « three decisions » rule of feedback #664 was superseded by the QA report of 2026-11-25.
   const transitions = ov.requirements.transitions;
   // A move with missing requirements is offered only to whoever may force it (an Admin), or when only
   // the start date is missing (the dialog then moves the dates); never a greyed, locked button (#664).
   const mayDo = (o: (typeof transitions)[number]) => isAdmin || o.missing.length === 0 || (o.missing.length === 1 && o.missing[0] === 'start_date');
   const validateMove = VALIDATE_ORDER.map((s) => transitions.find((o) => o.status === s)).find((o) => o && mayDo(o));
   const cancelMove = transitions.find((o) => o.status === 'cancelled');
+  const rejectMove = INTERNSHIP_REVIEW_STATUSES.includes(i.status) ? transitions.find((o) => o.status === 'rejected') : undefined;
   const canReport = canStaff && !closed;
   const studentMoves = (STUDENT_MOVES[i.status] ?? []).filter((s) => i.nextStatuses.includes(s));
   // The « Actions » panel exists only when it holds a button: an empty one told the student to look
   // for something that is not theirs to do (feedback #658).
   const shownStudentMoves = studentMoves.filter((s) => STUDENT_ACTION_LABEL[s] && !((ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')));
-  const hasActions = (canStaff && (!!validateMove || !!cancelMove || canReport))
-    || (canStudent && (shownStudentMoves.length > 0 || i.status === 'draft' || i.status === 'rejected'));
+  const studentEditable = i.status === 'draft' || i.status === 'returned' || i.status === 'rejected';
+  const hasActions = (canStaff && (!!validateMove || !!cancelMove || !!rejectMove || canReport))
+    || (canStudent && (shownStudentMoves.length > 0 || studentEditable));
 
   const needsEvaluation = (i.status === 'completed' || i.status === 'evaluated' || (!i.typeId && ['planned', 'in-progress', 'ready'].includes(i.status)));
   const toStart = ov.requirements.requirements.filter((r) => r.requiredFor.some((s) => s === 'ready' || s === 'in-progress'));
@@ -337,7 +362,7 @@ export function InternshipDetail({
   // order (a document counts once it is accepted): asking for the report on day one is noise
   // (feedback #625). While the request is still a request (draft or under validation) nobody needs
   // them: the office decides on the request, not on a report that cannot exist yet (feedback #645).
-  const isRequest = i.status === 'draft' || INTERNSHIP_REVIEW_STATUSES.includes(i.status);
+  const isRequest = i.status === 'draft' || i.status === 'returned' || INTERNSHIP_REVIEW_STATUSES.includes(i.status);
   const stepIndex = lifecycleStepIndex(i.status);
   const progress = stepIndex < 0 ? 0 : Math.round((stepIndex / (LIFECYCLE_STEPS.length - 1)) * 100);
   const tone = STATE_TONE[
@@ -381,12 +406,12 @@ export function InternshipDetail({
                   const label = STUDENT_ACTION_LABEL[s];
                   if (!label || (ov.nextAction.code === 'submit_request' && s === 'submitted') || (ov.nextAction.code === 'fix_request' && s === 'draft')) return null;
                   return (
-                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 ' + (s === 'cancelled' ? ACTION_CANCEL : ACTION_TONE_DEFAULT)}>
+                    <button key={s} type="button" disabled={busy !== null} onClick={() => requestMove(s, [])} className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold leading-none shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 ' + (s === 'withdrawn' ? ACTION_CANCEL : ACTION_TONE_DEFAULT)}>
                       {t(label)}
                     </button>
                   );
                 })}
-                {canStudent && (i.status === 'draft' || i.status === 'rejected') && (
+                {canStudent && studentEditable && (
                   <button type="button" onClick={() => setPanel('request')} className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
                     <Pencil size={14} /> {t('Edit my request')}
                   </button>
@@ -473,6 +498,11 @@ export function InternshipDetail({
                     <AlertTriangle size={15} aria-hidden />{t('Report a problem')}
                   </button>
                 )}
+                {canStaff && rejectMove && (
+                  <button type="button" disabled={busy !== null} onClick={() => setAsk({ status: 'rejected', override: false, missing: [] })} className={`${ACTION_BUTTON} ${ACTION_CANCEL}`}>
+                    {busy === 'rejected' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <XCircle size={15} aria-hidden />}{t('Reject the request')}
+                  </button>
+                )}
                 {canStaff && cancelMove && (
                   <button type="button" disabled={busy !== null} onClick={() => setAsk({ status: 'cancelled', override: false, missing: [] })} className={`${ACTION_BUTTON} ${ACTION_CANCEL}`}>
                     {busy === 'cancelled' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Ban size={15} aria-hidden />}{t('Cancel internship')}
@@ -487,8 +517,8 @@ export function InternshipDetail({
           )}
 
           <div className={asPage ? `space-y-6 ${PAGE_CARD}` : 'space-y-6'}>
-          {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
-          {i.status === 'draft' && <ReturnReason events={ov.events} />}
+          {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'withdrawn' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
+          {(i.status === 'returned' || i.status === 'draft') && <ReturnReason events={ov.events} />}
 
           {/* What the student filed, at a glance, for the office (feedback: easy access to the documents). */}
           {canStaff && (
@@ -545,7 +575,14 @@ export function InternshipDetail({
             <Fact label={t('Academic supervisor')}>{i.supervisorTeacherName ? (linkProfiles && i.supervisorTeacherId ? profileLink(`/dashboard/teachers/${encodeURIComponent(i.supervisorTeacherId)}`, i.supervisorTeacherName) : i.supervisorTeacherName) : <span className="text-surface-400">—</span>}</Fact>
             <Fact label={t('Company supervisor')}>
               {i.professionalSupervisorName ? (
-                <span>{canStaff ? profileLink(spacePath('validations', 'supervision', `f-${i.id}`), i.professionalSupervisorName) : i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}</span>
+                <span>{canStaff ? profileLink(spacePath('validations', 'supervision', `f-${i.id}`), i.professionalSupervisorName) : i.professionalSupervisorName}{(i.professionalSupervisorEmail || i.professionalSupervisorPhone) && <span className="block text-xs text-surface-500">{[i.professionalSupervisorEmail, i.professionalSupervisorPhone].filter(Boolean).join(' · ')}</span>}
+                  {/* QA L12: until the office verifies the company and this e-mail, the supervisor only reads the file. */}
+                  {i.professionalSupervisorEmail && (i.companySupervisorVerified
+                    ? <span className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><ShieldCheck size={12} aria-hidden />{t('Company verified')}</span>
+                    : canStaff && mayVerifyCompany && !closed
+                      ? <button type="button" disabled={verifying} onClick={() => void verifyCompany()} className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">{verifying ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <ShieldCheck size={12} aria-hidden />}{t('Verify the company and this supervisor')}</button>
+                      : <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">{t('Company not verified yet')}</span>)}
+                </span>
               ) : <span className="text-surface-400">—</span>}
             </Fact>
             {(i.defenseDate || i.defenseLocation) && (
@@ -884,7 +921,8 @@ function Timeline({ status, requirements, events }: { status: InternshipStatus; 
 function ReturnReason({ events }: { events: InternshipEvent[] }) {
   const { t, formatDate } = useI18n();
   const last = events.find((e) => e.toStatus !== null);
-  if (!last || last.toStatus !== 'draft' || !last.fromStatus || !INTERNSHIP_REVIEW_STATUSES.includes(last.fromStatus)) return null;
+  // `returned` since the QA report (L16); a file sent back earlier went to `draft`.
+  if (!last || (last.toStatus !== 'returned' && last.toStatus !== 'draft') || !last.fromStatus || !INTERNSHIP_REVIEW_STATUSES.includes(last.fromStatus)) return null;
   return (
     <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
       <Undo2 size={16} className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />

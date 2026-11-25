@@ -60,6 +60,12 @@ export interface CallerScope {
    * supervisor has authority over a stage, never over the student's other records.
    */
   internshipIds: Set<string>;
+  /**
+   * Company supervisor only: the subset of `internshipIds` whose company (and this e-mail as one of
+   * its contacts) the office has NOT verified yet (QA L12). The supervisor may read those files —
+   * every access is logged — but never act on them.
+   */
+  companyReadOnlyIds?: Set<string>;
 }
 
 /** Roles whose access is narrowed to their own identity-linked data. */
@@ -122,6 +128,7 @@ export class ScopeService {
       classIds: new Set(), studentIds: new Set(), courseIds: new Set(),
       teacherId: null, teacherType: null, studentId: null, parentId: null,
       internshipIds: new Set(),
+      companyReadOnlyIds: new Set(),
     };
   }
   private static unscoped(): CallerScope {
@@ -163,7 +170,11 @@ export class ScopeService {
   private async resolveCompany(email: string): Promise<CallerScope> {
     const scope = ScopeService.empty('company', email);
     const { internships } = await this.ask('internships', 'pfe.company.scope', { email });
-    for (const i of (internships as Array<{ id: string }> | undefined) ?? []) scope.internshipIds.add(String(i.id));
+    for (const i of (internships as Array<{ id: string; verified?: boolean }> | undefined) ?? []) {
+      scope.internshipIds.add(String(i.id));
+      // Only an explicit `verified: true` lets the supervisor act: an answer without the flag fails closed.
+      if (i.verified !== true) scope.companyReadOnlyIds!.add(String(i.id));
+    }
     return scope;
   }
 

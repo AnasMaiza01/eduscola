@@ -582,17 +582,26 @@ async function stepInternships() {
   }
   const s = world.students[6];
   if (s) {
+    // An office-created file goes through validation and needs a type (QA L6); a stage that ended a
+    // month ago is outside the date window (QA L2), so each step is a recorded office override.
+    const types = (await attempt('internship types', () => call('GET', '/internships/types?activeOnly=true')))?.types ?? [];
+    const type = types.find((t) => !t.pfeWorkflow) ?? types[0];
+    const why = 'Données de démonstration : stage passé, saisi après coup';
     const it = await attempt('internships', () => call('POST', '/internships', {
       studentId: s.id, company: `${MARK} Atlas Digital`, ...(companies[0] ? { companyId: companies[0] } : {}),
-      subject: `${MARK} Refonte d’un portail étudiant`, startDate: shiftDays(-170), endDate: shiftDays(-35), status: 'completed', compensation: 400,
+      subject: `${MARK} Refonte d’un portail étudiant`, startDate: shiftDays(-170), endDate: shiftDays(-35), compensation: 400,
+      ...(type ? { typeId: type.id } : {}), override: true, overrideReason: why,
       ...(world.teachers[0] ? { supervisorTeacherId: world.teachers[0].id } : {}), professionalSupervisorName: 'Encadrant fictif',
       professionalSupervisorEmail: `encadrant@atlas-digital.${DOMAIN}`, description: 'Stage fictif, terminé et évalué.',
     }));
     if (it) {
       const id = it.internship.id;
+      for (const status of ['approved', 'in-progress', 'completed']) {
+        await attempt(`internship ${status}`, () => call('POST', `/internships/${id}/transition`, { status, override: true, reason: why }));
+      }
       await attempt('internship reports', () => call('PUT', `/internships/${id}/report`, { filename: 'rapport-demo.pdf', base64: tinyPdf('Rapport de stage fictif') }));
       await attempt('internship reports submitted', () => call('POST', `/internships/${id}/submit-report`, {}));
-      await attempt('internship evaluations', () => call('POST', `/internships/${id}/evaluate`, { evaluationGrade: 15.5, validated: true }));
+      await attempt('internship evaluations', () => call('POST', `/internships/${id}/evaluate`, { evaluationGrade: 15.5, validated: true, override: true, reason: why }));
     }
   }
 }

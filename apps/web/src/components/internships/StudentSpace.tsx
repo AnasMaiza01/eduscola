@@ -58,8 +58,9 @@ export function usePfeDossier(internshipId: string | null) {
 
 export const RUNNING = ['planned', 'ready', 'in-progress'];
 /** Statuses in which the student may still write the journal (the server's JOURNAL_STATUSES). */
-const JOURNAL_OPEN = [...RUNNING, 'completed'];
-export const FORM_OPEN = ['draft', 'rejected'];
+/** Fallback only: the server says whether the journal is open (`pfe.journal.state`, QA L4/T8). */
+const JOURNAL_OPEN = ['approved', 'agreement_pending', ...RUNNING, 'completed'];
+export const FORM_OPEN = ['draft', 'returned', 'rejected'];
 const AFTER_APPROVAL = ['approved', 'agreement_pending', 'ready', 'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed'];
 export const ENDED = ['completed', 'evaluated', 'closed'];
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -333,7 +334,7 @@ export function StudentPfeForm({ dossier, onChanged }: { dossier: PfeDossier; on
     <>
       <PageHeading eyebrow={t('Step {n} · {label}', { n: 2, label: t('PFE form') })} title={t('PFE form')}
         lede={t('Fill in your company, your subject and your company supervisor. Every field is required.')} />
-      {i.status === 'rejected' && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-200">{t('Your request was returned. Correct the form, then submit it again.')}</p>}
+      {(i.status === 'rejected' || i.status === 'returned') && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-200">{t('Your request was returned. Correct the form, then submit it again.')}</p>}
       <form className="flex flex-wrap items-start gap-5" onSubmit={(e) => { e.preventDefault(); if (complete && maySubmit) void save(true); }}>
         <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
           <Card title={t('1. The internship')}>
@@ -414,7 +415,9 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
   // Any working day of the period up to today, also to catch up once the stage is completed;
   // a day still to come opens on that day (never a journal of the future).
   const upcoming = date > today();
-  const running = JOURNAL_OPEN.includes(i.status) && date >= i.startDate && date <= i.endDate && !upcoming;
+  // The real state from the server (QA T8): a journal not open yet is never called « closed ».
+  const journalState = pfe.journal.state ?? (JOURNAL_OPEN.includes(i.status) ? 'open' : 'closed');
+  const running = journalState === 'open' && date >= i.startDate && date <= i.endDate && !upcoming;
   const entry = entries?.find((e) => e.entryDate === date) ?? null;
   const fmtLong = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const fmtShort = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -424,13 +427,17 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
     <>
       <PageHeading eyebrow={t('Daily follow-up')} title={t('Internship journal')}
         lede={t('One entry per working day. Your supervisors read and validate it, and it counts in your progress.')} />
-      {RUNNING.includes(i.status) && i.startDate > today() && (
-        <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{t('The journal opens on {date}, the first day of the internship.', { date: formatDate(i.startDate) })}</p>
+      {journalState === 'not_yet_open' && (
+        <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">
+          {i.startDate > today()
+            ? t('The journal opens on {date}, the first day of the internship.', { date: formatDate(i.startDate) })
+            : t('The journal opens once your request is approved; you can then fill in every day since {date}.', { date: formatDate(i.startDate) })}
+        </p>
       )}
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
           {entries === null ? <LoadingState /> : (
-            <JournalForm key={`${date}-${entry?.id ?? 'new'}`} title={t('Journal of {date}', { date: fmtLong(date) })} date={date} entry={entry} pfe={pfe} running={running} upcoming={upcoming}
+            <JournalForm key={`${date}-${entry?.id ?? 'new'}`} title={t('Journal of {date}', { date: fmtLong(date) })} date={date} entry={entry} pfe={pfe} running={running} upcoming={upcoming} journalState={journalState}
               onSaved={async (input) => {
                 try {
                   if (entry) await apiUpdateJournalEntry(i.id, entry.id, input);
@@ -475,8 +482,9 @@ function EntryPill({ status }: { status: string }) {
   return <Pill tone="warning">{t('Awaiting validation')}</Pill>;
 }
 
-function JournalForm({ title, date, entry, pfe, running, upcoming = false, onSaved }: {
+function JournalForm({ title, date, entry, pfe, running, upcoming = false, journalState = 'open', onSaved }: {
   title: string; date: string; entry: PfeJournalEntry | null; pfe: PfeOverview; running: boolean; upcoming?: boolean;
+  journalState?: 'not_yet_open' | 'open' | 'closed';
   onSaved: (input: { tasks: string; difficulties?: string; skills: string; workMode: 'on_site' | 'remote'; milestoneIds: string[] }) => Promise<void>;
 }) {
   const { t, formatDate } = useI18n();
@@ -504,7 +512,11 @@ function JournalForm({ title, date, entry, pfe, running, upcoming = false, onSav
   if (readOnly && !entry) {
     return (
       <Card title={title} aside={status}>
-        <p className="text-sm text-surface-600 dark:text-surface-400">{upcoming ? t('You can write this day’s entry from {date}.', { date: formatDate(`${date}T12:00:00Z`, { day: 'numeric', month: 'long', timeZone: 'UTC' }) }) : running ? t('No entry for this day.') : t('The journal of this internship is closed.')}</p>
+        <p className="text-sm text-surface-600 dark:text-surface-400">{upcoming ? t('You can write this day’s entry from {date}.', { date: formatDate(`${date}T12:00:00Z`, { day: 'numeric', month: 'long', timeZone: 'UTC' }) })
+          : running ? t('No entry for this day.')
+          : journalState === 'not_yet_open' ? t('The journal is not open yet.')
+          : journalState === 'open' ? t('This day is outside the internship period.')
+          : t('The journal of this internship is closed.')}</p>
       </Card>
     );
   }

@@ -22,6 +22,7 @@ import {
   INTERNSHIP_REVIEW_STATUSES,
   STUDENT_EDITABLE_STATUSES,
   STUDENT_INTERNSHIP_TRANSITIONS,
+  STUDENT_ONLY_STATUSES,
 } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -48,10 +49,12 @@ const REPORT_FORMATS = ['pdf', 'docx'] as const;
 
 /** What a student may edit on their own request, by group. Anything not listed is staff-only. */
 const STUDENT_CORE_FIELDS = ['typeId', 'company', 'companyId', 'subject', 'description', 'skills', 'startDate', 'endDate', 'compensation'] as const;
-const STUDENT_SUPERVISOR_FIELDS = ['professionalSupervisorName', 'professionalSupervisorEmail', 'professionalSupervisorPhone'] as const;
+const STUDENT_SUPERVISOR_FIELDS = [
+  'professionalSupervisorName', 'professionalSupervisorFirstName', 'professionalSupervisorLastName', 'professionalSupervisorEmail', 'professionalSupervisorPhone',
+] as const;
 /** The company-side contact may still be completed until the stage is over. */
 const STUDENT_SUPERVISOR_EDITABLE = new Set([
-  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned', 'in-progress', 'rejected',
+  'draft', 'returned', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned', 'in-progress', 'rejected',
 ]);
 
 /**
@@ -145,7 +148,8 @@ export class InternshipsController {
         actorId: null,
         actorName: null,
         reason: e.kind === 'override' ? null : e.reason,
-        details: e.kind === 'override' || !e.details ? null : { ...e.details, missing: undefined, auto: undefined },
+        // The office's internal detail (what was missing, which date rule it overrode) stays with the office.
+        details: e.kind === 'override' || !e.details ? null : { ...e.details, missing: undefined, auto: undefined, issues: undefined },
       }));
   }
 
@@ -206,7 +210,9 @@ export class InternshipsController {
   async list(@Query('status') status?: string) {
     const res = await this.call('list', status ? { status } : {});
     const scope = await this.scope.resolve();
-    return { internships: this.scope.filterInternships(scope, ((res as any)?.internships ?? []) as any[]) };
+    const internships = this.scope.filterInternships(scope, ((res as any)?.internships ?? []) as any[]);
+    await this.access.logFallbackAccess(scope, internships.map((i) => String(i.id)), 'list');
+    return { internships };
   }
 
   @Get('stats')
@@ -348,6 +354,7 @@ export class InternshipsController {
     if ((types as any[]).length > 0 && !body.typeId) throw new BadRequestException('an internship type is required');
     const payload: Record<string, unknown> = { studentId: scope.studentId, status: 'draft' };
     for (const k of [...STUDENT_CORE_FIELDS, ...STUDENT_SUPERVISOR_FIELDS]) if (body[k] !== undefined) payload[k] = body[k];
+    await this.pfe.assertSupervisorNotStudentAccount(payload.professionalSupervisorEmail);
     const created = await this.call('create', payload);
     const id = String(created.internship.id);
     if (body.submit === true) await this.call('transition', { id, status: 'submitted' });
@@ -373,6 +380,8 @@ export class InternshipsController {
       return this.call('transition', { id, status, reason: body.reason });
     }
     await this.access.assertMay(scope, internship, ['staff']);
+    // Withdrawing is the student's act; the office CANCELS or REJECTS (QA L17).
+    if ((STUDENT_ONLY_STATUSES as readonly string[]).includes(status)) throw new ForbiddenException('only the student can withdraw their request: cancel or reject it instead');
     const res = await this.call('transition', {
       id, status, reason: body.reason, override: body.override === true && (await this.mayOverride()), shiftDates: body.shiftDates === true,
     });
@@ -400,7 +409,7 @@ export class InternshipsController {
     if (message.length > 2000) throw new BadRequestException('message must be 2000 characters or fewer');
     const sentBack = (INTERNSHIP_REVIEW_STATUSES as readonly string[]).includes(internship.status);
     const res = sentBack
-      ? await this.call('transition', { id, status: 'draft', reason: message })
+      ? await this.call('transition', { id, status: 'returned', reason: message })
       : await this.call('reportProblem', { id, message });
     // Sent back: the status event already notifies the student in the app; the e-mail is ours either way.
     await this.pfe.tellStudent('problem_reported', internship, message, !sentBack);
@@ -514,10 +523,30 @@ export class InternshipsController {
     return res;
   }
 
+  /**
+   * The office creates a file for a student. It goes through validation like any request (QA L6):
+   * created as a draft and submitted at once — never straight to a later status — and a type is
+   * required whenever the school has one. The date rules apply on submission; an override needs the
+   * validation power and a written reason, both recorded.
+   */
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     this.scope.assertNotScoped(await this.scope.resolve());
-    return this.call('create', body);
+    const { types } = await this.call('types.list', { activeOnly: true });
+    if ((types as any[]).length > 0 && !body.typeId) throw new BadRequestException('an internship type is required');
+    await this.pfe.assertSupervisorNotStudentAccount(body.professionalSupervisorEmail);
+    const { override, overrideReason, ...rest } = body;
+    const created = await this.call('create', { ...rest, status: 'draft' });
+    const id = String(created.internship.id);
+    const mayOverride = override === true && (await this.mayOverride());
+    try {
+      await this.call('transition', { id, status: 'submitted', ...(mayOverride ? { override: true, reason: overrideReason } : {}) });
+    } catch (err) {
+      // A file that cannot enter validation is not left behind as a stray draft.
+      await this.call('delete', { id }).catch(() => undefined);
+      throw err;
+    }
+    return this.call('getById', { id });
   }
 
   @Patch(':id')
@@ -529,7 +558,9 @@ export class InternshipsController {
       const patch = underReview(current)
         ? staffPatchUnderReview(body, current as unknown as Record<string, unknown>, [...STUDENT_CORE_FIELDS, ...STUDENT_SUPERVISOR_FIELDS])
         : body;
-      const res = await this.call('update', { ...patch, id });
+      if (patch.professionalSupervisorEmail) await this.pfe.assertSupervisorNotStudentAccount(patch.professionalSupervisorEmail);
+      const mayOverride = patch.override === true && (await this.mayOverride());
+      const res = await this.call('update', { ...patch, override: mayOverride, id, byStaff: true });
       if (body.professionalSupervisorEmail !== undefined) await this.pfe.provisionCompanySupervisor(id).catch(() => null);
       return res;
     }
@@ -545,6 +576,7 @@ export class InternshipsController {
       for (const k of STUDENT_SUPERVISOR_FIELDS) if (body[k] !== undefined) patch[k] = body[k];
     }
     if (Object.keys(patch).length === 0) throw new ForbiddenException('this request can no longer be edited');
+    if (patch.professionalSupervisorEmail) await this.pfe.assertSupervisorNotStudentAccount(patch.professionalSupervisorEmail);
     return this.call('update', { ...patch, id });
   }
 

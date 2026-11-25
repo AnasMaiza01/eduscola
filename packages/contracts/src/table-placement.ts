@@ -129,6 +129,10 @@ export const SHARED_TABLES: readonly string[] = [
   'internships__teacher_quota',
   // Role → permission mapping of the Stages module (configuration, every year).
   'internships__role_grant',
+  // QA L12: verified supervisor e-mails hang off a company (shared); the fallback-access log names
+  // internships by plain id, so it stays shared and points at nothing per-year.
+  'internships__company_contact',
+  'internships__company_fallback_access',
   'cash__transaction',
   'cash__expense',
   'materials__material',

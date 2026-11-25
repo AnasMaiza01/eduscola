@@ -312,11 +312,16 @@ async function main(): Promise<void> {
   banner('10. Student withdraws; override is recorded; dates need a reason once started');
   const s2 = (await send('POST', '/internships/declare', bobT, { typeId, company: 'Ooredoo', subject: 'Réseau', startDate: iso(30), endDate: iso(60), submit: true })).body.internship;
   check('second student request is submitted', s2?.status === 'submitted' && String(s2.studentId) === String(bob.id));
-  check('cancelling needs a reason → 400', (await send('POST', `/internships/${s2.id}/transition`, bobT, { status: 'cancelled' })).status === 400);
-  check('another student cannot cancel it → 404', (await send('POST', `/internships/${s2.id}/transition`, adaT, { status: 'cancelled', reason: 'x' })).status === 404);
+  // QA L17: the student WITHDRAWS (→ withdrawn); cancelling is the office's.
+  check('a student cannot CANCEL (only withdraw) → 403', (await send('POST', `/internships/${s2.id}/transition`, bobT, { status: 'cancelled', reason: 'x' })).status === 403);
+  check('another student cannot withdraw it → 404', (await send('POST', `/internships/${s2.id}/transition`, adaT, { status: 'withdrawn' })).status === 404);
+  check('the office cannot withdraw a request in the student\'s place → 403', (await send('POST', `/internships/${s2.id}/transition`, adminT, { status: 'withdrawn' })).status === 403);
 
   const s3 = (await send('POST', '/internships', adminT, { studentId: ada.id, company: 'Orange', subject: 'Cloud', startDate: iso(-3), endDate: iso(40), typeId })).body.internship;
-  check('staff-created stage defaults to planned', s3?.status === 'planned');
+  // QA L6: a staff-created file goes through validation like a request — never straight to « planned ».
+  check('a staff-created stage starts in validation (submitted)', s3?.status === 'submitted');
+  const s3ok = await send('POST', `/internships/${s3.id}/transition`, adminT, { status: 'approved' });
+  check('the office approves it; paperwork missing → waiting for the agreement', s3ok.ok && s3ok.body.internship?.status === 'agreement_pending');
   const forced = await send('POST', `/internships/${s3.id}/transition`, adminT, { status: 'in-progress', override: true, reason: 'Démarrage anticipé accordé par la direction' });
   check('Admin overrides missing requirements with a written reason', forced.ok && forced.body.internship?.status === 'in-progress');
   const ev3 = await send('GET', `/internships/${s3.id}/events`, adminT);
@@ -371,8 +376,9 @@ async function main(): Promise<void> {
   check('a Manager restores it; status still submitted', unarch.ok && unarch.body.internship?.archivedAt === null && unarch.body.internship?.status === 'submitted');
   check('restoring is in the history', (await send('GET', `/internships/${s2.id}/events`, adminT)).body.events.some((e: any) => e.kind === 'unarchived'));
   const probBack = await send('POST', `/internships/${s2.id}/problem`, adminT, { message: 'Le sujet est trop vague, précisez-le.' });
-  check('a problem on a request under validation sends it back to the student (→ draft)', probBack.ok && probBack.body.sentBack === true
-    && (await send('GET', `/internships/${s2.id}`, adminT)).body.internship?.status === 'draft');
+  // QA L16: sent back = « À corriger » (returned), distinct from a draft never submitted.
+  check('a problem on a request under validation sends it back to the student (→ returned)', probBack.ok && probBack.body.sentBack === true
+    && (await send('GET', `/internships/${s2.id}`, adminT)).body.internship?.status === 'returned');
 
   // ==========================================================================
   banner('12. Types in use cannot be deleted; tenant isolation');

@@ -91,6 +91,11 @@ export class InternshipsAccess {
    */
   async assertMay(scope: CallerScope, internship: any, who: InternshipCapacity[], perms: CapacityPermissions = {}): Promise<void> {
     const owns = this.scope.ownsInternship(scope, internship);
+    // QA L12: a company supervisor acts only on a file whose company the office verified; the
+    // fallback (an e-mail typed by the student, not verified yet) is read-only.
+    if (scope.kind === 'company' && owns && who.includes('company') && this.companyReadOnly(scope, internship.id)) {
+      throw new ForbiddenException('the company of this internship is not verified yet: you can read the file, not act on it');
+    }
     // Juror lookup only when it can matter: a jury route, or to tell 404 from 403.
     const jury = scope.kind === 'teacher' && (who.includes('jury') || !owns) ? await this.isJury(scope, internship.id) : false;
     const kind = scope.kind === 'teacher' || scope.kind === 'student' || scope.kind === 'parent' || scope.kind === 'company' ? scope.kind : null;
@@ -109,6 +114,22 @@ export class InternshipsAccess {
     if (scope.scoped && !this.scope.ownsInternship(scope, internship) && !(opts.jury && (await this.isJury(scope, internship.id)))) {
       throw new NotFoundException('internship not found');
     }
+    if (this.companyReadOnly(scope, internship.id)) await this.logFallbackAccess(scope, [String(internship.id)], 'open');
     return internship;
+  }
+
+  /** The file is one a company supervisor reaches only through the unverified fallback (QA L12). */
+  companyReadOnly(scope: CallerScope, internshipId: unknown): boolean {
+    return scope.kind === 'company' && !!scope.companyReadOnlyIds?.has(String(internshipId));
+  }
+
+  /**
+   * Every read through the fallback is recorded (who, which files, what): the office sees who still
+   * relies on an unverified e-mail and verifies those files. Best-effort: a failed log never blocks the read.
+   */
+  async logFallbackAccess(scope: CallerScope, internshipIds: string[], action: string): Promise<void> {
+    const ids = internshipIds.filter((id) => this.companyReadOnly(scope, id));
+    if (!ids.length || !scope.email) return;
+    await this.call('pfe.company.fallbackAccess', { email: scope.email, internshipIds: ids, action }).catch(() => undefined);
   }
 }

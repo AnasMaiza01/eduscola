@@ -6398,6 +6398,8 @@ async function downloadHealthApprovalDocument(res: Response, filename: string): 
 export const INTERNSHIP_STATUSES = [
   'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready',
   'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed', 'rejected', 'cancelled',
+  // QA L16/L17: sent back for changes (« À corriger ») / withdrawn by the student (« Retiré »).
+  'returned', 'withdrawn',
 ] as const;
 export type InternshipStatus = (typeof INTERNSHIP_STATUSES)[number];
 export interface Internship {
@@ -6450,12 +6452,16 @@ export interface Internship {
   companySupervisorLastName?: string | null;
   companySupervisorPosition?: string | null;
   companyAuthorized?: boolean;
+  /** QA L12: the office verified the company and this supervisor's e-mail; until then the supervisor only reads. */
+  companySupervisorVerified?: boolean;
 }
 export interface InternshipInput {
   studentId: string;
   typeId?: string;
   supervisorTeacherId?: string;
   professionalSupervisorName?: string | null;
+  professionalSupervisorFirstName?: string | null;
+  professionalSupervisorLastName?: string | null;
   professionalSupervisorEmail?: string | null;
   professionalSupervisorPhone?: string | null;
   company: string;
@@ -6467,6 +6473,9 @@ export interface InternshipInput {
   endDate: string;
   compensation?: number;
   status?: InternshipStatus;
+  /** Staff only (QA L2/L3/L22): keep dates a date rule refuses, with a written reason (recorded). */
+  override?: boolean;
+  overrideReason?: string;
 }
 export interface InternshipStats {
   total: number;
@@ -6695,6 +6704,9 @@ export interface InternshipDeclareInput {
   endDate: string;
   compensation?: number;
   professionalSupervisorName?: string;
+  /** QA T3: the two parts, stored apart (the server joins them for display). */
+  professionalSupervisorFirstName?: string;
+  professionalSupervisorLastName?: string;
   professionalSupervisorEmail?: string;
   professionalSupervisorPhone?: string;
   submit?: boolean;
@@ -6724,6 +6736,12 @@ export async function apiAddInternshipNote(id: string, text: string, category: I
  * Staff tell the student there is a problem on the file (notification + e-mail). A request under
  * validation is sent back to the student for changes at the same time (`sentBack`).
  */
+/** QA L12: the office verifies the file's company and its supervisor's e-mail as one of its contacts. */
+export async function apiVerifyInternshipCompany(id: string, body: { legalRepresentative?: string; address?: string } = {}): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/company/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(body) });
+  if (!res.ok) return internshipError(res, msg('Failed to verify the company'));
+  return (await res.json()).internship as Internship;
+}
 export async function apiReportInternshipProblem(id: string, message: string): Promise<{ sentBack: boolean }> {
   const res = await fetch(`${BASE}/internships/${id}/problem`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ message }) });
   if (!res.ok) await internshipError(res, msg('Failed to send the message'));
@@ -8685,7 +8703,14 @@ export interface PfeOverview {
   letterDocumentId: string | null;
   letterNeedsRegeneration: boolean;
   letterVersions: number;
-  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean };
+  journal: {
+    editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
+    /** From the real dates and status (QA T8): never « closed » for a journal not open yet. */
+    state?: 'not_yet_open' | 'open' | 'closed';
+    opensOn?: string | null;
+  };
+  /** QA L5/C8: the academic supervisor may validate tasks too when the school allows it. */
+  tasks?: { academicMayValidate: boolean };
   evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };
   supervisionRequests: SupervisionRequest[];

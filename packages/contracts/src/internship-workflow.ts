@@ -24,13 +24,16 @@ import { internshipDocumentCode } from './internship-pfe';
  * status are checked on top, by getRequirements().
  *
  * `planned` is the legacy "scheduled" state and behaves like `ready`.
- * `closed` and `cancelled` are terminal; `rejected` may be re-opened to `draft`
- * so the student can correct and resubmit.
+ * `closed`, `cancelled` (the office stopped the file) and `withdrawn` (the student
+ * withdrew it) are terminal; `rejected` may be re-opened to `draft` so the student
+ * can correct and resubmit. A request the office sends back for changes goes to
+ * `returned` (« À corriger »), never back to `draft` (QA L16).
  */
 export const INTERNSHIP_TRANSITIONS: Record<InternshipStatus, readonly InternshipStatus[]> = {
-  draft: ['submitted', 'cancelled'],
-  submitted: ['under_review', 'approved', 'rejected', 'draft', 'cancelled'],
-  under_review: ['approved', 'rejected', 'draft', 'cancelled'],
+  draft: ['submitted', 'withdrawn', 'cancelled'],
+  submitted: ['under_review', 'approved', 'rejected', 'returned', 'withdrawn', 'cancelled'],
+  under_review: ['approved', 'rejected', 'returned', 'withdrawn', 'cancelled'],
+  returned: ['submitted', 'withdrawn', 'cancelled'],
   approved: ['agreement_pending', 'ready', 'in-progress', 'cancelled'],
   agreement_pending: ['ready', 'in-progress', 'suspended', 'cancelled'],
   ready: ['in-progress', 'agreement_pending', 'suspended', 'cancelled'],
@@ -42,6 +45,7 @@ export const INTERNSHIP_TRANSITIONS: Record<InternshipStatus, readonly Internshi
   closed: [],
   rejected: ['draft'],
   cancelled: [],
+  withdrawn: [],
 };
 
 export function internshipNextStatuses(status: InternshipStatus): InternshipStatus[] {
@@ -52,26 +56,35 @@ export function isInternshipTransitionAllowed(from: InternshipStatus, to: Intern
 }
 
 /** No further progression is possible. */
-export const INTERNSHIP_TERMINAL_STATUSES: readonly InternshipStatus[] = ['closed', 'cancelled'];
+export const INTERNSHIP_TERMINAL_STATUSES: readonly InternshipStatus[] = ['closed', 'cancelled', 'withdrawn'];
+/**
+ * A stage in one of these does not occupy the student's calendar: every OTHER status — a draft
+ * included — blocks an overlapping stage of the same student (QA L3, product decision Q4).
+ */
+export const INTERNSHIP_NON_BLOCKING_STATUSES: readonly InternshipStatus[] = ['cancelled', 'rejected', 'closed', 'withdrawn'];
 /** Not yet part of the real calendar: a request or an approved-but-not-started stage. */
 export const INTERNSHIP_PRESTART_STATUSES: readonly InternshipStatus[] = [
-  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned',
+  'draft', 'returned', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned',
 ];
 /** The request is still in the approval pipeline (staff must decide). */
-export const INTERNSHIP_PIPELINE_STATUSES: readonly InternshipStatus[] = ['draft', 'submitted', 'under_review'];
+export const INTERNSHIP_PIPELINE_STATUSES: readonly InternshipStatus[] = ['draft', 'returned', 'submitted', 'under_review'];
 
 /**
  * What a STUDENT may do to their own request. Everything else is staff work.
- * (A teacher records feedback / evaluations but never moves a status.)
+ * (A teacher records feedback / evaluations but never moves a status.) The student
+ * WITHDRAWS (`withdrawn`); only the office CANCELS (`cancelled`) — QA L17.
  */
 export const STUDENT_INTERNSHIP_TRANSITIONS: Record<string, readonly InternshipStatus[]> = {
-  draft: ['submitted', 'cancelled'],
-  submitted: ['cancelled'],
-  under_review: ['cancelled'],
+  draft: ['submitted', 'withdrawn'],
+  returned: ['submitted', 'withdrawn'],
+  submitted: ['withdrawn'],
+  under_review: ['withdrawn'],
   rejected: ['draft'],
 };
+/** Statuses only the student reaches (the office never moves a file there). */
+export const STUDENT_ONLY_STATUSES: readonly InternshipStatus[] = ['withdrawn'];
 /** Fields a student may edit on their own request, and only while it is in one of these statuses. */
-export const STUDENT_EDITABLE_STATUSES: readonly InternshipStatus[] = ['draft', 'rejected'];
+export const STUDENT_EDITABLE_STATUSES: readonly InternshipStatus[] = ['draft', 'returned', 'rejected'];
 /**
  * The request awaits the office's decision. Staff only REVIEW it here: they may not
  * change what the student declared nor upload / delete documents on the student's
@@ -98,14 +111,14 @@ export const TransitionInternshipSchema = z.object({
 export type TransitionInternshipDto = z.infer<typeof TransitionInternshipSchema>;
 
 /** Statuses whose entry must always be justified in writing. */
-export const INTERNSHIP_REASON_REQUIRED_STATUSES: readonly InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+export const INTERNSHIP_REASON_REQUIRED_STATUSES: readonly InternshipStatus[] = ['rejected', 'cancelled', 'suspended', 'returned'];
 /**
- * Sending a submitted request back to the student for changes (→ `draft`) must say what to change:
+ * Sending a submitted request back to the student for changes (→ `returned`) must say what to change:
  * the student reads that reason (QA M1). A student re-opening their own rejected request is not this.
  */
 export const INTERNSHIP_RETURN_STATUSES: readonly InternshipStatus[] = ['submitted', 'under_review'];
 export const isReturnForCorrection = (from: InternshipStatus, to: InternshipStatus): boolean =>
-  to === 'draft' && (INTERNSHIP_RETURN_STATUSES as readonly string[]).includes(from);
+  to === 'returned' && (INTERNSHIP_RETURN_STATUSES as readonly string[]).includes(from);
 
 // --- internship types (configuration) -----------------------------------------
 
@@ -240,6 +253,8 @@ export const INTERNSHIP_EVENT_KINDS = [
   'archived', 'unarchived',
   // The office tells the student about a problem on the file; the status is not touched.
   'problem_reported',
+  // QA report 2026-11-25: the office verified the company and its supervisor (L12); a date / overlap rule was overridden (L2/L3/L22).
+  'company_verified', 'calendar_override',
 ] as const;
 export type InternshipEventKind = (typeof INTERNSHIP_EVENT_KINDS)[number];
 

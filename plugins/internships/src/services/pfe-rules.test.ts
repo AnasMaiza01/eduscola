@@ -8,6 +8,12 @@ import {
   resolveInternshipSettings,
 } from '@eduscola/contracts';
 import {
+  checkDateWindow,
+  journalStateOf,
+  latestAllowedEnd,
+  periodBoundsFor,
+  periodsOverlap,
+  splitPersonName,
   addMonths,
   canMoveDefense,
   canMoveSupervisionRequest,
@@ -224,4 +230,69 @@ test('mail: override per event/lang, html escapes values', () => {
   assert.match(branded.html, /#123abc/);
   const evil = renderInternshipMail({ subject: 's', body: 'b' }, {}, { schoolName: 'S', color: 'red;background:url(x)' });
   assert.doesNotMatch(evil.html, /url\(x\)/, 'only a strict hex colour reaches the style attribute');
+});
+
+
+// --- QA report « Parcours Stages » 2026-11-25 ---------------------------------------------------
+
+test('L14/C5: a non-PFE type falls back to its own band, PFE and type-less keep durationMonths (#499)', () => {
+  const settings = { durationMonths: { min: 4, max: 6 }, nonPfeDurationMonths: { min: 0, max: 6 } };
+  assert.deepEqual(periodBoundsFor(null, settings), { min: 4, max: 6 });
+  assert.deepEqual(periodBoundsFor({ pfeWorkflow: true, minMonths: null, maxMonths: null }, settings), { min: 4, max: 6 });
+  assert.deepEqual(periodBoundsFor({ pfeWorkflow: false, minMonths: null, maxMonths: null }, settings), { min: 0, max: 6 });
+  // A type's own bound still wins, side by side.
+  assert.deepEqual(periodBoundsFor({ pfeWorkflow: false, minMonths: 1, maxMonths: null }, settings), { min: 1, max: 6 });
+  // A one-week compulsory stage fits the non-PFE band (min 0 = at least one day) but not the PFE one.
+  assert.equal(checkPeriod('2027-01-04', '2027-01-08', periodBoundsFor({ pfeWorkflow: false, minMonths: null, maxMonths: null }, settings)), null);
+  assert.equal(checkPeriod('2027-01-04', '2027-01-08', periodBoundsFor(null, settings)), 'period_too_short');
+});
+
+test('L2/L22: the end bound is the end of the Nth academic year after the current one', () => {
+  const years = [
+    { startDate: '2025-09-01', endDate: '2026-08-31', isActive: true },
+    { startDate: '2026-09-01', endDate: '2027-08-31' },
+  ];
+  // Today sits in 2026/2027 by its dates, although 2025/2026 is still flagged active (C4).
+  assert.equal(latestAllowedEnd(years, '2026-11-25', 0), '2027-08-31');
+  // The next year is not created yet: extrapolated 12 months from the last known one.
+  assert.equal(latestAllowedEnd(years, '2026-11-25', 1), '2028-08-31');
+  // No year contains today: the active one is the current one.
+  assert.equal(latestAllowedEnd(years, '2030-01-01', 1), '2027-08-31');
+  // No academic year at all: today + 12 × (n + 1) months.
+  assert.equal(latestAllowedEnd([], '2026-11-25', 1), '2028-11-25');
+});
+
+test('L2/L22: start no earlier than today − maxPastDays, end no later than the bound', () => {
+  const w = { today: '2026-11-25', maxPastDays: 30, latestEnd: '2028-08-31' };
+  // Dossier #9 of the report: a PFE entirely in the past.
+  assert.equal(checkDateWindow('2026-05-04', '2026-09-30', w), 'start_too_early');
+  assert.equal(checkDateWindow('2026-10-26', '2027-02-25', w), null);
+  assert.equal(checkDateWindow('2026-10-25', '2027-02-25', w), 'start_too_early');
+  // The 2032 « Stage d'initiation » of the report.
+  assert.equal(checkDateWindow('2032-02-27', '2032-06-28', w), 'end_too_late');
+  assert.equal(checkDateWindow('2027-02-01', '2028-08-31', w), null);
+});
+
+test('L3: two periods overlap when they share at least one day (both ends inclusive)', () => {
+  assert.equal(periodsOverlap({ start: '2027-02-01', end: '2027-06-30' }, { start: '2027-02-01', end: '2027-06-30' }), true);
+  assert.equal(periodsOverlap({ start: '2027-02-01', end: '2027-06-30' }, { start: '2027-06-30', end: '2027-09-30' }), true);
+  assert.equal(periodsOverlap({ start: '2027-02-01', end: '2027-06-30' }, { start: '2027-07-01', end: '2027-09-30' }), false);
+});
+
+test('L4/T8: the journal state comes from the real dates and status', () => {
+  // #10 of the report: agreement pending, started on 2 Nov → open (late entries possible).
+  assert.equal(journalStateOf('agreement_pending', '2026-11-02', '2026-11-25'), 'open');
+  assert.equal(journalStateOf('approved', '2026-11-02', '2026-11-25'), 'open');
+  // Not started yet, or still a request: not yet open — never « closed ».
+  assert.equal(journalStateOf('ready', '2027-02-01', '2026-11-25'), 'not_yet_open');
+  assert.equal(journalStateOf('draft', '2026-11-02', '2026-11-25'), 'not_yet_open');
+  assert.equal(journalStateOf('submitted', '2026-11-02', '2026-11-25'), 'not_yet_open');
+  assert.equal(journalStateOf('completed', '2026-05-04', '2026-11-25'), 'open');
+  for (const st of ['closed', 'cancelled', 'withdrawn', 'evaluated']) assert.equal(journalStateOf(st, '2026-05-04', '2026-11-25'), 'closed');
+});
+
+test('T3: a single supervisor name is split, never copied whole into the first name', () => {
+  assert.deepEqual(splitPersonName('Mohamed Ben Salah'), { firstName: 'Mohamed', lastName: 'Ben Salah' });
+  assert.deepEqual(splitPersonName('  Trabelsi '), { firstName: null, lastName: 'Trabelsi' });
+  assert.deepEqual(splitPersonName(null), { firstName: null, lastName: null });
 });

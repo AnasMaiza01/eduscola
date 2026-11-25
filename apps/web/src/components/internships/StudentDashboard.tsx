@@ -124,7 +124,7 @@ function NextActions({ dossier, go, has, onChanged }: StudentScreenProps) {
   }
   // 3. The PFE form while it is open.
   if (FORM_OPEN.includes(i.status)) {
-    todos.push({ key: 'form', title: i.status === 'rejected' ? t('Your PFE form needs changes') : t('Fill in and submit your PFE form'), label: t('Open the form'), to: 'form' });
+    todos.push({ key: 'form', title: i.status === 'rejected' || i.status === 'returned' ? t('Your PFE form needs changes') : t('Fill in and submit your PFE form'), label: t('Open the form'), to: 'form' });
   }
   // 4. The final report once it may be filed.
   if (ENDED.includes(i.status) && !i.reportSubmitted && pfe.finalReportAllowed) {

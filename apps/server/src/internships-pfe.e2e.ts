@@ -56,6 +56,7 @@ const endAfterMonths = (start: string, n: number): string => {
 const pdf = (label: string): string => Buffer.from(`%PDF-1.4\n% ${label}\n%%EOF`).toString('base64');
 
 const PFE_TABLES = [
+  'internships__company_fallback_access',
   'internships__journal_comment', 'internships__reminder_log', 'internships__pv_jury', 'internships__pv', 'internships__defense', 'internships__milestone', 'internships__supervision_request',
   'internships__event', 'internships__external_token', 'internships__logbook_entry', 'internships__document', 'internships__application',
   'internships__internship', 'internships__teacher_quota', 'internships__settings', 'students__student', 'teachers__teacher',
@@ -161,6 +162,8 @@ async function main(): Promise<void> {
     check('Admin patches settings (deep merge keeps siblings)', s1.ok && s1.body.settings?.defaultTeacherQuota === 1 && s1.body.settings?.journal?.defaultDailyHours === 7 && s1.body.settings?.journal?.companyMayValidate === false);
     const stored = (await db.tenantQueryForTenant<{ value: any }>('acme', `SELECT value FROM internships__settings WHERE key = 'default'`))[0]?.value ?? {};
     check('only the school’s overrides are stored (platform defaults stay live)', stored.defaultTeacherQuota === 1 && stored.pv === undefined && stored.uploads === undefined);
+    // The scenario's PFE started 40 days ago: the school widens its date window (QA L2) for the run.
+    await send('PUT', '/internships/settings', adminT, { dates: { maxPastDays: 3650, futureAcademicYears: 5 } });
     const realAdminEmail = `pfe-admin-${run}@acme.test`;
     const realAdminId = randomUUID();
     await repo.insertUser(realAdminId, realAdminEmail, 'x', 'acme');
@@ -334,6 +337,15 @@ async function main(): Promise<void> {
     const asSup = await send('POST', '/users/impersonate', adminT, { userId: supUser?.id });
     check('an Admin can log in as the company supervisor', asSup.ok && asSup.body.user?.role === 'Company supervisor' && asSup.body.user?.userId === supUser?.id && typeof asSup.body.token === 'string');
     // Supervision notes (feedback #524): the company supervisor writes them; the student never sees any.
+    // QA L12: until the office verifies the company and this e-mail, the supervisor only READS the file.
+    check('QA L12: an unverified company supervisor cannot act (read-only fallback) → 403',
+      (await send('POST', `/internships/${sid}/notes`, companyT, { text: 'avant vérification', category: 'feedback' })).status === 403);
+    const fallbackLog = await send('GET', '/internships/company-fallback-accesses', adminT);
+    check('QA L12: each read through the fallback is logged (who, which file)', fallbackLog.ok
+      && (fallbackLog.body.accesses as any[]).some((a) => a.email === supEmail && String(a.internshipId) === String(sid)));
+    check('QA L12: the company supervisor cannot read the fallback log → 403', (await send('GET', '/internships/company-fallback-accesses', companyT)).status === 403);
+    const verified = await send('POST', `/internships/${sid}/company/verify`, managerT, { legalRepresentative: 'M. Le Directeur', address: '1 rue du Lac, Tunis' });
+    check('QA L12: the office verifies the company and its supervisor', verified.ok && verified.body.internship?.companySupervisorVerified === true);
     check('the company supervisor writes a supervision note', (await send('POST', `/internships/${sid}/notes`, companyT, { text: 'Bonne intégration dans l’équipe', category: 'feedback' })).ok);
     await send('POST', `/internships/${sid}/notes`, adminT, { text: 'Note interne du service', category: 'meeting' });
     const notesOf = async (tk: string) => (((await send('GET', `/internships/${sid}/events`, tk)).body.events as any[]) ?? []).filter((e) => e.kind === 'note').map((e) => e.reason);
@@ -347,8 +359,20 @@ async function main(): Promise<void> {
 
     // ========================================================================
     banner('6. Phase 3: dual matching + transactional quota');
-    const bobStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId, company: 'B Corp', subject: 'Data', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
-    const cydStage = (await send('POST', '/internships', adminT, { studentId: cyd.id, typeId, company: 'C Corp', subject: 'Cloud', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
+    /**
+     * The office's own files for the scenario. A staff file starts in validation (QA L6) and is
+     * approved here when the scenario needs it running. Bob holds several files over the same months
+     * on purpose: the office keeps them with the recorded override the date rules allow (QA L3).
+     */
+    const staffFile = async (body: Record<string, unknown>) => {
+      const { status, ...rest } = body;
+      const why = 'e2e: parallel scenario files';
+      const created = await send('POST', '/internships', adminT, { ...rest, override: true, overrideReason: why });
+      if (!created.ok || status !== 'approved') return created;
+      return send('POST', `/internships/${created.body.internship.id}/transition`, adminT, { status: 'approved', override: true, reason: why });
+    };
+    const bobStage = (await staffFile({ studentId: bob.id, typeId, company: 'B Corp', subject: 'Data', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
+    const cydStage = (await staffFile({ studentId: cyd.id, typeId, company: 'C Corp', subject: 'Cloud', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     const cap = await send('GET', '/internships/supervision/teachers', adaT);
     check('a student sees who has room, not colleagues’ loads', cap.ok && (cap.body.teachers as any[]).every((t) => t.active === undefined && typeof t.remaining === 'number'));
     const capMentor = await send('GET', '/internships/supervision/teachers', mentorT);
@@ -376,7 +400,7 @@ async function main(): Promise<void> {
     check('with room again, the pending validation succeeds', (await send('POST', `/internships/supervision-requests/${reqBobByMentor.body.request.id}/decide`, adminT, { decision: 'validated' })).ok);
     // Race: two pending requests for the last seat of one teacher, validated at the same moment.
     const cydReq = await send('POST', `/internships/${cydStage.id}/supervision-requests`, otherT, {});
-    const extra = (await send('POST', '/internships', adminT, { studentId: cyd.id, typeId, company: 'D Corp', subject: 'Race', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
+    const extra = (await staffFile({ studentId: cyd.id, typeId, company: 'D Corp', subject: 'Race', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     const raceReq = await send('POST', `/internships/${extra.id}/supervision-requests`, otherT, {});
     const race = await Promise.all([
       send('POST', `/internships/supervision-requests/${cydReq.body.request?.id}/decide`, adminT, { decision: 'validated' }),
@@ -404,12 +428,12 @@ async function main(): Promise<void> {
     // ========================================================================
     banner('6b. Matching on a stage that does NOT follow the PFE workflow (feedback #492)');
     const plainType = (await send('POST', '/internships/types', adminT, { code: 'e2e-plain', label: 'E2E plain', pfeWorkflow: false })).body.type;
-    const plainStage = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
+    const plainStage = (await staffFile({ studentId: bob.id, typeId: plainType?.id, company: 'P Corp', subject: 'Plain', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     check('a non-PFE stage exists for the scenario', !!plainStage?.id);
     // The company a file names joins the school's list, once: case and legal form do not make a second one.
     const coName = `E2E Comp ${Date.now().toString(36)}`;
-    const coA = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: coName, subject: 'Co A', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
-    const coB = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: `  ${coName.toLowerCase()} sarl `, subject: 'Co B', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
+    const coA = (await staffFile({ studentId: bob.id, typeId: plainType?.id, company: coName, subject: 'Co A', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
+    const coB = (await staffFile({ studentId: bob.id, typeId: plainType?.id, company: `  ${coName.toLowerCase()} sarl `, subject: 'Co B', startDate: start, endDate: endAfterMonths(start, 4), status: 'draft' })).body.internship;
     const coList = ((await send('GET', '/internships/companies', adminT)).body.companies as any[]) ?? [];
     check('a company typed on a file is added to the companies list', !!coA?.companyId && coList.some((c) => String(c.id) === String(coA.companyId) && c.name === coName));
     check('the same company typed in lowercase with « SARL » is linked, not added twice',
@@ -449,7 +473,7 @@ async function main(): Promise<void> {
     check('the teacher sees the outcome in their list', thirdAll?.some((r) => String(r.id) === String(plainReq.body.request?.id) && r.status === 'validated'));
     const thirdCap = (await send('GET', '/internships/supervision/teachers', thirdT)).body.teachers?.[0];
     check('the accepted non-PFE supervision counts against the quota', thirdCap?.active === 1 && thirdCap?.remaining === 0);
-    const plainStage2 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'Q Corp', subject: 'Plain 2', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
+    const plainStage2 = (await staffFile({ studentId: bob.id, typeId: plainType?.id, company: 'Q Corp', subject: 'Plain 2', startDate: start, endDate: endAfterMonths(start, 4), status: 'approved' })).body.internship;
     check('a full teacher cannot be proposed again → 409', (await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: third.teacherId })).status === 409);
     await send('PUT', `/internships/teachers/${other.id}/quota`, adminT, { maxStudents: 5 });
     const rejReq = await send('POST', `/internships/${plainStage2.id}/supervision-requests`, bobT, { teacherId: other.id });
@@ -458,7 +482,7 @@ async function main(): Promise<void> {
     check('the administration rejects: no supervisor assigned', rej.ok && rej.body.request?.status === 'rejected'
       && !(await send('GET', `/internships/${plainStage2.id}`, adminT)).body.internship?.supervisorTeacherId);
     // Flow B on a non-PFE stage (feedback #618): a school whose stages are PFA must see them.
-    const plainStage3 = (await send('POST', '/internships', adminT, { studentId: bob.id, typeId: plainType?.id, company: 'R Corp', subject: 'Plain 3', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
+    const plainStage3 = (await staffFile({ studentId: bob.id, typeId: plainType?.id, company: 'R Corp', subject: 'Plain 3', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
     const otherList = (await send('GET', '/internships/supervision/unassigned', otherT)).body.internships as any[];
     check('a non-PFE stage without a supervisor is offered to teachers', otherList?.some((i) => String(i.internshipId) === String(plainStage3?.id) && i.typeLabel === 'E2E plain'));
     const byTeacher = await send('POST', `/internships/${plainStage3?.id}/supervision-requests`, otherT, {});
@@ -467,7 +491,11 @@ async function main(): Promise<void> {
       .some((i) => String(i.internshipId) === String(plainStage3?.id) && i.requestedByMe === true));
     check('the teacher withdraws their own pending request', (await send('POST', `/internships/supervision-requests/${byTeacher.body.request?.id}/withdraw`, otherT, {})).ok);
     // A stage with NO type at all (feedback #493): the proposal must be saved and show on the student's file.
-    const untyped = (await send('POST', '/internships', adminT, { studentId: bob.id, company: 'U Corp', subject: 'Untyped', startDate: start, endDate: endAfterMonths(start, 4), status: 'submitted' })).body.internship;
+    // A type-less file can no longer be created where types exist (QA L6): it is legacy data, inserted as such.
+    const untypedId = (await db.tenantQueryForTenant<{ id: string }>('acme',
+      `INSERT INTO internships__internship (student_id, company, subject, start_date, end_date, status) VALUES ($1, 'U Corp', 'Untyped', $2::date, $3::date, 'submitted') RETURNING id::text AS id`,
+      [String(bob.id), start, endAfterMonths(start, 4)]))[0].id;
+    const untyped = { id: untypedId };
     const untypedReq = await send('POST', `/internships/${untyped?.id}/supervision-requests`, bobT, { teacherId: other.id });
     const untypedOv = await send('GET', `/internships/${untyped?.id}/pfe`, bobT);
     check('a proposal on a type-less stage is saved and listed on the student\'s file', untypedReq.ok && untypedOv.ok

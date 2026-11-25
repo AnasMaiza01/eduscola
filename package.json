@@ -122,6 +122,7 @@
     "e2e:internships-pfe": "ts-node -r tsconfig-paths/register apps/server/src/internships-pfe.e2e.ts",
     "e2e:internships-pfe-tenants": "ts-node -r tsconfig-paths/register apps/server/src/internships-pfe-tenants.e2e.ts",
     "e2e:internships-workflow": "ts-node -r tsconfig-paths/register apps/server/src/internships-workflow.e2e.ts",
+    "e2e:internships-qa-rules": "ts-node -r tsconfig-paths/register apps/server/src/internships-qa-rules.e2e.ts",
     "e2e:complaints": "ts-node -r tsconfig-paths/register apps/server/src/complaints.e2e.ts",
     "e2e:finances": "ts-node -r tsconfig-paths/register apps/server/src/finances.e2e.ts",
     "e2e:documents": "ts-node -r tsconfig-paths/register apps/server/src/documents.e2e.ts",

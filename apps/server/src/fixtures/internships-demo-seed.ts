@@ -94,13 +94,18 @@ export async function seedInternshipsDemo(opts: {
 
   // 3–5. Approved by staff, paperwork validated → letter, supervisor validated, company account.
   const staffStage = async (k: 'letter' | 'in_progress' | 'completed', start: string, teacher: number) => {
+    // A staff file goes through validation (QA L6): created with its supervisor contact, then approved.
+    // A stage that began two months ago is outside the 30-day window: the office overrides, in writing.
     const c = await must(`create ${k}`, send('POST', '/internships', admin, {
-      studentId: stu(k).id, typeId, company: 'Entreprise Démo', subject: `Sujet ${k}`, startDate: start, endDate: endAfterMonths(start, 4), status: 'approved',
+      studentId: stu(k).id, typeId, company: 'Entreprise Démo', subject: `Sujet ${k}`, startDate: start, endDate: endAfterMonths(start, 4),
+      professionalSupervisorFirstName: supervisor.firstName, professionalSupervisorLastName: supervisor.lastName,
+      professionalSupervisorEmail: supervisor.email, professionalSupervisorPhone: supervisor.phone,
+      ...(start < iso(-30) ? { override: true, overrideReason: 'démo : stage commencé il y a deux mois' } : {}),
     }));
     const id = String(c.internship.id);
-    await must(`supervisor contact ${k}`, send('PATCH', `/internships/${id}`, admin, {
-      professionalSupervisorName: `${supervisor.firstName} ${supervisor.lastName}`, professionalSupervisorEmail: supervisor.email, professionalSupervisorPhone: supervisor.phone,
-    }));
+    await must(`approve ${k}`, send('POST', `/internships/${id}/transition`, admin, { status: 'approved' }));
+    // QA L12: the office verifies the company and its supervisor, who may then act on the file.
+    await must(`verify company ${k}`, send('POST', `/internships/${id}/company/verify`, admin, { legalRepresentative: 'M. Directeur Démo', address: '1 avenue Démo, Tunis' }));
     for (const doc of ['demande', 'convention', 'attestation-paiement']) {
       await must(`staff upload ${doc}`, send('POST', `/internships/${id}/documents`, admin, { kind: doc, filename: `${doc}.pdf`, base64: pdf(`${doc}-${k}`) }));
     }

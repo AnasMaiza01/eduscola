@@ -280,7 +280,8 @@ export function AppShell() {
           // viewer's first declared home (GET /internships/ui, filtered on `can`); a viewer with
           // several capacities (staff who also supervise, a teacher on a jury…) switches between
           // them inside the page (InternshipsPage), never through extra menu lines.
-          { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading },
+          // A Student account with no student record (a duplicate account, QA L1) gets no space: no entry.
+          { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading && !(role === 'Student' && stages.spaces.length === 0) },
           { to: '/dashboard/health-plugin/hospitals', icon: Building2, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the

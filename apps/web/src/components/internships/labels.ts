@@ -38,6 +38,8 @@ export const STATUS_LABEL: Record<InternshipStatus, TranslationKey> = {
   closed: msg('internship::Closed'),
   rejected: msg('Rejected'),
   cancelled: msg('internship::Cancelled'),
+  returned: msg('internship::To correct'),
+  withdrawn: msg('internship::Withdrawn'),
 };
 
 export const STATUS_TONE: Record<InternshipStatus, BadgeTone> = {
@@ -55,6 +57,8 @@ export const STATUS_TONE: Record<InternshipStatus, BadgeTone> = {
   closed: 'neutral',
   rejected: 'danger',
   cancelled: 'danger',
+  returned: 'warning',
+  withdrawn: 'neutral',
 };
 
 export function statusText(t: T, status: InternshipStatus | string): string {
@@ -75,7 +79,7 @@ export const LIFECYCLE: InternshipStatus[] = [
  */
 export type LifecycleStep = { key: string; label: TranslationKey; statuses: InternshipStatus[]; what: TranslationKey; who: TranslationKey };
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
-  { key: 'request', label: msg('internshipStep::Internship request'), statuses: ['draft'],
+  { key: 'request', label: msg('internshipStep::Internship request'), statuses: ['draft', 'returned'],
     what: msg('The request is prepared: company, subject, dates and company supervisor. Nothing is sent yet.'), who: msg('The student') },
   { key: 'validation', label: msg('internshipStep::Request review'), statuses: ['submitted', 'under_review', 'approved', 'rejected'],
     what: msg('The internship office examines the request, then approves it or asks for corrections.'), who: msg('The internship office') },
@@ -96,10 +100,10 @@ export function lifecycleStepIndex(status: InternshipStatus): number {
 /** Statuses a person can sit in while the stage is still being prepared (before it runs). */
 /** Mirrors contracts INTERNSHIP_REVIEW_STATUSES: the office reviews, the student corrects (feedback #644). */
 export const INTERNSHIP_REVIEW_STATUSES: InternshipStatus[] = ['submitted', 'under_review'];
-export const PRESTART: InternshipStatus[] = ['draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned'];
-export const TERMINAL: InternshipStatus[] = ['closed', 'cancelled', 'rejected'];
+export const PRESTART: InternshipStatus[] = ['draft', 'returned', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned'];
+export const TERMINAL: InternshipStatus[] = ['closed', 'cancelled', 'withdrawn', 'rejected'];
 /** Moves that always need a written reason (mirrors the backend). */
-export const REASON_REQUIRED: InternshipStatus[] = ['rejected', 'cancelled', 'suspended'];
+export const REASON_REQUIRED: InternshipStatus[] = ['rejected', 'cancelled', 'suspended', 'returned'];
 
 /** The button label for MOVING TO a status (an action, not a state). */
 export const ACTION_LABEL: Record<InternshipStatus, TranslationKey> = {
@@ -119,6 +123,8 @@ export const ACTION_LABEL: Record<InternshipStatus, TranslationKey> = {
   closed: msg('Close'),
   rejected: msg('Reject'),
   cancelled: msg('Cancel internship'),
+  returned: msg('Send back for changes'),
+  withdrawn: msg('Withdraw request'),
 };
 
 // --- attention flags -------------------------------------------------------------
@@ -367,6 +373,18 @@ export function explainInternshipError(t: T, message: string): string {
     const list = hit[1].split(',').map((k) => requirementShort(t, k.trim())).join(', ');
     return t('Some requirements are not met yet: {list}.', { list });
   }
+  // QA report « Parcours Stages » 2026-11-25.
+  if (/only a student can declare an internship/.test(m)) return t('Your account is not linked to a student record, so it cannot declare an internship. Sign in with your school account or contact the internship office.');
+  if ((hit = m.match(/the internship cannot start before (\d{4}-\d{2}-\d{2}) \(at most (\d+) days ago\)/))) return t('The internship cannot start before {date} (at most {n} days ago).', { date: hit[1], n: hit[2] });
+  if ((hit = m.match(/the internship cannot end after (\d{4}-\d{2}-\d{2})/))) return t('The internship cannot end after {date} (end of the allowed academic years).', { date: hit[1] });
+  if ((hit = m.match(/overlaps internship #(\d+) of the same student \((\d{4}-\d{2}-\d{2}) → (\d{4}-\d{2}-\d{2})/))) return t('These dates overlap another internship of the student (no. {id}, {start} → {end}).', { id: hit[1], start: hit[2], end: hit[3] });
+  if (/a reason of at least 5 characters is required to override the date rules/.test(m)) return t('Write a reason of at least 5 characters to keep these dates anyway.');
+  if (/company supervisor e-mail belongs to a student/.test(m)) return t('The company supervisor cannot be a student: give the e-mail address of the person who supervises you in the company.');
+  if (/company supervisor e-mail could not be checked/.test(m)) return t('The company supervisor’s e-mail could not be checked. Try again in a moment.');
+  if (/the company authorization can be given once the internship has started/.test(m)) return t('The company’s authorization can be given once the internship has started.');
+  if (/the company of this internship is not verified yet/.test(m)) return t('The internship office has not verified this company yet: you can read the file, but not act on it.');
+  if (/only the student can withdraw their request/.test(m)) return t('Only the student withdraws a request: cancel or reject it instead.');
+  if (/the file names no valid company supervisor e-mail to verify/.test(m)) return t('The file has no valid company supervisor e-mail to verify.');
   if (/^request under review/.test(m)) return t('This request is awaiting validation: only the student corrects it. Send it back for changes if something is wrong.');
   if (/a reason of at least 5 characters/.test(m)) return t('Write a reason of at least 5 characters to continue anyway.');
   if (/a reason is required to change the dates/.test(m)) return t('Explain why the dates change (extension, shortening…).');

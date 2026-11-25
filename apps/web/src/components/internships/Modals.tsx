@@ -383,6 +383,10 @@ export function InternshipModal({ internship, reviewOnly = false, onClose, onSav
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // QA L2/L3/L22: a date rule refused the dates; whoever holds the validation power may keep them, in writing.
+  const mayKeepDates = useStagesAccess().has('stages.documents.validate');
+  const [calendarRefused, setCalendarRefused] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
   // Once a stage runs, moving its dates / supervisors is an extension or a replacement: say why (it goes in the history).
   const STARTED = ['in-progress', 'suspended', 'completed', 'evaluated'];
   const started = !!internship && STARTED.includes(internship.status);
@@ -427,18 +431,28 @@ export function InternshipModal({ internship, reviewOnly = false, onClose, onSav
         if (blank(defense.location) !== internship.defenseLocation) patch.defenseLocation = blank(defense.location);
         if (blank(defense.jury) !== internship.defenseJury) patch.defenseJury = blank(defense.jury);
         if (reason.trim()) patch.reason = reason.trim();
+        if (calendarRefused && overrideReason.trim()) Object.assign(patch, { override: true, overrideReason: overrideReason.trim() });
         await apiUpdateInternship(internship.id, patch);
       } else {
+        // QA L6: a type is required when the school has one; the server says so too.
+        if (types.length > 0 && !form.typeId) {
+          setError(t('Choose an internship type.'));
+          setSaving(false);
+          return;
+        }
         await apiCreateInternship({
           ...form,
           professionalSupervisorName: blank(form.professionalSupervisorName) ?? undefined,
           professionalSupervisorEmail: blank(form.professionalSupervisorEmail) ?? undefined,
           professionalSupervisorPhone: blank(form.professionalSupervisorPhone) ?? undefined,
+          ...(calendarRefused && overrideReason.trim() ? { override: true, overrideReason: overrideReason.trim() } : {}),
         });
       }
       onSaved();
     } catch (err) {
-      setError(explainInternshipError(t, (err as Error).message));
+      const raw = (err as Error).message;
+      if (mayKeepDates && /cannot start before|cannot end after|overlaps internship #/.test(raw)) setCalendarRefused(true);
+      setError(explainInternshipError(t, raw));
       setSaving(false);
     }
   }
@@ -470,8 +484,11 @@ export function InternshipModal({ internship, reviewOnly = false, onClose, onSav
         {!reviewOnly && (
         <label className="text-sm font-medium">
           {t('Internship type')}
-          <select value={form.typeId ?? ''} onChange={(e) => setForm({ ...form, typeId: e.target.value || undefined })} className={input}>
-            <option value="">{t('No type (no requirements)')}</option>
+          <select value={form.typeId ?? ''} required={types.length > 0} onChange={(e) => setForm({ ...form, typeId: e.target.value || undefined })} className={input}>
+            {/* QA L6: « no type » only for a school without types, or a legacy file that has none. */}
+            {types.length === 0 || (internship && !internship.typeId)
+              ? <option value="">{t('No type (no requirements)')}</option>
+              : <option value="" disabled>{t('Choose an internship type')}</option>}
             {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}{ty.isActive ? '' : ` (${t('inactive')})`}</option>)}
           </select>
           {chosenType && <span className="mt-1 block text-xs font-normal text-surface-500">{t('This type decides which documents and conditions the internship needs.')}</span>}
@@ -561,6 +578,13 @@ export function InternshipModal({ internship, reviewOnly = false, onClose, onSav
           </label>
         )}
 
+        {!internship && <p className="text-xs text-surface-500">{t('The file is created as a request: it then goes through validation, like a student’s request.')}</p>}
+        {calendarRefused && (
+          <label className="block text-sm font-medium">
+            {t('Keep these dates anyway — reason (recorded in the history)')}
+            <textarea value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} rows={2} maxLength={500} className={input} />
+          </label>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex justify-end gap-2 pt-1">

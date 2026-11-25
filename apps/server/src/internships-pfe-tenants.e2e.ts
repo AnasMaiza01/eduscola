@@ -143,7 +143,9 @@ async function main(): Promise<void> {
       requiresCompanySupervisor: false, requiredDocuments: ['demande', 'convention', 'attestation-paiement'], completionDocuments: [],
     })).body.type;
     const startB = iso(-30);
-    const stB = (await send('POST', '/internships', adminB, { studentId: sB.id, typeId: typeB.id, company: 'Société B', subject: 'Sujet B', startDate: startB, endDate: endAfterMonths(startB, 4), status: 'approved' })).body.internship;
+    const stB = (await send('POST', '/internships', adminB, { studentId: sB.id, typeId: typeB.id, company: 'Société B', subject: 'Sujet B', startDate: startB, endDate: endAfterMonths(startB, 4) })).body.internship;
+    // A staff file starts in validation (QA L6): B's office approves it before filing its paperwork.
+    await send('POST', `/internships/${stB?.id}/transition`, adminB, { status: 'approved' });
     const docB = (await send('POST', `/internships/${stB.id}/documents`, adminB, { kind: 'demande', filename: 'b.pdf', base64: pdf(`B-secret-${run}`) })).body;
     check('tenant B has its own dossier', !!stB?.id && !!docB?.id);
 

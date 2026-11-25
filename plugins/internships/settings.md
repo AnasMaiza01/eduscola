@@ -17,7 +17,10 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. Applies to EVERY stage, a type-less one included (feedback #499); a type overrides it with its own bounds. |
+| `durationMonths.min` / `.max` | `4` / `6` | Allowed length, in calendar months, both ends included (a stage of N months runs from its start to start + N months − 1 day: 1 Feb → 31 May = 4 months). `min ≤ max`. Applies to every PFE-workflow stage and to a type-less one (feedback #499); a type overrides it with its own bounds. |
+| `nonPfeDurationMonths.min` / `.max` | `0` / `6` | The same rule for a typed stage that does NOT follow the PFE workflow (QA L14/C5): `0` = at least one day. A type overrides it with its own bounds. The default is provisional, pending the institution's legal values (DEFERRALS.md). |
+| `dates.maxPastDays` | `30` | A stage may start at most this many days before today (QA L2). Checked when a request is submitted or created by the office, and when its start date moves. |
+| `dates.futureAcademicYears` | `1` | A stage may end at most at the end of the Nth academic year after the current one (QA L22): the year containing today by its dates (else the one flagged active); a year not created yet counts as the last known one + 12 months; with no year at all, today + 12 × (N + 1) months. Checked when submitted / created, and when the end date moves. The office may override either date rule, and the overlap rule, with a written reason of at least 5 characters (recorded on the file). |
 | `defaultTeacherQuota` | `6` | Live stages one teacher may supervise in an academic year, unless the teacher has an exception (*Supervision* tab): every PFE dossier, plus any other stage whose supervisor came through a validated proposal (a supervisor staff set directly on a non-PFE stage does not count). `0` = nobody. |
 | `midTermThresholdPct` | `60` | The follow-up (mid-term) defense opens when progress is **at least** this value (0–100). |
 | `progress.tasksPct` / `.journalPct` | `50` / `50` | Progress = tasks rate × tasksPct + journal rate × journalPct; must total 100. |
@@ -30,11 +33,11 @@ Only what a school **changes** is stored (`PUT` deep-merges the patch, a `null` 
 | ~~`matching.teacherDecides`~~ | removed 2026-11-19 | A teacher proposes and follows, never accepts: only the administration (`stages.encadrement.validate`) decides a supervision. A value a school stored earlier is ignored (stripped on read). |
 | `phases.journal` | `true` | Daily journal, tasks and progress. |
 | `journal.workingDays` | `[1,2,3,4,5]` | ISO weekdays (1 = Monday … 7 = Sunday). One entry per working day. |
-| `journal.editWindowHours` | `48` | The student may change an entry this long after writing it; it then locks. An Admin/Manager can unlock it (reason required, audited). An entry sent back for revision stays editable; a validated one is final. |
+| `journal.editWindowHours` | `48` | The student may change an entry this long after writing it; it then locks. An Admin/Manager can unlock it (reason required, audited). An entry sent back for revision stays editable; a validated one is final. It never blocks a LATE entry: any past working day of the period can be written while the journal is open — from the start date on an approved file (`approved`, `agreement_pending`, `ready`, `in-progress`, `completed`, QA L4). |
 | `journal.dailyReminder` | `true` | A notification when the last working day has no entry (core job, once per stage per day). |
 | `journal.defaultDailyHours` | `8` | Hours recorded when the student gives none (feeds the v2 `min_hours` requirement). |
 | `journal.companyMayValidate` | `false` | The company supervisor may also validate journal entries. |
-| `tasks.academicMayValidate` | `false` | Tasks of the specifications are validated by the company supervisor (and staff); also by the academic supervisor when on. |
+| `tasks.academicMayValidate` | `false` | Tasks of the specifications are validated by the company supervisor (always: someone always holds the button, QA L5/C8) and staff on their behalf; also by the academic supervisor when on. Only once the stage has started (`in-progress`, `suspended`, `completed`, QA L10). |
 | `companyAuthorization.requiredForMidTerm` / `.requiredForReport` | `true` / `true` | What the company's authorization gates. |
 | `evaluationSheet.documentCode` / `.windowDays` | `fiche-eval-scan` / `15` | The signed evaluation sheet is accepted only from the last N days of the stage (0 = any time). |
 | `phases.midTermDefense` | `true` | Offer the optional follow-up defense. It never blocks anything else. |

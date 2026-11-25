@@ -49,6 +49,7 @@ import {
   INTERNSHIP_ATTENTION_FLAGS,
   internshipNextStatuses,
   isInternshipTransitionAllowed,
+  STUDENT_EDITABLE_STATUSES,
   STAGES_MANAGEMENT_PERMISSIONS,
   STAGES_PERMISSION_KEYS,
   STAGES_PERMISSION_NAMESPACE,
@@ -56,12 +57,11 @@ import {
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
-import { effectiveDuration } from './services/pfe-rules';
 import { buildCompanyMatch, companyDisplayName, companyKey, exactCompany, readCompanyMatch, shortlistCompanies, type CompanyCandidate } from './services/company-match';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, uploadableDocType, isPfeType, loadSettings,
+  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, COMPANY_VERIFICATION_MIGRATION, STARTED_STATUSES, calendarIssues, periodBounds, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, uploadableDocType, isPfeType, loadSettings,
   compareJournalWithTasks, readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -426,7 +426,8 @@ const internships: PluginModule = {
         },
         {
           id: 'student', label: 'My internship', icon: 'briefcase',
-          can: ['stages.dossier.own'],
+          // QA L1: only an account linked to a student record (a duplicate account gets no space).
+          can: ['stages.dossier.own'], relation: 'studentRecord',
           menu: [
             // The space opens on the list of the student's internships; the file screens below
             // are reached by opening one (feedback #662).
@@ -742,6 +743,7 @@ const internships: PluginModule = {
       EVAL_SCAN_LABEL_MIGRATION,
       ASSIGNMENT_LETTER_LABEL_MIGRATION,
       SUMMER_CERTIFICATE_MIGRATION,
+      COMPANY_VERIFICATION_MIGRATION,
     ],
   },
 
@@ -808,6 +810,18 @@ const internships: PluginModule = {
         );
         for (const tr of trows) typesById.set(tr.id, tr);
       }
+      // QA L12: the office verified the file's company AND the supervisor's e-mail as one of its contacts.
+      const verifiedIds = new Set<string>();
+      const linked = rows.filter((r) => r.company_id && r.professional_supervisor_email);
+      if (linked.length) {
+        const vrows = await ctx.db.query<{ id: string }>(
+          `SELECT i.id::text AS id FROM unnest($1::bigint[], $2::bigint[], $3::text[]) AS i(id, company_id, email)
+             JOIN internships__company co ON co.id = i.company_id AND co.verified_at IS NOT NULL
+             JOIN internships__company_contact cc ON cc.company_id = co.id AND cc.email = lower(btrim(i.email))`,
+          [linked.map((r) => r.id), linked.map((r) => r.company_id), linked.map((r) => r.professional_supervisor_email)],
+        );
+        for (const v of vrows) verifiedIds.add(v.id);
+      }
       return rows.map((r) => ({
         id: r.id,
         studentId: r.student_id,
@@ -849,6 +863,7 @@ const internships: PluginModule = {
         companySupervisorLastName: r.company_supervisor_last_name,
         companySupervisorPosition: r.company_contact_position,
         companyAuthorized: r.company_authorized,
+        companySupervisorVerified: verifiedIds.has(String(r.id)),
         nextStatuses: internshipNextStatuses(r.status),
         archivedAt: r.archived_at ?? null,
         createdAt: r.created_at,
@@ -867,6 +882,21 @@ const internships: PluginModule = {
       const res = await ctx.request('teachers', 'getById', 1, { id: teacherId });
       if (!res.ok || !(res.payload as { teacher?: unknown }).teacher) throw new Error('teacher not found');
     };
+    /**
+     * QA L11: the company supervisor is never a student — neither the student's own address nor any
+     * student record's (the gateway also refuses any account holding the Student role). Fails closed:
+     * a students module that cannot answer refuses the address rather than letting it through.
+     */
+    const assertSupervisorNotStudent = async (ctx: PluginExecutionContext, email: string | null | undefined): Promise<void> => {
+      const e = String(email ?? '').trim().toLowerCase();
+      if (!e) return;
+      const res = await ctx.request('students', 'findByEmail', 1, { email: e });
+      if (!res.ok) throw new Error('the company supervisor e-mail could not be checked — try again');
+      if ((res.payload as { student?: unknown }).student) throw new Error('the company supervisor e-mail belongs to a student account');
+    };
+    /** « First Last » from the two parts the form sends (QA T3), else the single name given. */
+    const supervisorDisplayName = (first: string | null | undefined, last: string | null | undefined, single: string | null | undefined): string | null =>
+      [first?.trim(), last?.trim()].filter(Boolean).join(' ') || single?.trim() || null;
 
     // --- workflow plumbing ---------------------------------------------------------
     // Everything below is the engine the handlers share: who acted, the type's
@@ -1008,6 +1038,17 @@ const internships: PluginModule = {
     };
 
     /**
+     * Refuse a write that breaks a calendar rule, unless staff override it with a reason of at least
+     * 5 characters: then the rules broken, the actor and the reason are recorded on the file.
+     */
+    const assertCalendar = async (t: PluginTransaction, id: string, issues: string[], actor: InternshipActor, overrideReason: string | null | undefined): Promise<void> => {
+      if (!issues.length) return;
+      if (overrideReason === null || overrideReason === undefined) throw new Error(issues.join('; '));
+      if (overrideReason.trim().length < 5) throw new Error('a reason of at least 5 characters is required to override the date rules');
+      await recordEvent(t, id, 'calendar_override', { actor, reason: overrideReason.trim(), details: { issues } });
+    };
+
+    /**
      * Move an internship to `to`, inside the caller's transaction: the graph is
      * enforced, the type's requirements are checked (an Admin/Manager may override
      * with a written reason, recorded), the change is stamped with who and why, and
@@ -1050,6 +1091,15 @@ const internships: PluginModule = {
       }
       const { requirements, typeRow } = await loadWorkflow(t, row);
       if (to === 'submitted' || to === 'approved') assertInternshipPeriod(typeRow, await loadSettings(t), row.start_date, row.end_date);
+      // QA L2/L3/L22: a request enters validation only inside the allowed window and without
+      // overlapping another live stage of the student (a draft included). Staff may override, in writing.
+      if (to === 'submitted') {
+        const issues = await calendarIssues(ctx, await loadSettings(t), {
+          studentId: row.student_id, start: row.start_date, end: row.end_date, excludeId: row.id, window: { start: true, end: true },
+        });
+        // An override sent without a reason asks for one (≥ 5 characters) rather than repeating the rule.
+        await assertCalendar(t, id, issues, opts.actor, opts.override ? (reason ?? '') : null);
+      }
       if (isPfeType(typeRow) && (to === 'submitted' || to === 'approved')) {
         // Frozen from the academic record at submission; never taken from a request body.
         if (to === 'submitted') {
@@ -1093,7 +1143,7 @@ const internships: PluginModule = {
     };
 
     /** Statuses in which nothing may be changed any more. */
-    const READ_ONLY_STATUSES: InternshipStatus[] = ['closed', 'cancelled'];
+    const READ_ONLY_STATUSES: InternshipStatus[] = ['closed', 'cancelled', 'withdrawn'];
     /** Where logging a week makes sense. */
     const WORK_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress', 'completed'];
     /** Where filing a report makes sense. */
@@ -1140,7 +1190,7 @@ const internships: PluginModule = {
     ): Promise<void> => {
       const row = await fetchRowDb(t, id);
       if (!row) throw new Error('internship not found');
-      const blocked: InternshipStatus[] = ['draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'suspended', 'rejected', 'cancelled', 'closed'];
+      const blocked: InternshipStatus[] = ['draft', 'returned', 'submitted', 'under_review', 'approved', 'agreement_pending', 'suspended', 'rejected', 'cancelled', 'withdrawn', 'closed'];
       if (blocked.includes(row.status)) throw new Error(`cannot evaluate an internship that is ${row.status}`);
       const { type, facts } = await loadWorkflow(t, row);
       let target: InternshipStatus;
@@ -1202,13 +1252,13 @@ const internships: PluginModule = {
         total,
         validated,
         byStatusAll,
-        pipeline: c.draft + c.submitted + c.under_review,
+        pipeline: c.draft + c.returned + c.submitted + c.under_review,
         // Legacy four-bucket view (see InternshipDashboardResponse).
         byStatus: {
           planned: c.planned + c.approved + c.agreement_pending + c.ready,
           inProgress: c['in-progress'] + c.suspended,
           completed: c.completed + c.evaluated + c.closed,
-          cancelled: c.cancelled + c.rejected,
+          cancelled: c.cancelled + c.rejected + c.withdrawn,
         },
       };
     };
@@ -1237,7 +1287,7 @@ const internships: PluginModule = {
       return {
         types: rows.map((r) => ({
           ...mapType(r, r.cnt),
-          periodMonths: effectiveDuration({ minMonths: r.min_months, maxMonths: r.max_months }, settings.durationMonths),
+          periodMonths: periodBounds(r, settings),
         })),
       };
     });
@@ -1463,7 +1513,7 @@ const internships: PluginModule = {
     reg.onRequest('getAttention', 1, async (_payload, ctx) => {
       // Drafts are the student's own business until submitted; terminal states need nothing.
       const rows = await ctx.db.query<InternshipRow>(
-        `SELECT ${COLUMNS} FROM internships__internship WHERE status NOT IN ('closed','cancelled','rejected','draft') AND archived_at IS NULL`,
+        `SELECT ${COLUMNS} FROM internships__internship WHERE status NOT IN ('closed','cancelled','withdrawn','rejected','draft','returned') AND archived_at IS NULL`,
       );
       const ids = rows.map((r) => r.id);
       const docRows = ids.length
@@ -1636,6 +1686,8 @@ const internships: PluginModule = {
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
       const typeRow = p.typeId ? await assertType(ctx.db, p.typeId, p.studentId, ctx) : null;
       assertInternshipPeriod(typeRow, await loadSettings(ctx.db), p.startDate, p.endDate);
+      await assertSupervisorNotStudent(ctx, p.professionalSupervisorEmail);
+      const supervisorName = supervisorDisplayName(p.professionalSupervisorFirstName, p.professionalSupervisorLastName, p.professionalSupervisorName);
       const speciality = isPfeType(typeRow) ? await readSpeciality(ctx, p.studentId) : null;
       const matched = p.companyId ? null : await matchCompany(ctx, p.company, actor.id);
       const id = await ctx.tx(async (t) => {
@@ -1644,15 +1696,15 @@ const internships: PluginModule = {
           `INSERT INTO internships__internship
              (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
               professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills, type_id,
-              speciality)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14,$15::bigint,$16)
+              speciality, company_supervisor_first_name, company_supervisor_last_name)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14,$15::bigint,$16,$17,$18)
            RETURNING id`,
           [
-            p.studentId, p.supervisorTeacherId ?? null, p.professionalSupervisorName?.trim() ?? null,
+            p.studentId, p.supervisorTeacherId ?? null, supervisorName,
             p.professionalSupervisorEmail?.trim() ?? null, p.professionalSupervisorPhone?.trim() ?? null,
             company?.name ?? p.company.trim(), p.companyId ?? company?.id ?? null, p.subject.trim(), p.description?.trim() ?? null,
             p.startDate, p.endDate, p.compensation ?? null, p.status, formatSkills(p.skills), p.typeId ?? null,
-            speciality,
+            speciality, p.professionalSupervisorFirstName ?? null, p.professionalSupervisorLastName ?? null,
           ],
         );
         await recordEvent(t, rows[0].id, 'created', { to: p.status, actor, details: { typeId: p.typeId ?? null } });
@@ -1687,7 +1739,9 @@ const internships: PluginModule = {
       if (!parsed.success) throw new Error(contactIssue(parsed.error) ?? 'at least one field is required');
       const p = parsed.data;
       const actor = actorOf(payload);
+      const byStaff = (payload as { byStaff?: unknown }).byStaff === true;
       if (p.supervisorTeacherId) await assertTeacher(ctx, p.supervisorTeacherId);
+      if (p.professionalSupervisorEmail) await assertSupervisorNotStudent(ctx, p.professionalSupervisorEmail);
       // A company typed on the file (no id chosen) joins the school's list, as on creation.
       const renamesCompany = p.company !== undefined && p.companyId === undefined;
       const matchedCompany = renamesCompany ? await matchCompany(ctx, p.company!, actor.id) : null;
@@ -1713,6 +1767,16 @@ const internships: PluginModule = {
 
         const reason = p.reason?.trim() || null;
         const datesChanged = effStart !== cur.start_date || effEnd !== cur.end_date;
+        // QA L2/L3/L22: new dates on a file the office handles (or one already in validation) meet the
+        // calendar rules now — a student's own draft meets them when it is submitted. Only the side
+        // that moves is held to the window: extending a stage that began months ago stays possible.
+        if (datesChanged && (byStaff || !(STUDENT_EDITABLE_STATUSES as readonly string[]).includes(cur.status))) {
+          const issues = await calendarIssues(ctx, await loadSettings(t), {
+            studentId: cur.student_id, start: effStart, end: effEnd, excludeId: cur.id,
+            window: { start: effStart !== cur.start_date, end: effEnd !== cur.end_date },
+          });
+          await assertCalendar(t, id, issues, actor, p.override ? (p.overrideReason ?? '') : null);
+        }
         // Once the stage has begun, moving its dates is an extension / shortening, not a typo: say why.
         const STARTED: InternshipStatus[] = ['in-progress', 'suspended', 'completed', 'evaluated'];
         if (datesChanged && STARTED.includes(cur.status) && (reason?.length ?? 0) < 3) {
@@ -1724,8 +1788,21 @@ const internships: PluginModule = {
         // Column names below are literals; every VALUE goes through a placeholder.
         const set = (col: string, val: unknown, cast = '') => { params.push(val); sets.push(`${col} = $${params.length}${cast}`); };
         const newTeacher = p.supervisorTeacherId === undefined ? cur.supervisor_teacher_id : (p.supervisorTeacherId ?? null);
-        const newCompanySup = p.professionalSupervisorName === undefined ? cur.professional_supervisor_name : (p.professionalSupervisorName?.trim() || null);
+        const newCompanySup = p.professionalSupervisorName !== undefined
+          ? (p.professionalSupervisorName?.trim() || null)
+          : p.professionalSupervisorFirstName !== undefined || p.professionalSupervisorLastName !== undefined
+            ? supervisorDisplayName(
+              p.professionalSupervisorFirstName !== undefined ? p.professionalSupervisorFirstName : cur.company_supervisor_first_name,
+              p.professionalSupervisorLastName !== undefined ? p.professionalSupervisorLastName : cur.company_supervisor_last_name, null)
+            : cur.professional_supervisor_name;
         if (p.supervisorTeacherId !== undefined) set('supervisor_teacher_id', p.supervisorTeacherId);
+        if (p.professionalSupervisorFirstName !== undefined || p.professionalSupervisorLastName !== undefined) {
+          const first = p.professionalSupervisorFirstName !== undefined ? (p.professionalSupervisorFirstName?.trim() || null) : cur.company_supervisor_first_name;
+          const last = p.professionalSupervisorLastName !== undefined ? (p.professionalSupervisorLastName?.trim() || null) : cur.company_supervisor_last_name;
+          set('company_supervisor_first_name', first);
+          set('company_supervisor_last_name', last);
+          if (p.professionalSupervisorName === undefined) set('professional_supervisor_name', supervisorDisplayName(first, last, null));
+        }
         if (p.professionalSupervisorName !== undefined) set('professional_supervisor_name', p.professionalSupervisorName?.trim() || null);
         if (p.professionalSupervisorEmail !== undefined) {
           set('professional_supervisor_email', p.professionalSupervisorEmail?.trim() || null);
@@ -1879,7 +1956,7 @@ const internships: PluginModule = {
       const actor = actorOf(payload);
       const target = await fetchRow(ctx, p.internshipId);
       if (!target) throw new Error('internship not found');
-      if (target.status === 'closed' || target.status === 'cancelled' || target.status === 'rejected') {
+      if (target.status === 'closed' || target.status === 'cancelled' || target.status === 'withdrawn' || target.status === 'rejected') {
         throw new Error(`cannot add documents to an internship that is ${target.status}`);
       }
       const docType = await uploadableDocType(ctx.db, p.kind, target.type_id);
@@ -1906,8 +1983,9 @@ const internships: PluginModule = {
         && (!['in-progress', 'suspended', 'completed', 'evaluated'].includes(target.status) || target.start_date > todayIso)) {
         throw new Error(`this document is filed once the internship has started (from ${target.start_date})`);
       }
-      // The signed evaluation sheet belongs to the end of the stage: only in its last N days.
+      // The signed evaluation sheet belongs to the end of a stage that STARTED (QA L9), and only in its last N days.
       if (pfe && p.kind === settings.evaluationSheet.documentCode) {
+        if (!STARTED_STATUSES.includes(target.status)) throw new Error(`this document is filed once the internship has started (from ${target.start_date})`);
         const today = new Date().toISOString().slice(0, 10);
         if (!evaluationSheetOpen(today, target.end_date, settings.evaluationSheet.windowDays)) {
           throw new Error(`the evaluation sheet can be filed from ${evaluationSheetOpensOn(target.end_date, settings.evaluationSheet.windowDays)} (the last ${settings.evaluationSheet.windowDays} days of the internship)`);

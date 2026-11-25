@@ -84,6 +84,20 @@ async function main(): Promise<void> {
   }
   // Portal self-views are enterprise features — already unlocked by the tier upgrade above.
 
+  // This suite covers a school WITHOUT internship types (the legacy, type-less path): a school that
+  // has active types requires one on every file (QA L6). The types active now are switched off for
+  // the run and switched back on at the end, whatever happens.
+  const parkedTypes: Array<{ tenant: string; ids: string[] }> = [];
+  for (const t of ['acme', 'globex']) {
+    const rows = await db.tenantQueryForTenant<{ id: string }>(t, 'UPDATE internships__type SET is_active = false WHERE is_active RETURNING id::text AS id');
+    parkedTypes.push({ tenant: t, ids: rows.map((r) => r.id) });
+  }
+  restoreTypes = async () => {
+    for (const { tenant, ids } of parkedTypes) {
+      if (ids.length) await db.tenantQueryForTenant(tenant, 'UPDATE internships__type SET is_active = true WHERE id = ANY($1::bigint[])', [ids]);
+    }
+  };
+
   const events: EventEnvelope[] = [];
   for (const type of [
     'internships.internship.created',
@@ -120,12 +134,18 @@ async function main(): Promise<void> {
   const adminToken = jwt.sign({ userId: 'e2e-admin', email: 'admin@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const studentToken = jwt.sign({ userId: 'e2e-ada', email: 'ada@acme.test', tenantId: 'acme', role: 'Student' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
 
-  // The lifecycle below uses short stages: the school widens its period bounds for the run.
-  // Section 1b restores the default (4-6 months) to test the rule itself.
-  await send('PUT', '/internships/settings', acme, { durationMonths: { min: 0, max: 36 } });
-  await send('PUT', '/internships/settings', globex, { durationMonths: { min: 0, max: 36 } });
+  // The lifecycle below uses short stages on fixed 2026 dates: the school widens its period bounds
+  // and its date window for the run. Section 1b restores the default (4-6 months) to test the rule itself.
+  const WIDE_DATES = { maxPastDays: 3650, futureAcademicYears: 5 };
+  await send('PUT', '/internships/settings', acme, { durationMonths: { min: 0, max: 36 }, dates: WIDE_DATES });
+  await send('PUT', '/internships/settings', globex, { durationMonths: { min: 0, max: 36 }, dates: WIDE_DATES });
+  /** A staff-created file starts in validation (QA L6): the office approves it to run it. */
+  const approve = (id: string, tok = acme) => send('POST', `/internships/${id}/transition`, tok, { status: 'approved' });
 
   const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
+  // Two live stages of one student may not overlap (QA L3): side files get a student of their own.
+  let freshN = 0;
+  const freshStudent = async () => (await send('POST', '/students', acme, { name: `Side Student ${++freshN}`, email: `side${freshN}@acme.test` })).body.student as { id: string };
   const mentor = (await send('POST', '/teachers', acme, { name: 'Mentor One', email: 'mentor@acme.test' })).body.teacher;
 
   // ==========================================================================
@@ -141,7 +161,7 @@ async function main(): Promise<void> {
   });
   const stage = created.body.internship;
   check('create → 2xx + resolved names', created.ok && stage?.studentName === 'Ada Lovelace' && stage?.supervisorTeacherName === 'Mentor One');
-  check('create defaults: planned, no report, not validated', stage.status === 'planned' && stage.reportSubmitted === false && stage.validated === false);
+  check('create: a staff-created file starts in validation (submitted), no report, not validated', stage.status === 'submitted' && stage.reportSubmitted === false && stage.validated === false);
   check('unknown studentId → 404', (await send('POST', '/internships', acme, { studentId: '999999', company: 'X', subject: 'Y', startDate: '2026-06-01', endDate: '2026-07-01' })).status === 404);
   check('unknown teacherId → 404', (await send('POST', '/internships', acme, { studentId: ada.id, supervisorTeacherId: '999999', company: 'X', subject: 'Y', startDate: '2026-06-01', endDate: '2026-07-01' })).status === 404);
   check('endDate before startDate → 400', (await send('POST', '/internships', acme, { studentId: ada.id, company: 'X', subject: 'Y', startDate: '2026-08-01', endDate: '2026-07-01' })).status === 400);
@@ -149,10 +169,12 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('2. Read + update + delete');
   check('getById → 200', (await send('GET', `/internships/${stage.id}`, acme)).status === 200);
+  const appr = await approve(stage.id);
+  check('the office approves it: a type-less file has no requirement, so it is ready', appr.ok && appr.body.internship?.status === 'ready');
   const upd = await send('PATCH', `/internships/${stage.id}`, acme, { status: 'in-progress', compensation: 700 });
   check('update patches status + compensation', upd.ok && upd.body.internship.status === 'in-progress' && upd.body.internship.compensation === 700);
   check('update with bad range → 400', (await send('PATCH', `/internships/${stage.id}`, acme, { endDate: '2026-01-01' })).status === 400);
-  const tmp = (await send('POST', '/internships', acme, { studentId: ada.id, company: 'DeleteMe', subject: 'tmp', startDate: '2026-06-01', endDate: '2026-06-30' })).body.internship;
+  const tmp = (await send('POST', '/internships', acme, { studentId: (await freshStudent()).id, company: 'DeleteMe', subject: 'tmp', startDate: '2026-06-01', endDate: '2026-06-30' })).body.internship;
   check('delete → 2xx then 404', (await send('DELETE', `/internships/${tmp.id}`, acme)).ok && (await send('GET', `/internships/${tmp.id}`, acme)).status === 404);
 
   // ==========================================================================
@@ -185,13 +207,14 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('1b. Period rule: EVERY stage (type-less included) lasts 4-6 months unless the school or its type says otherwise');
   await send('PUT', '/internships/settings', acme, { durationMonths: { min: 4, max: 6 } });
-  const mkStage = (extra: Record<string, unknown>) => send('POST', '/internships', acme, { studentId: ada.id, company: 'PeriodCorp', subject: 'Period', ...extra });
+  const mkStage = async (extra: Record<string, unknown>) => send('POST', '/internships', acme, { studentId: (await freshStudent()).id, company: 'PeriodCorp', subject: 'Period', ...extra });
   const oneWeek = await mkStage({ startDate: '2026-06-01', endDate: '2026-06-08' });
   check('a type-less stage of one week is refused (default minimum 4 months) → 400', oneWeek.status === 400 && /at least 4 months/.test(JSON.stringify(oneWeek.body)));
   const nineMonths = await mkStage({ startDate: '2026-06-01', endDate: '2027-02-28' });
   check('a type-less stage of nine months is refused (default maximum 6 months) → 400', nineMonths.status === 400 && /at most 6 months/.test(JSON.stringify(nineMonths.body)));
   const fiveMonths = await mkStage({ startDate: '2026-06-01', endDate: '2026-10-31' });
   check('a type-less stage of five months is accepted', fiveMonths.ok);
+  await approve(fiveMonths.body.internship?.id);
   const shrink = await send('PATCH', `/internships/${fiveMonths.body.internship?.id}`, acme, { endDate: '2026-06-08' });
   check('shortening an existing stage below the minimum is refused → 400', shrink.status === 400 && /at least 4 months/.test(JSON.stringify(shrink.body)));
   const shortType = (await send('POST', '/internships/types', acme, { code: 'e2e-short', label: 'E2E short stage', minMonths: 0, maxMonths: 2 })).body.type;
@@ -201,6 +224,10 @@ async function main(): Promise<void> {
   check('... and 5 months is refused by that type (max 2) → 400', typedLong.status === 400 && /at most 2 months/.test(JSON.stringify(typedLong.body)));
   const typeList = (await send('GET', '/internships/types', acme)).body.types as Array<{ code: string; periodMonths?: { min: number; max: number } | null }>;
   check('the type list reports each type\'s effective period', JSON.stringify(typeList.find((x) => x.code === 'e2e-short')?.periodMonths) === JSON.stringify({ min: 0, max: 2 }));
+  // QA L6: with an active type, the office cannot create a file without one.
+  const noType = await send('POST', '/internships', acme, { studentId: (await freshStudent()).id, company: 'NoTypeCorp', subject: 'No type', startDate: '2026-06-01', endDate: '2026-10-31' });
+  check('QA L6: a school with an active type refuses a staff file without one → 400', noType.status === 400 && /an internship type is required/.test(JSON.stringify(noType.body)));
+  await send('PATCH', `/internships/types/${shortType?.id}`, acme, { isActive: false });
   await send('PUT', '/internships/settings', acme, { durationMonths: { min: 0, max: 36 } });
 
   // ==========================================================================
@@ -313,6 +340,7 @@ async function main(): Promise<void> {
     compensation: 500,
   })).body.internship;
   check('stage2 created', !!stage2?.id);
+  await approve(stage2.id);
 
   const lbCreate = await send('POST', `/internships/${stage2.id}/logbook`, studentToken, {
     studentId: ada.id,
@@ -356,13 +384,17 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('Internships plugin — E2E');
+  await restoreTypes();
   const allPass = Object.values(results).every(Boolean);
   console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');
   await app.close();
   process.exit(allPass ? 0 : 1);
 }
 
-main().catch((err) => {
+let restoreTypes: () => Promise<void> = async () => undefined;
+
+main().catch(async (err) => {
   console.error(err);
+  await restoreTypes().catch(() => undefined);
   process.exit(1);
 });

@@ -17,13 +17,18 @@ import { optionalId } from './zod-optional-id';
  * plugin enforces): draft → submitted → under_review → approved →
  * agreement_pending → ready → in-progress → completed → evaluated → closed,
  * plus rejected / cancelled / suspended. `planned` is the ORIGINAL "scheduled"
- * state every pre-workflow row and every staff-created stage still carries; it
- * behaves like `ready` and stays so existing data, stats and exports keep working.
+ * state pre-workflow rows still carry; it behaves like `ready` and stays so existing
+ * data, stats and exports keep working.
+ *
+ * `returned` (« À corriger ») is a request the office sent back for changes: the
+ * student edits and resubmits it — distinct from a draft never submitted (QA L16).
+ * `withdrawn` (« Retiré ») is the student's own withdrawal, distinct from the
+ * office's `cancelled` (QA L17). Both were added after the original list, at the end.
  */
 export const INTERNSHIP_STATUSES = [
   'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready',
   'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed',
-  'rejected', 'cancelled',
+  'rejected', 'cancelled', 'returned', 'withdrawn',
 ] as const;
 export type InternshipStatus = (typeof INTERNSHIP_STATUSES)[number];
 
@@ -113,6 +118,16 @@ export interface InternshipDocumentResponse {
 }
 
 /**
+ * Staff only (the gateway strips them for anyone else): proceed although a date rule (period
+ * outside the allowed window, QA L2/L22) or an overlap with another stage of the student (QA L3)
+ * refuses the write. The reason is required and recorded with the actor in the file's history.
+ */
+export const INTERNSHIP_OVERRIDE_FIELDS = {
+  override: z.boolean().optional(),
+  overrideReason: z.string().trim().max(500).optional(),
+};
+
+/**
  * The company supervisor's contact: the e-mail receives an account (set-password link), so it must
  * be a real address; the phone must look like one (digits, spaces, + ( ) . -, at least 6 digits).
  * Checked server-side — the browser's own check is easily bypassed (QA C3).
@@ -141,8 +156,16 @@ export const CreateInternshipSchema = blankToUndefined(
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     compensation: z.number().nonnegative().optional(),
-    /** Staff-created stages default to `planned`; a student's own request starts as `draft` (forced by the gateway). */
+    /**
+     * The gateway always sets it: a student's own request starts as `draft`; a staff-created file is
+     * created as `draft` and moved to `submitted` at once, so it goes through validation like any
+     * request (QA L6). `planned` stays the default only for legacy bus callers.
+     */
     status: z.enum(INTERNSHIP_STATUSES).default('planned'),
+    /** The company supervisor's name in two parts (QA T3): stored as such, and joined into the display name. */
+    professionalSupervisorFirstName: z.string().trim().min(1).max(80).optional(),
+    professionalSupervisorLastName: z.string().trim().min(1).max(80).optional(),
+    ...INTERNSHIP_OVERRIDE_FIELDS,
   }),
 );
 export type CreateInternshipDto = z.infer<typeof CreateInternshipSchema>;
@@ -170,6 +193,9 @@ export const UpdateInternshipSchema = z
     reason: z.string().trim().max(500).optional(),
     /** Routed through the transition engine, never written directly. */
     status: z.enum(INTERNSHIP_STATUSES).optional(),
+    professionalSupervisorFirstName: z.string().trim().min(1).max(80).nullable().optional(),
+    professionalSupervisorLastName: z.string().trim().min(1).max(80).nullable().optional(),
+    ...INTERNSHIP_OVERRIDE_FIELDS,
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
 export type UpdateInternshipDto = z.infer<typeof UpdateInternshipSchema>;
@@ -233,6 +259,11 @@ export interface InternshipResponse {
   companySupervisorPosition: string | null;
   /** The company allowed the mid-term defense and the final report to go ahead. */
   companyAuthorized: boolean;
+  /**
+   * The office verified the company of this file AND the supervisor's e-mail as one of its contacts
+   * (QA L12). Until then the company supervisor only READS the file (each access is logged).
+   */
+  companySupervisorVerified: boolean;
   /** Statuses the lifecycle graph allows next (requirements are checked separately, by getRequirements). */
   nextStatuses: InternshipStatus[];
   /**

@@ -56,7 +56,7 @@ const VIEWS: Array<{ key: string; label: TranslationKey; statuses: InternshipSta
   { key: 'upcoming', label: msg('Upcoming'), statuses: ['approved', 'agreement_pending', 'ready', 'planned'] },
   { key: 'running', label: msg('Running'), statuses: ['in-progress', 'suspended'] },
   { key: 'finished', label: msg('Finished'), statuses: ['completed', 'evaluated', 'closed'] },
-  { key: 'stopped', label: msg('Stopped'), statuses: ['rejected', 'cancelled', 'draft'] },
+  { key: 'stopped', label: msg('Stopped'), statuses: ['rejected', 'cancelled', 'withdrawn', 'draft', 'returned'] },
 ];
 
 /** Distinct (id, name) pairs, named ones only, sorted by name. */

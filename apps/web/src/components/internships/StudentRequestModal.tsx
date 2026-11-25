@@ -23,6 +23,16 @@ import { checkPeriod } from './period';
  *
  * The server enforces all of this; the form only avoids offering what would be refused.
  */
+/** The company supervisor's name in two parts: stored ones first, else the single legacy name split (QA T3). */
+function splitSupervisorName(i: Internship | null | undefined): { supFirstName: string; supLastName: string } {
+  if (i?.companySupervisorFirstName || i?.companySupervisorLastName) {
+    return { supFirstName: i.companySupervisorFirstName ?? '', supLastName: i.companySupervisorLastName ?? '' };
+  }
+  const words = (i?.professionalSupervisorName ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return { supFirstName: '', supLastName: words[0] ?? '' };
+  return { supFirstName: words[0], supLastName: words.slice(1).join(' ') };
+}
+
 export function StudentRequestModal({
   internship,
   onClose,
@@ -34,7 +44,7 @@ export function StudentRequestModal({
 }) {
   const { t } = useI18n();
   const editing = !!internship;
-  const coreEditable = !internship || internship.status === 'draft' || internship.status === 'rejected';
+  const coreEditable = !internship || internship.status === 'draft' || internship.status === 'returned' || internship.status === 'rejected';
   const [types, setTypes] = useState<InternshipType[]>([]);
   const [form, setForm] = useState({
     typeId: internship?.typeId ?? '',
@@ -44,7 +54,9 @@ export function StudentRequestModal({
     skills: internship?.skills ?? [],
     startDate: internship?.startDate ?? '',
     endDate: internship?.endDate ?? '',
-    supName: internship?.professionalSupervisorName ?? '',
+    // QA T3: first and last name apart, so the PFE form never asks again nor swaps them. An older file
+    // holding one « Nom » is split on its first space (the same rule as the server).
+    ...splitSupervisorName(internship),
     supEmail: internship?.professionalSupervisorEmail ?? '',
     supPhone: internship?.professionalSupervisorPhone ?? '',
   });
@@ -86,7 +98,8 @@ export function StudentRequestModal({
     setSaving(submit ? 'submit' : 'save');
     try {
       const sup = {
-        professionalSupervisorName: form.supName.trim() || undefined,
+        professionalSupervisorFirstName: form.supFirstName.trim() || undefined,
+        professionalSupervisorLastName: form.supLastName.trim() || undefined,
         professionalSupervisorEmail: form.supEmail.trim() || undefined,
         professionalSupervisorPhone: form.supPhone.trim() || undefined,
       };
@@ -116,11 +129,12 @@ export function StudentRequestModal({
           endDate: form.endDate,
         } : {}),
         // Blank means "clear it": the API takes null for that.
-        professionalSupervisorName: form.supName.trim() || null,
+        professionalSupervisorFirstName: form.supFirstName.trim() || null,
+        professionalSupervisorLastName: form.supLastName.trim() || null,
         professionalSupervisorEmail: form.supEmail.trim() || null,
         professionalSupervisorPhone: form.supPhone.trim() || null,
       });
-      if (submit && internship.status === 'draft') await apiTransitionInternship(internship.id, { status: 'submitted' });
+      if (submit && (internship.status === 'draft' || internship.status === 'returned')) await apiTransitionInternship(internship.id, { status: 'submitted' });
       onSaved();
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
@@ -129,7 +143,7 @@ export function StudentRequestModal({
     }
   }
 
-  const isDraft = !internship || internship.status === 'draft';
+  const isDraft = !internship || internship.status === 'draft' || internship.status === 'returned';
 
   return (
     <Modal
@@ -201,8 +215,9 @@ export function StudentRequestModal({
 
         <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Company supervisor')}</legend>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-sm font-medium">{t('Name')}<input value={form.supName} onChange={(e) => setForm({ ...form, supName: e.target.value })} className={input} /></label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">{t('First name')}<input value={form.supFirstName} autoComplete="off" onChange={(e) => setForm({ ...form, supFirstName: e.target.value })} className={input} /></label>
+            <label className="text-sm font-medium">{t('Last name')}<input value={form.supLastName} autoComplete="off" onChange={(e) => setForm({ ...form, supLastName: e.target.value })} className={input} /></label>
             <label className="text-sm font-medium">{t('Email')}<input type="email" value={form.supEmail} onChange={(e) => setForm({ ...form, supEmail: e.target.value })} className={input} /></label>
             <label className="text-sm font-medium">{t('Phone')}<input type="tel" inputMode="tel" placeholder="+216 …" pattern="\+?[0-9 ().\-]{6,40}" value={form.supPhone} onChange={(e) => setForm({ ...form, supPhone: e.target.value })} className={input} /></label>
           </div>

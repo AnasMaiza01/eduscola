@@ -128,15 +128,42 @@ export class InternshipsPfeController {
   /** The caller's `stages.*` permissions and the menu / home / widgets they open (host filters on `can`). */
   @Get('ui')
   ui() {
-    // The jury space lists the caller's own defenses only: offered once they sit on one.
     return this.access.policy.ui({
+      // The jury space lists the caller's own defenses only: offered once they sit on one.
       jury: async () => {
         const scope = await this.access.resolveScope();
         if (scope.kind !== 'teacher' || !scope.teacherId) return false;
         const { internshipIds } = await this.access.call('pfe.jury.internships', { teacherId: scope.teacherId });
         return Array.isArray(internshipIds) && internshipIds.length > 0;
       },
+      // QA L1: a Student account with no student record (a duplicate account) has no internship space:
+      // it could neither see nor declare anything. An unscoped role holding the permission keeps it.
+      studentRecord: async () => {
+        const scope = await this.access.resolveScope();
+        return !scope.scoped || (scope.kind === 'student' && !!scope.studentId);
+      },
     });
+  }
+
+  /**
+   * QA L12: the office verifies the company of a file and its supervisor's e-mail as one of that
+   * company's contacts — what lets the company supervisor act on the file. Optional legal
+   * representative and address complete the company record (printed on the convention).
+   */
+  @StagesCan('stages.encadrement.validate', 'stages.documents.validate')
+  @Post(':id/company/verify')
+  async verifyCompany(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff']);
+    await this.access.call('pfe.company.verify', { internshipId: id, legalRepresentative: body.legalRepresentative, address: body.address });
+    return this.access.call('getById', { id });
+  }
+
+  /** QA L12: who read a file through the unverified fallback, newest first (staff report). */
+  @StagesCan('stages.encadrement.validate', 'stages.documents.validate')
+  @Get('company-fallback-accesses')
+  fallbackAccesses(@Query('limit') limit?: string) {
+    return this.access.call('pfe.company.fallbackAccesses', { limit: Number(limit) || 200 });
   }
 
   /** The school's role → permission matrix (installation defaults included). */
@@ -405,6 +432,7 @@ export class InternshipsPfeController {
     // The PFE form is what the student declares: under validation staff review it, they don't rewrite it (feedback #644).
     if (!scope.scoped && underReview(internship)) throw new ForbiddenException('request under review: only the student corrects the PFE form — send it back for changes');
     const { speciality: _ignored, ...form } = body;
+    await this.pfe.assertSupervisorNotStudentAccount((form.companySupervisor as { email?: unknown } | undefined)?.email);
     await this.access.call('pfe.form.save', { ...form, internshipId: id });
     return this.access.call('getById', { id });
   }

@@ -63,7 +63,7 @@ import { readAsBase64 } from './Modals';
 /** Who is looking. Only decides what is OFFERED; every route is gated server-side. */
 export type PfeViewer = 'staff' | 'student' | 'supervisor' | 'company' | 'jury' | 'readonly';
 
-const CLOSED = ['closed', 'cancelled'];
+const CLOSED = ['closed', 'cancelled', 'withdrawn'];
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const RUNNING = ['planned', 'ready', 'in-progress'];
 
@@ -136,7 +136,11 @@ export function PfePanel({ internship, viewer, onChanged }: {
   const approvedOn = !['draft', 'submitted', 'under_review', 'rejected'].includes(status);
   const startedOn = ['in-progress', 'suspended', 'completed', 'evaluated'].includes(status);
   const mayAddTask = (viewer === 'student' || viewer === 'supervisor' || staff) && !closed;
-  const mayValidateTask = (viewer === 'company' || staff) && ['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(status);
+  // QA L5/C8: the company supervisor always holds the button, the academic supervisor when the school
+  // allows it; only once the stage has started (QA L10), as the server checks.
+  const taskValidator = viewer === 'company' || staff || (viewer === 'supervisor' && !!pfe.tasks?.academicMayValidate);
+  const tasksOpen = ['in-progress', 'suspended', 'completed'].includes(status);
+  const mayValidateTask = taskValidator && tasksOpen;
   // Who validates the daily journal — the same callers as the server's review route: the office,
   // the academic supervisor, the company supervisor when the school allows it. Without it every
   // entry stayed « awaiting », so the `logbook` requirement to complete the stage was never met.
@@ -258,14 +262,14 @@ export function PfePanel({ internship, viewer, onChanged }: {
 
       {/* ----- 2. PFE form + company supervisor ----- */}
       <Block title={t('PFE form and company supervisor')} icon={<UserPlus size={15} aria-hidden />}
-        hint={['draft', 'rejected'].includes(status) ? t('Fill in the form, then submit your request. After submission only the corrections asked by the administration are possible.') : undefined}>
+        hint={['draft', 'returned', 'rejected'].includes(status) ? t('Fill in the form, then submit your request. After submission only the corrections asked by the administration are possible.') : undefined}>
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <Row k={t('Speciality')} v={pfe.speciality ?? '—'} hint={t('From the academic record')} />
           <Row k={t('Period')} v={`${formatDate(internship.startDate)} → ${formatDate(internship.endDate)}`} hint={t('Between {min} and {max} months', pfe.durationMonths)} />
           <Row k={t('Company supervisor')} v={[pfe.companySupervisor.firstName, pfe.companySupervisor.lastName].filter(Boolean).join(' ') || '—'} hint={pfe.companySupervisor.position ?? undefined} />
           <Row k={t('Account')} v={pfe.companySupervisor.hasAccount ? t('Created') : t('Created when the request is approved')} hint={pfe.companySupervisor.email ?? undefined} />
         </dl>
-        {(viewer === 'student' || staff) && ['draft', 'rejected'].includes(status) && (
+        {(viewer === 'student' || staff) && ['draft', 'returned', 'rejected'].includes(status) && (
           <button type="button" className="btn-primary mt-3" onClick={() => setModal('form')}>{t('Fill in the PFE form')}</button>
         )}
       </Block>
@@ -295,6 +299,9 @@ export function PfePanel({ internship, viewer, onChanged }: {
               </li>
             ))}
           </ul>
+        )}
+        {taskValidator && !tasksOpen && !closed && pfe.progress.milestones.length > 0 && (
+          <p className="mt-1 text-xs text-surface-500">{t('You validate the tasks once the internship has started.')}</p>
         )}
         {mayAddTask && <button type="button" className="btn-secondary mt-2" onClick={() => setModal('milestone')}>{t('Add a task')}</button>}
 

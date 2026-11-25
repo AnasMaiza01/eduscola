@@ -215,6 +215,24 @@ export const InternshipSettingsSchema = z
     durationMonths: z
       .object({ min: z.number().int().min(0).max(36), max: z.number().int().min(1).max(36) })
       .refine((d) => d.min <= d.max, { message: 'durationMonths.min must not exceed durationMonths.max' }),
+    /**
+     * The band of a TYPED stage that does not follow the PFE workflow, when its type sets no bounds
+     * of its own (QA L14/C5). Months, both ends inclusive; `min: 0` = at least one day. A PFE-workflow
+     * type and a type-less stage keep `durationMonths` (feedback #499 is unchanged).
+     */
+    nonPfeDurationMonths: z
+      .object({ min: z.number().int().min(0).max(36), max: z.number().int().min(1).max(36) })
+      .refine((d) => d.min <= d.max, { message: 'nonPfeDurationMonths.min must not exceed nonPfeDurationMonths.max' }),
+    /**
+     * The calendar window a stage's period must fall in (QA L2/L22). Checked when a request is
+     * created, submitted or has its dates changed; the office may override with a written reason.
+     */
+    dates: z.object({
+      /** The start may lie at most this many days before today. */
+      maxPastDays: z.number().int().min(0).max(3650),
+      /** The end may lie at most at the end of the Nth academic year after the current one. */
+      futureAcademicYears: z.number().int().min(0).max(5),
+    }),
     /** The mid-term defense needs progress STRICTLY ABOVE this. */
     midTermThresholdPct: z.number().min(0).max(100),
     /** Students one teacher may supervise at once (a per-teacher override wins). */
@@ -295,6 +313,9 @@ export type InternshipSettings = z.infer<typeof InternshipSettingsSchema>;
 
 export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
   durationMonths: { min: 4, max: 6 },
+  // Pending the institution's legal values (DEFERRALS.md, C5): one day to six months.
+  nonPfeDurationMonths: { min: 0, max: 6 },
+  dates: { maxPastDays: 30, futureAcademicYears: 1 },
   midTermThresholdPct: 60,
   defaultTeacherQuota: 6,
   phases: {
@@ -795,6 +816,13 @@ export const PFE_BLOCKER_CODES = [
 ] as const;
 export type PfeBlockerCode = (typeof PFE_BLOCKER_CODES)[number];
 
+/**
+ * The daily journal of a stage: `not_yet_open` before its start date or before approval,
+ * `open` while entries can be written, `closed` once the file is over (QA L4/T8).
+ */
+export const JOURNAL_STATES = ['not_yet_open', 'open', 'closed'] as const;
+export type JournalState = (typeof JOURNAL_STATES)[number];
+
 export interface PfeOverviewResponse {
   internshipId: string;
   /** The type follows the PFE workflow; when false every other field is empty. */
@@ -812,7 +840,15 @@ export interface PfeOverviewResponse {
   /** A validated document was replaced after the letter was issued: a new letter is owed. */
   letterNeedsRegeneration: boolean;
   letterVersions: number;
-  journal: { editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean };
+  journal: {
+    editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
+    /** Whether entries can be written now, from the real dates and status — never inferred from the status alone (QA T8). */
+    state: JournalState;
+    /** The first day an entry can be written (the start date), or null when the journal is closed. */
+    opensOn: string | null;
+  };
+  /** QA L5/C8: the company supervisor always validates tasks (staff on their behalf); the academic supervisor too when on. */
+  tasks: { academicMayValidate: boolean };
   /** The signed evaluation sheet: its document code and the first day it is accepted (null = any time). */
   evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
   documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };

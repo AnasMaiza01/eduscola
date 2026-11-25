@@ -51,6 +51,7 @@ import {
   pruneInternshipSettingsNulls,
   resolveInternshipSettings,
   isValidSupervisorEmail,
+  INTERNSHIP_NON_BLOCKING_STATUSES,
 } from '@eduscola/contracts';
 import {
   PERIOD_MESSAGES,
@@ -60,9 +61,14 @@ import {
   canMoveSupervisionRequest,
   canReviewDocument,
   checkPeriod,
+  checkDateWindow,
+  DATE_WINDOW_MESSAGES,
+  journalStateOf,
+  latestAllowedEnd,
+  periodBoundsFor,
+  splitPersonName,
   computePfePhase,
   documentReviewState,
-  effectiveDuration,
   effectiveQuota,
   finalReportAllowed,
   letterAction,
@@ -538,6 +544,8 @@ export const PFE_RPC = [
   'pfe.journal.remind', 'pfe.journal.validateAll', 'pfe.letter.markStale', 'pfe.pv.reopen', 'pfe.companies.suggest',
   // Staff validations desk (read-only queues).
   'pfe.validations.queue',
+  // 0023 (QA L12): verified company contacts.
+  'pfe.company.verify', 'pfe.company.fallbackAccess', 'pfe.company.fallbackAccesses',
 ] as const;
 
 export const PFE_EVENTS = [
@@ -647,6 +655,47 @@ export const SUMMER_CERTIFICATE_MIGRATION = {
 };
 
 /**
+ * 0023 (QA L12): a company supervisor's access rests on a company the OFFICE verified, not on the
+ * e-mail a student typed. `internships__company_contact` lists the e-mails the office verified for a
+ * company; a file is fully reachable by its company supervisor only when its company is verified and
+ * its supervisor e-mail is one of those contacts. Until then the supervisor keeps READ access (each
+ * such access lands in `internships__company_fallback_access`). Reversible: `down` drops it all.
+ * The company also gets its legal representative, printed on the convention (QA L13).
+ */
+export const COMPANY_VERIFICATION_MIGRATION = {
+  id: '0023_company_verification_l12',
+  up: `
+          ALTER TABLE internships__company
+            ADD COLUMN IF NOT EXISTS legal_representative TEXT,
+            ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS verified_by TEXT;
+          CREATE TABLE IF NOT EXISTS internships__company_contact (
+            id          BIGSERIAL PRIMARY KEY,
+            company_id  BIGINT NOT NULL REFERENCES internships__company(id) ON DELETE CASCADE,
+            email       TEXT NOT NULL,
+            verified_by TEXT,
+            verified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT internships__company_contact_company_id_email_key UNIQUE (company_id, email)
+          );
+          CREATE TABLE IF NOT EXISTS internships__company_fallback_access (
+            id            BIGSERIAL PRIMARY KEY,
+            internship_id BIGINT NOT NULL,
+            email         TEXT NOT NULL,
+            action        TEXT NOT NULL,
+            accessed_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__company_fallback_access_internship
+            ON internships__company_fallback_access (internship_id, accessed_at);`,
+  down: `
+          DROP TABLE IF EXISTS internships__company_fallback_access;
+          DROP TABLE IF EXISTS internships__company_contact;
+          ALTER TABLE internships__company
+            DROP COLUMN IF EXISTS legal_representative,
+            DROP COLUMN IF EXISTS verified_at,
+            DROP COLUMN IF EXISTS verified_by;`,
+};
+
+/**
  * `journal_ai` formula: compare the validated journal entries of one internship that were not
  * compared yet with its task list, and store the answer on each entry. Called after a supervisor
  * validates an entry. One AI call for up to JOURNAL_AI_BATCH entries, oldest first.
@@ -747,18 +796,59 @@ export async function assertDocumentCodes(db: Queryable, codes: string[]): Promi
 
 export const isPfeType = (t: TypeRow | null | undefined): boolean => !!t?.pfe_workflow;
 /** Statuses in which a file's professional supervisor does not get an account (yet): before approval, or cancelled. */
-const COMPANY_ACCOUNT_NOT_YET: readonly string[] = ['draft', 'submitted', 'under_review', 'rejected', 'cancelled'];
+const COMPANY_ACCOUNT_NOT_YET: readonly string[] = ['draft', 'returned', 'submitted', 'under_review', 'rejected', 'cancelled', 'withdrawn'];
+
+const todayIso = (): string => new Date().toISOString().slice(0, 10);
+
+/** The duration band a stage of this type must fit (see periodBoundsFor). */
+export function periodBounds(type: TypeRow | null, settings: InternshipSettings): { min: number; max: number } {
+  return periodBoundsFor(type ? { pfeWorkflow: !!type.pfe_workflow, minMonths: type.min_months, maxMonths: type.max_months } : null, settings);
+}
 
 /**
  * The hard period rule, for EVERY stage (a type-less one included): its length lies within the
- * type's own bounds, and each side the type leaves unset falls back to the school's
- * `durationMonths` setting (default 4–6 months). Nothing is hardcoded here: an admin changes the
- * school-wide default in the internship configuration and overrides it per type in the Types screen.
+ * type's own bounds, and each side the type leaves unset falls back to the school's setting —
+ * `durationMonths` (default 4–6 months) for a PFE-workflow type or a type-less stage (feedback #499),
+ * `nonPfeDurationMonths` (default 1 day–6 months) for any other type (QA L14/C5). Nothing is
+ * hardcoded here: an admin changes both defaults in the configuration and overrides them per type.
  */
 export function assertInternshipPeriod(type: TypeRow | null, settings: InternshipSettings, start: string, end: string): void {
-  const bounds = effectiveDuration({ minMonths: type?.min_months ?? null, maxMonths: type?.max_months ?? null }, settings.durationMonths);
+  const bounds = periodBounds(type, settings);
   const err = checkPeriod(start, end, bounds);
   if (err) throw new Error(PERIOD_MESSAGES[err](bounds));
+}
+
+/**
+ * The calendar rules a request must meet (QA L2/L22 window, QA L3 overlap), as readable refusals.
+ * Empty = fine. The caller refuses unless staff override with a written reason (recorded).
+ * Reads across academic years: another stage of the student may sit in another year's schema.
+ */
+export async function calendarIssues(
+  ctx: PluginExecutionContext,
+  settings: InternshipSettings,
+  p: { studentId: string; start: string; end: string; excludeId?: string | null; window: { start: boolean; end: boolean } | false },
+): Promise<string[]> {
+  const issues: string[] = [];
+  if (p.window) {
+    const res = await ctx.request('scheduling', 'listYears', 1, {}).catch(() => null);
+    const years = res?.ok ? ((res.payload as { years?: Array<{ startDate: string; endDate: string; isActive?: boolean }> }).years ?? []) : [];
+    const w = { today: todayIso(), maxPastDays: settings.dates.maxPastDays, latestEnd: latestAllowedEnd(years, todayIso(), settings.dates.futureAcademicYears) };
+    const issue = checkDateWindow(p.start, p.end, w);
+    if (issue && p.window[issue === 'start_too_early' ? 'start' : 'end']) issues.push(DATE_WINDOW_MESSAGES[issue](w));
+    // Both sides may be wrong: checkDateWindow reports the start first, so look at the end on its own too.
+    if (issue === 'start_too_early' && p.window.end && p.end > w.latestEnd) issues.push(DATE_WINDOW_MESSAGES.end_too_late(w));
+  }
+  const others = await ctx.db.allYears().query<{ id: string; start_date: string; end_date: string; status: string }>(
+    `SELECT id::text AS id, start_date::text AS start_date, end_date::text AS end_date, status FROM internships__internship
+      WHERE student_id = $1 AND status <> ALL($2::text[]) AND ($3::text IS NULL OR id::text <> $3)
+        AND start_date <= $5::date AND end_date >= $4::date
+      ORDER BY start_date LIMIT 3`,
+    [p.studentId, [...INTERNSHIP_NON_BLOCKING_STATUSES], p.excludeId ?? null, p.start, p.end],
+  );
+  for (const o of others) {
+    issues.push(`the internship overlaps internship #${o.id} of the same student (${o.start_date} → ${o.end_date}, ${o.status})`);
+  }
+  return issues;
 }
 
 /** The speciality ALWAYS comes from the academic record; null when the student has none on file. */
@@ -778,9 +868,11 @@ export async function readSpeciality(ctx: PluginExecutionContext, studentId: str
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-const READ_ONLY: InternshipStatus[] = ['closed', 'cancelled'];
+const READ_ONLY: InternshipStatus[] = ['closed', 'cancelled', 'withdrawn'];
 /** Statuses in which a dossier is still alive for quota purposes. */
-const QUOTA_EXCLUDED = `('closed','cancelled','rejected')`;
+const QUOTA_EXCLUDED = `('closed','cancelled','rejected','withdrawn')`;
+/** The stage has actually begun: end-of-stage paperwork and the company's authorization open only here (QA L9/L10). */
+export const STARTED_STATUSES: InternshipStatus[] = ['in-progress', 'suspended', 'completed', 'evaluated'];
 
 // --- registration ------------------------------------------------------------------
 
@@ -1070,10 +1162,14 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     const settings = await loadSettings(ctx.db);
     const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
     if (!id) throw new Error('internship not found');
+    // QA L11: never a student's address (own or another's) as the company supervisor. Fails closed.
+    const who = await ctx.request('students', 'findByEmail', 1, { email: p.companySupervisor.email.trim().toLowerCase() });
+    if (!who.ok) throw new Error('the company supervisor e-mail could not be checked — try again');
+    if ((who.payload as { student?: unknown }).student) throw new Error('the company supervisor e-mail belongs to a student account');
     await ctx.tx(async (t) => {
       await lockRow(t, id);
       const { row, type } = await pfeRow(t, id);
-      if (!['draft', 'rejected'].includes(row.status)) throw new Error(`the PFE form can no longer be changed: the internship is ${row.status}`);
+      if (!['draft', 'returned', 'rejected'].includes(row.status)) throw new Error(`the PFE form can no longer be changed: the internship is ${row.status}`);
       assertInternshipPeriod(type, settings, p.startDate, p.endDate);
       const speciality = await readSpeciality(ctx, row.student_id);
       const s = p.companySupervisor;
@@ -1191,16 +1287,94 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   });
 
   /** Row-level scope of a company supervisor: the internships naming their e-mail, and nothing else. */
+  /**
+   * The files a company supervisor reaches, each flagged `verified` (QA L12): the office verified the
+   * file's company and this e-mail as one of its contacts. An unverified file is the fallback — the
+   * supervisor may READ it (each access logged), never act on it.
+   */
   reg.onRequest('pfe.company.scope', 1, async (payload, ctx) => {
     const email = str(payload, 'email').toLowerCase();
     if (!email) return { internships: [] };
-    const rows = await ctx.db.query<{ id: string; student_id: string }>(
+    const rows = await ctx.db.query<{ id: string; student_id: string; verified: boolean }>(
       // Only once the school approved the stage: a request still in review is not the company's to see.
-      `SELECT id::text AS id, student_id FROM internships__internship
-        WHERE lower(professional_supervisor_email) = $1 AND status NOT IN ('draft','submitted','under_review','rejected')`,
+      `SELECT i.id::text AS id, i.student_id,
+              EXISTS (SELECT 1 FROM internships__company co JOIN internships__company_contact cc ON cc.company_id = co.id
+                       WHERE co.id = i.company_id AND co.verified_at IS NOT NULL AND cc.email = $1) AS verified
+         FROM internships__internship i
+        WHERE lower(i.professional_supervisor_email) = $1 AND i.status NOT IN ('draft','returned','submitted','under_review','rejected','withdrawn')`,
       [email],
     );
-    return { internships: rows.map((r) => ({ id: r.id, studentId: r.student_id })) };
+    return { internships: rows.map((r) => ({ id: r.id, studentId: r.student_id, verified: r.verified })) };
+  });
+
+  /** Record that a company supervisor read files through the unverified fallback (QA L12). */
+  reg.onRequest('pfe.company.fallbackAccess', 1, async (payload, ctx) => {
+    const email = str(payload, 'email').toLowerCase();
+    const action = str(payload, 'action').slice(0, 80) || 'read';
+    const ids = (((payload as { internshipIds?: unknown }).internshipIds ?? []) as unknown[]).map((x) => d.parseId(x)).filter((x): x is string => !!x);
+    if (!email || !ids.length) return { logged: 0 };
+    await ctx.db.query(
+      `INSERT INTO internships__company_fallback_access (internship_id, email, action) SELECT unnest($1::bigint[]), $2, $3`,
+      [ids, email, action],
+    );
+    ctx.logger.warn('company supervisor fallback access (unverified company)', { email, action, internshipIds: ids });
+    return { logged: ids.length };
+  });
+
+  /** The fallback accesses, newest first (staff report). */
+  reg.onRequest('pfe.company.fallbackAccesses', 1, async (payload, ctx) => {
+    const limit = Math.min(Math.max(Number((payload as { limit?: unknown }).limit) || 200, 1), 1000);
+    const rows = await ctx.db.query<{ internship_id: string; email: string; action: string; accessed_at: string }>(
+      `SELECT internship_id::text AS internship_id, email, action, accessed_at FROM internships__company_fallback_access
+        ORDER BY accessed_at DESC, id DESC LIMIT $1`,
+      [limit],
+    );
+    return { accesses: rows.map((r) => ({ internshipId: r.internship_id, email: r.email, action: r.action, accessedAt: r.accessed_at })) };
+  });
+
+  /**
+   * The office verifies the company of a file and its supervisor's e-mail as a contact of that company
+   * (QA L12) — the only way a company supervisor gets to ACT on the file. The file is linked to a
+   * company row first (matched by name, else created) when it has none. The legal representative and
+   * the address, printed on the convention, may be completed in the same act.
+   */
+  reg.onRequest('pfe.company.verify', 1, async (payload, ctx) => {
+    const actor = d.actorOf(payload);
+    const id = d.parseId((payload as { internshipId?: unknown }).internshipId);
+    if (!id) throw new Error('internship not found');
+    const legalRepresentative = str(payload, 'legalRepresentative').slice(0, 200) || null;
+    const address = str(payload, 'address').slice(0, 500) || null;
+    return ctx.tx(async (t) => {
+      await lockRow(t, id);
+      const row = await d.fetchRowDb(t, id);
+      if (!row) throw new Error('internship not found');
+      if (READ_ONLY.includes(row.status)) throw new Error(`cannot change an internship that is ${row.status}`);
+      const email = (row.professional_supervisor_email ?? '').trim().toLowerCase();
+      if (!isValidSupervisorEmail(email)) throw new Error('the file names no valid company supervisor e-mail to verify');
+      let companyId = row.company_id;
+      if (!companyId) {
+        const found = (await t.query<{ id: string }>(
+          `SELECT id::text AS id FROM internships__company WHERE deleted_at IS NULL AND lower(btrim(name)) = lower(btrim($1)) ORDER BY id LIMIT 1`,
+          [row.company],
+        ))[0];
+        companyId = found?.id ?? (await t.query<{ id: string }>(`INSERT INTO internships__company (name) VALUES ($1) RETURNING id::text AS id`, [row.company.trim()]))[0].id;
+        await t.query(`UPDATE internships__internship SET company_id = $2::bigint, updated_at = now() WHERE id = $1`, [id, companyId]);
+      }
+      const who = actor.id ?? actor.name ?? null;
+      await t.query(
+        `UPDATE internships__company SET verified_at = COALESCE(verified_at, now()), verified_by = COALESCE(verified_by, $2),
+                legal_representative = COALESCE($3, legal_representative), address = COALESCE($4, address), updated_at = now()
+          WHERE id = $1::bigint`,
+        [companyId, who, legalRepresentative, address],
+      );
+      await t.query(
+        `INSERT INTO internships__company_contact (company_id, email, verified_by) VALUES ($1::bigint, $2, $3)
+         ON CONFLICT (company_id, email) DO NOTHING`,
+        [companyId, email, who],
+      );
+      await d.recordEvent(t, id, 'company_verified', { actor, details: { companyId, email } });
+      return { internshipId: id, companyId, verified: true };
+    });
   });
 
   /** Company names already known to THIS school (its directory + its past stages), for the form's suggestions. */
@@ -1610,7 +1784,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (!parsed.success) throw new Error('validated (true/false) is required');
     const { row } = await pfeRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the tasks of an internship that is ${row.status}`);
-    if (!['planned', 'ready', 'in-progress', 'suspended', 'completed'].includes(row.status)) {
+    // Validating a task is an end-of-work act: only once the stage has actually started (QA L10).
+    if (!['in-progress', 'suspended', 'completed'].includes(row.status)) {
       throw new Error('tasks are validated once the internship has started');
     }
     const m = await loadMilestone(ctx.db, row.id, (payload as { milestoneId?: unknown }).milestoneId);
@@ -1631,7 +1806,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   });
 
   // A completed stage (not yet evaluated) still takes the days the student missed (feedback #530).
-  const JOURNAL_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress', 'completed'];
+  // An approved file opens from its start date too, convention pending or not (QA L4, decision Q5).
+  const JOURNAL_STATUSES: InternshipStatus[] = ['approved', 'agreement_pending', 'planned', 'ready', 'in-progress', 'completed'];
   const assertMilestonesOf = async (db: Queryable, internshipId: string, ids: string[]) => {
     if (!ids.length) return;
     const n = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__milestone WHERE internship_id = $1 AND id = ANY($2::bigint[])`, [internshipId, ids]))[0].n;
@@ -1704,6 +1880,9 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
         })),
       })),
       editWindowHours: settings.journal.editWindowHours,
+      // The real state, so the screen never says « closed » for a journal that has not opened yet (QA T8).
+      state: journalStateOf(row.status, row.start_date, today()),
+      opensOn: row.start_date,
     };
   });
 
@@ -1898,6 +2077,10 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       await lockRow(t, id);
       const { row } = await pfeRow(t, id);
       if (READ_ONLY.includes(row.status)) throw new Error(`cannot change an internship that is ${row.status}`);
+      // The authorization is about a report on work done: only once the stage has started (QA L10).
+      if (parsed.data.authorized && !STARTED_STATUSES.includes(row.status)) {
+        throw new Error('the company authorization can be given once the internship has started');
+      }
       if (!parsed.data.authorized && !parsed.data.reason) throw new Error('a reason is required to withdraw the company authorization');
       const onBehalf = (payload as { onBehalf?: unknown }).onBehalf === true;
       if (onBehalf && (parsed.data.reason?.trim().length ?? 0) < 3) throw new Error('a reason is required to act on behalf of the company supervisor');
@@ -2440,23 +2623,35 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     // Supervision proposals exist for every stage, not only PFE dossiers.
     const reqs = await ctx.db.query<ReqRow>(`SELECT ${REQ_COLUMNS} FROM ${REQ_FROM} WHERE r.internship_id = $1 ORDER BY r.created_at DESC`, [row.id]);
     const supervisionRequests = await mapRequests(ctx, reqs);
-    const bounds = type ? effectiveDuration({ minMonths: type.min_months, maxMonths: type.max_months }, settings.durationMonths) : settings.durationMonths;
+    const bounds = periodBounds(type, settings);
     const opensOn = evaluationSheetOpensOn(row.end_date, settings.evaluationSheet.windowDays);
+    // A file declared with one « Nom » field: split it, never copy it whole into the first name (QA T3).
+    const split = row.company_supervisor_first_name || row.company_supervisor_last_name
+      ? { firstName: row.company_supervisor_first_name, lastName: row.company_supervisor_last_name }
+      : splitPersonName(row.professional_supervisor_name);
+    const journalState = journalStateOf(row.status, row.start_date, today());
     const base: PfeOverviewResponse = {
       // Frozen at submission; before that (or for a file submitted without one) read live (QA M10).
       internshipId: row.id, enabled: false, phase: 1, speciality: row.speciality ?? (await readSpeciality(ctx, row.student_id).catch(() => null)),
       companySupervisor: {
-        // A file declared through the simple request form has one name field, not first / last (QA M10).
-        firstName: row.company_supervisor_first_name ?? (row.company_supervisor_last_name ? null : row.professional_supervisor_name),
-        lastName: row.company_supervisor_last_name, email: row.professional_supervisor_email,
+        firstName: split.firstName, lastName: split.lastName, email: row.professional_supervisor_email,
         phone: row.professional_supervisor_phone, position: row.company_contact_position, hasAccount: !!row.company_supervisor_user_id,
       },
       durationMonths: bounds, companyAuthorized: row.company_authorized, companyAuthorizedAt: row.company_authorized_at,
       progress: empty, midTerm: { enabled: settings.phases.midTermDefense, eligible: false, missing: [], thresholdPct: settings.midTermThresholdPct },
       finalReportAllowed: finalReportAllowed(row.company_authorized, settings.companyAuthorization.requiredForReport), letterDocumentId: null,
       letterNeedsRegeneration: false, letterVersions: 0,
-      journal: { editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder, companyMayValidate: settings.journal.companyMayValidate },
-      evaluationSheet: { documentCode: settings.evaluationSheet.documentCode, opensOn, open: evaluationSheetOpen(today(), row.end_date, settings.evaluationSheet.windowDays) },
+      journal: {
+        editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder,
+        companyMayValidate: settings.journal.companyMayValidate, state: journalState, opensOn: journalState === 'closed' ? null : row.start_date,
+      },
+      // Who holds a task-validation button (QA L5/C8): the company supervisor always, the academic one when allowed.
+      tasks: { academicMayValidate: settings.tasks.academicMayValidate },
+      // The sheet belongs to the end of a stage that STARTED (QA L9): never offered on a request still in review.
+      evaluationSheet: {
+        documentCode: settings.evaluationSheet.documentCode, opensOn,
+        open: STARTED_STATUSES.includes(row.status) && evaluationSheetOpen(today(), row.end_date, settings.evaluationSheet.windowDays),
+      },
       documents: { required: [], validated: [], pending: [], rejected: [], missing: [] }, supervisionRequests, defenses: [], pv: null,
       phases: settings.phases, matching: settings.matching,
     };

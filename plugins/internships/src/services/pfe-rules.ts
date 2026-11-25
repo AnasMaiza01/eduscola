@@ -257,3 +257,75 @@ export function computePfePhase(f: {
   if (!f.supervisorAssigned) return 3;
   return 4;
 }
+
+// --- QA report « Parcours Stages » 2026-11-25: period band, date window, overlap, journal, names ---
+
+/**
+ * Which duration band a stage's period must fit (QA L14/C5). A type's own bounds win per side;
+ * otherwise a PFE-workflow type and a type-less stage fall back to `durationMonths` (feedback #499,
+ * unchanged) and every other typed stage to `nonPfeDurationMonths`.
+ */
+export function periodBoundsFor(
+  type: { pfeWorkflow: boolean; minMonths: number | null; maxMonths: number | null } | null,
+  settings: { durationMonths: { min: number; max: number }; nonPfeDurationMonths: { min: number; max: number } },
+): { min: number; max: number } {
+  const fallback = type && !type.pfeWorkflow ? settings.nonPfeDurationMonths : settings.durationMonths;
+  return effectiveDuration({ minMonths: type?.minMonths ?? null, maxMonths: type?.maxMonths ?? null }, fallback);
+}
+
+const addDays = (s: string, n: number): string => iso(new Date(parseDate(s).getTime() + n * 86_400_000));
+
+/**
+ * The latest end date a stage may have: the end of the academic year `n` years after the one
+ * containing `today` (by its dates; the year flagged active when none contains today). A year not
+ * created yet is extrapolated from the last one known (+12 months each); with no year at all, the
+ * current one is taken as ending 12 months from today.
+ */
+export function latestAllowedEnd(years: Array<{ startDate: string; endDate: string; isActive?: boolean }>, today: string, n: number): string {
+  const ys = years
+    .map((y) => ({ start: String(y.startDate).slice(0, 10), end: String(y.endDate).slice(0, 10), active: !!y.isActive }))
+    .filter((y) => /^\d{4}-\d{2}-\d{2}$/.test(y.start) && /^\d{4}-\d{2}-\d{2}$/.test(y.end))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const idx = ys.findIndex((y) => y.start <= today && today <= y.end);
+  const cur = idx >= 0 ? idx : ys.findIndex((y) => y.active);
+  if (cur < 0) return addMonths(today, 12 * (n + 1));
+  const target = cur + n;
+  if (target < ys.length) return ys[target].end;
+  return addMonths(ys[ys.length - 1].end, 12 * (target - (ys.length - 1)));
+}
+
+export type DateWindowIssue = 'start_too_early' | 'end_too_late';
+
+/** QA L2/L22: the start no earlier than today − maxPastDays, the end no later than `latestEnd`. */
+export function checkDateWindow(start: string, end: string, w: { today: string; maxPastDays: number; latestEnd: string }): DateWindowIssue | null {
+  if (start < addDays(w.today, -w.maxPastDays)) return 'start_too_early';
+  if (end > w.latestEnd) return 'end_too_late';
+  return null;
+}
+
+export const DATE_WINDOW_MESSAGES: Record<DateWindowIssue, (w: { today: string; maxPastDays: number; latestEnd: string }) => string> = {
+  start_too_early: (w) => `the internship cannot start before ${addDays(w.today, -w.maxPastDays)} (at most ${w.maxPastDays} days ago)`,
+  end_too_late: (w) => `the internship cannot end after ${w.latestEnd} (end of the allowed academic years)`,
+};
+
+/** Two date ranges (both ends inclusive) share at least one day. */
+export const periodsOverlap = (a: { start: string; end: string }, b: { start: string; end: string }): boolean => a.start <= b.end && b.start <= a.end;
+
+/** QA L4/T8: whether the journal takes entries now. Pure: dates and status only. */
+export function journalStateOf(status: string, startDate: string, today: string): 'not_yet_open' | 'open' | 'closed' {
+  if (['evaluated', 'closed', 'cancelled', 'withdrawn', 'suspended'].includes(status)) return 'closed';
+  // Approved files open from the start date too (Q5): the convention may still be pending.
+  if (!['approved', 'agreement_pending', 'planned', 'ready', 'in-progress', 'completed'].includes(status)) return 'not_yet_open';
+  return today < startDate ? 'not_yet_open' : 'open';
+}
+
+/**
+ * A single « Nom » typed on an older declaration, split for the PFE form (QA T3): the first word is
+ * the first name, the rest the last name. One word = a last name only (never copied into both).
+ */
+export function splitPersonName(full: string | null | undefined): { firstName: string | null; lastName: string | null } {
+  const words = String(full ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return { firstName: null, lastName: null };
+  if (words.length === 1) return { firstName: null, lastName: words[0] };
+  return { firstName: words[0], lastName: words.slice(1).join(' ') };
+}
