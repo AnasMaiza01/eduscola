@@ -1262,6 +1262,8 @@ const communication = {
   'No PV waiting': 'Aucun PV en attente',
   'No document waiting for review.': 'Aucun document en attente de vérification.',
   'No entry for this day.': 'Aucune entrée pour ce jour.',
+  'You can write this day’s entry from {date}.': 'Vous pourrez rédiger l’entrée de ce jour à partir du {date}.',
+  'The journal of this internship is closed.': 'Le journal de ce stage est clos.',
   'Not assigned yet': 'Pas encore affecté',
   'Not available yet': 'Pas encore disponible',
   'Not filed yet': 'Pas encore déposé',

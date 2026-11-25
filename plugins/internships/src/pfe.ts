@@ -1630,7 +1630,8 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { milestone: (await progressOf(ctx.db, row)).milestones.find((x) => x.id === m.id) };
   });
 
-  const JOURNAL_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress'];
+  // A completed stage (not yet evaluated) still takes the days the student missed (feedback #530).
+  const JOURNAL_STATUSES: InternshipStatus[] = ['planned', 'ready', 'in-progress', 'completed'];
   const assertMilestonesOf = async (db: Queryable, internshipId: string, ids: string[]) => {
     if (!ids.length) return;
     const n = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__milestone WHERE internship_id = $1 AND id = ANY($2::bigint[])`, [internshipId, ids]))[0].n;

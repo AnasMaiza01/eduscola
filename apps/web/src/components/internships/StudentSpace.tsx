@@ -57,6 +57,8 @@ export function usePfeDossier(internshipId: string | null) {
 }
 
 export const RUNNING = ['planned', 'ready', 'in-progress'];
+/** Statuses in which the student may still write the journal (the server's JOURNAL_STATUSES). */
+const JOURNAL_OPEN = [...RUNNING, 'completed'];
 export const FORM_OPEN = ['draft', 'rejected'];
 const AFTER_APPROVAL = ['approved', 'agreement_pending', 'ready', 'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed'];
 export const ENDED = ['completed', 'evaluated', 'closed'];
@@ -405,11 +407,14 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
   const toast = useToast();
   const { internship: i, pfe } = dossier;
   const [entries, setEntries] = useState<PfeJournalEntry[] | null>(null);
-  const [date, setDate] = useState(today());
+  // The page opens on a day of the period (feedback #530): today inside it, else its first or last day.
+  const [date, setDate] = useState(() => (today() < i.startDate ? i.startDate : today() > i.endDate ? i.endDate : today()));
   const load = useCallback(() => apiListJournal(i.id).then((r) => setEntries(r.entries)).catch(() => setEntries([])), [i.id]);
   useEffect(() => { void load(); }, [load]);
-  // Entries are dated inside the period: before the first day there is nothing to write (QA C1).
-  const running = RUNNING.includes(i.status) && i.startDate <= today() && date >= i.startDate && date <= i.endDate;
+  // Any working day of the period up to today, also to catch up once the stage is completed;
+  // a day still to come opens on that day (never a journal of the future).
+  const upcoming = date > today();
+  const running = JOURNAL_OPEN.includes(i.status) && date >= i.startDate && date <= i.endDate && !upcoming;
   const entry = entries?.find((e) => e.entryDate === date) ?? null;
   const fmtLong = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const fmtShort = (iso: string) => formatDate(`${iso}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -425,7 +430,7 @@ export function StudentJournal({ dossier, onChanged }: { dossier: PfeDossier; on
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
           {entries === null ? <LoadingState /> : (
-            <JournalForm key={`${date}-${entry?.id ?? 'new'}`} title={t('Journal of {date}', { date: fmtLong(date) })} date={date} entry={entry} pfe={pfe} running={running}
+            <JournalForm key={`${date}-${entry?.id ?? 'new'}`} title={t('Journal of {date}', { date: fmtLong(date) })} date={date} entry={entry} pfe={pfe} running={running} upcoming={upcoming}
               onSaved={async (input) => {
                 try {
                   if (entry) await apiUpdateJournalEntry(i.id, entry.id, input);
@@ -470,11 +475,11 @@ function EntryPill({ status }: { status: string }) {
   return <Pill tone="warning">{t('Awaiting validation')}</Pill>;
 }
 
-function JournalForm({ title, date, entry, pfe, running, onSaved }: {
-  title: string; date: string; entry: PfeJournalEntry | null; pfe: PfeOverview; running: boolean;
+function JournalForm({ title, date, entry, pfe, running, upcoming = false, onSaved }: {
+  title: string; date: string; entry: PfeJournalEntry | null; pfe: PfeOverview; running: boolean; upcoming?: boolean;
   onSaved: (input: { tasks: string; difficulties?: string; skills: string; workMode: 'on_site' | 'remote'; milestoneIds: string[] }) => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [mode, setMode] = useState<'on_site' | 'remote'>(entry?.workMode ?? 'on_site');
   const [tasks, setTasks] = useState(entry?.tasks ?? '');
   const [difficulties, setDifficulties] = useState(entry?.difficulties ?? '');
@@ -499,13 +504,13 @@ function JournalForm({ title, date, entry, pfe, running, onSaved }: {
   if (readOnly && !entry) {
     return (
       <Card title={title} aside={status}>
-        <p className="text-sm text-surface-600 dark:text-surface-400">{running ? t('No entry for this day.') : t('The journal opens when the internship starts.')}</p>
+        <p className="text-sm text-surface-600 dark:text-surface-400">{upcoming ? t('You can write this day’s entry from {date}.', { date: formatDate(`${date}T12:00:00Z`, { day: 'numeric', month: 'long', timeZone: 'UTC' }) }) : running ? t('No entry for this day.') : t('The journal of this internship is closed.')}</p>
       </Card>
     );
   }
   return (
     <Card title={title} aside={status}>
-      <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); if (!readOnly && tasks.trim() && skills.length) void submit(); }}>
+      <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); if (!readOnly && tasks.trim()) void submit(); }}>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold" id="journal-mode">{t('Work mode')}</span>
           {readOnly ? <span className="text-[14.5px]">{mode === 'remote' ? t('Remote') : t('On site')}</span>
@@ -560,7 +565,7 @@ function JournalForm({ title, date, entry, pfe, running, onSaved }: {
         {!readOnly && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-[13px] text-surface-600 dark:text-surface-400">{t('Editable for {hours} hours, until your supervisor validates it.', { hours: pfe.journal.editWindowHours })}</span>
-            <button type="submit" className={btn('primary')} disabled={saving || !tasks.trim() || !skills.length}>{entry ? t('Save the changes') : t('Save the entry')}</button>
+            <button type="submit" className={btn('primary')} disabled={saving || !tasks.trim()}>{entry ? t('Save the changes') : t('Save the entry')}</button>
           </div>
         )}
         {readOnly && entry && <span className="inline-flex items-center gap-1.5 text-[13px] text-surface-600 dark:text-surface-400"><Lock size={13} aria-hidden />{t('This entry is locked.')}</span>}
@@ -583,7 +588,7 @@ function JournalCalendar({ calendar, selected, onPick, start, end }: { calendar:
   const filled = inMonth.filter((c) => c.status === 'filled').length;
   const shift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); setMonth(d.toISOString().slice(0, 7)); };
   const canPrev = month > start.slice(0, 7);
-  const canNext = month < end.slice(0, 7) && month < today().slice(0, 7);
+  const canNext = month < end.slice(0, 7);
   const title = formatDate(first, { month: 'long', year: 'numeric', timeZone: 'UTC' });
   // 1 January 2024 was a Monday: seven narrow weekday names, Monday first, in the interface language.
   const weekdays = Array.from({ length: 7 }, (_, n) => formatDate(new Date(Date.UTC(2024, 0, 1 + n)), { weekday: 'narrow', timeZone: 'UTC' }));
@@ -605,8 +610,10 @@ function JournalCalendar({ calendar, selected, onPick, start, end }: { calendar:
           const isToday = d === td;
           const cls = st === 'filled' ? 'bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
             : st === 'missing' ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
-              : 'text-surface-500';
-          const pickable = st === 'filled' || st === 'missing' || isToday;
+              : st === 'upcoming' ? 'bg-surface-50 text-surface-700 dark:bg-surface-800/60 dark:text-surface-300'
+                : 'text-surface-400';
+          // Every working day of the period opens its page (feedback #530); a day to come says when it opens.
+          const pickable = !!st || isToday;
           return (
             <button key={d} type="button" disabled={!pickable} onClick={() => onPick(d)} aria-pressed={selected === d}
               aria-label={`${d} — ${st === 'filled' ? t('filled') : st === 'missing' ? t('missing') : isToday ? t('Today') : ''}`}
