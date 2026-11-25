@@ -287,8 +287,8 @@ async function main(): Promise<void> {
     check('an unrestricted role (Admin) holds the 5 management permissions and gets the Validations space only',
       JSON.stringify([...(uiAdmin?.permissions ?? [])].sort()) === JSON.stringify([...STAGES_MANAGEMENT_PERMISSIONS].sort())
       && spaceIds(uiAdmin) === 'validations');
-    check('…whose own menu opens on the validation queue and includes the configuration screens',
-      menuOf(uiAdmin, 'validations')[0] === 'queue' && ['types', 'settings', 'permissions'].every((x) => menuOf(uiAdmin, 'validations').includes(x)));
+    check('…whose own menu opens on the dashboard, then the validation queue, and includes the configuration screens',
+      menuOf(uiAdmin, 'validations')[0] === 'dashboard' && menuOf(uiAdmin, 'validations')[1] === 'queue' && ['types', 'settings', 'permissions'].every((x) => menuOf(uiAdmin, 'validations').includes(x)));
     const stuT = tok(`demo-submitted-${run}`, seed.students.find((s) => s.stage === 'submitted')!.email, A, 'Student');
     const uiStu = (await send('GET', '/internships/ui', stuT)).body;
     check('a student: dossier + journal + propose, the student space only (journey, file, form, journal…)',

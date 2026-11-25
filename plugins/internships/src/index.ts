@@ -387,12 +387,13 @@ const internships: PluginModule = {
           id: 'validations', label: 'Validations', icon: 'clipboard-check',
           can: [...STAGES_MANAGEMENT_PERMISSIONS],
           menu: [
+            // The space opens on its dashboard; the queue comes next (feedback #660).
+            { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
             { id: 'queue', label: 'To validate', icon: 'check', can: ['stages.documents.validate', 'stages.encadrement.validate', 'stages.pv.validate'] },
             { id: 'files', label: 'Files', icon: 'award' },
             { id: 'supervision', label: 'Supervision & quotas', icon: 'users' },
             { id: 'documents', label: 'Documents', icon: 'file-text' },
             { id: 'offers', label: 'Offers & applications', icon: 'briefcase' },
-            { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
             { id: 'types', label: 'Internship types', icon: 'settings', can: ['stages.config.manage'] },
             { id: 'settings', label: 'Internship configuration', icon: 'sliders', can: ['stages.config.manage'] },
             { id: 'permissions', label: 'Permissions', icon: 'key', can: ['stages.config.manage'] },
