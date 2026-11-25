@@ -1561,6 +1561,8 @@ const communication = {
   'The file name ends in .{ext} but the file is a {format}. Rename it or choose the right file.': 'Le nom du fichier se termine par .{ext} mais le fichier est un {format}. Renommez-le ou choisissez le bon fichier.',
   'This internship keeps a daily journal: write it in the « Daily journal » section.': 'Ce stage tient un journal quotidien : rédigez-le dans la section « Journal quotidien ».',
   'The logbook opens once the internship is approved.': 'Le journal de stage ouvre une fois le stage approuvé.',
+  'Assign the academic supervisor': 'Affecter l’encadrant académique',
+  'Supervisor assigned': 'Encadrant affecté',
 } satisfies Record<string, string>;
 
 export default communication;

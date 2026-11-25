@@ -710,15 +710,16 @@ function useTeachers() {
   return teachers;
 }
 
-export function TeacherModal({ title, studentView, onClose, onPick }: { title: string; studentView?: boolean; onClose: () => void; onPick: (teacherId: string) => Promise<unknown> }) {
+/** `direct`: the office names the supervisor itself — every teacher, no pending proposal. */
+export function TeacherModal({ title, studentView, direct, onClose, onPick }: { title: string; studentView?: boolean; direct?: boolean; onClose: () => void; onPick: (teacherId: string) => Promise<unknown> }) {
   const { t } = useI18n();
   const teachers = useTeachers();
   const [id, setId] = useState('');
-  const options = (teachers ?? []).filter((x) => !studentView || x.remaining > 0).map((x) => ({ id: x.teacherId, label: x.teacherName ?? x.teacherId, hint: t('{n} places left', { n: x.remaining }) }));
+  const options = (teachers ?? []).filter((x) => direct || !studentView || x.remaining > 0).map((x) => ({ id: x.teacherId, label: x.teacherName ?? x.teacherId, hint: t('{n} places left', { n: x.remaining }) }));
   return (
     <Modal onClose={onClose} title={title} onSubmit={() => id && onPick(id)}
-      footer={<><button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary" disabled={!id}>{t('Send')}</button></>}>
-      <p className="mb-2 text-xs text-surface-600 dark:text-surface-300">{t('The proposal stays pending until the administration validates it.')}</p>
+      footer={<><button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button><button type="submit" className="btn-primary" disabled={!id}>{direct ? t('Assign') : t('Send')}</button></>}>
+      {!direct && <p className="mb-2 text-xs text-surface-600 dark:text-surface-300">{t('The proposal stays pending until the administration validates it.')}</p>}
       {teachers === null ? <Loader2 className="animate-spin" size={16} aria-label={t('Loading…')} /> : <EntityPicker options={options} value={id} onChange={setId} label={t('Teacher')} required emptyText={t('No teacher has room left')} />}
     </Modal>
   );
