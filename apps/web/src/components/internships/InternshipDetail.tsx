@@ -30,6 +30,7 @@ import {
 import {
   apiAddInternshipNote,
   apiReportInternshipProblem,
+  apiReviewInternshipDocument,
   apiInternshipOverview,
   apiListInternshipDocuments,
   apiListInternshipLogbook,
@@ -80,7 +81,8 @@ import {
   studentLabel,
 } from './Modals';
 import { StudentRequestModal } from './StudentRequestModal';
-import { PfePanel } from './PfePanel';
+import { PfePanel, ReasonModal } from './PfePanel';
+import { useStagesAccess } from './stages-access';
 import { spacePath } from './spaces';
 
 /**
@@ -166,6 +168,8 @@ export function InternshipDetail({
   const { t, formatDate, formatCurrency } = useI18n();
   const toast = useToast();
   const { user } = useAuth();
+  const { has } = useStagesAccess();
+  const mayReviewDocs = has('stages.documents.validate');
   const [ov, setOv] = useState<InternshipOverview | null>(null);
   // What is filed per kind (current version only): a file awaiting review still leaves its requirement open, so the row says so (feedback #512).
   const [docStates, setDocStates] = useState<Record<string, 'pending' | 'rejected'>>({});
@@ -486,7 +490,16 @@ export function InternshipDetail({
           {i.status === 'draft' && <ReturnReason events={ov.events} />}
 
           {/* What the student filed, at a glance, for the office (feedback: easy access to the documents). */}
-          {canStaff && <FiledDocuments docs={filedDocs} />}
+          {canStaff && (
+            <StudentDocuments
+              internshipId={i.id}
+              required={docReqs}
+              docs={filedDocs}
+              canReview={!closed && mayReviewDocs}
+              onAdd={!closed && !reviewOnly ? () => setPanel('documents') : undefined}
+              onChanged={() => void changed()}
+            />
+          )}
 
           {/* ----- checklist ----- */}
           {ov.requirements.requirements.length > 0 && (
@@ -494,8 +507,8 @@ export function InternshipDetail({
               <h3 className="mb-2 text-sm font-semibold">{t('Requirements')}{i.typeLabel ? <span className="font-normal text-surface-500"> · {i.typeLabel}</span> : null}</h3>
               <div className="grid gap-4 md:grid-cols-2">
                 {[
-                  { title: t('To start'), list: toStart, head: 'border-brand-100 bg-brand-50 text-brand-700 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-300' },
-                  { title: t('To finish'), list: finishLocked ? [] : toFinish, head: 'border-accent-100 bg-accent-50 text-accent-700 dark:border-accent-500/20 dark:bg-accent-500/10 dark:text-accent-300' },
+                  { title: t('To start'), list: canStaff ? toStart.filter((r) => !isDocRequirement(r.key)) : toStart, head: 'border-brand-100 bg-brand-50 text-brand-700 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-300' },
+                  { title: t('To finish'), list: finishLocked ? [] : canStaff ? toFinish.filter((r) => !isDocRequirement(r.key)) : toFinish, head: 'border-accent-100 bg-accent-50 text-accent-700 dark:border-accent-500/20 dark:bg-accent-500/10 dark:text-accent-300' },
                 ].filter((g) => g.list.length > 0).map((g) => (
                   <div key={g.title} className="overflow-hidden rounded-xl border border-surface-200 shadow-sm dark:border-surface-800">
                     <p className={`border-b px-3 py-2 text-xs font-bold uppercase tracking-wider ${g.head}`}>{g.title}</p>
@@ -551,11 +564,12 @@ export function InternshipDetail({
             )}
           </section>
 
-          <PfePanel internship={i} viewer={viewer} isAdmin={isAdmin} onChanged={() => void changed()} />
+          {/* Reloads when a document changes, so a letter issued by the last validation shows at once. */}
+          <PfePanel key={filedDocs.map((d) => `${d.id}:${d.reviewStatus}`).join(',')} internship={i} viewer={viewer} isAdmin={isAdmin} onChanged={() => void changed()} />
 
           {/* ----- tools ----- */}
           <section aria-label={t('Files and follow-up')} className="flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
-            {viewer !== 'company' && viewer !== 'jury' && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}
+            {viewer !== 'company' && viewer !== 'jury' && !canStaff && <ToolButton icon={<FileText size={15} />} onClick={() => setPanel('documents')}
               badge={docReqs.length === 0 ? undefined : docsMissing > 0 ? { warn: true, text: t('{n} missing', { n: docsMissing }) } : { warn: false, text: t('Complete') }}>{t('Documents')}</ToolButton>}
             {/* Under validation the office reads the student's papers; logbook and external link come once the stage is approved (feedback #645). */}
             {/* A PFE daily-journal file keeps ONE journal (in the PFE panel): no weekly logbook beside it (QA M2). */}
@@ -635,38 +649,105 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** The documents the student filed (current versions), each openable in one click. */
-function FiledDocuments({ docs }: { docs: InternshipDocument[] }) {
+/** A requirement that is a document to file (the agreement, a required or an end-of-internship document). */
+const isDocRequirement = (key: string) => key === 'convention' || /^(completion_)?document:/.test(key);
+const docKindOf = (key: string) => (key === 'convention' ? 'convention' : key.replace(/^(completion_)?document:/, ''));
+
+/**
+ * Every document of the student in ONE list, at the top of the file, for the office (feedback #665):
+ * the required ones first, missing ones included, then anything else filed. Each line says where it
+ * stands, opens in one click, and a file awaiting review is validated or rejected right there.
+ */
+function StudentDocuments({ internshipId, required, docs, canReview, onAdd, onChanged }: {
+  internshipId: string;
+  required: InternshipRequirement[];
+  /** Current versions only. */
+  docs: InternshipDocument[];
+  canReview: boolean;
+  /** Opens the upload dialog (the office files a paper for the student); absent when nothing may be added. */
+  onAdd?: () => void;
+  onChanged: () => void;
+}) {
   const { t, formatDate } = useI18n();
   const toast = useToast();
-  const [opening, setOpening] = useState<string | null>(null);
-  const open = async (d: InternshipDocument) => {
-    setOpening(d.id);
-    try { await apiOpenInternshipDocumentLink(d); } catch (e) { toast(explainInternshipError(t, (e as Error).message), 'error'); } finally { setOpening(null); }
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<InternshipDocument | null>(null);
+  const run = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(key);
+    try {
+      await fn();
+      if (ok) toast(ok, 'success');
+      onChanged();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setBusy(null);
+    }
   };
+  const latest = (kind: string) => docs.filter((d) => d.kind === kind).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const requiredKinds = [...new Set(required.map((r) => docKindOf(r.key)))];
+  const rows: Array<{ kind: string; doc?: InternshipDocument; required: boolean }> = [
+    ...requiredKinds.map((kind) => ({ kind, doc: latest(kind), required: true })),
+    ...docs.filter((d) => !requiredKinds.includes(d.kind)).map((d) => ({ kind: d.kind, doc: d, required: false })),
+  ];
+  const missing = rows.filter((r) => !r.doc).length;
+  const waiting = rows.filter((r) => r.doc?.reviewStatus === 'pending').length;
   return (
-    <section aria-label={t('Documents filed')}>
-      <h3 className="mb-2 text-sm font-semibold">{t('Documents filed')} <span className="font-normal text-surface-500">({docs.length})</span></h3>
-      {docs.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-surface-300 px-4 py-3 text-sm text-surface-500 dark:border-surface-700">{t('No files uploaded yet.')}</p>
+    <section aria-label={t('The student’s documents')} className="overflow-hidden rounded-xl border border-surface-200 dark:border-surface-800">
+      <header className="flex flex-wrap items-center gap-2 border-b border-surface-100 bg-surface-50/70 px-4 py-3 dark:border-surface-800 dark:bg-surface-800/40">
+        <FileText size={16} className="text-surface-500" aria-hidden />
+        <h3 className="text-sm font-semibold">{t('The student’s documents')}</h3>
+        {missing > 0 && <Badge tone="warning">{t('{n} missing', { n: missing })}</Badge>}
+        {waiting > 0 && <Badge tone="info">{t('{n} to validate', { n: waiting })}</Badge>}
+        {rows.length > 0 && missing === 0 && waiting === 0 && <Badge tone="success">{t('Complete')}</Badge>}
+        {onAdd && (
+          <button type="button" onClick={onAdd} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-xs font-semibold hover:bg-white dark:border-surface-700 dark:hover:bg-surface-800">
+            <Upload size={13} aria-hidden /> {t('Add a document')}
+          </button>
+        )}
+      </header>
+      {rows.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-surface-500">{t('No files uploaded yet.')}</p>
       ) : (
-        <ul className="divide-y divide-surface-100 overflow-hidden rounded-xl border border-surface-200 dark:divide-surface-800 dark:border-surface-800">
-          {docs.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-              <FileText size={15} className="shrink-0 text-surface-400" aria-hidden />
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {rows.map(({ kind, doc }) => (
+            <li key={doc?.id ?? `missing-${kind}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-sm">
+              <FileText size={15} className={'shrink-0 ' + (doc ? 'text-surface-400' : 'text-surface-300')} aria-hidden />
               <span className="min-w-0 flex-1">
-                <span className="block font-medium">{documentKindText(t, d.kind)}</span>
-                <span className="block truncate text-xs text-surface-500" title={d.filename}>{d.filename} · {formatDate(d.createdAt)}</span>
+                <span className={'block font-medium ' + (doc ? '' : 'text-surface-500')}>{documentKindText(t, kind)}</span>
+                {doc
+                  ? <span className="block truncate text-xs text-surface-500" title={doc.filename}>{doc.filename} · {formatDate(doc.createdAt)}</span>
+                  : <span className="block text-xs text-surface-500">{t('Not filed yet')}</span>}
+                {doc?.reviewStatus === 'rejected' && doc.reviewReason && (
+                  <span className="block text-xs text-red-700 dark:text-red-300">{t('Reason')} : {doc.reviewReason}</span>
+                )}
               </span>
-              {d.reviewStatus === 'validated' ? <Badge tone="success">{t('Validated')}</Badge>
-                : d.reviewStatus === 'rejected' ? <Badge tone="danger">{t('Rejected')}</Badge>
-                  : <Badge tone="warning">{t('Awaiting validation')}</Badge>}
-              <button type="button" onClick={() => void open(d)} disabled={opening === d.id}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-xs font-semibold hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                {opening === d.id ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Eye size={13} aria-hidden />} {t('action::Open')}
-              </button>
+              {!doc ? <Badge tone="warning">{t('Missing')}</Badge>
+                : doc.reviewStatus === 'validated' ? <Badge tone="success">{t('Validated')}</Badge>
+                  : doc.reviewStatus === 'rejected' ? <Badge tone="danger">{t('Rejected')}</Badge>
+                    : <Badge tone="info">{t('Awaiting validation')}</Badge>}
+              {doc && (
+                <button type="button" onClick={() => { setBusy(`open-${doc.id}`); void apiOpenInternshipDocumentLink(doc).catch((e) => toast(explainInternshipError(t, (e as Error).message), 'error')).finally(() => setBusy(null)); }} disabled={busy === `open-${doc.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-xs font-semibold hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                  {busy === `open-${doc.id}` ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Eye size={13} aria-hidden />} {t('action::Open')}
+                </button>
+              )}
+              {doc && canReview && doc.reviewStatus === 'pending' && (
+                <>
+                  <button type="button" disabled={busy !== null} className="btn-primary px-3 py-1.5 text-xs"
+                    onClick={() => void run(`v-${doc.id}`, () => apiReviewInternshipDocument(internshipId, doc.id, 'validated'), t('Document validated'))}>
+                    {busy === `v-${doc.id}` ? <Loader2 size={13} className="animate-spin" aria-hidden /> : t('Validate')}
+                  </button>
+                  <button type="button" disabled={busy !== null} className="btn-danger px-3 py-1.5 text-xs" onClick={() => setRejecting(doc)}>{t('Reject')}</button>
+                </>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {rejecting && (
+        <ReasonModal title={t('Why is this document rejected?')} onClose={() => setRejecting(null)}
+          onSubmit={(reason) => { const d = rejecting; setRejecting(null); void run(`r-${d.id}`, () => apiReviewInternshipDocument(internshipId, d.id, 'rejected', reason), t('Document rejected')); }} />
       )}
     </section>
   );

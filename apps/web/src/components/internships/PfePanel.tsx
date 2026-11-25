@@ -202,9 +202,11 @@ export function PfePanel({ internship, viewer, onChanged }: {
       </ol>
 
       {/* ----- 1. my dossier: documents + assignment letter ----- */}
-      <Block title={viewer === 'student' ? t('My dossier') : t('Initial documents')} icon={<FileText size={15} aria-hidden />}
-        hint={t('Each required document is checked by the administration. A rejected document can be replaced; every version is kept.')}>
-        {pfe.documents.required.length === 0 ? <p className="text-sm text-surface-500">{t('This internship type requires no document.')}</p> : (
+      {/* The office reads and validates every document in « The student's documents » at the top of the
+          file (feedback #665): here it keeps only the assignment letter. */}
+      <Block title={viewer === 'student' ? t('My dossier') : staff ? t('Assignment letter') : t('Initial documents')} icon={<FileText size={15} aria-hidden />}
+        hint={staff ? undefined : t('Each required document is checked by the administration. A rejected document can be replaced; every version is kept.')}>
+        {staff ? null : pfe.documents.required.length === 0 ? <p className="text-sm text-surface-500">{t('This internship type requires no document.')}</p> : (
           <ul className="divide-y divide-surface-100 rounded-lg border border-surface-200 dark:divide-surface-800 dark:border-surface-700">
             {pfe.documents.required.map((k) => {
               const d = current(k);
