@@ -36,6 +36,7 @@ import {
   apiInternshipOverview,
   apiListInternshipDocuments,
   apiListInternshipLogbook,
+  apiOpenInternshipDocumentLink,
   apiSetInternshipArchived,
   apiTransitionInternship,
   apiUploadInternshipDocument,
@@ -61,6 +62,7 @@ import {
   REASON_REQUIRED,
   STATUS_TONE,
   eventText,
+  documentKindText,
   explainInternshipError,
   nextActionText,
   staffNextActionText,
@@ -194,6 +196,7 @@ export function InternshipDetail({
   // A move that needs words: a reason (reject / cancel / suspend) or an override of unmet requirements.
   const [ask, setAsk] = useState<{ status: InternshipStatus; override: boolean; missing: string[] } | null>(null);
   const [panel, setPanel] = useState<null | 'edit' | 'evaluate' | 'documents' | 'logbook' | 'report' | 'link' | 'request'>(null);
+  const [filedDocs, setFiledDocs] = useState<InternshipDocument[]>([]);
   const [logEntries, setLogEntries] = useState<InternshipLogbookEntry[] | null>(null);
   const navigate = useNavigate();
   /** The student writes the daily journal on its own page (feedback #529). */
@@ -219,6 +222,7 @@ export function InternshipDetail({
       // A kind whose current version is validated is not in the map; a pending one wins over an older rejected one.
       for (const d of docs) if (!d.supersededAt && d.reviewStatus === 'validated') delete next[d.kind];
       setDocStates(next);
+      setFiledDocs(docs.filter((d) => !d.supersededAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     } catch (e) {
       setError(explainInternshipError(t, (e as Error).message));
     }
@@ -503,6 +507,9 @@ export function InternshipDetail({
           {(i.status === 'rejected' || i.status === 'cancelled' || i.status === 'suspended') && <StopReason events={ov.events} status={i.status} />}
           {i.status === 'draft' && <ReturnReason events={ov.events} />}
 
+          {/* What the student filed, at a glance, for the office (feedback: easy access to the documents). */}
+          {canStaff && <FiledDocuments docs={filedDocs} />}
+
           {/* ----- checklist ----- */}
           {ov.requirements.requirements.length > 0 && (
             <section aria-label={t('Requirements')}>
@@ -637,6 +644,44 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
       <p className="text-xs font-semibold uppercase tracking-wide text-surface-400">{label}</p>
       <div className="mt-0.5">{children}</div>
     </div>
+  );
+}
+
+/** The documents the student filed (current versions), each openable in one click. */
+function FiledDocuments({ docs }: { docs: InternshipDocument[] }) {
+  const { t, formatDate } = useI18n();
+  const toast = useToast();
+  const [opening, setOpening] = useState<string | null>(null);
+  const open = async (d: InternshipDocument) => {
+    setOpening(d.id);
+    try { await apiOpenInternshipDocumentLink(d); } catch (e) { toast(explainInternshipError(t, (e as Error).message), 'error'); } finally { setOpening(null); }
+  };
+  return (
+    <section aria-label={t('Documents filed')}>
+      <h3 className="mb-2 text-sm font-semibold">{t('Documents filed')} <span className="font-normal text-surface-500">({docs.length})</span></h3>
+      {docs.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-surface-300 px-4 py-3 text-sm text-surface-500 dark:border-surface-700">{t('No files uploaded yet.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 overflow-hidden rounded-xl border border-surface-200 dark:divide-surface-800 dark:border-surface-800">
+          {docs.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+              <FileText size={15} className="shrink-0 text-surface-400" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{documentKindText(t, d.kind)}</span>
+                <span className="block truncate text-xs text-surface-500" title={d.filename}>{d.filename} · {formatDate(d.createdAt)}</span>
+              </span>
+              {d.reviewStatus === 'validated' ? <Badge tone="success">{t('Validated')}</Badge>
+                : d.reviewStatus === 'rejected' ? <Badge tone="danger">{t('Rejected')}</Badge>
+                  : <Badge tone="warning">{t('Awaiting validation')}</Badge>}
+              <button type="button" onClick={() => void open(d)} disabled={opening === d.id}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-surface-300 px-3 py-1.5 text-xs font-semibold hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                {opening === d.id ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Eye size={13} aria-hidden />} {t('action::Open')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

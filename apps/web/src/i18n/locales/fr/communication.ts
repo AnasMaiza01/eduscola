@@ -232,6 +232,7 @@ const communication = {
   'To have your internship approved and start it, you must upload your internship agreement (convention de stage) and your internship request (demande de stage).': 'Pour faire valider votre stage et pouvoir le commencer, vous devez téléverser votre convention de stage et votre demande de stage.',
   'A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.': 'La copie signée des documents (convention, assurance…) est archivée ici et signée électroniquement par le parent ou l’étudiant.',
   'Uploaded files': 'Fichiers téléversés',
+  'Documents filed': 'Documents déposés',
   'No files uploaded yet.': 'Aucun fichier téléversé pour le moment.',
   '{label}: {file}': '{label} : {file}',
   'Signed by {name}': 'Signé par {name}',
