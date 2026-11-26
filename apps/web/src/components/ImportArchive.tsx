@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { ConfirmModal } from './ui/Modal';
+import { Pager, usePaged } from './ui/Pager';
 import { formatBytes } from './FileList';
 
 /** One file of the current batch, while it is being sent. */
@@ -137,6 +138,8 @@ export function ImportArchive() {
     if (!q) return files;
     return files.filter((f) => f.originalName.toLowerCase().includes(q) || (f.note ?? '').toLowerCase().includes(q));
   }, [files, query]);
+  // Paged in the browser (feedback #534): the list is metadata only, so it is read whole and sliced here.
+  const paged = usePaged(visible, 20);
 
   const input = 'rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800';
 
@@ -233,6 +236,7 @@ export function ImportArchive() {
             {files.length ? t('No file matches your search.') : t('The library is empty.')}
           </p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-surface-500">
@@ -245,7 +249,7 @@ export function ImportArchive() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((f) => (
+                {paged.rows.map((f) => (
                   <tr key={f.id} className="border-t border-surface-100 dark:border-surface-800">
                     <td className="px-4 py-2">
                       <div className="flex items-start gap-2">
@@ -282,6 +286,8 @@ export function ImportArchive() {
               </tbody>
             </table>
           </div>
+          <Pager paged={paged} />
+          </>
         )}
       </div>
 
