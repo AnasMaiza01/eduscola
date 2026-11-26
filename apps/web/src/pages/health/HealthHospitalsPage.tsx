@@ -21,7 +21,6 @@ import {
   apiSeedTunisiaHealthHospitals,
   apiSetHealthRegionalQuota,
   apiUpdateHealthDepartment,
-  apiUpdateHealthHospital,
   HealthDepartment,
   HealthHospital,
   HealthHospitalInput,
@@ -422,26 +421,6 @@ function HospitalAdminCard({
     }
   }
 
-  async function saveEncadrant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const data = new FormData(event.currentTarget);
-    try {
-      await apiUpdateHealthHospital(hospital.id, {
-        encadrantName: data.get('encadrantName')?.toString().trim() || null,
-        encadrantEmail: data.get('encadrantEmail')?.toString().trim() || null,
-        encadrantPhone: data.get('encadrantPhone')?.toString().trim() || null,
-      });
-      await onChanged();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const hasSupervisor = Boolean(hospital.encadrantName || hospital.encadrantEmail || hospital.encadrantPhone);
 
   async function uploadConvention(file: File | undefined) {
     if (!file) return;
@@ -559,12 +538,6 @@ function HospitalAdminCard({
             </label>
             <p className="mt-2 text-xs text-surface-500">{t('The convention is automatically verified when a document is uploaded.')}</p>
           </div>
-          <SupervisorInfoCard
-            hospital={hospital}
-            hasSupervisor={hasSupervisor}
-            busy={busy}
-            onSubmit={saveEncadrant}
-          />
         </div>
 
         <div className="space-y-3">
@@ -934,107 +907,6 @@ function DepartmentSupervisorModal({
   );
 }
 
-function SupervisorInfoCard({
-  hospital,
-  hasSupervisor,
-  busy,
-  onSubmit,
-}: {
-  hospital: HealthHospital;
-  hasSupervisor: boolean;
-  busy: boolean;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h4 className="font-semibold">{t('Supervisor information')}</h4>
-          <button type="button" className="btn-secondary" onClick={() => setOpen(true)}>
-            {hasSupervisor ? t('Replace supervisor') : t('Add supervisor')}
-          </button>
-        </div>
-        {hasSupervisor ? (
-          <dl className="space-y-1 text-sm">
-            {hospital.encadrantName && (
-              <div>
-                <dt className="text-surface-500">{t('Supervisor name')}</dt>
-                <dd className="font-medium">{hospital.encadrantName}</dd>
-              </div>
-            )}
-            {hospital.encadrantEmail && (
-              <div>
-                <dt className="text-surface-500">{t('Supervisor email')}</dt>
-                <dd className="font-medium">{hospital.encadrantEmail}</dd>
-              </div>
-            )}
-            {hospital.encadrantPhone && (
-              <div>
-                <dt className="text-surface-500">{t('Supervisor phone')}</dt>
-                <dd className="font-medium">{hospital.encadrantPhone}</dd>
-              </div>
-            )}
-          </dl>
-        ) : (
-          <p className="text-sm text-surface-500">{t('No supervisor assigned yet.')}</p>
-        )}
-      </div>
-      {open && (
-        <SupervisorEditorModal
-          hospital={hospital}
-          busy={busy}
-          onClose={() => setOpen(false)}
-          onSubmit={onSubmit}
-        />
-      )}
-    </>
-  );
-}
-
-function SupervisorEditorModal({
-  hospital,
-  busy,
-  onClose,
-  onSubmit,
-}: {
-  hospital: HealthHospital;
-  busy: boolean;
-  onClose: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-}) {
-  const { t } = useI18n();
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="supervisor-editor-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-surface-900">
-        <header className="mb-4 flex items-center justify-between">
-          <h2 id="supervisor-editor-title" className="text-lg font-bold">{t('Supervisor information')}</h2>
-          <button type="button" className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose} aria-label={t('Close')}><X size={18} /></button>
-        </header>
-        <form
-          className="space-y-3"
-          onSubmit={async (event) => {
-            await onSubmit(event);
-            onClose();
-          }}
-        >
-          <label className="block text-sm font-medium">{t('Supervisor name')}<input className="field mt-1" name="encadrantName" defaultValue={hospital.encadrantName ?? ''} maxLength={160} /></label>
-          <label className="block text-sm font-medium">{t('Supervisor email')}<input className="field mt-1" name="encadrantEmail" type="email" defaultValue={hospital.encadrantEmail ?? ''} maxLength={254} /></label>
-          <label className="block text-sm font-medium">{t('Supervisor phone')}<input className="field mt-1" name="encadrantPhone" type="tel" defaultValue={hospital.encadrantPhone ?? ''} maxLength={50} /></label>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
-            <button type="submit" className="btn-primary" disabled={busy}>{busy && <Loader2 size={15} className="animate-spin" />}{t('Save supervisor information')}</button>
-          </div>
-        </form>
-      </section>
-    </div>,
-    modalHost(),
-  );
-}
-
 function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => Promise<void> }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
@@ -1051,9 +923,6 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
       address: data.get('address')?.toString().trim() || null,
       imageUrl: data.get('imageUrl')?.toString().trim() || null,
       conventionDocUrl: data.get('conventionDocUrl')?.toString().trim() || null,
-      encadrantName: data.get('encadrantName')?.toString().trim() || null,
-      encadrantEmail: data.get('encadrantEmail')?.toString().trim() || null,
-      encadrantPhone: data.get('encadrantPhone')?.toString().trim() || null,
     };
     setBusy(true);
     setError(null);
@@ -1093,12 +962,6 @@ function CreateHospitalModal({ onClose, onCreated }: { onClose: () => void; onCr
             <legend className="px-1 text-sm font-semibold">{t('Institutional clearance')}</legend>
             <label className="block text-sm font-medium">{t('Convention Cadre URL')}<input className="field mt-1" name="conventionDocUrl" type="url" /></label>
             <p className="text-xs text-surface-500">{t('The convention is automatically verified when a document is uploaded.')}</p>
-          </fieldset>
-          <fieldset className="space-y-3 rounded-xl border border-surface-200 p-3 dark:border-surface-700">
-            <legend className="px-1 text-sm font-semibold">{t('Supervisor information')}</legend>
-            <label className="block text-sm font-medium">{t('Supervisor name')}<input className="field mt-1" name="encadrantName" maxLength={160} /></label>
-            <label className="block text-sm font-medium">{t('Supervisor email')}<input className="field mt-1" name="encadrantEmail" type="email" maxLength={254} /></label>
-            <label className="block text-sm font-medium">{t('Supervisor phone')}<input className="field mt-1" name="encadrantPhone" type="tel" maxLength={50} /></label>
           </fieldset>
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
