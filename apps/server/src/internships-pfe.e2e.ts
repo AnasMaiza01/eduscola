@@ -237,6 +237,11 @@ async function main(): Promise<void> {
     const docs: Record<string, any> = {};
     for (const k of ['demande', 'convention', 'attestation-paiement', 'cahier-charges']) docs[k] = (await up(adaT, k)).body;
     check('a student upload waits for review (pending)', Object.values(docs).every((d) => d?.reviewStatus === 'pending'));
+    // Feedback #669: each pending upload reaches the validators' bell, linked to the file on the desk.
+    const filedNotes = await db.tenantQueryForTenant<{ n: number }>('acme',
+      `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = $1 AND kind = 'internship.update' AND link = $2`,
+      [realAdminEmail, `/dashboard/internships/validations/files/${sid}`]);
+    check('…and the office is notified in-app of each one (feedback #669)', filedNotes[0]?.n === 4);
     check('a generated document cannot be uploaded → 400', (await up(adaT, 'lettre-affectation')).status === 400);
     // Feedback #644: under validation the office reviews, the student corrects.
     check('staff may not upload on the student’s behalf while the request is under validation → 403', (await up(adminT, 'demande')).status === 403);
@@ -284,8 +289,8 @@ async function main(): Promise<void> {
     const conv2 = await up(adaT, 'convention');
     const ov1 = (await send('GET', `/internships/${sid}/pfe`, adminT)).body.pfe;
     check('replacing a validated document flags the letter to regenerate', conv2.ok && ov1?.letterNeedsRegeneration === true && ov1?.documents?.pending?.includes('convention'));
-    const staffNote = await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = $1 AND kind = 'internship.update'`, [realAdminEmail]);
-    check('the administration is notified in-app', staffNote[0]?.n === 1);
+    const staffNote = await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM notifications__notification WHERE user_email = $1 AND kind = 'internship.update' AND link = '/dashboard/internships'`, [realAdminEmail]);
+    check('the administration is notified in-app (once: the letter note, not a second « to review » one)', staffNote[0]?.n === 1);
     check('the student still holds the old letter meanwhile', (await fetchFile(`/internships/${sid}/assignment-letter`, adaT)).buf.equals(letter.buf));
     check('the replaced version cannot be reviewed any more → 400', (await rev(docs.convention.id, adminT, { decision: 'rejected', reason: 'old' })).status === 400);
     const regen = await rev(conv2.body.id, adminT, { decision: 'validated' });

@@ -80,7 +80,7 @@ export class InternshipsPfeService {
    * An in-app notification to the people whose role validates documents in this
    * school (letter to regenerate, a document to review…). Best-effort; never throws.
    */
-  async notifyStaff(internshipId: string, what: 'letter_stale' | 'report_filed', studentName?: string | null): Promise<void> {
+  async notifyStaff(internshipId: string, what: 'letter_stale' | 'report_filed' | 'document_filed', studentName?: string | null, document?: { label?: string | null; labelEn?: string | null }): Promise<void> {
     const users = await this.core.listUsers(this.tenantId()).catch(() => []);
     const holders = await this.access.policy.roleNamesHolding('stages.documents.validate').catch(() => new Set<string>());
     const emails = [...new Set(users.filter((u) => u.role && holders.has(u.role)).map((u) => u.email).filter((e) => /@/.test(e)))];
@@ -88,6 +88,7 @@ export class InternshipsPfeService {
     // In the school's language, like the students' notifications (QA T1).
     const fr = (await this.settings().catch(() => null))?.mail.defaultLang !== 'en';
     const who = studentName?.trim() || null;
+    const doc = String((fr ? document?.label : document?.labelEn || document?.label) ?? '').trim().slice(0, 120) || null;
     const text = {
       letter_stale: fr
         ? { title: 'Lettre d’affectation à régénérer', message: `Un document validé du stage n° ${internshipId} a été remplacé : vérifiez la nouvelle version, la lettre d’affectation sera ensuite régénérée.` }
@@ -96,9 +97,14 @@ export class InternshipsPfeService {
       report_filed: fr
         ? { title: 'Rapport final déposé', message: `${who ?? 'Un étudiant'} a déposé son rapport final (stage n° ${internshipId}) : la soutenance finale peut être programmée.` }
         : { title: 'Final report filed', message: `${who ?? 'A student'} filed their final report (internship #${internshipId}): the final defense can be scheduled.` },
+      // A student's document waiting for review reaches the validators' bell, not only the queue (feedback #669).
+      document_filed: fr
+        ? { title: 'Document à valider', message: `${who ?? 'Un étudiant'} a déposé ${doc ? `« ${doc} »` : 'un document'} (stage n° ${internshipId}) : il attend votre validation.` }
+        : { title: 'Document to review', message: `${who ?? 'A student'} uploaded ${doc ? `"${doc}"` : 'a document'} (internship #${internshipId}): it is waiting for your review.` },
     }[what];
+    const link = what === 'document_filed' ? `/dashboard/internships/validations/files/${encodeURIComponent(internshipId)}` : '/dashboard/internships';
     await this.access.cross('notifications', 'notifyMany', {
-      entries: emails.slice(0, 500).map((userEmail) => ({ userEmail, kind: 'internship.update', title: text.title, message: text.message, link: '/dashboard/internships' })),
+      entries: emails.slice(0, 500).map((userEmail) => ({ userEmail, kind: 'internship.update', title: text.title, message: text.message, link })),
     });
   }
 

@@ -709,6 +709,10 @@ export class InternshipsController {
       uploadedByStaff: !scope.scoped,
     });
     if (res.letterNeedsRegeneration) await this.pfe.notifyStaff(String(internship.id), 'letter_stale').catch(() => undefined);
+    // A student's upload waiting for review tells the validators (feedback #669); the letter_stale note already covers a replaced validated piece.
+    else if (scope.scoped && res.document?.reviewStatus === 'pending') {
+      await this.pfe.notifyStaff(String(internship.id), 'document_filed', internship.studentName ?? null, documentType).catch(() => undefined);
+    }
     if (!scope.scoped) await this.pfe.ensureAssignmentLetter(String(internship.id)).catch(() => null);
     return res.document;
   }
