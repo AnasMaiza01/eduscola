@@ -487,6 +487,16 @@ function HospitalAdminCard({
     hospital.departments.every((department) =>
       department.isChefApproved && Boolean(department.authorizationDocFilename),
     );
+  const isDepartmentMatch = (department: HealthDepartment) => {
+    const q = activeSearch?.trim().toLowerCase();
+    return Boolean(
+      (q && (department.name.toLowerCase().includes(q) || (department.nameAr && department.nameAr.toLowerCase().includes(q)))) ||
+      (activeSpeciality && activeSpeciality !== 'all' && department.name.toLowerCase() === activeSpeciality.toLowerCase()),
+    );
+  };
+  const matchingDepartments = hospital.departments.filter(isDepartmentMatch);
+  const supervisorCount = hospital.departments.reduce((total, department) => total + (department.supervisors?.length ?? 0), 0);
+  const hasActivePlacements = hospital.departments.some((department) => department.currentEnrolled > 0);
   const hospitalCardTone = !hospital.isInstitutionallyApproved
     ? ''
     : allDepartmentsVerified
@@ -494,53 +504,30 @@ function HospitalAdminCard({
       : 'bg-red-50 dark:bg-red-500/5';
 
   return (
-    <details className={`card p-0 ${hospitalCardTone}`}>
+    <details className={`group card p-0 ${hospitalCardTone}`}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-3">
           <HospitalImage imageUrl={hospital.imageUrl} name={hospital.nameFr} className="h-14 w-20 shrink-0 rounded-lg" />
           <div>
             <h3 className="font-semibold">{hospital.nameFr}</h3>
             <p className="text-sm text-surface-500">{hospital.region} · {hospital.type}</p>
-            {hospital.departments.length > 0 && (
+            <p className="text-xs text-surface-500">
+              {t('Departments: {count}', { count: hospital.departments.length })} · {t('Supervisors: {count}', { count: supervisorCount })}
+            </p>
+            {matchingDepartments.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1">
-                {hospital.departments.map((dept) => {
-                  const q = activeSearch?.trim().toLowerCase();
-                  const isMatch =
-                    (q && (dept.name.toLowerCase().includes(q) || (dept.nameAr && dept.nameAr.toLowerCase().includes(q)))) ||
-                    (activeSpeciality && activeSpeciality !== 'all' && dept.name.toLowerCase() === activeSpeciality.toLowerCase());
-                  return (
-                    <span
-                      key={dept.id}
-                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                        isMatch
-                          ? 'bg-brand-100 text-brand-800 ring-1 ring-brand-500 dark:bg-brand-500/20 dark:text-brand-300'
-                          : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400'
-                      }`}
-                    >
-                      {dept.name}
-                    </span>
-                  );
-                })}
+                {matchingDepartments.map((dept) => (
+                  <span key={dept.id} className="inline-flex items-center rounded bg-brand-100 px-1.5 py-0.5 text-[11px] font-medium text-brand-800 ring-1 ring-brand-500 dark:bg-brand-500/20 dark:text-brand-300">
+                    {dept.name}
+                  </span>
+                ))}
               </div>
             )}
           </div>
         </div>
         <div className="flex items-center gap-3">
           <StatusPill good={hospital.isInstitutionallyApproved} label={hospital.isInstitutionallyApproved ? t('Institutionally approved') : t('Convention approval required')} />
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-sm font-medium text-red-600 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={busy || hospital.departments.some((department) => department.currentEnrolled > 0)}
-            title={hospital.departments.some((department) => department.currentEnrolled > 0) ? t('A hospital with active placements cannot be deleted.') : t('Remove hospital')}
-            aria-label={`${t('Remove hospital')}: ${hospital.nameFr}`}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setConfirmDelete(true);
-            }}
-          >
-            <Trash2 size={14} /> {t('Remove hospital')}
-          </button>
+          <ChevronDown size={18} className="shrink-0 text-surface-400 transition-transform group-open:rotate-180" />
         </div>
       </summary>
       <div className="space-y-4 border-t border-surface-200 p-4 dark:border-surface-800">
@@ -582,31 +569,36 @@ function HospitalAdminCard({
 
         <div className="space-y-3">
           <h4 className="font-semibold">{t('Departments')}</h4>
-          {hospital.departments.map((department) => {
-            const q = activeSearch?.trim().toLowerCase();
-            const isMatch = Boolean(
-              (q && (department.name.toLowerCase().includes(q) || (department.nameAr && department.nameAr.toLowerCase().includes(q)))) ||
-              (activeSpeciality && activeSpeciality !== 'all' && department.name.toLowerCase() === activeSpeciality.toLowerCase()),
-            );
-            return (
-              <DepartmentAdminRow
-                key={department.id}
-                department={department}
-                highlight={isMatch}
-                busy={busy}
-                onUpdate={(patch) => updateDepartment(department, patch)}
-                onUpload={(file) => uploadDepartmentAuthorization(department.id, file)}
-                onDownload={() => downloadDepartmentAuthorization(department)}
-                onDelete={() => deleteDepartment(department)}
-                onChanged={onChanged}
-              />
-            );
-          })}
+          {hospital.departments.map((department) => (
+            <DepartmentAdminRow
+              key={department.id}
+              department={department}
+              highlight={isDepartmentMatch(department)}
+              busy={busy}
+              onUpdate={(patch) => updateDepartment(department, patch)}
+              onUpload={(file) => uploadDepartmentAuthorization(department.id, file)}
+              onDownload={() => downloadDepartmentAuthorization(department)}
+              onDelete={() => deleteDepartment(department)}
+              onChanged={onChanged}
+            />
+          ))}
           <form onSubmit={(event) => void addDepartment(event)} className="flex flex-wrap gap-2">
             <input className="field min-w-48 flex-1" value={departmentName} onChange={(event) => setDepartmentName(event.target.value)} placeholder={t('Department name')} />
             <input className="field w-28" type="number" min="0" value={departmentQuota} onChange={(event) => setDepartmentQuota(event.target.value)} aria-label={t('Max places')} />
             <button type="submit" className="btn-secondary" disabled={busy || !departmentName.trim()}><Plus size={15} /> {t('Add department')}</button>
           </form>
+        </div>
+        <div className="flex justify-end border-t border-surface-200 pt-3 dark:border-surface-800">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-sm font-medium text-red-600 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={busy || hasActivePlacements}
+            title={hasActivePlacements ? t('A hospital with active placements cannot be deleted.') : t('Remove hospital')}
+            aria-label={`${t('Remove hospital')}: ${hospital.nameFr}`}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 size={14} /> {t('Remove hospital')}
+          </button>
         </div>
       </div>
       {confirmDelete && (
@@ -667,15 +659,25 @@ function DepartmentAdminRow({
 
   return (
     <>
-    <div className={`grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_auto_auto] sm:items-center ${
+    <details className={`group/department rounded-lg border ${
       highlight
         ? 'border-brand-400 bg-brand-50/50 dark:border-brand-500 dark:bg-brand-500/10'
         : 'border-surface-200 dark:border-surface-800'
     }`}>
-      <div>
-        <p className="font-medium">{department.name}</p>
-        <p className="text-xs text-surface-500">{department.chefDeServiceName ?? t('Head of department not set')}</p>
-      </div>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3">
+        <div className="min-w-0">
+          <p className="font-medium">{department.name}</p>
+          {department.chefDeServiceName && <p className="text-xs text-surface-500">{department.chefDeServiceName}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-surface-500">
+          <span>{t('Supervisors: {count}', { count: department.supervisors?.length ?? 0 })}</span>
+          <span>{t('Places: {enrolled}/{quota}', { enrolled: department.currentEnrolled, quota: department.maxQuota })}</span>
+          {department.isChefApproved && <StatusPill good label={t('Approved')} />}
+          <ChevronDown size={16} className="shrink-0 text-surface-400 transition-transform group-open/department:rotate-180" />
+        </div>
+      </summary>
+    <div className="grid gap-3 border-t border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+      <DepartmentSupervisors department={department} onChanged={onChanged} />
       <label className="flex items-center gap-2 text-sm">
         <span>{t('Max places')}</span>
         <input
@@ -721,8 +723,8 @@ function DepartmentAdminRow({
           />
         </label>
       </div>
-      <DepartmentSupervisors department={department} onChanged={onChanged} />
     </div>
+    </details>
     {confirmDelete && (
       <ConfirmModal
         title={t('Remove department?')}
@@ -772,7 +774,7 @@ function DepartmentSupervisors({ department, onChanged }: { department: HealthDe
   }
 
   return (
-    <div className="space-y-2 border-t border-surface-200 pt-3 text-sm dark:border-surface-800 sm:col-span-3">
+    <div className="space-y-2 border-b border-surface-200 pb-3 text-sm dark:border-surface-800 sm:col-span-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">{t('Department supervisors')}</p>
         <button type="button" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline" onClick={() => setEditing('new')}>
