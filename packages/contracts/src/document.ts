@@ -200,7 +200,8 @@ export interface StudentDocumentResponse {
  * bytes is ~4 MB of base64. A row is listed and downloadable only once every
  * byte arrived (`complete`); an upload abandoned half-way is purged later.
  */
-export const ARCHIVE_MAX_FILE_BYTES = 25 * 1024 * 1024;
+// 100 MB since feedback #533 (was 25 MB). Prod runs the bus in memory, so a download holds ~3× the file briefly.
+export const ARCHIVE_MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
 
 export const StartArchiveFileSchema = z.object({

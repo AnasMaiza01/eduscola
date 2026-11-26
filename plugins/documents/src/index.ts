@@ -1152,7 +1152,7 @@ const documents: PluginModule = {
       uploaded_by: string | null;
       created_at: string;
     }
-    // Never selects `data` itself: a list of 25 MB rows must stay metadata only.
+    // Never selects `data` itself: a list of 100 MB rows must stay metadata only.
     const ARCHIVE_COLUMNS = `id, original_name, mime_type, size_bytes, octet_length(data) AS received_bytes,
       complete, note, uploaded_by, created_at`;
     const toArchiveFile = (r: ArchiveRow, dataBase64?: string): ArchiveFileResponse => ({

@@ -8047,7 +8047,7 @@ export async function apiExecuteImport(input: {
  * ARCHIVE_MAX_FILE_BYTES / ARCHIVE_CHUNK_BYTES: a file is sent in 3 MB slices
  * because the production proxy refuses request bodies over 6 MB.
  */
-export const ARCHIVE_MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const ARCHIVE_MAX_FILE_BYTES = 100 * 1024 * 1024;
 const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
 
 export interface ArchiveFile {

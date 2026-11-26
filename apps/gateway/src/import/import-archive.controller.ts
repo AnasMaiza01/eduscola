@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { AppendArchiveChunkSchema, ARCHIVE_CHUNK_BYTES, StartArchiveFileSchema } from '@eduscola/contracts';
+import { AppendArchiveChunkSchema, ARCHIVE_CHUNK_BYTES, ARCHIVE_MAX_FILE_BYTES, StartArchiveFileSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -80,7 +80,7 @@ export class ImportArchiveController {
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      if (issue?.path[0] === 'sizeBytes' && issue.code === 'too_big') throw new BadRequestException('file is larger than 25 MB');
+      if (issue?.path[0] === 'sizeBytes' && issue.code === 'too_big') throw new BadRequestException(`file is larger than ${ARCHIVE_MAX_FILE_BYTES / (1024 * 1024)} MB`);
       throw new BadRequestException(issue ? `${issue.path.join('.')}: ${issue.message}` : 'invalid file');
     }
     return this.call('startArchiveFile', {

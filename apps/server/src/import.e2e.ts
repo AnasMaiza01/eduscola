@@ -206,7 +206,11 @@ async function main(): Promise<void> {
       dl.headers.get('content-type') === 'application/octet-stream' &&
       dl.headers.get('x-content-type-options') === 'nosniff' &&
       dl.headers.get('content-disposition') === `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
-    check('too large a file is refused at start → 400', (await send('POST', '/import/archive', admin, { originalName: 'big.zip', sizeBytes: 25 * 1024 * 1024 + 1 })).status === 400);
+    check('too large a file (over 100 MB) is refused at start → 400', (await send('POST', '/import/archive', admin, { originalName: 'big.zip', sizeBytes: 100 * 1024 * 1024 + 1 })).status === 400);
+    // Feedback #533: the limit is 100 MB, no longer 25 MB.
+    const big = await send('POST', '/import/archive', admin, { originalName: 'big.zip', sizeBytes: 100 * 1024 * 1024 });
+    check('a 100 MB file may be started (#533)', big.ok && big.body.file?.complete === false);
+    if (big.body.file?.id) await send('DELETE', `/import/archive/${big.body.file.id}`, admin);
     check('a path in the name is stripped', (await send('POST', '/import/archive', admin, { originalName: '../../etc/passwd', sizeBytes: 3 })).body.file?.originalName === 'passwd');
     check('non-admin → 403 on list, start and download',
       (await send('GET', '/import/archive', plain)).status === 403 &&
