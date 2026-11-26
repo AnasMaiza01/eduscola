@@ -1,11 +1,10 @@
 import { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardList, Hospital, RotateCw, ShieldCheck } from 'lucide-react';
+import { ClipboardList, Hospital, RotateCw } from 'lucide-react';
 import { msg, useI18n } from '../../i18n';
 
 const TABS = [
   { to: '/dashboard/health-plugin/hospitals', label: msg('Health internships'), icon: Hospital },
-  { to: '/dashboard/health-plugin/health-file', label: msg('Dossier Sanitaire'), icon: ShieldCheck },
   { to: '/dashboard/health-plugin/evaluations', label: msg("Carnet d'Évaluation"), icon: ClipboardList },
   { to: '/dashboard/health-plugin/follow-up', label: msg('Suivi Pédagogique'), icon: RotateCw },
 ] as const;

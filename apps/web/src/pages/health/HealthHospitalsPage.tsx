@@ -1056,7 +1056,7 @@ function HospitalsStudentView() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('Hospitals open to internship applications')}</h2>
-          <p className="mt-1 text-sm text-surface-500">{t('Availability reflects the hospital agreement, department capacity and your verified health file.')}</p>
+          <p className="mt-1 text-sm text-surface-500">{t('Availability reflects the hospital agreement and the department capacity.')}</p>
         </div>
         <button type="button" className="btn-secondary" onClick={() => void reload()} disabled={loading}><RefreshCw size={15} /> {t('Refresh availability')}</button>
       </div>
@@ -1246,9 +1246,7 @@ function DepartmentStudentRow({
       ? t('Unavailable — hospital agreement missing')
       : missing.some((item) => item.includes('Quota DRS'))
         ? t('Pending — DRS regional quota')
-      : missing.some((item) => item.includes('Chef') || item.includes('Quota'))
-        ? t('Pending — department approval or capacity')
-        : t('Health file / insurance not compliant');
+      : t('Pending — department approval or capacity');
   const title = !available
     ? missing.map((item) => t(clearanceLabel(item))).join('\n')
     : canApply ? '' : t('You already have an application in progress.');
@@ -1347,10 +1345,7 @@ function clearanceLabel(item: string): TranslationKey {
   if (item.includes('Convention Hospitalière')) return msg('Hospital framework convention missing');
   if (item.includes('Accord Chef de Service')) return msg('Head of department approval pending');
   if (item.includes('Quota DRS')) return msg('DRS regional quota missing or exceeded');
-  if (item.includes('Quota')) return msg('Department quota reached');
-  if (item.includes('Assurance RC Stage')) return msg('Civil liability insurance is not compliant');
-  if (item.includes('Carnet de vaccination')) return msg('Vaccination or medical fitness document missing');
-  return msg('Student health file is not verified');
+  return msg('Department quota reached');
 }
 
 function StatusPill({

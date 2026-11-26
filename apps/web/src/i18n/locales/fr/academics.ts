@@ -97,7 +97,7 @@ const academics = {
   'Convention Cadre URL': 'URL de la convention cadre',
   'Save hospital': 'Enregistrer l’hôpital',
   'Hospitals open to internship applications': 'Hôpitaux ouverts aux candidatures de stage',
-  'Availability reflects the hospital agreement, department capacity and your verified health file.': 'La disponibilité dépend de la convention hospitalière, de la capacité du service et de la validation de votre dossier sanitaire.',
+  'Availability reflects the hospital agreement and the department capacity.': 'La disponibilité dépend de la convention hospitalière et de la capacité du service.',
   'Refresh availability': 'Actualiser les disponibilités',
   'No hospitals are listed yet.': 'Aucun hôpital n’est encore répertorié.',
   'Hospital agreement missing': 'Convention hospitalière manquante',

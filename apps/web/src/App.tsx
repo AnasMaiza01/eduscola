@@ -133,7 +133,6 @@ const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
-const HealthFilePage = lazy(appPage(() => import('./pages/health/HealthFilePage').then((m) => ({ default: m.HealthFilePage }))));
 const HealthEvaluationsPage = lazy(appPage(() => import('./pages/health/HealthEvaluationsPage').then((m) => ({ default: m.HealthEvaluationsPage }))));
 const HealthFollowUpPage = lazy(appPage(() => import('./pages/health/HealthFollowUpPage').then((m) => ({ default: m.HealthFollowUpPage }))));
 const HealthHospitalsPage = lazy(appPage(() => import('./pages/health/HealthHospitalsPage').then((m) => ({ default: m.HealthHospitalsPage }))));
@@ -386,7 +385,8 @@ export default function App() {
               <Route path="/dashboard" element={<SubscriptionProvider><StagesAccessProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></StagesAccessProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardIndex />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
-                <Route path="health-plugin/health-file" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthFilePage /></HealthHospitalsAccess></FeatureGate>} />
+                {/* The dossier sanitaire tab was removed (feedback #38): old links land on the hospitals. */}
+                <Route path="health-plugin/health-file" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
                 <Route path="health-plugin/evaluations" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthEvaluationsPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="health-plugin/follow-up" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthFollowUpPage /></HealthHospitalsAccess></FeatureGate>} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />

@@ -163,8 +163,7 @@ async function main(): Promise<void> {
     check('teacher cannot read a health file', (await send('GET', '/health-file/mine', teacherTok)).status === 403);
     check('student cannot list all health files', (await send('GET', '/health-files', adaTok)).status === 403);
     check('incomplete file cannot be submitted', (await send('POST', '/health-file/mine/submit', adaTok)).status === 400);
-    const blocked = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id });
-    check('applying without a verified file → 400', blocked.status === 400);
+    // Applying no longer needs a verified file (feedback #38): see "department is open to a student without a health file".
 
     await send('PUT', '/health-file/mine', adaTok, { rcPolicyNumber: 'RC-123', rcExpiresAt: '2099-01-01' });
     for (const kind of ['rc_insurance', 'vaccination', 'medical_fitness']) {
@@ -195,6 +194,9 @@ async function main(): Promise<void> {
     const hospitalsForAda = (await send('GET', '/hospitals', adaTok)).body.hospitals as any[];
     const adaDept = hospitalsForAda.find((h) => h.id === hospital.id)?.departments[0];
     check('department is open to the verified student', adaDept?.isAvailableForApply === true);
+    // Feedback #38: the dossier sanitaire is no longer a gate (Bob has none yet).
+    const bobDept = ((await send('GET', '/hospitals', bobTok)).body.hospitals as any[]).find((h) => h.id === hospital.id)?.departments[0];
+    check('department is open to a student without a health file', bobDept?.isAvailableForApply === true && !(bobDept?.missingClearances ?? []).some((m: string) => /sanitaire|RC Stage|vaccination/i.test(m)));
     const applied = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, motivation: 'Cardio' });
     check('apply → pending, names copied', applied.ok && applied.body.placement.status === 'pending' && applied.body.placement.departmentName === 'Cardiologie');
     const placementId = applied.body.placement.id as string;
