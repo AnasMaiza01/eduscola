@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -64,10 +65,10 @@ export class ImportArchiveController {
     return res.payload as any;
   }
 
-  /** Every complete file, newest first (metadata only — no bytes). */
+  /** Every complete file, newest first (metadata only — no bytes); `?trash=1` lists the trash instead. */
   @Get()
-  async list() {
-    const { files } = await this.call('listArchiveFiles', {});
+  async list(@Query('trash') trash?: string) {
+    const { files } = await this.call('listArchiveFiles', { trash: trash === '1' || trash === 'true' });
     const totalBytes = (files as Array<{ sizeBytes: number }>).reduce((sum, f) => sum + f.sizeBytes, 0);
     return { files, totalBytes };
   }
@@ -109,8 +110,14 @@ export class ImportArchiveController {
     res.end(Buffer.from(file.dataBase64, 'base64'));
   }
 
+  /** Moves the file to the trash (restorable for ARCHIVE_TRASH_DAYS, feedback #535); nothing here erases it. */
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.call('deleteArchiveFile', { id });
+  remove(@Param('id') id: string, @Req() req: any) {
+    return this.call('deleteArchiveFile', { id, deletedBy: req.user?.email ?? null });
+  }
+
+  @Post(':id/restore')
+  restore(@Param('id') id: string) {
+    return this.call('restoreArchiveFile', { id }); // { file }
   }
 }

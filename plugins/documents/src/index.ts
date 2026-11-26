@@ -29,6 +29,7 @@ import {
   AppendArchiveChunkSchema,
   ArchiveFileResponse,
   ARCHIVE_CHUNK_BYTES,
+  ARCHIVE_TRASH_DAYS,
 } from '@eduscola/contracts';
 
 /** The first zod issue as a real message (plugins depend on contracts only, so typed structurally). */
@@ -202,6 +203,7 @@ const documents: PluginModule = {
       { operation: 'listArchiveFiles', version: 1 },
       { operation: 'getArchiveFile', version: 1 },
       { operation: 'deleteArchiveFile', version: 1 },
+      { operation: 'restoreArchiveFile', version: 1 },
     ],
     entitlement: 'documents',
     migrations: [
@@ -461,6 +463,17 @@ const documents: PluginModule = {
             ON documents__archive_file (complete, created_at DESC);
         `,
         down: 'DROP TABLE IF EXISTS documents__archive_file;',
+      },
+      {
+        // Feedback #535: deleting a library file moves it to a trash for ARCHIVE_TRASH_DAYS,
+        // restorable meanwhile, then it is erased. Twin: prisma 20261126160000_documents_archive_trash.
+        id: '0015_archive_trash',
+        up: `
+          ALTER TABLE documents__archive_file
+            ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS deleted_by TEXT;
+        `,
+        down: 'ALTER TABLE documents__archive_file DROP COLUMN IF EXISTS deleted_at, DROP COLUMN IF EXISTS deleted_by;',
       },
     ],
   },
@@ -1151,10 +1164,12 @@ const documents: PluginModule = {
       note: string | null;
       uploaded_by: string | null;
       created_at: string;
+      deleted_at: string | null;
+      deleted_by: string | null;
     }
     // Never selects `data` itself: a list of 100 MB rows must stay metadata only.
     const ARCHIVE_COLUMNS = `id, original_name, mime_type, size_bytes, octet_length(data) AS received_bytes,
-      complete, note, uploaded_by, created_at`;
+      complete, note, uploaded_by, created_at, deleted_at, deleted_by`;
     const toArchiveFile = (r: ArchiveRow, dataBase64?: string): ArchiveFileResponse => ({
       id: String(r.id),
       originalName: r.original_name,
@@ -1165,6 +1180,8 @@ const documents: PluginModule = {
       note: r.note,
       uploadedBy: r.uploaded_by,
       createdAt: r.created_at,
+      deletedAt: r.deleted_at,
+      deletedBy: r.deleted_by,
       ...(dataBase64 !== undefined ? { dataBase64 } : {}),
     });
     const fetchArchiveRow = async (ctx: PluginExecutionContext, id: string): Promise<ArchiveRow | null> =>
@@ -1216,9 +1233,21 @@ const documents: PluginModule = {
       return { file: toArchiveFile(row) };
     });
 
-    reg.onRequest('listArchiveFiles', 1, async (_payload, ctx) => {
+    /** Erase what has sat in the trash past ARCHIVE_TRASH_DAYS (run on every listing: there is no scheduler). */
+    const purgeArchiveTrash = (ctx: PluginExecutionContext) =>
+      ctx.db.query(
+        `DELETE FROM documents__archive_file WHERE deleted_at IS NOT NULL AND deleted_at < now() - make_interval(days => $1)`,
+        [ARCHIVE_TRASH_DAYS],
+      );
+
+    /** The library (default), or with `trash: true` the files deleted in the last ARCHIVE_TRASH_DAYS. */
+    reg.onRequest('listArchiveFiles', 1, async (payload, ctx) => {
+      await purgeArchiveTrash(ctx);
+      const trash = (payload as { trash?: unknown } | null)?.trash === true;
       const rows = await ctx.db.query<ArchiveRow>(
-        `SELECT ${ARCHIVE_COLUMNS} FROM documents__archive_file WHERE complete = true ORDER BY created_at DESC, id DESC`,
+        trash
+          ? `SELECT ${ARCHIVE_COLUMNS} FROM documents__archive_file WHERE complete = true AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`
+          : `SELECT ${ARCHIVE_COLUMNS} FROM documents__archive_file WHERE complete = true AND deleted_at IS NULL ORDER BY created_at DESC, id DESC`,
         [],
       );
       return { files: rows.map((r) => toArchiveFile(r)) };
@@ -1228,7 +1257,7 @@ const documents: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const row = (await ctx.db.query<ArchiveRow & { data: Buffer }>(
-        `SELECT ${ARCHIVE_COLUMNS}, data FROM documents__archive_file WHERE id = $1 AND complete = true`,
+        `SELECT ${ARCHIVE_COLUMNS}, data FROM documents__archive_file WHERE id = $1 AND complete = true AND deleted_at IS NULL`,
         [id],
       ))[0];
       if (!row) throw new Error('archive file not found');
@@ -1238,10 +1267,31 @@ const documents: PluginModule = {
     reg.onRequest('deleteArchiveFile', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
-      const rows = await ctx.db.query<{ id: string }>('DELETE FROM documents__archive_file WHERE id = $1 RETURNING id', [id]);
+      const deletedBy = String((payload as { deletedBy?: unknown }).deletedBy ?? '').trim() || null;
+      // An upload never completed was never listed: it simply goes. A stored file goes to the trash,
+      // restorable for ARCHIVE_TRASH_DAYS (feedback #535) — nothing erases it before then.
+      const dropped = await ctx.db.query<{ id: string }>('DELETE FROM documents__archive_file WHERE id = $1 AND complete = false RETURNING id', [id]);
+      if (dropped[0]) return { id, deleted: true };
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE documents__archive_file SET deleted_at = now(), deleted_by = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+        [id, deletedBy],
+      );
       if (!rows[0]) throw new Error('archive file not found');
-      ctx.logger.info('archive file deleted', { id });
-      return { id, deleted: true };
+      ctx.logger.info('archive file moved to the trash', { id });
+      return { file: toArchiveFile((await fetchArchiveRow(ctx, id))!) };
+    });
+
+    reg.onRequest('restoreArchiveFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      await purgeArchiveTrash(ctx);
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE documents__archive_file SET deleted_at = NULL, deleted_by = NULL WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('archive file not found in the trash');
+      ctx.logger.info('archive file restored', { id });
+      return { file: toArchiveFile((await fetchArchiveRow(ctx, id))!) };
     });
 
     // ------------------------------------------ per-request placeholder values ---

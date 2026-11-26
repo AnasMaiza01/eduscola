@@ -221,6 +221,24 @@ async function main(): Promise<void> {
     check('delete → gone from the list, download 404', del.ok &&
       !((await send('GET', '/import/archive', admin)).body.files as any[]).some((f) => f.id === fid) &&
       (await fetch(`${B}/import/archive/${fid}/download`, { headers: { Authorization: `Bearer ${admin}` } })).status === 404);
+    // Feedback #535: a delete is not permanent — the file waits in the trash, restorable, then is erased.
+    const bin = await send('GET', '/import/archive?trash=1', admin);
+    const binned = (bin.body.files as any[])?.find((f) => f.id === fid);
+    check('#535: the deleted file is in the trash, with who and when', bin.ok && !!binned?.deletedAt && binned?.deletedBy === 'import@acme.test');
+    check('#535: a second delete of a trashed file → 404', (await send('DELETE', `/import/archive/${fid}`, admin)).status === 404);
+    check('#535: a non-admin cannot read the trash or restore → 403',
+      (await send('GET', '/import/archive?trash=1', plain)).status === 403 && (await send('POST', `/import/archive/${fid}/restore`, plain)).status === 403);
+    const restored = await send('POST', `/import/archive/${fid}/restore`, admin);
+    const dl2 = await fetch(`${B}/import/archive/${fid}/download`, { headers: { Authorization: `Bearer ${admin}` } });
+    check('#535: restore puts it back in the library with the same bytes', restored.ok &&
+      ((await send('GET', '/import/archive', admin)).body.files as any[]).some((f) => f.id === fid && f.deletedAt === null) &&
+      Buffer.from(await dl2.arrayBuffer()).equals(bytes));
+    check('#535: restoring a file not in the trash → 404', (await send('POST', `/import/archive/${fid}/restore`, admin)).status === 404);
+    await send('DELETE', `/import/archive/${fid}`, admin);
+    await db.tenantQueryForTenant('acme', `UPDATE documents__archive_file SET deleted_at = now() - interval '31 days' WHERE id = $1`, [fid]);
+    check('#535: after 30 days in the trash the file is erased',
+      !((await send('GET', '/import/archive?trash=1', admin)).body.files as any[]).some((f) => f.id === fid) &&
+      (await db.tenantQueryForTenant<{ n: number }>('acme', `SELECT count(*)::int AS n FROM documents__archive_file WHERE id = $1`, [fid]))[0]?.n === 0);
   } finally {
     await cleanArchive();
   }

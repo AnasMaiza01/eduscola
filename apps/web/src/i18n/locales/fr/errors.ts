@@ -327,6 +327,7 @@ const errors = {
   'Failed to upload the file': 'Impossible d’envoyer le fichier',
   'Failed to download the file': 'Impossible de télécharger le fichier',
   'Failed to delete the file': 'Impossible de supprimer le fichier',
+  'Failed to restore the file': 'Impossible de restaurer le fichier',
   'Failed to read the file': 'Impossible de lire le fichier',
   'Failed to load your documents': 'Impossible de charger vos documents',
   'Failed to request the document': 'Impossible de demander le document',

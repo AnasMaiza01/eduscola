@@ -203,6 +203,8 @@ export interface StudentDocumentResponse {
 // 100 MB since feedback #533 (was 25 MB). Prod runs the bus in memory, so a download holds ~3× the file briefly.
 export const ARCHIVE_MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
+/** A deleted file waits this long in the trash, restorable, before it is erased (feedback #535). */
+export const ARCHIVE_TRASH_DAYS = 30;
 
 export const StartArchiveFileSchema = z.object({
   originalName: z.string().trim().min(1).max(255),
@@ -230,6 +232,9 @@ export interface ArchiveFileResponse {
   note: string | null;
   uploadedBy: string | null;
   createdAt: string;
+  /** Set while the file is in the trash; it is erased ARCHIVE_TRASH_DAYS after this. */
+  deletedAt: string | null;
+  deletedBy: string | null;
   dataBase64?: string;
 }
 

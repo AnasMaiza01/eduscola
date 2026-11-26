@@ -8049,6 +8049,8 @@ export async function apiExecuteImport(input: {
  */
 export const ARCHIVE_MAX_FILE_BYTES = 100 * 1024 * 1024;
 const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
+/** Mirrors contracts ARCHIVE_TRASH_DAYS: how long a deleted file stays restorable. */
+export const ARCHIVE_TRASH_DAYS = 30;
 
 export interface ArchiveFile {
   id: string;
@@ -8058,10 +8060,14 @@ export interface ArchiveFile {
   note: string | null;
   uploadedBy: string | null;
   createdAt: string;
+  /** Set while the file is in the trash. */
+  deletedAt: string | null;
+  deletedBy: string | null;
 }
 
-export async function apiListArchiveFiles(): Promise<{ files: ArchiveFile[]; totalBytes: number }> {
-  const res = await fetch(`${BASE}/import/archive`, { headers: authHeader() });
+/** The library, or with `trash` the files deleted in the last ARCHIVE_TRASH_DAYS days. */
+export async function apiListArchiveFiles(trash = false): Promise<{ files: ArchiveFile[]; totalBytes: number }> {
+  const res = await fetch(`${BASE}/import/archive${trash ? '?trash=1' : ''}`, { headers: authHeader() });
   if (!res.ok) return importApiError(res, msg('Failed to load the archive'));
   return res.json();
 }
@@ -8125,6 +8131,12 @@ export async function apiDownloadArchiveFile(file: ArchiveFile): Promise<void> {
 export async function apiDeleteArchiveFile(id: string): Promise<void> {
   const res = await fetch(`${BASE}/import/archive/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await importApiError(res, msg('Failed to delete the file'));
+}
+
+/** Puts a file back from the trash into the library. */
+export async function apiRestoreArchiveFile(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/import/archive/${encodeURIComponent(id)}/restore`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) await importApiError(res, msg('Failed to restore the file'));
 }
 
 /** GET /import/template/:entityType — a blank CSV whose headers already match the field synonyms. */
