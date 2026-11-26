@@ -192,6 +192,18 @@ async function main(): Promise<void> {
     check('a built-in cannot be deleted → 400', (await send('DELETE', '/internships/document-types/convention', adminT)).status === 400);
     check('a type naming an unknown document is refused → 400',
       (await send('POST', '/internships/types', adminT, { code: 'e2e-bad', label: 'Bad', requiredDocuments: ['no-such-doc'] })).status === 400);
+    // Feedback #671: a document switched off while a type still listed it (possible before QA C2) must not
+    // block every later edit of that type; only ADDING a switched-off document is refused.
+    await send('POST', '/internships/document-types', adminT, { code: 'e2e-legacy-off', label: 'Legacy', formats: ['pdf'] });
+    await send('POST', '/internships/document-types', adminT, { code: 'e2e-legacy-off2', label: 'Legacy 2', formats: ['pdf'] });
+    const legacy = (await send('POST', '/internships/types', adminT, { code: 'e2e-legacy', label: 'Legacy type', requiredDocuments: ['demande'], completionDocuments: ['e2e-legacy-off'] })).body.type;
+    await db.tenantQueryForTenant('acme', `UPDATE internships__document_type SET is_active = false WHERE code IN ('e2e-legacy-off', 'e2e-legacy-off2')`);
+    check('#671: a type still listing a switched-off document can be edited',
+      (await send('PATCH', `/internships/types/${legacy?.id}`, adminT, { label: 'Legacy type 2', requiredDocuments: ['demande', 'convention'], completionDocuments: ['e2e-legacy-off'] })).ok);
+    check('#671: …but a switched-off document cannot be added → 400',
+      (await send('PATCH', `/internships/types/${legacy?.id}`, adminT, { completionDocuments: ['e2e-legacy-off', 'e2e-legacy-off2'] })).status === 400);
+    const unticked = await send('PATCH', `/internships/types/${legacy?.id}`, adminT, { completionDocuments: [] });
+    check('#671: …and it can be unticked', unticked.ok && (unticked.body.type?.completionDocuments ?? []).length === 0);
 
     const typeRes = await send('POST', '/internships/types', adminT, {
       code: 'e2e-pfe-flow', label: 'E2E PFE flow', isDiploma: true, pfeWorkflow: true,

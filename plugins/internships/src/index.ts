@@ -1358,7 +1358,13 @@ const internships: PluginModule = {
       if (p.nature !== undefined) set('nature', p.nature);
       if (p.minMonths !== undefined) set('min_months', p.minMonths);
       if (p.maxMonths !== undefined) set('max_months', p.maxMonths);
-      await assertDocumentCodes(ctx.db, [...(p.requiredDocuments ?? []), ...(p.completionDocuments ?? [])]);
+      // Only a document ADDED to the type must be switched on. One the type already lists may have been
+      // switched off since (before QA C2 refused that), and must not block every other edit of the
+      // type, unticking it included (feedback #671).
+      const current = await loadTypeRow(ctx.db, id);
+      if (!current) throw new Error('internship type not found');
+      const listed = new Set([...(current.required_documents ?? []), ...(current.completion_documents ?? [])]);
+      await assertDocumentCodes(ctx.db, [...(p.requiredDocuments ?? []), ...(p.completionDocuments ?? [])].filter((c) => !listed.has(c)));
       try {
         await ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(`UPDATE internships__type SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING id`, params);

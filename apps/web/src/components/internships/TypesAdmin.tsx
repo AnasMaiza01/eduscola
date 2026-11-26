@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   apiCreateInternshipType,
   apiDeleteInternshipType,
+  apiInternshipDocTypes,
   apiListInternshipTypes,
   apiListPrograms,
   apiUpdateInternshipType,
@@ -196,6 +197,12 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Documents switched off in the document list: not offered any more, but one a type still lists stays
+  // visible (marked) so it can be unticked (feedback #671).
+  const [switchedOff, setSwitchedOff] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    apiInternshipDocTypes().then((list) => setSwitchedOff(new Set(list.filter((d) => !d.isActive).map((d) => d.code)))).catch(() => undefined);
+  }, []);
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
 
   const toggle = (key: 'requiredDocuments' | 'completionDocuments', kind: string) =>
@@ -233,8 +240,11 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
     <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
       <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{title}</legend>
       <div className="grid gap-1 sm:grid-cols-2">
-        {ALL_KINDS.map((kind) => (
-          <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" className="rounded" checked={f[k].includes(kind)} onChange={() => toggle(k, kind)} /> {documentKindText(t, kind)}</label>
+        {ALL_KINDS.filter((kind) => !switchedOff.has(kind) || f[k].includes(kind)).map((kind) => (
+          <label key={kind} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="rounded" checked={f[k].includes(kind)} onChange={() => toggle(k, kind)} /> {documentKindText(t, kind)}
+            {switchedOff.has(kind) && <span className="text-xs text-amber-700 dark:text-amber-300">({t('switched off: students cannot file it')})</span>}
+          </label>
         ))}
       </div>
     </fieldset>

@@ -635,6 +635,7 @@ const communication = {
   'Leave a length empty if your institution sets none for this type.': 'Laissez vide si votre établissement n’impose aucune durée pour ce type.',
   'Documents required before the start': 'Documents exigés avant le démarrage',
   'Documents required before completion': 'Documents exigés avant la fin du stage',
+  'switched off: students cannot file it': 'désactivé : les étudiants ne peuvent pas le déposer',
   'Only for this programme (optional)': 'Réservé à cette filière (facultatif)',
   'All programmes': 'Toutes les filières',
   'Reference (optional note)': 'Référence (note facultative)',
