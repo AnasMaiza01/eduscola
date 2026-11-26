@@ -30,7 +30,7 @@ const APP_HELP = `Where things are in EduScola (staff use):
 - Student payments: Payments page — "Record Payment" button. Teacher pay: Teacher Payments page. Cash/expenses/register/installments: the Caisse pages.
 - Official documents (enrollment certificate, attestations, transcripts, receipts): Scolarité — Documents administratifs tab — pick a document type and student(s), then generate. Document REQUESTS (parent/student self-service): Documents page.
 - Internships/Stages: Internships page — Admin/Manager also manage companies/offers/supervisors there.
-- Health internships (nursing/health schools, /dashboard/health-plugin/…): Hôpitaux (hospitals → their services, each service's encadrants with phones, class and period, quotas, convention and approvals), Dossier santé (student health file), Évaluations (clinical evaluation grid and links sent to the encadrant), Suivi (placements follow-up).
+- Health internships (nursing/health schools, /dashboard/health-plugin/hospitals): one page listing the hospitals → open one to see its services, each service's encadrants (phones, class, period), places/quota, convention and head-of-service approval; students apply to a service there and staff accept or refuse the applications there.
 - Messages: Messages page. Bulk CSV/XLSX import: Data Import page (Admin only).
 - Roles & permissions, Users, Settings (branding/theme), Subscription, Audit trail: each its own page under Administration (Admin only).`;
 
