@@ -192,7 +192,7 @@ export interface StudentDocumentResponse {
 }
 
 /**
- * School file archive (Import → Archive tab): an Admin keeps any file there and
+ * School file archive (Import → Library tab): an Admin keeps any file there and
  * downloads it again later. Nothing reads or converts the bytes — it is storage.
  *
  * A file travels in chunks because the production proxy caps a request body at

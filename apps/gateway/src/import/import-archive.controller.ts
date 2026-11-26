@@ -22,7 +22,7 @@ import { Roles } from '../auth/roles.decorator';
 import { safeFilename } from '../internships/upload-safety';
 
 /**
- * School file archive — the Archive tab of /dashboard/import. An Admin keeps any
+ * School file archive — the Library tab of /dashboard/import. An Admin keeps any
  * file there (no parsing, no import) and downloads it again later.
  *
  * Bytes live in the documents plugin (`documents__archive_file`), so the route

@@ -115,7 +115,7 @@ export const SHARED_TABLES: readonly string[] = [
   'documents__generated_template',
   'documents__student_document',
   'documents__setting',
-  // The school's file archive (Import → Archive): kept across years, not split by them.
+  // The school's file archive (Import → Library): kept across years, not split by them.
   'documents__archive_file',
   'iso_competency__competency',
   'iso_competency__course_competency',

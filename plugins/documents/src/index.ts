@@ -438,7 +438,7 @@ const documents: PluginModule = {
         `,
       },
       {
-        // The school's file archive (Import → Archive tab): any file an Admin keeps
+        // The school's file archive (Import → Library tab): any file an Admin keeps
         // to download again later. Bytes arrive in chunks (contracts ARCHIVE_CHUNK_BYTES),
         // so a row is `complete` only once octet_length(data) = size_bytes. Shared by
         // every academic year (table-placement.ts).

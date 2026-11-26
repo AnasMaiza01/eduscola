@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Archive, CheckCircle2, Download, FileUp, Loader2, Sparkles, Table2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, FileUp, Library, Loader2, Sparkles, Table2, Upload, XCircle } from 'lucide-react';
 import { apiAnalyzeImport, apiDownloadImportTemplate, apiExecuteImport, ImportAnalysis, ImportResult } from '../api';
 import { useI18n, msg, renderRich, type TranslationKey } from '../i18n';
 import { useSubscription } from '../subscription';
@@ -68,13 +68,13 @@ export function ImportPage() {
   // Two ways in: the column-mapping wizard for a clean sheet, or the AI for a file in any shape.
   const { hasFeature } = useSubscription();
   const assistedAvailable = hasFeature('ai-import');
-  // The archive stores its files in the documents module, so it follows that feature.
+  // The library stores its files in the documents module, so it follows that feature.
   const archiveAvailable = hasFeature('documents');
   const [way, setWay] = useState<'columns' | 'assisted' | 'archive'>('columns');
   const tabs = [
     ['columns', msg('Structured file'), Table2],
     ...(assistedAvailable ? [['assisted', msg('AI-assisted import'), Sparkles] as const] : []),
-    ...(archiveAvailable ? [['archive', msg('Archive'), Archive] as const] : []),
+    ...(archiveAvailable ? [['archive', msg('Library'), Library] as const] : []),
   ] as const;
 
   async function onDownloadTemplate(entity: string) {

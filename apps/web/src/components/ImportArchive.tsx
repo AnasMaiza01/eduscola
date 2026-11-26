@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Download, FileText, Loader2, Search, Trash2, Upload } from 'lucide-react';
+import { Download, FileText, Loader2, Search, Library, Trash2, Upload } from 'lucide-react';
 import {
   apiDeleteArchiveFile,
   apiDownloadArchiveFile,
@@ -24,7 +24,7 @@ interface PendingUpload {
 }
 
 /**
- * The Archive tab of /dashboard/import: the school keeps any file here (nothing
+ * The Library tab of /dashboard/import: the school keeps any file here (nothing
  * is read or imported from it) and downloads it again later. Several files can
  * be dropped at once; they are sent one after the other, each in slices, with
  * progress per file. Admin-only, like the page (and the gateway route).
@@ -97,7 +97,7 @@ export function ImportArchive() {
     }
     setUploading(false);
     if (stored) {
-      toast(plural(stored, { one: '{count} file archived', other: '{count} files archived' }), 'success');
+      toast(plural(stored, { one: '{count} file added to the library', other: '{count} files added to the library' }), 'success');
       setNote('');
       await load();
     }
@@ -147,7 +147,7 @@ export function ImportArchive() {
           void uploadAll(Array.from(e.dataTransfer.files ?? []));
         }}
       >
-        <Archive className="text-surface-400" size={28} aria-hidden />
+        <Library className="text-surface-400" size={28} aria-hidden />
         <p className="text-sm text-surface-500">
           {t('Drop files here, or choose them. Any format, up to {size} per file.', { size: formatBytes(ARCHIVE_MAX_FILE_BYTES) })}
         </p>
@@ -188,7 +188,7 @@ export function ImportArchive() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium">{p.name}</span>
                   <span className={`shrink-0 text-xs ${p.state === 'error' ? 'text-red-600' : 'text-surface-500'}`}>
-                    {p.state === 'done' ? t('Archived') : p.state === 'error' ? t('Failed') : p.state === 'waiting' ? t('Waiting') : `${pct}%`}
+                    {p.state === 'done' ? t('Saved') : p.state === 'error' ? t('Failed') : p.state === 'waiting' ? t('Waiting') : `${pct}%`}
                   </span>
                 </div>
                 {p.state !== 'error' && (
@@ -206,7 +206,7 @@ export function ImportArchive() {
       <div className="rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-200 p-4 dark:border-surface-800">
           <div>
-            <h2 className="font-semibold">{t('Archived files')}</h2>
+            <h2 className="font-semibold">{t('Files in the library')}</h2>
             <p className="text-xs text-surface-500">
               {plural(files.length, { one: '{count} file · {size}', other: '{count} files · {size}' }, { size: formatBytes(totalBytes) })}
             </p>
@@ -227,7 +227,7 @@ export function ImportArchive() {
           <div className="flex justify-center p-8"><Loader2 className="animate-spin text-surface-400" /></div>
         ) : !visible.length ? (
           <p className="p-8 text-center text-sm text-surface-500">
-            {files.length ? t('No file matches your search.') : t('No archived file yet.')}
+            {files.length ? t('No file matches your search.') : t('The library is empty.')}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -284,7 +284,7 @@ export function ImportArchive() {
 
       {confirmDelete && (
         <ConfirmModal
-          title={t('Delete this file from the archive?')}
+          title={t('Delete this file from the library?')}
           description={t('“{name}” will be removed permanently.', { name: confirmDelete.originalName })}
           busy={deleting}
           onConfirm={onDelete}

@@ -8043,7 +8043,7 @@ export async function apiExecuteImport(input: {
 }
 // ---------------------------------------------------------------- file archive ---
 /**
- * The school's file archive (Import → Archive tab). Mirrors contracts/document.ts
+ * The school's file archive (Import → Library tab). Mirrors contracts/document.ts
  * ARCHIVE_MAX_FILE_BYTES / ARCHIVE_CHUNK_BYTES: a file is sent in 3 MB slices
  * because the production proxy refuses request bodies over 6 MB.
  */

@@ -431,7 +431,7 @@ model DocumentsSetting {
   @@map("documents__setting")
 }
 
-/// School file archive (Import → Archive tab): any file an Admin keeps to download
+/// School file archive (Import → Library tab): any file an Admin keeps to download
 /// again later. Bytes arrive in chunks; a row is listed only once `complete`.
 model DocumentsArchiveFile {
   id                  BigInt    @id @default(autoincrement())
