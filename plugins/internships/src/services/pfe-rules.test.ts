@@ -191,7 +191,7 @@ test('settings: platform defaults (brief) and tenant override', () => {
   assert.equal(d.midTermThresholdPct, 60);
   assert.equal(d.phases.midTermDefense, true);
   assert.deepEqual(d.progress, { formula: 'weighted', tasksPct: 50, journalPct: 50 }, 'weighted stays the default: no school changes silently');
-  assert.equal(d.journal.editWindowHours, 48);
+  assert.equal('editWindowHours' in d.journal, false, 'no edit window: only an Admin locks an entry (feedback #668)');
   assert.equal(d.journal.dailyReminder, true);
   assert.equal(d.uploads.defaultMaxMb, 10);
   assert.deepEqual(d.uploads.allowedFormats, ['pdf', 'jpg', 'png', 'docx']);

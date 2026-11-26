@@ -58,15 +58,12 @@ test('progress: just under / exactly at a 60 % threshold', () => {
   assert.equal(under.pct, 55);
 });
 
-test('journal entry: editable for the window, then locked unless unlocked', () => {
-  const created = '2026-11-10T08:00:00Z';
-  const at = (h: number) => new Date(Date.parse(created) + h * 3_600_000);
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(47), windowHours: 48, unlockedUntil: null, status: 'submitted' }), true);
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(49), windowHours: 48, unlockedUntil: null, status: 'submitted' }), false, 'locked after 48 h');
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(49), windowHours: 48, unlockedUntil: at(50).toISOString(), status: 'submitted' }), true, 'an Admin unlocked it');
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(60), windowHours: 48, unlockedUntil: at(50).toISOString(), status: 'submitted' }), false, 'the unlock expired');
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(200), windowHours: 48, unlockedUntil: null, status: 'needs_revision' }), true, 'sent back for revision');
-  assert.equal(journalEntryEditable({ createdAt: created, now: at(1), windowHours: 48, unlockedUntil: null, status: 'approved' }), false, 'validated = final');
+test('journal entry: editable however old, until an Admin locks it (feedback #668)', () => {
+  assert.equal(journalEntryEditable({ lockedAt: null, status: 'submitted' }), true, 'no time limit');
+  assert.equal(journalEntryEditable({ lockedAt: '2026-11-12T08:00:00Z', status: 'submitted' }), false, 'an Admin locked it');
+  assert.equal(journalEntryEditable({ lockedAt: '2026-11-12T08:00:00Z', status: 'needs_revision' }), true, 'sent back for revision');
+  assert.equal(journalEntryEditable({ lockedAt: null, status: 'needs_revision' }), true);
+  assert.equal(journalEntryEditable({ lockedAt: null, status: 'approved' }), false, 'validated = final');
 });
 
 test('evaluation sheet: only in the last N days of the stage', () => {

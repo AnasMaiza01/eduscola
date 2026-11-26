@@ -129,21 +129,15 @@ export function milestoneCoverage(
 }
 
 /**
- * May the student still change this journal entry? Within `windowHours` of
- * writing it, or while an Admin's unlock runs. An entry sent back for revision
- * stays editable: the supervisor asked for the change.
+ * May the student still change this journal entry? Yes, for any day of the stage and however long
+ * after writing it (feedback #668): only an Admin's explicit lock closes it. A validated entry is
+ * final (the supervisor sends it back to reopen it); one sent back for revision stays editable even
+ * if it was locked, since the supervisor asked for the change.
  */
-export function journalEntryEditable(e: {
-  createdAt: string | Date;
-  now: Date;
-  windowHours: number;
-  unlockedUntil: string | Date | null;
-  status: string;
-}): boolean {
+export function journalEntryEditable(e: { lockedAt: string | Date | null; status: string }): boolean {
   if (e.status === 'approved') return false;
   if (e.status === 'needs_revision') return true;
-  if (e.unlockedUntil && new Date(e.unlockedUntil).getTime() > e.now.getTime()) return true;
-  return e.now.getTime() - new Date(e.createdAt).getTime() <= e.windowHours * 3_600_000;
+  return !e.lockedAt;
 }
 
 /** First day the signed evaluation sheet is accepted: the last `windowDays` days of the stage (null = any time). */

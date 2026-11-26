@@ -31,6 +31,7 @@ import {
   apiSetPvJury,
   apiSuggestCompanies,
   apiSupervisionCapacity,
+  apiLockJournal,
   apiUnlockJournal,
   apiUpdateJournalEntry,
   apiUploadInternshipDocument,
@@ -519,6 +520,7 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, on
   const [entries, setEntries] = useState<PfeJournalEntry[] | null>(null);
   const [editing, setEditing] = useState<PfeJournalEntry | null>(null);
   const [unlocking, setUnlocking] = useState<PfeJournalEntry | null>(null);
+  const [locking, setLocking] = useState<PfeJournalEntry | null>(null);
   const [sendingBack, setSendingBack] = useState<PfeJournalEntry | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [validating, setValidating] = useState(false);
@@ -544,7 +546,7 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, on
     <div className="mt-4 scroll-mt-20" id="pfe-daily-journal">
       <h5 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-surface-500"><CalendarDays size={13} aria-hidden />{t('Daily journal')}</h5>
       <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
-        {t('One entry per working day. An entry can be changed for {hours} hours, then it is locked.', { hours: pfe.journal.editWindowHours })}
+        {t('One entry per working day. The student can correct an entry until it is validated or the administration locks it.')}
         {missing > 0 && <> {t('{n} working days without an entry.', { n: missing })}</>}
       </p>
       {cal.length > 0 && (
@@ -588,9 +590,9 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, on
                 {mayReview && e.status !== 'needs_revision' && (
                   <button type="button" className="text-xs font-semibold text-amber-700 hover:underline dark:text-amber-300" onClick={() => setSendingBack(e)}>{t('Send back to the student')}</button>
                 )}
-                {viewer === 'staff' && isAdmin && !e.editable && e.status !== 'approved' && (
-                  <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setUnlocking(e)}><Unlock size={11} className="mr-1 inline" aria-hidden />{t('Unlock')}</button>
-                )}
+                {viewer === 'staff' && isAdmin && e.status !== 'approved' && (e.lockedAt
+                  ? <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setUnlocking(e)}><Unlock size={11} className="mr-1 inline" aria-hidden />{t('Unlock')}</button>
+                  : <button type="button" className="text-xs font-semibold text-surface-600 hover:underline dark:text-surface-300" onClick={() => setLocking(e)}><Lock size={11} className="mr-1 inline" aria-hidden />{t('Lock')}</button>)}
               </div>
               <p className="mt-1 whitespace-pre-line">{e.tasks}</p>
               {e.feedback && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200"><span className="font-semibold">{t('Supervisor feedback')} :</span> {e.feedback}</p>}
@@ -614,6 +616,7 @@ function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, on
       )}
       {sendingBack && <ReasonModal title={t('What should the student change in this entry?')} onClose={() => setSendingBack(null)} onSubmit={(r) => { const e = sendingBack; setSendingBack(null); void run(() => apiReviewInternshipLogbookEntry(internship.id, e.id, { status: 'needs_revision', supervisorFeedback: r }), t('Entry sent back to the student')); }} />}
       {editing && <JournalModal progress={pfe.progress} startDate={internship.startDate} endDate={internship.endDate} entry={editing} onClose={() => setEditing(null)} onSave={(v) => run(() => apiUpdateJournalEntry(internship.id, editing.id, v), t('Journal entry saved')).then((ok) => { if (ok) setEditing(null); })} />}
+      {locking && <ReasonModal title={t('Why lock this entry? (recorded in the history)')} onClose={() => setLocking(null)} onSubmit={(r) => { const e = locking; setLocking(null); void run(() => apiLockJournal(internship.id, e.id, r), t('Entry locked')); }} />}
       {unlocking && <ReasonModal title={t('Why unlock this entry? (recorded in the history)')} onClose={() => setUnlocking(null)} onSubmit={(r) => { const e = unlocking; setUnlocking(null); void run(() => apiUnlockJournal(internship.id, e.id, r), t('Entry unlocked')); }} />}
     </div>
   );

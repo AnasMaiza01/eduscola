@@ -522,7 +522,6 @@ export function PfeSettingsAdmin() {
         </Section>
 
         <Section title={t('Daily journal')}>
-          <label className="label">{t('An entry can be changed for (hours)')}<input className="field mt-1" type="number" min={0} max={720} value={s.journal.editWindowHours} onChange={(e) => setS({ ...s, journal: { ...s.journal, editWindowHours: num(e.target.value) } })} /></label>
           <label className="label">{t('Default hours per day')}<input className="field mt-1" type="number" min={0} max={24} value={s.journal.defaultDailyHours} onChange={(e) => setS({ ...s, journal: { ...s.journal, defaultDailyHours: num(e.target.value) } })} /></label>
           <fieldset className="sm:col-span-2"><legend className="label">{t('Working days')}</legend>
             <div className="flex flex-wrap gap-3">{DAYS.map(([d, label]) => <Check key={d} checked={s.journal.workingDays.includes(d)} onChange={(v) => setS({ ...s, journal: { ...s.journal, workingDays: toggle(s.journal.workingDays, d, v).sort() } })}>{label}</Check>)}</div>

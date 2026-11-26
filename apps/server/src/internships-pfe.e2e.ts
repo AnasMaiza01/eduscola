@@ -147,8 +147,8 @@ async function main(): Promise<void> {
     const s0 = await send('GET', '/internships/settings', adminT);
     check('defaults: 4–6 months, threshold 60, phases on', s0.ok && s0.body.settings?.durationMonths?.min === 4 && s0.body.settings?.durationMonths?.max === 6 && s0.body.settings?.midTermThresholdPct === 60 && s0.body.settings?.phases?.pv === true);
     const d0 = s0.body.settings ?? {};
-    check('defaults of the brief: quota 6, 50/50, 48 h, reminder on, 10 MB, PDF/JPG/PNG/DOCX, 3 jurors, mean, technical /20, 15 days',
-      d0.defaultTeacherQuota === 6 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === 48
+    check('defaults of the brief: quota 6, 50/50, no edit window, reminder on, 10 MB, PDF/JPG/PNG/DOCX, 3 jurors, mean, technical /20, 15 days',
+      d0.defaultTeacherQuota === 6 && d0.progress?.tasksPct === 50 && d0.progress?.journalPct === 50 && d0.journal?.editWindowHours === undefined
       && d0.journal?.dailyReminder === true && d0.uploads?.defaultMaxMb === 10 && JSON.stringify(d0.uploads?.allowedFormats) === '["pdf","jpg","png","docx"]'
       && d0.pv?.minJurors === 3 && d0.pv?.gradeMode === 'mean' && d0.pv?.grid?.[0]?.max === 20 && d0.pv?.grid?.[0]?.technical === true
       && d0.evaluationSheet?.windowDays === 15 && d0.companyAuthorization?.requiredForMidTerm === true && d0.companyAuthorization?.requiredForReport === true);
@@ -535,14 +535,23 @@ async function main(): Promise<void> {
     check('a date outside the period → 400', (await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: iso(-60), tasks: 'x', workMode: 'remote' })).status === 400);
     check('a teacher cannot write the journal → 403', (await send('POST', `/internships/${sid}/journal`, mentorT, { entryDate: workDays[1], tasks: 'x', workMode: 'remote' })).status === 403);
     for (const d of workDays.slice(1, 4)) await send('POST', `/internships/${sid}/journal`, adaT, { entryDate: d, tasks: `Travail ${d}`, workMode: 'remote' });
-    check('the student edits an entry within the edit window', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications détaillées' })).ok);
-    await db.tenantQueryForTenant('acme', `UPDATE internships__logbook_entry SET created_at = now() - interval '49 hours' WHERE id::text = $1`, [j1.body.entryId]);
+    check('the student edits an entry', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications détaillées' })).ok);
+    // Feedback #668: no time window any more — an entry written days ago is still the student's to correct.
+    await db.tenantQueryForTenant('acme', `UPDATE internships__logbook_entry SET created_at = now() - interval '100 hours' WHERE id::text = $1`, [j1.body.entryId]);
+    check('100 h later the student can still correct it', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications revues' })).ok);
+    check('a teacher cannot lock it → 403', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/lock`, mentorT, { reason: 'please' })).status === 403);
+    check('locking needs a reason → 400', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/lock`, adminT, {})).status === 400);
+    const jLock = await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/lock`, adminT, { reason: 'Journal arrêté pour la soutenance' });
+    check('the Admin locks it (with a reason)', jLock.ok && !!jLock.body.lockedAt);
+    check('locking it twice → 409', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/lock`, adminT, { reason: 'encore une fois' })).status === 409);
     const lockedEdit = await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'trop tard' });
-    check('after 48 h the entry is locked → 400', lockedEdit.status === 400 && /locked/.test(JSON.stringify(lockedEdit.body)));
+    check('a locked entry cannot be changed → 400', lockedEdit.status === 400 && /locked/.test(JSON.stringify(lockedEdit.body)));
+    const jlLocked = ((await send('GET', `/internships/${sid}/journal`, adaT)).body.entries as any[] ?? []).find((e) => e.id === j1.body.entryId);
+    check('the journal shows it locked', jlLocked?.editable === false && !!jlLocked?.lockedAt);
     check('a teacher cannot unlock it → 403', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, mentorT, { reason: 'please' })).status === 403);
     check('unlocking needs a reason → 400', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, adminT, {})).status === 400);
     const unl = await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/unlock`, adminT, { reason: 'Erreur de saisie signalée' });
-    check('the Admin unlocks it (with a reason)', unl.ok && !!unl.body.unlockedUntil);
+    check('the Admin unlocks it (with a reason)', unl.ok && unl.body.lockedAt === null);
     check('…and the student can correct it again', (await send('PATCH', `/internships/${sid}/journal/${j1.body.entryId}`, adaT, { tasks: 'Spécifications corrigées' })).ok);
     check('the academic supervisor comments an entry', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/comments`, mentorT, { body: 'Bien détaillé' })).ok);
     check('the company supervisor comments it too', (await send('POST', `/internships/${sid}/journal/${j1.body.entryId}/comments`, companyT, { body: 'Conforme' })).ok);
@@ -756,7 +765,7 @@ async function main(): Promise<void> {
     const kinds = new Set(events.map((e) => e.kind));
     check('every sub-workflow move is in the history',
       ['document_reviewed', 'letter_issued', 'company_account', 'supervision_requested', 'supervision_decided', 'company_authorization', 'journal_entry',
-        'journal_unlocked', 'journal_comment', 'task_validated', 'defense_requested', 'defense_decided', 'defense_scheduled', 'pv_jury_set', 'pv_row_saved',
+        'journal_locked', 'journal_unlocked', 'journal_comment', 'task_validated', 'defense_requested', 'defense_decided', 'defense_scheduled', 'pv_jury_set', 'pv_row_saved',
         'pv_row_submitted', 'pv_locked', 'pv_reopened'].every((k) => kinds.has(k)));
     const reviewEv = events.find((e) => e.kind === 'document_reviewed' && e.details?.to === 'rejected');
     check('…with who, from→to and the reason', reviewEv?.actorRole === 'Admin' && reviewEv?.details?.from === 'pending' && reviewEv?.reason === 'Signature manquante');

@@ -256,8 +256,6 @@ export const InternshipSettingsSchema = z
       defaultDailyHours: z.number().min(0).max(24),
       /** The company supervisor may validate journal entries too (otherwise only the academic supervisor / staff). */
       companyMayValidate: z.boolean(),
-      /** The student may change an entry for this long after writing it; then it locks (an Admin may unlock it). */
-      editWindowHours: z.number().int().min(0).max(24 * 30),
       /** A daily notification when yesterday's (working-day) entry is missing. */
       dailyReminder: z.boolean(),
       /** Working days, ISO numbering (1 = Monday … 7 = Sunday): one entry per working day. */
@@ -330,7 +328,7 @@ export const DEFAULT_INTERNSHIP_SETTINGS: InternshipSettings = {
   matching: { studentToTeacher: true, teacherToStudent: true },
   // `weighted` stays the default so no school's figures change silently; an admin switches formula in Settings.
   progress: { formula: 'weighted', tasksPct: 50, journalPct: 50 },
-  journal: { defaultDailyHours: 8, companyMayValidate: false, editWindowHours: 48, dailyReminder: true, workingDays: [1, 2, 3, 4, 5] },
+  journal: { defaultDailyHours: 8, companyMayValidate: false, dailyReminder: true, workingDays: [1, 2, 3, 4, 5] },
   tasks: { academicMayValidate: false },
   companyAuthorization: { requiredForMidTerm: true, requiredForReport: true },
   evaluationSheet: { documentCode: 'fiche-eval-scan', windowDays: 15 },
@@ -841,7 +839,7 @@ export interface PfeOverviewResponse {
   letterNeedsRegeneration: boolean;
   letterVersions: number;
   journal: {
-    editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
+    workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
     /** Whether entries can be written now, from the real dates and status — never inferred from the status alone (QA T8). */
     state: JournalState;
     /** The first day an entry can be written (the start date), or null when the journal is closed. */

@@ -546,6 +546,8 @@ export const PFE_RPC = [
   'pfe.validations.queue',
   // 0023 (QA L12): verified company contacts.
   'pfe.company.verify', 'pfe.company.fallbackAccess', 'pfe.company.fallbackAccesses',
+  // 0024 (feedback #668): an Admin locks a journal entry (no time window any more).
+  'pfe.journal.lock',
 ] as const;
 
 export const PFE_EVENTS = [
@@ -693,6 +695,24 @@ export const COMPANY_VERIFICATION_MIGRATION = {
             DROP COLUMN IF EXISTS legal_representative,
             DROP COLUMN IF EXISTS verified_at,
             DROP COLUMN IF EXISTS verified_by;`,
+};
+
+/**
+ * 0024 (feedback #668): a journal entry no longer locks by itself 48 h after it was written; the
+ * student may correct any day of the stage until an Admin LOCKS the entry (`locked_at`, with a
+ * reason in the history). The old `unlocked_until` / `unlocked_by` columns stay (no DROP) but are
+ * no longer read. Idempotent; ADD COLUMN on the base table reaches the per-year children.
+ */
+export const JOURNAL_LOCK_MIGRATION = {
+  id: '0024_journal_admin_lock_668',
+  up: `
+          ALTER TABLE internships__logbook_entry
+            ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS locked_by TEXT;`,
+  down: `
+          ALTER TABLE internships__logbook_entry
+            DROP COLUMN IF EXISTS locked_at,
+            DROP COLUMN IF EXISTS locked_by;`,
 };
 
 /**
@@ -1848,19 +1868,17 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
   });
 
   interface JournalRow {
-    id: string; internship_id: string; entry_date: string | null; status: string; created_at: string; unlocked_until: string | null;
+    id: string; internship_id: string; entry_date: string | null; status: string; created_at: string; locked_at: string | null;
     tasks_summary: string; skills_used: string; difficulties: string | null; work_mode: string | null; hours_logged: number;
     milestone_ids: string[] | null; supervisor_feedback: string | null;
   }
   const JOURNAL_COLUMNS = `id::text AS id, internship_id::text AS internship_id, entry_date::text AS entry_date, status, created_at,
-    unlocked_until, tasks_summary, skills_used, difficulties, work_mode, hours_logged::float8 AS hours_logged, milestone_ids, supervisor_feedback`;
-  const editable = (e: JournalRow, settings: InternshipSettings) =>
-    journalEntryEditable({ createdAt: e.created_at, now: new Date(), windowHours: settings.journal.editWindowHours, unlockedUntil: e.unlocked_until, status: e.status });
+    locked_at, tasks_summary, skills_used, difficulties, work_mode, hours_logged::float8 AS hours_logged, milestone_ids, supervisor_feedback`;
+  const editable = (e: JournalRow) => journalEntryEditable({ lockedAt: e.locked_at, status: e.status });
 
   /** The daily journal with what the caller may do on each entry, and its comments. */
   reg.onRequest('pfe.journal.list', 1, async (payload, ctx) => {
     const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
-    const settings = await loadSettings(ctx.db);
     const rows = await ctx.db.query<JournalRow>(
       `SELECT ${JOURNAL_COLUMNS} FROM internships__logbook_entry WHERE internship_id = $1 AND entry_date IS NOT NULL ORDER BY entry_date DESC`,
       [row.id],
@@ -1874,12 +1892,11 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       entries: rows.map((e) => ({
         id: e.id, entryDate: e.entry_date, status: e.status, createdAt: e.created_at, tasks: e.tasks_summary, skills: e.skills_used,
         difficulties: e.difficulties, workMode: e.work_mode, hours: e.hours_logged, milestoneIds: (e.milestone_ids ?? []).map(String),
-        feedback: e.supervisor_feedback, unlockedUntil: e.unlocked_until, editable: editable(e, settings),
+        feedback: e.supervisor_feedback, lockedAt: e.locked_at, editable: editable(e),
         comments: comments.filter((c) => c.entry_id === e.id).map((c): JournalCommentResponse => ({
           id: c.id, entryId: c.entry_id, authorRole: c.author_role, authorName: c.author_name, body: c.body, createdAt: c.created_at,
         })),
       })),
-      editWindowHours: settings.journal.editWindowHours,
       // The real state, so the screen never says « closed » for a journal that has not opened yet (QA T8).
       state: journalStateOf(row.status, row.start_date, today()),
       opensOn: row.start_date,
@@ -1904,14 +1921,13 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     if (String(row.student_id) !== str(payload, 'studentId')) throw new Error('student does not own this internship');
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
     const entryId = str(payload, 'entryId');
-    const settings = await loadSettings(ctx.db);
     if (p.milestoneIds) await assertMilestonesOf(ctx.db, row.id, p.milestoneIds);
     await ctx.tx(async (t) => {
       const cur = await loadEntry(t, row.id, entryId, true);
-      if (!editable(cur, settings)) {
+      if (!editable(cur)) {
         throw new Error(cur.status === 'approved'
           ? 'a validated journal entry is locked'
-          : `this journal entry is locked: it can be changed for ${settings.journal.editWindowHours} hours after it was written — ask the administration to unlock it`);
+          : 'this journal entry is locked by the administration — ask it to unlock the entry');
       }
       await t.query(
         `UPDATE internships__logbook_entry SET
@@ -1926,30 +1942,34 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
     return { entryId };
   });
 
-  /** The administration reopens a locked entry for one more edit window, with a reason (audited). */
-  reg.onRequest('pfe.journal.unlock', 1, async (payload, ctx) => {
+  /**
+   * The administration locks a journal entry, or unlocks it, with a reason (audited). Nothing else
+   * locks an entry (feedback #668): the student may correct any day of the stage until then.
+   */
+  const setJournalLock = (locked: boolean) => async (payload: unknown, ctx: PluginExecutionContext) => {
     const actor = d.actorOf(payload);
     const parsed = ReasonSchema.safeParse(payload);
-    if (!parsed.success) throw new Error('a reason of at least 5 characters is required to unlock a journal entry');
+    if (!parsed.success) throw new Error(`a reason of at least 5 characters is required to ${locked ? 'lock' : 'unlock'} a journal entry`);
     const { row } = await journalRow(ctx.db, (payload as { internshipId?: unknown }).internshipId);
     if (READ_ONLY.includes(row.status)) throw new Error(`cannot change the journal of an internship that is ${row.status}`);
-    const settings = await loadSettings(ctx.db);
-    const hours = Math.max(24, settings.journal.editWindowHours);
     const entryId = str(payload, 'entryId');
-    const until = await ctx.tx(async (t) => {
+    const lockedAt = await ctx.tx(async (t) => {
       const cur = await loadEntry(t, row.id, entryId, true);
-      if (cur.status === 'approved') throw new Error('a validated journal entry is final: send it back for revision instead');
-      if (editable(cur, settings)) throw new Error('this journal entry is not locked');
-      const r = await t.query<{ until: string }>(
-        `UPDATE internships__logbook_entry SET unlocked_until = now() + make_interval(hours => $2::int), unlocked_by = $3, updated_at = now()
-          WHERE id::text = $1 RETURNING unlocked_until::text AS until`,
-        [entryId, hours, actor.id ?? actor.name],
+      if (cur.status === 'approved') throw new Error(`a validated journal entry is final: send it back for revision instead`);
+      if (locked === !!cur.locked_at) throw new Error(locked ? 'this journal entry is already locked' : 'this journal entry is not locked');
+      const r = await t.query<{ locked_at: string | null }>(
+        `UPDATE internships__logbook_entry
+            SET locked_at = CASE WHEN $2 THEN now() ELSE NULL END, locked_by = CASE WHEN $2 THEN $3 ELSE NULL END, updated_at = now()
+          WHERE id::text = $1 RETURNING locked_at::text AS locked_at`,
+        [entryId, locked, actor.id ?? actor.name],
       );
-      await d.recordEvent(t, row.id, 'journal_unlocked', { actor, reason: parsed.data.reason, details: { entryId, date: cur.entry_date, until: r[0].until } });
-      return r[0].until;
+      await d.recordEvent(t, row.id, locked ? 'journal_locked' : 'journal_unlocked', { actor, reason: parsed.data.reason, details: { entryId, date: cur.entry_date } });
+      return r[0].locked_at;
     });
-    return { entryId, unlockedUntil: until };
-  });
+    return { entryId, lockedAt };
+  };
+  reg.onRequest('pfe.journal.lock', 1, setJournalLock(true));
+  reg.onRequest('pfe.journal.unlock', 1, setJournalLock(false));
 
   /**
    * A supervisor validates every daily entry still awaiting review in one act: a stage written
@@ -2642,7 +2662,7 @@ export function registerPfe(reg: PluginRegistration, d: PfeDeps): void {
       finalReportAllowed: finalReportAllowed(row.company_authorized, settings.companyAuthorization.requiredForReport), letterDocumentId: null,
       letterNeedsRegeneration: false, letterVersions: 0,
       journal: {
-        editWindowHours: settings.journal.editWindowHours, workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder,
+        workingDays: settings.journal.workingDays, dailyReminder: settings.journal.dailyReminder,
         companyMayValidate: settings.journal.companyMayValidate, state: journalState, opensOn: journalState === 'closed' ? null : row.start_date,
       },
       // Who holds a task-validation button (QA L5/C8): the company supervisor always, the academic one when allowed.

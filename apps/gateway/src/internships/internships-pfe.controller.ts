@@ -593,6 +593,13 @@ export class InternshipsPfeController {
     await this.access.assertMay(scope, internship, companyMay ? ['staff', 'supervisor', 'company'] : ['staff', 'supervisor'], { supervisor: 'stages.journal.validate', company: 'stages.journal.validate' });
     return this.access.call('pfe.journal.validateAll', { internshipId: id });
   }
+  /** Locking an entry is the administration's, with a reason: nothing else locks it (feedback #668). */
+  @Post(':id/journal/:entryId/lock')
+  async lockJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.access.resolveScope();
+    await this.access.assertMay(scope, await this.access.owned(id), ['staff'], { staff: 'stages.documents.validate' });
+    return this.access.call('pfe.journal.lock', { internshipId: id, entryId, reason: body.reason });
+  }
   /** Unlocking a locked entry is the administration's, with a reason. */
   @Post(':id/journal/:entryId/unlock')
   async unlockJournal(@Param('id') id: string, @Param('entryId') entryId: string, @Body() body: Record<string, unknown>) {

@@ -341,6 +341,8 @@ export function eventText(t: T, e: InternshipEvent): string {
     }
     case 'milestone_changed': return t('Milestones updated');
     case 'journal_entry': return d.action === 'reviewed' ? t('Journal entry reviewed') : t('Journal entry written');
+    case 'journal_locked': return t('Journal entry locked');
+    case 'journal_unlocked': return t('Journal entry unlocked');
     case 'defense_requested': return t('Mid-term defense requested');
     case 'defense_decided': return t('Defense request decided');
     case 'pv_jury_set': return t('Jury set');

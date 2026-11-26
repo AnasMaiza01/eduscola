@@ -2079,9 +2079,12 @@ model InternshipsLogbookEntry {
   /// Plugin migration 0018 (`journal_ai` progress formula): tasks the AI found this validated entry covers; NULL = not compared.
   ai_milestone_ids    Json?
   reviewed_by         String?
-  /// Plugin migration 0013: an Admin's unlock of a locked entry (edit window reopened until then).
+  /// Plugin migration 0013: an Admin's unlock of a locked entry. No longer read since 0024 (kept, never dropped).
   unlocked_until      DateTime?             @db.Timestamptz(6)
   unlocked_by         String?
+  /// Plugin migration 0024 (feedback #668): an Admin locked the entry; nothing else locks it.
+  locked_at           DateTime?             @db.Timestamptz(6)
+  locked_by           String?
   comments            InternshipsJournalComment[]
 
   @@index([internship_id, week_number], map: "idx_internships__logbook_entry_internship")

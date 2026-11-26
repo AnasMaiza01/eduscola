@@ -85,8 +85,8 @@ Who may call each route is enforced by the gateway. The rules themselves are enf
 | `PUT :id/pv/my-row` | jury member | `{ scores: { <criterion>: n }, comment?, submit }` (or `{ grade }` for a one-criterion grid). Draft until `submit`, then frozen |
 | `POST :id/milestones/:mid/validate` | company supervisor, staff (+ academic if `tasks.academicMayValidate`) | `{ validated, reason? }` (a reason to withdraw) |
 | `GET :id/journal` | as `:id/pfe` | entries with `editable`, comments |
-| `PATCH :id/journal/:entryId` | owner | within `journal.editWindowHours`, or while unlocked |
-| `POST :id/journal/:entryId/unlock` | Admin, Manager | `{ reason }` |
+| `PATCH :id/journal/:entryId` | owner | unless validated or locked by the administration (feedback #668) |
+| `POST :id/journal/:entryId/lock` · `/unlock` | staff (`stages.documents.validate`) | `{ reason }` (≥ 5 chars), audited |
 | `POST :id/journal/:entryId/comments` | academic supervisor, company supervisor, staff | `{ body }` (author role from the session) |
 | `POST journal/reminders/run` | Admin, Manager | run today's reminders for this school (the core job does it hourly) |
 | `POST :id/assignment-letter/regenerate` | staff | `{ reason }`: a new version (old kept) |

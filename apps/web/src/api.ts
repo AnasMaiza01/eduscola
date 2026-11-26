@@ -6627,7 +6627,7 @@ export type InternshipEventKind =
   // PFE workflow
   | 'document_reviewed' | 'letter_issued' | 'pfe_form_saved' | 'company_account' | 'supervision_requested'
   | 'supervision_decided' | 'quota_refused' | 'company_authorization' | 'milestone_changed' | 'journal_entry'
-  | 'task_validated' | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
+  | 'task_validated' | 'journal_locked' | 'journal_unlocked' | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
   // Archive flag (feedback #509)
   | 'archived' | 'unarchived'
   // The office told the student about a problem on the file
@@ -8632,7 +8632,7 @@ export interface InternshipPfeSettings {
   phases: { documentReview: boolean; assignmentLetter: boolean; companyAccounts: boolean; matching: boolean; journal: boolean; midTermDefense: boolean; pv: boolean };
   matching: { studentToTeacher: boolean; teacherToStudent: boolean };
   progress: { formula: PfeProgressFormula; tasksPct: number; journalPct: number };
-  journal: { defaultDailyHours: number; companyMayValidate: boolean; editWindowHours: number; dailyReminder: boolean; workingDays: number[] };
+  journal: { defaultDailyHours: number; companyMayValidate: boolean; dailyReminder: boolean; workingDays: number[] };
   tasks: { academicMayValidate: boolean };
   companyAuthorization: { requiredForMidTerm: boolean; requiredForReport: boolean };
   evaluationSheet: { documentCode: string; windowDays: number };
@@ -8685,7 +8685,9 @@ export interface PfePv {
 export interface PfeJournalComment { id: string; entryId: string; authorRole: 'academic' | 'company' | 'staff'; authorName: string | null; body: string; createdAt: string }
 export interface PfeJournalEntry {
   id: string; entryDate: string; status: string; createdAt: string; tasks: string; skills: string; difficulties: string | null;
-  workMode: 'on_site' | 'remote' | null; hours: number; milestoneIds: string[]; feedback: string | null; unlockedUntil: string | null;
+  workMode: 'on_site' | 'remote' | null; hours: number; milestoneIds: string[]; feedback: string | null;
+  /** Set when an Admin locked the entry: nothing else locks it (feedback #668). */
+  lockedAt: string | null;
   editable: boolean; comments: PfeJournalComment[];
 }
 export interface PfeOverview {
@@ -8704,7 +8706,7 @@ export interface PfeOverview {
   letterNeedsRegeneration: boolean;
   letterVersions: number;
   journal: {
-    editWindowHours: number; workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
+    workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
     /** From the real dates and status (QA T8): never « closed » for a journal not open yet. */
     state?: 'not_yet_open' | 'open' | 'closed';
     opensOn?: string | null;
@@ -8877,11 +8879,14 @@ export const apiCreateJournalEntry = (id: string, input: { entryDate: string; ta
 export const apiUpdateJournalEntry = (id: string, entryId: string, input: { tasks?: string; difficulties?: string; skills?: string; workMode?: 'on_site' | 'remote'; hours?: number; milestoneIds?: string[] }) =>
   pfeJson<{ entryId: string }>(`/${id}/journal/${entryId}`, msg('Failed to save the journal entry'), { method: 'PATCH', body: input });
 export const apiListJournal = async (id: string) =>
-  pfeJson<{ entries: PfeJournalEntry[]; editWindowHours: number }>(`/${id}/journal`, msg('Failed to load the journal'));
+  pfeJson<{ entries: PfeJournalEntry[] }>(`/${id}/journal`, msg('Failed to load the journal'));
 export const apiCommentJournal = (id: string, entryId: string, body: string) =>
   pfeJson<{ commentId: string }>(`/${id}/journal/${entryId}/comments`, msg('Failed to save the comment'), { method: 'POST', body: { body } });
 export const apiUnlockJournal = (id: string, entryId: string, reason: string) =>
-  pfeJson<{ unlockedUntil: string }>(`/${id}/journal/${entryId}/unlock`, msg('Failed to unlock the entry'), { method: 'POST', body: { reason } });
+  pfeJson<{ lockedAt: null }>(`/${id}/journal/${entryId}/unlock`, msg('Failed to unlock the entry'), { method: 'POST', body: { reason } });
+/** An Admin locks one entry (with a reason): the only thing that stops the student correcting it. */
+export const apiLockJournal = (id: string, entryId: string, reason: string) =>
+  pfeJson<{ lockedAt: string }>(`/${id}/journal/${entryId}/lock`, msg('Failed to lock the entry'), { method: 'POST', body: { reason } });
 /** Validate every daily entry still awaiting review (a supervisor or the office). */
 export const apiValidateAllJournal = (id: string) =>
   pfeJson<{ validated: number }>(`/${id}/journal/validate-all`, msg('Failed to validate the journal'), { method: 'POST' });

@@ -576,11 +576,11 @@ function JournalForm({ title, date, entry, pfe, running, upcoming = false, journ
         )}
         {!readOnly && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-surface-600 dark:text-surface-400">{t('Editable for {hours} hours, until your supervisor validates it.', { hours: pfe.journal.editWindowHours })}</span>
+            <span className="text-[13px] text-surface-600 dark:text-surface-400">{t('You can correct it until your supervisor validates it.')}</span>
             <button type="submit" className={btn('primary')} disabled={saving || !tasks.trim()}>{entry ? t('Save the changes') : t('Save the entry')}</button>
           </div>
         )}
-        {readOnly && entry && <span className="inline-flex items-center gap-1.5 text-[13px] text-surface-600 dark:text-surface-400"><Lock size={13} aria-hidden />{t('This entry is locked.')}</span>}
+        {readOnly && entry && <span className="inline-flex items-center gap-1.5 text-[13px] text-surface-600 dark:text-surface-400"><Lock size={13} aria-hidden />{entry.status === 'approved' ? t('This entry is validated.') : t('This entry was locked by the administration.')}</span>}
       </form>
     </Card>
   );

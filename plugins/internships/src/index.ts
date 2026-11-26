@@ -61,7 +61,7 @@ import { buildCompanyMatch, companyDisplayName, companyKey, exactCompany, readCo
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
 import {
-  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, COMPANY_VERIFICATION_MIGRATION, STARTED_STATUSES, calendarIssues, periodBounds, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, uploadableDocType, isPfeType, loadSettings,
+  COMPLETION_CERTIFICATE_MIGRATION, DOCUMENT_LIST_MIGRATION, ASSIGNMENT_LETTER_LABEL_MIGRATION, EVAL_SCAN_LABEL_MIGRATION, SUMMER_CERTIFICATE_MIGRATION, COMPANY_VERIFICATION_MIGRATION, JOURNAL_LOCK_MIGRATION, STARTED_STATUSES, calendarIssues, periodBounds, JOURNAL_AI_MIGRATION, PFE_CDC_MIGRATION, PFE_EVENTS, PFE_MIGRATION, PFE_RPC, STAGES_SPEC_MIGRATION, assertDocumentCodes, assertInternshipPeriod, uploadableDocType, isPfeType, loadSettings,
   compareJournalWithTasks, readSpeciality, registerPfe,
 } from './pfe';
 import {
@@ -744,6 +744,7 @@ const internships: PluginModule = {
       ASSIGNMENT_LETTER_LABEL_MIGRATION,
       SUMMER_CERTIFICATE_MIGRATION,
       COMPANY_VERIFICATION_MIGRATION,
+      JOURNAL_LOCK_MIGRATION,
     ],
   },
 
