@@ -8041,6 +8041,92 @@ export async function apiExecuteImport(input: {
   if (!res.ok) return importApiError(res, msg('Import failed'));
   return res.json();
 }
+// ---------------------------------------------------------------- file archive ---
+/**
+ * The school's file archive (Import → Archive tab). Mirrors contracts/document.ts
+ * ARCHIVE_MAX_FILE_BYTES / ARCHIVE_CHUNK_BYTES: a file is sent in 3 MB slices
+ * because the production proxy refuses request bodies over 6 MB.
+ */
+export const ARCHIVE_MAX_FILE_BYTES = 25 * 1024 * 1024;
+const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
+
+export interface ArchiveFile {
+  id: string;
+  originalName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  note: string | null;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
+export async function apiListArchiveFiles(): Promise<{ files: ArchiveFile[]; totalBytes: number }> {
+  const res = await fetch(`${BASE}/import/archive`, { headers: authHeader() });
+  if (!res.ok) return importApiError(res, msg('Failed to load the archive'));
+  return res.json();
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error(translate('Failed to read the file')));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** POST /import/archive then one POST /import/archive/:id/chunk per slice; `onProgress` gets the bytes sent so far. */
+export async function apiUploadArchiveFile(
+  file: File,
+  note: string | undefined,
+  onProgress?: (sentBytes: number) => void,
+): Promise<ArchiveFile> {
+  const json = { 'Content-Type': 'application/json', ...authHeader() };
+  const started = await fetch(`${BASE}/import/archive`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({
+      originalName: file.name,
+      sizeBytes: file.size,
+      ...(file.type ? { mimeType: file.type } : {}),
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    }),
+  });
+  if (!started.ok) return importApiError(started, msg('Failed to upload the file'));
+  const { file: created } = (await started.json()) as { file: ArchiveFile };
+  let offset = 0;
+  while (offset < file.size) {
+    const slice = file.slice(offset, offset + ARCHIVE_CHUNK_BYTES);
+    const dataBase64 = await blobToBase64(slice);
+    const res = await fetch(`${BASE}/import/archive/${encodeURIComponent(created.id)}/chunk`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ offset, dataBase64 }),
+    });
+    if (!res.ok) return importApiError(res, msg('Failed to upload the file'));
+    offset += slice.size;
+    onProgress?.(offset);
+  }
+  return created;
+}
+
+/** GET /import/archive/:id/download — saved under the name it was uploaded with. */
+export async function apiDownloadArchiveFile(file: ArchiveFile): Promise<void> {
+  const res = await fetch(`${BASE}/import/archive/${encodeURIComponent(file.id)}/download`, { headers: authHeader() });
+  if (!res.ok) return importApiError(res, msg('Failed to download the file'));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.originalName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export async function apiDeleteArchiveFile(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/import/archive/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await importApiError(res, msg('Failed to delete the file'));
+}
+
 /** GET /import/template/:entityType — a blank CSV whose headers already match the field synonyms. */
 export async function apiDownloadImportTemplate(entityType: string): Promise<string> {
   const res = await fetch(`${BASE}/import/template/${entityType}`, { headers: authHeader() });

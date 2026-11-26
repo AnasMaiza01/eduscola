@@ -78,6 +78,7 @@ import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
 import { AssistedImportController } from './import/assisted-import.controller';
+import { ImportArchiveController } from './import/import-archive.controller';
 import { AssistedImportService } from './import/assisted-import.service';
 import { AdministrationController } from './administration/administration.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
@@ -181,6 +182,7 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     ErrorsController,
     ImportController,
     AssistedImportController,
+    ImportArchiveController,
     AdministrationController,
     MarketplaceController,
     HealthEvaluationLinkController,

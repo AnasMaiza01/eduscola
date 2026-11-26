@@ -431,6 +431,25 @@ model DocumentsSetting {
   @@map("documents__setting")
 }
 
+/// School file archive (Import → Archive tab): any file an Admin keeps to download
+/// again later. Bytes arrive in chunks; a row is listed only once `complete`.
+model DocumentsArchiveFile {
+  id                  BigInt    @id @default(autoincrement())
+  original_name       String
+  mime_type           String?
+  size_bytes          BigInt
+  note                String?
+  data                Bytes
+  complete            Boolean   @default(false)
+  uploaded_by         String?
+  uploaded_by_user_id String?
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  completed_at        DateTime? @db.Timestamptz(6)
+
+  @@index([complete, created_at(sort: Desc)], map: "idx_documents__archive_file_complete")
+  @@map("documents__archive_file")
+}
+
 /// Per-student file uploads (photo, CIN/passport scan, BAC certificate, ...)
 /// stored by the documents plugin. Bytes live here as BYTEA; they travel base64
 /// over the bus (the outbox is JSONB).

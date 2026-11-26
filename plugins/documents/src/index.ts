@@ -25,6 +25,10 @@ import {
   DOCUMENT_SETTING_KEYS,
   RequestFieldAiStatus,
   sanitizeRequestFieldValue,
+  StartArchiveFileSchema,
+  AppendArchiveChunkSchema,
+  ArchiveFileResponse,
+  ARCHIVE_CHUNK_BYTES,
 } from '@eduscola/contracts';
 
 /** The first zod issue as a real message (plugins depend on contracts only, so typed structurally). */
@@ -193,6 +197,11 @@ const documents: PluginModule = {
       { operation: 'decideAiSuggestion', version: 1 },
       { operation: 'getSetting', version: 1 },
       { operation: 'setSetting', version: 1 },
+      { operation: 'startArchiveFile', version: 1 },
+      { operation: 'appendArchiveChunk', version: 1 },
+      { operation: 'listArchiveFiles', version: 1 },
+      { operation: 'getArchiveFile', version: 1 },
+      { operation: 'deleteArchiveFile', version: 1 },
     ],
     entitlement: 'documents',
     migrations: [
@@ -427,6 +436,31 @@ const documents: PluginModule = {
           ALTER TABLE documents__document_request
             ADD COLUMN IF NOT EXISTS sent_by_school BOOLEAN NOT NULL DEFAULT false;
         `,
+      },
+      {
+        // The school's file archive (Import → Archive tab): any file an Admin keeps
+        // to download again later. Bytes arrive in chunks (contracts ARCHIVE_CHUNK_BYTES),
+        // so a row is `complete` only once octet_length(data) = size_bytes. Shared by
+        // every academic year (table-placement.ts).
+        id: '0014_archive_file',
+        up: `
+          CREATE TABLE IF NOT EXISTS documents__archive_file (
+            id                  BIGSERIAL PRIMARY KEY,
+            original_name       TEXT NOT NULL,
+            mime_type           TEXT,
+            size_bytes          BIGINT NOT NULL,
+            note                TEXT,
+            data                BYTEA NOT NULL,
+            complete            BOOLEAN NOT NULL DEFAULT false,
+            uploaded_by         TEXT,
+            uploaded_by_user_id TEXT,
+            created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            completed_at        TIMESTAMPTZ
+          );
+          CREATE INDEX IF NOT EXISTS idx_documents__archive_file_complete
+            ON documents__archive_file (complete, created_at DESC);
+        `,
+        down: 'DROP TABLE IF EXISTS documents__archive_file;',
       },
     ],
   },
@@ -1103,6 +1137,110 @@ const documents: PluginModule = {
         if (!rows[0]) throw new Error('student document not found');
         t.emit('documents.student-document.deleted', 1, { id });
       });
+      return { id, deleted: true };
+    });
+
+    // ------------------------------------------------------ school file archive ---
+    interface ArchiveRow {
+      id: string;
+      original_name: string;
+      mime_type: string | null;
+      size_bytes: string;
+      received_bytes: number;
+      complete: boolean;
+      note: string | null;
+      uploaded_by: string | null;
+      created_at: string;
+    }
+    // Never selects `data` itself: a list of 25 MB rows must stay metadata only.
+    const ARCHIVE_COLUMNS = `id, original_name, mime_type, size_bytes, octet_length(data) AS received_bytes,
+      complete, note, uploaded_by, created_at`;
+    const toArchiveFile = (r: ArchiveRow, dataBase64?: string): ArchiveFileResponse => ({
+      id: String(r.id),
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      sizeBytes: Number(r.size_bytes),
+      receivedBytes: Number(r.received_bytes),
+      complete: r.complete,
+      note: r.note,
+      uploadedBy: r.uploaded_by,
+      createdAt: r.created_at,
+      ...(dataBase64 !== undefined ? { dataBase64 } : {}),
+    });
+    const fetchArchiveRow = async (ctx: PluginExecutionContext, id: string): Promise<ArchiveRow | null> =>
+      (await ctx.db.query<ArchiveRow>(`SELECT ${ARCHIVE_COLUMNS} FROM documents__archive_file WHERE id = $1`, [id]))[0] ?? null;
+
+    reg.onRequest('startArchiveFile', 1, async (payload, ctx) => {
+      const parsed = StartArchiveFileSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(firstIssue(parsed.error));
+      const p = parsed.data;
+      const uploadedBy = String((payload as { uploadedBy?: unknown }).uploadedBy ?? '').trim() || null;
+      const uploadedByUserId = String((payload as { uploadedByUserId?: unknown }).uploadedByUserId ?? '').trim() || null;
+      // An upload abandoned half-way (tab closed) never becomes visible; clear those after a day.
+      await ctx.db.query(`DELETE FROM documents__archive_file WHERE complete = false AND created_at < now() - interval '1 day'`, []);
+      const rows = await ctx.db.query<{ id: string }>(
+        `INSERT INTO documents__archive_file (original_name, mime_type, size_bytes, note, data, uploaded_by, uploaded_by_user_id)
+         VALUES ($1, $2, $3, $4, ''::bytea, $5, $6) RETURNING id`,
+        [p.originalName, p.mimeType || null, p.sizeBytes, p.note || null, uploadedBy, uploadedByUserId],
+      );
+      return { file: toArchiveFile((await fetchArchiveRow(ctx, rows[0].id))!) };
+    });
+
+    reg.onRequest('appendArchiveChunk', 1, async (payload, ctx) => {
+      const parsed = AppendArchiveChunkSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(firstIssue(parsed.error));
+      const p = parsed.data;
+      const chunk = Buffer.from(p.data, 'base64');
+      if (!chunk.length) throw new Error('chunk data does not contain any bytes');
+      if (chunk.length > ARCHIVE_CHUNK_BYTES) throw new Error('chunk is larger than allowed');
+      // One statement: the offset must match what is stored (a resent chunk is refused,
+      // not appended twice) and the file may not grow past its announced size.
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE documents__archive_file
+            SET data = data || $3::bytea,
+                complete = (octet_length(data) + octet_length($3::bytea) = size_bytes),
+                completed_at = CASE WHEN octet_length(data) + octet_length($3::bytea) = size_bytes THEN now() ELSE NULL END
+          WHERE id = $1 AND complete = false AND octet_length(data) = $2
+            AND octet_length(data) + octet_length($3::bytea) <= size_bytes
+          RETURNING id`,
+        [p.id, p.offset, chunk],
+      );
+      if (!rows[0]) {
+        const row = await fetchArchiveRow(ctx, p.id);
+        if (!row) throw new Error('archive file not found');
+        if (row.complete) throw new Error('archive file is already complete');
+        throw new Error(`invalid chunk: expected offset ${row.received_bytes} of ${row.size_bytes} bytes`);
+      }
+      const row = (await fetchArchiveRow(ctx, p.id))!;
+      if (row.complete) ctx.logger.info('archive file stored', { id: p.id, bytes: Number(row.size_bytes) });
+      return { file: toArchiveFile(row) };
+    });
+
+    reg.onRequest('listArchiveFiles', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<ArchiveRow>(
+        `SELECT ${ARCHIVE_COLUMNS} FROM documents__archive_file WHERE complete = true ORDER BY created_at DESC, id DESC`,
+        [],
+      );
+      return { files: rows.map((r) => toArchiveFile(r)) };
+    });
+
+    reg.onRequest('getArchiveFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<ArchiveRow & { data: Buffer }>(
+        `SELECT ${ARCHIVE_COLUMNS}, data FROM documents__archive_file WHERE id = $1 AND complete = true`,
+        [id],
+      ))[0];
+      if (!row) throw new Error('archive file not found');
+      return { file: toArchiveFile(row, row.data.toString('base64')) };
+    });
+
+    reg.onRequest('deleteArchiveFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ id: string }>('DELETE FROM documents__archive_file WHERE id = $1 RETURNING id', [id]);
+      if (!rows[0]) throw new Error('archive file not found');
+      ctx.logger.info('archive file deleted', { id });
       return { id, deleted: true };
     });
 

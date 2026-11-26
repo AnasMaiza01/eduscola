@@ -192,6 +192,47 @@ export interface StudentDocumentResponse {
 }
 
 /**
+ * School file archive (Import → Archive tab): an Admin keeps any file there and
+ * downloads it again later. Nothing reads or converts the bytes — it is storage.
+ *
+ * A file travels in chunks because the production proxy caps a request body at
+ * 6 MB (and the gateway's JSON limit is 5 MB): `ARCHIVE_CHUNK_BYTES` of raw
+ * bytes is ~4 MB of base64. A row is listed and downloadable only once every
+ * byte arrived (`complete`); an upload abandoned half-way is purged later.
+ */
+export const ARCHIVE_MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const ARCHIVE_CHUNK_BYTES = 3 * 1024 * 1024;
+
+export const StartArchiveFileSchema = z.object({
+  originalName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(200).optional(),
+  sizeBytes: z.number().int().min(1).max(ARCHIVE_MAX_FILE_BYTES),
+  note: z.string().trim().max(1000).optional(),
+});
+export type StartArchiveFileDto = z.infer<typeof StartArchiveFileSchema>;
+
+export const AppendArchiveChunkSchema = z.object({
+  id: z.string().min(1),
+  /** Byte offset this chunk starts at: must equal what is already stored, so a resent chunk is refused, not doubled. */
+  offset: z.number().int().min(0),
+  data: z.string().min(1).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'chunk data must be base64'),
+});
+export type AppendArchiveChunkDto = z.infer<typeof AppendArchiveChunkSchema>;
+
+export interface ArchiveFileResponse {
+  id: string;
+  originalName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  receivedBytes: number;
+  complete: boolean;
+  note: string | null;
+  uploadedBy: string | null;
+  createdAt: string;
+  dataBase64?: string;
+}
+
+/**
  * A document type's own uploaded template file (e.g. the school's own
  * "attestation" letterhead) — separate from `pdfKind`, which points to a
  * fixed, code-generated layout. Store-and-attach, PLUS (since the merge

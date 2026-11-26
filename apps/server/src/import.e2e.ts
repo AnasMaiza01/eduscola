@@ -13,7 +13,9 @@ import {
 } from '@eduscola/core';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
+import documentsPlugin from '@eduscola/plugin-documents';
 import * as XLSX from 'xlsx';
+import { json } from 'express';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -42,7 +44,9 @@ async function main(): Promise<void> {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the import e2e');
 
-  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
+  // As the real gateway (main.ts): an archive chunk is ~4 MB of base64, over the default 100 kB parser.
+  app.use(json({ limit: '5mb' }));
   const migrations = app.get(MigrationRunner);
   const repo = app.get(ControlPlaneRepo);
   const provisioning = app.get(ProvisioningService);
@@ -53,7 +57,7 @@ async function main(): Promise<void> {
   for (const [id, name] of [['acme', 'Acme Institute']] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, teachersPlugin];
+  const plugins = [studentsPlugin, teachersPlugin, documentsPlugin];
   for (const p of plugins) await runtime.register(p);
   await repo.updateSubscription('acme', 'enterprise');
   for (const p of plugins) {
@@ -165,6 +169,56 @@ async function main(): Promise<void> {
     // acme is the shared demo tenant: put its plan back exactly as the suite set it.
     await repo.updateSubscription('acme', 'enterprise');
     cache.invalidateAll('acme');
+  }
+
+  // ==========================================================================
+  banner('6. File archive — store any file in chunks, list, download, delete');
+  // acme is shared: only rows this suite uploaded are removed (uploaded_by = the suite's email).
+  const cleanArchive = () => db.tenantQueryForTenant('acme', `DELETE FROM documents__archive_file WHERE uploaded_by = $1`, ['import@acme.test']);
+  await cleanArchive();
+  try {
+    // 3 MB + 1 KB of non-text bytes: two chunks, the second short.
+    const CHUNK = 3 * 1024 * 1024;
+    const bytes = Buffer.alloc(CHUNK + 1024);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) & 0xff;
+    const name = 'Procès-verbal 2025.pdf';
+    const started = await send('POST', '/import/archive', admin, { originalName: name, sizeBytes: bytes.length, mimeType: 'application/pdf', note: 'Jury 2025' });
+    const fid = started.body.file?.id;
+    check('start → file announced, not complete yet', started.ok && !!fid && started.body.file.complete === false && started.body.file.uploadedBy === 'import@acme.test');
+    const before = await send('GET', '/import/archive', admin);
+    check('an incomplete upload is not listed', before.ok && !(before.body.files as any[]).some((f) => f.id === fid));
+    const c1 = await send('POST', `/import/archive/${fid}/chunk`, admin, { offset: 0, dataBase64: bytes.subarray(0, CHUNK).toString('base64') });
+    check('first chunk stored', c1.ok && c1.body.file.receivedBytes === CHUNK && c1.body.file.complete === false);
+    const resent = await send('POST', `/import/archive/${fid}/chunk`, admin, { offset: 0, dataBase64: bytes.subarray(0, 10).toString('base64') });
+    check('a chunk at the wrong offset → 400 (never appended twice)', resent.status === 400);
+    const c2 = await send('POST', `/import/archive/${fid}/chunk`, admin, { offset: CHUNK, dataBase64: bytes.subarray(CHUNK).toString('base64') });
+    check('last chunk completes the file', c2.ok && c2.body.file.complete === true && c2.body.file.receivedBytes === bytes.length);
+    const extra = await send('POST', `/import/archive/${fid}/chunk`, admin, { offset: bytes.length, dataBase64: Buffer.from('x').toString('base64') });
+    check('a complete file takes no more bytes → 400', extra.status === 400);
+    const listed = await send('GET', '/import/archive', admin);
+    const row = (listed.body.files as any[]).find((f) => f.id === fid);
+    check('listed with name, size and note, no bytes', !!row && row.originalName === name && row.sizeBytes === bytes.length && row.note === 'Jury 2025' && row.dataBase64 === undefined);
+    check('list reports the total size', typeof listed.body.totalBytes === 'number' && listed.body.totalBytes >= bytes.length);
+    const dl = await fetch(`${B}/import/archive/${fid}/download`, { headers: { Authorization: `Bearer ${admin}` } });
+    const got = Buffer.from(await dl.arrayBuffer());
+    check('download returns the exact bytes', dl.ok && got.equals(bytes));
+    check('download is an octet-stream attachment with the UTF-8 name and nosniff',
+      dl.headers.get('content-type') === 'application/octet-stream' &&
+      dl.headers.get('x-content-type-options') === 'nosniff' &&
+      dl.headers.get('content-disposition') === `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
+    check('too large a file is refused at start → 400', (await send('POST', '/import/archive', admin, { originalName: 'big.zip', sizeBytes: 25 * 1024 * 1024 + 1 })).status === 400);
+    check('a path in the name is stripped', (await send('POST', '/import/archive', admin, { originalName: '../../etc/passwd', sizeBytes: 3 })).body.file?.originalName === 'passwd');
+    check('non-admin → 403 on list, start and download',
+      (await send('GET', '/import/archive', plain)).status === 403 &&
+      (await send('POST', '/import/archive', plain, { originalName: 'a.txt', sizeBytes: 1 })).status === 403 &&
+      (await fetch(`${B}/import/archive/${fid}/download`, { headers: { Authorization: `Bearer ${plain}` } })).status === 403);
+    check('no token → 401', (await send('GET', '/import/archive')).status === 401);
+    const del = await send('DELETE', `/import/archive/${fid}`, admin);
+    check('delete → gone from the list, download 404', del.ok &&
+      !((await send('GET', '/import/archive', admin)).body.files as any[]).some((f) => f.id === fid) &&
+      (await fetch(`${B}/import/archive/${fid}/download`, { headers: { Authorization: `Bearer ${admin}` } })).status === 404);
+  } finally {
+    await cleanArchive();
   }
 
   banner('Bulk import — E2E');
