@@ -194,3 +194,23 @@ model HealthInternshipsFollowupEntry {
   @@index([placement_id], map: "health_internships__followup_entry_placement_idx")
   @@map("health_internships__followup_entry")
 }
+
+// 0007_department_supervisors. No relation to the department (an earlier
+// migration's table, see the note above): its rows are deleted in code.
+model HealthInternshipsDepartmentSupervisor {
+  id            BigInt    @id @default(autoincrement())
+  hospital_id   BigInt
+  department_id BigInt
+  name          String
+  phones        String?
+  class_label   String?
+  start_date    DateTime? @db.Date
+  end_date      DateTime? @db.Date
+  schedule      String?
+  note          String?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([department_id], map: "health_internships__department_supervisor_department_idx")
+  @@map("health_internships__department_supervisor")
+}

@@ -8,6 +8,8 @@ const errors = {
   'Failed to load hospitals': 'Impossible de charger les hôpitaux',
   'Failed to save hospital': 'Impossible d’enregistrer l’hôpital',
   'Failed to save department': 'Impossible d’enregistrer le service',
+  'Failed to save the supervisor': 'Impossible d’enregistrer l’encadrant',
+  'Failed to remove the supervisor': 'Impossible de supprimer l’encadrant',
   'Failed to load hospital presets': 'Impossible de charger les hôpitaux prédéfinis',
   'Failed to save student health clearance': 'Impossible d’enregistrer le dossier sanitaire de l’étudiant',
   'Could not open this session': 'Impossible d’ouvrir cette session',

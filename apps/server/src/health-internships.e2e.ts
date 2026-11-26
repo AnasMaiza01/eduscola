@@ -38,6 +38,7 @@ function banner(t: string) {
 }
 
 const HEALTH_TABLES = [
+  'health_internships__department_supervisor',
   'health_internships__followup_entry',
   'health_internships__evaluation_token',
   'health_internships__evaluation_score',
@@ -122,6 +123,38 @@ async function main(): Promise<void> {
     await send('PUT', `/hospitals/${hospital.id}/convention-document`, admin, doc('convention.pdf'));
     await send('PUT', `/hospitals/${hospital.id}/departments/${dept.id}/authorization-document`, admin, doc('accord.pdf'));
     await send('PATCH', `/hospitals/${hospital.id}/departments/${dept.id}`, admin, { isChefApproved: true });
+
+    // ========================================================================
+    banner('0. Department supervisors');
+    const supPath = `/hospitals/${hospital.id}/departments/${dept.id}/supervisors`;
+    const sup = await send('POST', supPath, admin, {
+      name: 'Yaacoubi Tajeb', phones: ['97 668 246', '51 101 884'], classLabel: '2ème année Sciences infirmières',
+      startDate: '2026-09-14', endDate: '2026-10-15', schedule: '4 jours/semaine', note: 'G22',
+    });
+    check('supervisor created with phones and period', sup.ok && sup.body.supervisor.name === 'Yaacoubi Tajeb'
+      && sup.body.supervisor.phones.length === 2 && sup.body.supervisor.startDate === '2026-09-14' && sup.body.supervisor.endDate === '2026-10-15');
+    const supId = sup.body.supervisor?.id as string;
+    check('supervisor without a name → 400', (await send('POST', supPath, admin, { name: ' ' })).status === 400);
+    check('supervisor period ending before it starts → 400', (await send('POST', supPath, admin, { name: 'X', startDate: '2026-10-15', endDate: '2026-09-14' })).status === 400);
+    check('supervisor on an unknown department → 404', (await send('POST', `/hospitals/${hospital.id}/departments/999999999/supervisors`, admin, { name: 'X' })).status === 404);
+    check('student cannot add a supervisor', (await send('POST', supPath, adaTok, { name: 'X' })).status === 403);
+    const supStored = await db.tenantQueryForTenant<{ name: string; phones: string }>('acme', 'SELECT name, phones FROM health_internships__department_supervisor WHERE id = $1', [supId]);
+    check('supervisor name and phones are not stored in clear when encryption is on', !process.env.DATA_ENCRYPTION_KEY || (!supStored[0].name.includes('Yaacoubi') && !supStored[0].phones.includes('97 668')));
+    const second = await send('POST', supPath, admin, { name: 'Jemai Zohra' });
+    const staffDept = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
+    check('staff listing carries both supervisors', staffDept.supervisors?.length === 2 && staffDept.supervisors[0].phones[0] === '97 668 246');
+    const studentDept = ((await send('GET', '/hospitals', adaTok)).body.hospitals as any[]).find((h) => h.id === hospital.id)?.departments[0];
+    check('student listing carries no supervisor', studentDept !== undefined && studentDept.supervisors === undefined && !JSON.stringify(studentDept).includes('Yaacoubi'));
+    const patched = await send('PATCH', `${supPath}/${supId}`, admin, { phones: ['97 668 246'], endDate: '2026-10-16' });
+    check('supervisor updated', patched.ok && patched.body.supervisor.phones.length === 1 && patched.body.supervisor.endDate === '2026-10-16' && patched.body.supervisor.name === 'Yaacoubi Tajeb');
+    check('moving the end before the stored start → 400', (await send('PATCH', `${supPath}/${supId}`, admin, { endDate: '2026-01-01' })).status === 400);
+    check('empty supervisor patch → 400', (await send('PATCH', `${supPath}/${supId}`, admin, {})).status === 400);
+    check('supervisor deleted', (await send('DELETE', `${supPath}/${second.body.supervisor.id}`, admin)).ok && (await send('DELETE', `${supPath}/${second.body.supervisor.id}`, admin)).status === 404);
+    const spare = (await send('POST', `/hospitals/${hospital.id}/departments`, admin, { name: 'Neurologie', maxQuota: 0 })).body.department;
+    await send('POST', `/hospitals/${hospital.id}/departments/${spare.id}/supervisors`, admin, { name: 'Khoufi Saber' });
+    await send('DELETE', `/hospitals/${hospital.id}/departments/${spare.id}`, admin);
+    const orphans = await db.tenantQueryForTenant<{ n: string }>('acme', 'SELECT count(*) AS n FROM health_internships__department_supervisor WHERE department_id = $1', [spare.id]);
+    check('deleting a department removes its supervisors', Number(orphans[0].n) === 0);
 
     // ========================================================================
     banner('1. Dossier sanitaire');

@@ -1,12 +1,15 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Hospital, Loader2, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, Hospital, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
   apiCreateHealthDepartment,
   apiCreateHealthHospital,
   apiDeleteHealthDepartment,
+  apiDeleteHealthDepartmentSupervisor,
+  apiSaveHealthDepartmentSupervisor,
+  HealthDepartmentSupervisor,
   apiDeleteHealthHospital,
   apiApplyHealthPlacement,
   apiListHealthHospitals,
@@ -595,6 +598,7 @@ function HospitalAdminCard({
                 onUpload={(file) => uploadDepartmentAuthorization(department.id, file)}
                 onDownload={() => downloadDepartmentAuthorization(department)}
                 onDelete={() => deleteDepartment(department)}
+                onChanged={onChanged}
               />
             );
           })}
@@ -629,6 +633,7 @@ function DepartmentAdminRow({
   onUpload,
   onDownload,
   onDelete,
+  onChanged,
 }: {
   department: HealthDepartment;
   highlight?: boolean;
@@ -637,6 +642,7 @@ function DepartmentAdminRow({
   onUpload: (file: File) => Promise<void>;
   onDownload: () => Promise<void>;
   onDelete: () => Promise<boolean>;
+  onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const [quota, setQuota] = useState(String(department.maxQuota));
@@ -715,6 +721,7 @@ function DepartmentAdminRow({
           />
         </label>
       </div>
+      <DepartmentSupervisors department={department} onChanged={onChanged} />
     </div>
     {confirmDelete && (
       <ConfirmModal
@@ -729,6 +736,199 @@ function DepartmentAdminRow({
       />
     )}
     </>
+  );
+}
+
+/** `YYYY-MM-DD` → `DD/MM/YYYY`: a calendar day, so no time-zone conversion. */
+const dayLabel = (day: string) => day.split('-').reverse().join('/');
+
+function supervisorPeriod(supervisor: HealthDepartmentSupervisor, t: ReturnType<typeof useI18n>['t']): string | null {
+  const { startDate, endDate } = supervisor;
+  if (startDate && endDate) return t('From {start} to {end}', { start: dayLabel(startDate), end: dayLabel(endDate) });
+  if (startDate) return t('From {start}', { start: dayLabel(startDate) });
+  if (endDate) return t('Until {end}', { end: dayLabel(endDate) });
+  return null;
+}
+
+function DepartmentSupervisors({ department, onChanged }: { department: HealthDepartment; onChanged: () => Promise<void> }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const supervisors = department.supervisors ?? [];
+  const [editing, setEditing] = useState<HealthDepartmentSupervisor | 'new' | null>(null);
+  const [removing, setRemoving] = useState<HealthDepartmentSupervisor | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function remove(supervisor: HealthDepartmentSupervisor) {
+    setBusy(true);
+    try {
+      await apiDeleteHealthDepartmentSupervisor(department.hospitalId, department.id, supervisor.id);
+      setRemoving(null);
+      await onChanged();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 border-t border-surface-200 pt-3 text-sm dark:border-surface-800 sm:col-span-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">{t('Department supervisors')}</p>
+        <button type="button" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline" onClick={() => setEditing('new')}>
+          <Plus size={13} /> {t('Add a supervisor')}
+        </button>
+      </div>
+      {supervisors.length === 0 ? (
+        <p className="text-surface-500">{t('No supervisor listed for this department.')}</p>
+      ) : (
+        <ul className="space-y-2">
+          {supervisors.map((supervisor) => {
+            const details = [supervisor.classLabel, supervisorPeriod(supervisor, t), supervisor.schedule].filter(Boolean).join(' · ');
+            return (
+              <li key={supervisor.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-surface-50 px-3 py-2 dark:bg-surface-800/50">
+                <div className="min-w-0">
+                  <p className="font-medium">{supervisor.name}</p>
+                  {supervisor.phones.length > 0 && (
+                    <p className="flex flex-wrap items-center gap-x-3 text-surface-600 dark:text-surface-300">
+                      {supervisor.phones.map((phone) => (
+                        <a key={phone} className="inline-flex items-center gap-1 hover:underline" href={`tel:${phone.replace(/\s+/g, '')}`}><Phone size={12} /> {phone}</a>
+                      ))}
+                    </p>
+                  )}
+                  {details && <p className="text-xs text-surface-500">{details}</p>}
+                  {supervisor.note && <p className="text-xs text-surface-500">{supervisor.note}</p>}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" className="rounded p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing(supervisor)} aria-label={`${t('Edit supervisor')}: ${supervisor.name}`} title={t('Edit supervisor')}>
+                    <Pencil size={14} />
+                  </button>
+                  <button type="button" className="rounded p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => setRemoving(supervisor)} aria-label={`${t('Remove supervisor')}: ${supervisor.name}`} title={t('Remove supervisor')}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {editing && (
+        <DepartmentSupervisorModal
+          department={department}
+          supervisor={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await onChanged(); }}
+        />
+      )}
+      {removing && (
+        <ConfirmModal
+          title={t('Remove supervisor?')}
+          description={t('Remove {name} from the supervisors of {department}?', { name: removing.name, department: department.name })}
+          confirmLabel={t('Remove supervisor')}
+          busy={busy}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => remove(removing)}
+        />
+      )}
+    </div>
+  );
+}
+
+function DepartmentSupervisorModal({
+  department,
+  supervisor,
+  onClose,
+  onSaved,
+}: {
+  department: HealthDepartment;
+  supervisor: HealthDepartmentSupervisor | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [name, setName] = useState(supervisor?.name ?? '');
+  const [phones, setPhones] = useState((supervisor?.phones ?? []).join('\n'));
+  const [classLabel, setClassLabel] = useState(supervisor?.classLabel ?? '');
+  const [startDate, setStartDate] = useState(supervisor?.startDate ?? '');
+  const [endDate, setEndDate] = useState(supervisor?.endDate ?? '');
+  const [schedule, setSchedule] = useState(supervisor?.schedule ?? '');
+  const [note, setNote] = useState(supervisor?.note ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (startDate && endDate && startDate > endDate) {
+      setError(t('The period ends before it starts.'));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await apiSaveHealthDepartmentSupervisor(department.hospitalId, department.id, {
+        name: name.trim(),
+        phones: phones.split('\n').map((phone) => phone.trim()).filter(Boolean),
+        classLabel: classLabel.trim() || null,
+        startDate: startDate || null,
+        endDate: endDate || null,
+        schedule: schedule.trim() || null,
+        note: note.trim() || null,
+      }, supervisor?.id);
+      toast(t('Supervisor saved'), 'success');
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={submit}
+      title={supervisor ? t('Edit supervisor') : t('Add a supervisor')}
+      description={department.name}
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving || !name.trim()}>{t('Save')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-3">
+        <div>
+          <label className="label" htmlFor="health-supervisor-name">{t('Supervisor name')}</label>
+          <input id="health-supervisor-name" className="field" required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="health-supervisor-phones">{t('Phone numbers')}</label>
+          <textarea id="health-supervisor-phones" className="field" rows={2} value={phones} onChange={(e) => setPhones(e.target.value)} />
+          <p className="mt-1 text-xs text-surface-500">{t('One number per line.')}</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="health-supervisor-class">{t('Class or programme')}</label>
+          <input id="health-supervisor-class" className="field" maxLength={160} value={classLabel} onChange={(e) => setClassLabel(e.target.value)} />
+        </div>
+        <fieldset>
+          <legend className="label">{t('Supervision period')}</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input className="field" type="date" aria-label={t('Start date')} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <input className="field" type="date" aria-label={t('End date')} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </div>
+        </fieldset>
+        <div>
+          <label className="label" htmlFor="health-supervisor-schedule">{t('Days and rhythm')}</label>
+          <input id="health-supervisor-schedule" className="field" maxLength={160} placeholder={t('e.g. 4 days a week, Monday to Thursday')} value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="health-supervisor-note">{t('Notes')}</label>
+          <textarea id="health-supervisor-note" className="field" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 

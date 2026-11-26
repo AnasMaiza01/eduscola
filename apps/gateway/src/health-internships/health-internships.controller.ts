@@ -195,6 +195,40 @@ export class HealthInternshipsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
+  @Post('hospitals/:id/departments/:deptId/supervisors')
+  createSupervisor(
+    @Param('id') hospitalId: string,
+    @Param('deptId') departmentId: string,
+    @Body() body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.call('supervisors.create', { ...body, hospitalId, departmentId });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('hospitals/:id/departments/:deptId/supervisors/:supervisorId')
+  updateSupervisor(
+    @Param('id') hospitalId: string,
+    @Param('deptId') departmentId: string,
+    @Param('supervisorId') supervisorId: string,
+    @Body() body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.call('supervisors.update', { ...body, hospitalId, departmentId, supervisorId });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('hospitals/:id/departments/:deptId/supervisors/:supervisorId')
+  deleteSupervisor(
+    @Param('id') hospitalId: string,
+    @Param('deptId') departmentId: string,
+    @Param('supervisorId') supervisorId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.call('supervisors.delete', { hospitalId, departmentId, supervisorId });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Put('hospitals/:id/departments/:deptId/authorization-document')
   uploadDepartmentAuthorization(
     @Param('id') hospitalId: string,

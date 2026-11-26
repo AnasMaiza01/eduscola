@@ -121,6 +121,24 @@ export interface HealthDepartment {
   authorizationDocFilename: string | null;
   isAvailableForApply?: boolean;
   missingClearances?: string[];
+  /** Staff only: a student's listing never carries the supervisors. */
+  supervisors?: HealthDepartmentSupervisor[];
+}
+
+/**
+ * One supervision line of a department, as the hospital's allocation sheet prints
+ * it: who supervises, how to reach them, and for which class and period.
+ */
+export interface HealthDepartmentSupervisor {
+  id: string;
+  departmentId: string;
+  name: string;
+  phones: string[];
+  classLabel: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  schedule: string | null;
+  note: string | null;
 }
 
 export interface HealthHospital {
@@ -216,6 +234,38 @@ const HealthDayOnlySchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'date
   .refine((value) => Number.isFinite(Date.parse(value)), 'date is invalid');
 
 const HealthIdSchema = z.string().trim().regex(/^\d{1,18}$/, 'id is invalid');
+
+const supervisorFields = {
+  name: z.string().trim().min(1).max(160),
+  phones: z.array(z.string().trim().min(1).max(50)).max(5),
+  classLabel: z.string().trim().max(160).nullable(),
+  startDate: HealthDayOnlySchema.nullable(),
+  endDate: HealthDayOnlySchema.nullable(),
+  schedule: z.string().trim().max(160).nullable(),
+  note: z.string().trim().max(500).nullable(),
+};
+const supervisorPeriodInOrder = (v: { startDate?: string | null; endDate?: string | null }) =>
+  !v.startDate || !v.endDate || v.startDate <= v.endDate;
+
+export const CreateHealthDepartmentSupervisorSchema = z.object({
+  name: supervisorFields.name,
+  phones: supervisorFields.phones.default([]),
+  classLabel: supervisorFields.classLabel.optional(),
+  startDate: supervisorFields.startDate.optional(),
+  endDate: supervisorFields.endDate.optional(),
+  schedule: supervisorFields.schedule.optional(),
+  note: supervisorFields.note.optional(),
+}).refine(supervisorPeriodInOrder, { message: 'end date must not be before the start date' });
+
+export const UpdateHealthDepartmentSupervisorSchema = z.object({
+  name: supervisorFields.name.optional(),
+  phones: supervisorFields.phones.optional(),
+  classLabel: supervisorFields.classLabel.optional(),
+  startDate: supervisorFields.startDate.optional(),
+  endDate: supervisorFields.endDate.optional(),
+  schedule: supervisorFields.schedule.optional(),
+  note: supervisorFields.note.optional(),
+}).refine((v) => Object.values(v).some((item) => item !== undefined), { message: 'at least one field is required' });
 
 export const ApplyHealthPlacementSchema = z.object({
   hospitalId: HealthIdSchema,

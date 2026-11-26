@@ -24,6 +24,12 @@ import { registerDossierSanitaire } from './dossier-sanitaire';
 import { registerPlacements } from './stages-sante/placements';
 import { registerEvaluations } from './evaluations-cliniques';
 import { registerSuiviPedagogique } from './suivi-pedagogique';
+import {
+  MIGRATION_0007_DEPARTMENT_SUPERVISORS,
+  deleteSupervisorsOf,
+  registerEncadrants,
+  supervisorsByDepartment,
+} from './encadrants';
 
 interface HospitalRow {
   id: string;
@@ -156,6 +162,9 @@ const HealthUniversityInternshipsModule: PluginModule = {
       { operation: 'followUps.list', version: 1 },
       { operation: 'followUps.create', version: 1 },
       { operation: 'followUps.delete', version: 1 },
+      { operation: 'supervisors.create', version: 1 },
+      { operation: 'supervisors.update', version: 1 },
+      { operation: 'supervisors.delete', version: 1 },
     ],
     migrations: [
       {
@@ -263,6 +272,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
         `,
       },
       { id: '0006_placements_carnet_suivi', up: MIGRATION_0006_PLACEMENTS },
+      { id: '0007_department_supervisors', up: MIGRATION_0007_DEPARTMENT_SUPERVISORS },
     ],
   },
 
@@ -271,6 +281,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
     registerPlacements(reg);
     registerEvaluations(reg);
     registerSuiviPedagogique(reg);
+    registerEncadrants(reg);
 
     reg.onRequest('listRegionalQuotas', 1, async (_payload, ctx) => {
       const legacyConfiguration = regionalQuotaConfiguration(ctx);
@@ -347,9 +358,12 @@ const HealthUniversityInternshipsModule: PluginModule = {
           ORDER BY name`,
       );
       const hospitals = hospitalRows.map(hospitalResponse);
+      // Supervisors are people outside the school: a student's listing never reads them.
+      const supervisors = isStudent ? null : await supervisorsByDepartment(ctx.db);
       const departmentsByHospital = new Map<string, HealthDepartment[]>();
       for (const row of departmentRows) {
         const department = departmentResponse(row);
+        if (supervisors) department.supervisors = supervisors.get(department.id) ?? [];
         const list = departmentsByHospital.get(department.hospitalId) ?? [];
         if (isStudent) {
           const eligibility = await checkDepartmentAvailability(ctx, studentId, department.hospitalId, department.id);
@@ -503,6 +517,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
         if (open.length || departments.some((department) => Number(department.current_enrolled) > 0)) {
           throw new Error('hospital has active placements and cannot be deleted');
         }
+        await deleteSupervisorsOf(tx, hospitalId);
         await tx.query(
           'DELETE FROM health_internships__hospital WHERE id = $1',
           [hospitalId],
@@ -681,6 +696,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
         if (open.length || Number(rows[0].current_enrolled) > 0) {
           throw new Error('department has active placements and cannot be deleted');
         }
+        await deleteSupervisorsOf(tx, hospitalId, departmentId);
         await tx.query(
           `DELETE FROM health_internships__hospital_department
             WHERE hospital_id = $1 AND id = $2`,
@@ -851,7 +867,12 @@ async function readHospital(ctx: PluginExecutionContext, id: string): Promise<He
       ORDER BY name`,
     [id],
   );
-  hospital.departments = departments.map(departmentResponse);
+  const supervisors = await supervisorsByDepartment(ctx.db, id);
+  hospital.departments = departments.map((row) => {
+    const department = departmentResponse(row);
+    department.supervisors = supervisors.get(department.id) ?? [];
+    return department;
+  });
   return hospital;
 }
 
@@ -876,7 +897,10 @@ async function readDepartment(ctx: PluginExecutionContext, id: string): Promise<
       WHERE id = $1`,
     [id],
   );
-  return rows[0] ? departmentResponse(rows[0]) : null;
+  if (!rows[0]) return null;
+  const department = departmentResponse(rows[0]);
+  department.supervisors = (await supervisorsByDepartment(ctx.db, department.hospitalId)).get(department.id) ?? [];
+  return department;
 }
 
 export { checkDepartmentAvailability };

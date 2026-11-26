@@ -6148,7 +6148,22 @@ export interface HealthDepartment {
   authorizationDocFilename: string | null;
   isAvailableForApply?: boolean;
   missingClearances?: string[];
+  /** Staff only: absent from a student's listing. */
+  supervisors?: HealthDepartmentSupervisor[];
 }
+/** One supervision line of a department: who supervises, for which class and period. */
+export interface HealthDepartmentSupervisor {
+  id: string;
+  departmentId: string;
+  name: string;
+  phones: string[];
+  classLabel: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  schedule: string | null;
+  note: string | null;
+}
+export type HealthDepartmentSupervisorInput = Omit<HealthDepartmentSupervisor, 'id' | 'departmentId'>;
 export interface HealthHospital {
   id: string;
   imageUrl: string | null;
@@ -6300,6 +6315,31 @@ export async function apiDeleteHealthDepartment(hospitalId: string, departmentId
     { method: 'DELETE', headers: authHeader() },
   );
   if (!res.ok) return healthInternshipsError(res, msg('Failed to delete department'));
+}
+
+const healthSupervisorsUrl = (hospitalId: string, departmentId: string, supervisorId?: string) =>
+  `${HEALTH_STAGES_API}/hospitals/${encodeURIComponent(hospitalId)}/departments/${encodeURIComponent(departmentId)}/supervisors`
+  + (supervisorId ? `/${encodeURIComponent(supervisorId)}` : '');
+
+/** Creates the supervisor, or updates it when `supervisorId` is given. */
+export async function apiSaveHealthDepartmentSupervisor(
+  hospitalId: string,
+  departmentId: string,
+  input: HealthDepartmentSupervisorInput,
+  supervisorId?: string,
+): Promise<HealthDepartmentSupervisor> {
+  const res = await fetch(healthSupervisorsUrl(hospitalId, departmentId, supervisorId), {
+    method: supervisorId ? 'PATCH' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save the supervisor'));
+  return (await res.json()).supervisor as HealthDepartmentSupervisor;
+}
+
+export async function apiDeleteHealthDepartmentSupervisor(hospitalId: string, departmentId: string, supervisorId: string): Promise<void> {
+  const res = await fetch(healthSupervisorsUrl(hospitalId, departmentId, supervisorId), { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to remove the supervisor'));
 }
 
 export async function apiUploadHealthDepartmentAuthorization(
