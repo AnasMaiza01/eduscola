@@ -101,6 +101,9 @@ export function ImportArchive() {
       setNote('');
       await load();
     }
+    // A saved file now shows in the table below, where it can be deleted: keeping its upload row
+    // made a deleted file look still there (feedback #532). Only failures stay, with their reason.
+    setPending((cur) => cur.filter((p) => p.state === 'error'));
   }
 
   async function onDownload(f: ArchiveFile) {
