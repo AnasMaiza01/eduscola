@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import { Sparkles, X, Send, Loader2, Bot } from 'lucide-react';
-import { apiAskAssistant, AiContext } from '../api';
+import { apiAskAssistant, AiContext, AssistantPage } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
@@ -26,6 +26,41 @@ function render(text: string) {
     if (p.startsWith('`') && p.endsWith('`')) return <code key={i} className="rounded bg-surface-200 px-1 text-[0.85em] dark:bg-surface-700">{p.slice(1, -1)}</code>;
     return <span key={i}>{p}</span>;
   });
+}
+
+/** On-screen text as one bounded line (the server rejects control characters). */
+function oneLine(text: string | null | undefined, max: number): string | undefined {
+  const line = (text ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max).trim();
+  return line || undefined;
+}
+
+/**
+ * Where the user is when they ask, read from the location and from what the
+ * screen shows, so "this page", "this tab" and "the link" mean something to the
+ * assistant. Tabs are the selected `role="tab"` (PageTabs) and the in-page links
+ * marked `aria-current="page"` (NavLink tab strips) inside <main>, which keeps
+ * the sidebar out; the dialog is the open modal's title.
+ */
+function currentPage(): AssistantPage {
+  const main = document.querySelector('main');
+  const tabs: string[] = [];
+  main?.querySelectorAll('[role="tab"][aria-selected="true"], a[aria-current="page"]').forEach((tab) => {
+    const label = oneLine(tab.textContent, 120);
+    if (label && !tabs.includes(label) && tabs.length < 4) tabs.push(label);
+  });
+  const dialog = document.querySelector('[role="dialog"]');
+  const dialogTitleId = dialog?.getAttribute('aria-labelledby');
+  const dialogTitle = dialog?.getAttribute('aria-label')
+    ?? (dialogTitleId ? document.getElementById(dialogTitleId) : dialog?.querySelector('h1, h2, h3'))?.textContent;
+  const { href, pathname, search, hash } = window.location;
+  return {
+    url: href.length <= 1000 ? href : undefined,
+    path: `${pathname}${search}${hash}`.slice(0, 500),
+    title: oneLine(document.title, 200),
+    heading: oneLine(main?.querySelector('h1')?.textContent, 200),
+    ...(tabs.length ? { tabs } : {}),
+    dialog: oneLine(dialogTitle, 200),
+  };
 }
 
 /**
@@ -56,7 +91,7 @@ export function AiAssistant() {
     setQ('');
     setLoading(true);
     try {
-      const { answer } = await apiAskAssistant(question, context);
+      const { answer } = await apiAskAssistant(question, context, currentPage());
       setMsgs((m) => [...m, { role: 'assistant', text: answer }]);
     } catch (err) {
       setMsgs((m) => [...m, { role: 'assistant', text: `⚠️ ${(err as Error).message}` }]);

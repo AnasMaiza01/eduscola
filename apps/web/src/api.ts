@@ -5360,13 +5360,22 @@ export interface AssistantAnswer {
   confidence?: number;
   sources?: string[];
 }
+/** Where the asker is (mirror of contracts `AssistantPageSchema`). */
+export interface AssistantPage {
+  url?: string;
+  path: string;
+  title?: string;
+  heading?: string;
+  tabs?: string[];
+  dialog?: string;
+}
 
 /** POST /ai/ask — ask the assistant a question (Enterprise/AI feature). */
-export async function apiAskAssistant(question: string, context?: AiContext): Promise<AssistantAnswer> {
+export async function apiAskAssistant(question: string, context?: AiContext, page?: AssistantPage): Promise<AssistantAnswer> {
   const res = await fetch(`${BASE}/ai/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ question, ...(context ? { context } : {}) }),
+    body: JSON.stringify({ question, ...(context ? { context } : {}), ...(page ? { page } : {}) }),
   });
   if (!res.ok) {
     handleUnauthorized(res);

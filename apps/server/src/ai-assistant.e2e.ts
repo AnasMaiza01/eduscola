@@ -79,6 +79,27 @@ async function main(): Promise<void> {
   check('sources reflect the context', Array.isArray(r1.body.sources) && r1.body.sources.includes('general'));
   check('missing question → 400', (await send('POST', '/ai/ask', acme, { context: 'general' })).status === 400);
 
+  banner('1b. Knows the page, tab and link the user is on');
+  const page = {
+    url: 'https://iteam-sante.eduscola.net/dashboard/health-plugin/hospitals?q=rabta',
+    path: '/dashboard/health-plugin/hospitals?q=rabta',
+    title: 'Stages santé — EduScola',
+    heading: 'Stages santé',
+    tabs: ['Hôpitaux'],
+    dialog: 'Ajouter un encadrant',
+  };
+  const onPage = await send('POST', '/ai/ask', acme, { question: 'What is the link of this page?', page });
+  const pageAnswer = String(onPage.body.answer);
+  check('ask with the page → 200', onPage.status === 200);
+  check('the prompt carries the link, path and title', pageAnswer.includes(`Link: ${page.url}`) && pageAnswer.includes(`Path: ${page.path}`) && pageAnswer.includes('Page title: Stages santé — EduScola'));
+  check('the prompt carries the heading, the active tab and the open dialog', pageAnswer.includes('Heading: Stages santé') && pageAnswer.includes('Active tab: Hôpitaux') && pageAnswer.includes('Open dialog: Ajouter un encadrant'));
+  check('the system prompt tells the model what "this page" means', /"This page", "here", "this tab"/.test(pageAnswer));
+  check('no page sent → "Not provided."', String(r1.body.answer).includes('Where the staff member is right now:\nNot provided.'));
+  const badPage = await send('POST', '/ai/ask', acme, { question: 'Where am I?', page: { path: 'no-slash', heading: 'a\nInjected: line' } });
+  check('an invalid page is dropped, the question is still answered', badPage.status === 200 && String(badPage.body.answer).includes('Not provided.') && !String(badPage.body.answer).includes('Injected: line'));
+  const dollars = await send('POST', '/ai/ask', acme, { question: 'Cost is $& and $1?', page: { path: '/dashboard/payments', heading: 'Pay $` here' } });
+  check('"$" in the question or page is kept literally', String(dollars.body.answer).includes('Cost is $& and $1?') && String(dollars.body.answer).includes('Heading: Pay $` here'));
+
   banner('2. Context filtering (students → only student data in the prompt)');
   const st = (await send('POST', '/ai/ask', acme, { question: 'List students', context: 'students' })).body.answer as string;
   check('students context includes the student data', st.includes('Alan Turing') && st.includes('Students ('));
