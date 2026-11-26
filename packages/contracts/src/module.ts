@@ -101,6 +101,8 @@ export const CreateModuleSchema = blankToUndefined(
    */
   academicYearIds: z.array(z.string().min(1)).max(50).nullable().optional(),
 }),
+  // null ≠ omitted for these two: null = permanent, omitted = active year.
+  ['academicYearId', 'academicYearIds'],
 );
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
 

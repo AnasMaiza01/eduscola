@@ -11,7 +11,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import { CreateModuleSchema, eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import coursesPlugin from '@eduscola/plugin-courses';
 import programsPlugin from '@eduscola/plugin-programs';
 import modulesPlugin from '@eduscola/plugin-modules';
@@ -248,6 +248,16 @@ async function main(): Promise<void> {
   check('legacy academicYearId still pins to exactly that one year', legacy.ok && JSON.stringify(legacy.body.module.academicYearIds) === '["9001"]' && !(await listedIn('9002')));
   const perm = await send('PATCH', `/modules/${multi.body.module.id}`, acme, { academicYearIds: [] });
   check('an empty set = permanent (listed under every year)', perm.ok && perm.body.module.academicYearId === null && perm.body.module.academicYearIds.length === 0 && (await listedIn('9003')));
+  // Feedback #672: the modal's default "Every academic year" CREATES with academicYearIds: null.
+  // The create schema drops blank fields, and dropping THIS null turned "every year" into
+  // "omitted = active year" (acme has no active year, so only the schema shows the difference).
+  const parsedNull = CreateModuleSchema.safeParse({ programId: '1', name: 'x', code: 'x', semester: 1, academicYearIds: null, unit: null });
+  check('create schema keeps academicYearIds: null (permanent ≠ omitted)', parsedNull.success && parsedNull.data.academicYearIds === null && !('unit' in parsedNull.data && parsedNull.data.unit === null));
+  const parsedOmitted = CreateModuleSchema.safeParse({ programId: '1', name: 'x', code: 'x', semester: 1 });
+  check('create schema leaves an omitted year undefined (= active year)', parsedOmitted.success && parsedOmitted.data.academicYearIds === undefined);
+  const permNew = await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Permanent UE', code: 'UE-PERM', semester: 1, academicYearIds: null });
+  const permListed = async (y: string) => ((await send('GET', `/modules?academicYearId=${y}`, acme)).body.modules as any[]).some((m) => m.code === 'UE-PERM');
+  check('create with academicYearIds: null = permanent (listed under any year)', permNew.ok && permNew.body.module.academicYearId === null && (await permListed('9001')) && (await permListed('9003')));
 
   // ==========================================================================
   banner('7. Authentication (AuthGuard on every /modules route)');

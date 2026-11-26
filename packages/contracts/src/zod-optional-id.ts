@@ -88,12 +88,24 @@ export function zodMessage(error: z.ZodError, fallback: string): string {
  * Required fields are unaffected: dropping a blank key leaves them missing, so
  * they still fail with "Required". Fields with `.default()` now correctly fall
  * back to their default instead of rejecting the payload.
+ *
+ * `keepNull` lists the fields where a create's `null` is a real answer distinct
+ * from "omitted" (a module's `academicYearIds: null` = every year, omitted = the
+ * active year): their `null` is passed through. Dropping it silently filed new
+ * modules under the active year instead of every year (feedback #672).
  */
-export function blankToUndefined<T extends z.ZodTypeAny>(schema: T): z.ZodEffects<T, z.output<T>, unknown> {
+export function blankToUndefined<T extends z.ZodTypeAny>(
+  schema: T,
+  keepNull: readonly string[] = [],
+): z.ZodEffects<T, z.output<T>, unknown> {
   return z.preprocess((v) => {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (val === null && keepNull.includes(k)) {
+        out[k] = val;
+        continue;
+      }
       if (val === null || val === '') continue; // omit → `.optional()`/`.default()` apply
       out[k] = val;
     }
