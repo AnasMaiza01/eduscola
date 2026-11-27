@@ -721,8 +721,9 @@ export function AppShell() {
             <X size={18} />
           </button>
         </div>
-        {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
-        <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
+        {/* Phones only: the header has no room for them below md (feedback #674:
+            from md up they live in the header, never in the menu). */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 md:hidden">
           {!companySupervisor && <AcademicYearSelector />}
           <LanguageSwitcher />
         </div>
@@ -869,16 +870,16 @@ export function AppShell() {
             to hold back until there is genuinely room for them.
           */}
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
-            {/* Below lg these live in the nav drawer instead. */}
-            {!companySupervisor && <div className="hidden lg:block"><AcademicYearSelector /></div>}
-            <div className="hidden lg:block"><LanguageSwitcher /></div>
+            {/* Below md (phones) these live in the nav drawer instead. */}
+            {!companySupervisor && <div className="hidden md:block"><AcademicYearSelector /></div>}
+            <div className="hidden md:block"><LanguageSwitcher /></div>
             {/* Groups the "what am I scoped to" controls (year, language) apart
                 from the action icons that follow — the two clusters were
                 previously packed edge-to-edge with nothing marking where one
-                ends and the other begins. Gated to the same `lg` breakpoint as
+                ends and the other begins. Gated to the same `md` breakpoint as
                 its two neighbours above, so it never appears orphaned next to
                 a hidden drawer-only control. */}
-            <div className="hidden h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 lg:block" aria-hidden="true" />
+            <div className="hidden h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 md:block" aria-hidden="true" />
             {hasFeature('ai') && <div className="hidden 2xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the
                 internal-messages menu below, which every authenticated account has. */}
