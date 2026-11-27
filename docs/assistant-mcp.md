@@ -93,9 +93,9 @@ A user may hold at most 10 pending actions.
 | `statistics` | low | `GET /statistics/:section` | Admin/Manager, `statistics` |
 | `report_problem` | medium | `POST /feedback` (type, description ≤ 2 000, page path; no screenshot) | every signed-in user. User decision 2026-11-27: the assistant may send a problem report when the user asks. Its text feeds the AI Fixer, so it is a Prepare tool like any change: the full text is on the card and only the user's approval sends it. The widget itself stays `data-assistant-ignore` |
 | `open_page` | low | none: returns a destination from a fixed page list (`tools/navigation.ts`) | the page's own feature and role; checked by the MCP server before the browser navigates |
+| `ui_read`, `ui_click`, `ui_fill` | low (server) | none: the step runs in the user's browser, as the user — see "Working on the screen" | every role with `ai` |
 
 The page list in `tools/navigation.ts` mirrors the sidebar (`AppShell.tsx`) and the route table: add a page there when a sidebar entry or a tab people ask for by name is added. Each page carries its French label and an `aka` list of the names people say ("académique", "filières", "réinscriptions"), which the tool description gives to the model.
-| `ui_read`, `ui_click`, `ui_fill` | low (server) | none: the step runs in the user's browser, as the user — see "Working on the screen" | every role with `ai` |
 
 Adding a tool = one entry in `tools/*.ts` (`readTool` / `writeTool`). A write
 tool needs `prepare` (reads only; returns the subject, the old → new values and
