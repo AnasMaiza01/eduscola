@@ -14,7 +14,12 @@ import { actorOf, idOf, lockStudent, num, studentIdOf, studentNames } from '../s
 import { checkDepartmentAvailability } from './availability';
 
 /**
- * A placement is one student's application to one hospital department.
+ * A placement is one student's place in one hospital department.
+ * Since feedback #45 (2026-11-27, owner's decision) a student TAKES a free
+ * place directly: `placements.apply` creates the placement `accepted` and
+ * takes the place in the same transaction, behind the same gates as before
+ * (convention, head-of-department approval, department quota, DRS quota).
+ * `pending` remains for requests made before that, decided by staff.
  * pending → accepted | refused | cancelled, accepted → completed | cancelled.
  * Only `accepted` holds a place of the department quota (`current_enrolled`),
  * and every move in or out of it changes that counter in the same transaction.
@@ -137,15 +142,24 @@ export function registerPlacements(reg: PluginRegistration): void {
         [departmentId, hospitalId],
       );
       if (!names[0]) throw new Error('department not found');
+      // The place is taken here, atomically: two students after the last
+      // place cannot both get it.
+      const taken = await tx.query(
+        `UPDATE health_internships__hospital_department
+            SET current_enrolled = current_enrolled + 1, updated_at = now()
+          WHERE id = $1 AND hospital_id = $2 AND current_enrolled < max_quota RETURNING id`,
+        [departmentId, hospitalId],
+      );
+      if (!taken.length) throw new Error('department quota is reached');
       const rows = await tx.query<{ id: string }>(
         `INSERT INTO health_internships__placement
-           (student_id, hospital_id, department_id, hospital_name, department_name, motivation)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+           (student_id, hospital_id, department_id, hospital_name, department_name, motivation, status, decided_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'accepted', now()) RETURNING id`,
         [studentId, hospitalId, departmentId, names[0].hospital_name, names[0].department_name, parsed.data.motivation || null],
       );
       return String(rows[0].id);
     });
-    ctx.logger.info('health placement applied', { id, studentId, departmentId });
+    ctx.logger.info('health placement taken', { id, studentId, departmentId });
     return { placement: await readPlacement(ctx, id) };
   });
 
@@ -162,13 +176,28 @@ export function registerPlacements(reg: PluginRegistration): void {
     const input = (payload ?? {}) as Record<string, unknown>;
     const studentId = studentIdOf(input.studentId);
     const id = idOf(input.id, 'placement');
-    const rows = await ctx.db.query(
-      `UPDATE health_internships__placement SET status = 'cancelled', updated_at = now()
-        WHERE id = $1 AND student_id = $2 AND status = 'pending' RETURNING id`,
-      [id, studentId],
-    );
-    // An accepted placement holds a hospital place: only the school can give it back.
-    if (!rows.length) throw new Error('placement not found among your pending applications');
+    // A student gives back a place they took themselves, until the stage
+    // starts; from the first day only the school can end it.
+    await ctx.tx(async (tx) => {
+      const rows = await tx.query<{ department_id: string; status: string; started: boolean }>(
+        `SELECT department_id, status, (start_date IS NOT NULL AND start_date <= CURRENT_DATE) AS started
+           FROM health_internships__placement
+          WHERE id = $1 AND student_id = $2 AND status IN ('pending', 'accepted') FOR UPDATE`,
+        [id, studentId],
+      );
+      const placement = rows[0];
+      if (!placement) throw new Error('placement not found among your active placements');
+      if (placement.status === 'accepted') {
+        if (placement.started) throw new Error('placement is invalid for this action: the stage has started, ask the school');
+        await tx.query(
+          `UPDATE health_internships__hospital_department
+              SET current_enrolled = GREATEST(current_enrolled - 1, 0), updated_at = now()
+            WHERE id = $1`,
+          [placement.department_id],
+        );
+      }
+      await tx.query(`UPDATE health_internships__placement SET status = 'cancelled', updated_at = now() WHERE id = $1`, [id]);
+    });
     return { placement: await readPlacement(ctx, id) };
   });
 

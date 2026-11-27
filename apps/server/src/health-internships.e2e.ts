@@ -190,30 +190,35 @@ async function main(): Promise<void> {
     check('verifying an empty file → 400', (await send('POST', `/health-files/${bob.id}/review`, admin, { decision: 'verify' })).status === 400);
 
     // ========================================================================
-    banner('2. Applications and the department quota');
+    banner('2. Taking a place and the department quota (feedback #45)');
     const hospitalsForAda = (await send('GET', '/hospitals', adaTok)).body.hospitals as any[];
     const adaDept = hospitalsForAda.find((h) => h.id === hospital.id)?.departments[0];
     check('department is open to the verified student', adaDept?.isAvailableForApply === true);
     // Feedback #38: the dossier sanitaire is no longer a gate (Bob has none yet).
     const bobDept = ((await send('GET', '/hospitals', bobTok)).body.hospitals as any[]).find((h) => h.id === hospital.id)?.departments[0];
     check('department is open to a student without a health file', bobDept?.isAvailableForApply === true && !(bobDept?.missingClearances ?? []).some((m: string) => /sanitaire|RC Stage|vaccination/i.test(m)));
-    const applied = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, motivation: 'Cardio' });
-    check('apply → pending, names copied', applied.ok && applied.body.placement.status === 'pending' && applied.body.placement.departmentName === 'Cardiologie');
+    let applied = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, motivation: 'Cardio' });
+    check('a student takes a free place directly → accepted, names copied', applied.ok && applied.body.placement.status === 'accepted' && applied.body.placement.departmentName === 'Cardiologie');
+    const deptOf = async () => ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
+    check('taking it uses one place at once', (await deptOf()).currentEnrolled === 1);
+    const firstId = applied.body.placement.id as string;
+    check('the student gives the place back before the stage starts', (await send('POST', `/placements/${firstId}/cancel`, adaTok)).ok && (await deptOf()).currentEnrolled === 0);
+    applied = await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, motivation: 'Cardio' });
+    check('and can take a place again', applied.ok && applied.body.placement.status === 'accepted' && (await deptOf()).currentEnrolled === 1);
     const placementId = applied.body.placement.id as string;
-    check('second active application → 400', (await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
+    check('a second active placement → 400', (await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
     check('a body studentId is ignored (still the caller)', (await send('POST', '/placements', adaTok, { hospitalId: hospital.id, departmentId: dept.id, studentId: bob.id })).status === 400);
     check('student cannot list all placements', (await send('GET', '/placements', adaTok)).status === 403);
     check('student cannot decide', (await send('POST', `/placements/${placementId}/decision`, adaTok, { decision: 'accept' })).status === 403);
     check('another student cannot cancel it', (await send('POST', `/placements/${placementId}/cancel`, bobTok)).status === 404);
-    check('hospital with a pending application cannot be deleted', (await send('DELETE', `/hospitals/${hospital.id}`, admin)).status === 400);
+    check('hospital with an active placement cannot be deleted', (await send('DELETE', `/hospitals/${hospital.id}`, admin)).status === 400);
     check('refusing needs a reason', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'refuse' })).status === 400);
     check('end before start → 400', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'accept', startDate: '2026-03-01', endDate: '2026-02-01' })).status === 400);
-    const accepted = await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'accept', startDate: '2020-01-01', endDate: '2020-03-01' });
-    check('accept → accepted with dates', accepted.ok && accepted.body.placement.status === 'accepted' && accepted.body.placement.startDate === '2020-01-01');
-    const afterAccept = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
-    check('accepting takes one place', afterAccept.currentEnrolled === 1);
-    check('deciding twice → 400', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'refuse', note: 'x' })).status === 400);
-    check('student cannot cancel an accepted placement', (await send('POST', `/placements/${placementId}/cancel`, adaTok)).status === 404);
+    check('a taken place is not awaiting a decision → 400', (await send('POST', `/placements/${placementId}/decision`, admin, { decision: 'refuse', note: 'x' })).status === 400);
+    const dated = await send('PATCH', `/placements/${placementId}`, admin, { startDate: '2020-01-01', endDate: '2020-03-01' });
+    check('the office sets the dates afterwards', dated.ok && dated.body.placement.status === 'accepted' && dated.body.placement.startDate === '2020-01-01');
+    check('the place is still counted once', (await deptOf()).currentEnrolled === 1);
+    check('once the stage has started the student cannot give the place back', (await send('POST', `/placements/${placementId}/cancel`, adaTok)).status === 400 && (await deptOf()).currentEnrolled === 1);
 
     // Bob gets a verified file too, but the single place is taken.
     await send('PUT', `/health-files/${bob.id}`, admin, { rcPolicyNumber: 'RC-9', rcExpiresAt: '2099-01-01' });
@@ -221,9 +226,9 @@ async function main(): Promise<void> {
       await send('PUT', `/health-files/${bob.id}/documents/${kind}`, admin, doc(`${kind}.pdf`));
     }
     await send('POST', `/health-files/${bob.id}/review`, admin, { decision: 'verify' });
-    check('full department refuses a new application', (await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
+    check('a full department refuses the next student', (await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
     const mine = await send('GET', '/placements/mine', adaTok);
-    check('student sees only their own placements', mine.ok && mine.body.placements.length === 1 && (await send('GET', '/placements/mine', bobTok)).body.placements.length === 0);
+    check('student sees only their own placements', mine.ok && mine.body.placements.length === 2 && (await send('GET', '/placements/mine', bobTok)).body.placements.length === 0);
 
     // ========================================================================
     banner('3. Carnet d’évaluation');
@@ -282,8 +287,14 @@ async function main(): Promise<void> {
     const afterDone = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
     check('completing gives the place back', afterDone.currentEnrolled === 0);
     const bobApply = await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id });
-    check('the freed place can be applied for', bobApply.ok);
-    check('student cancels their own pending application', (await send('POST', `/placements/${bobApply.body.placement.id}/cancel`, bobTok)).ok);
+    check('the freed place can be taken', bobApply.ok && bobApply.body.placement.status === 'accepted');
+    check('student gives back their own place', (await send('POST', `/placements/${bobApply.body.placement.id}/cancel`, bobTok)).ok && (await deptOf()).currentEnrolled === 0);
+    // Requests made before feedback #45 are still `pending` and decided by the office.
+    const legacy = await db.tenantQueryForTenant<{ id: string }>('acme',
+      `INSERT INTO health_internships__placement (student_id, hospital_id, department_id, hospital_name, department_name) VALUES ($1, $2, $3, 'H', 'D') RETURNING id`,
+      [String(bob.id), hospital.id, dept.id]);
+    const legacyAccept = await send('POST', `/placements/${legacy[0].id}/decision`, admin, { decision: 'accept' });
+    check('an older pending request is still accepted by the office, taking a place', legacyAccept.ok && legacyAccept.body.placement.status === 'accepted' && (await deptOf()).currentEnrolled === 1);
     check('no token → 401', (await send('GET', '/placements')).status === 401);
   } finally {
     await wipe();

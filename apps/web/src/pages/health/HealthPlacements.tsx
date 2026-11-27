@@ -4,6 +4,7 @@ import {
   apiCancelMyHealthPlacement,
   apiDecideHealthPlacement,
   apiListHealthPlacements,
+  apiUpdateHealthPlacement,
   HealthPlacement,
 } from '../../api';
 import { ConfirmModal, Modal } from '../../components/ui/Modal';
@@ -11,18 +12,21 @@ import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
 import { ErrorNote, PlacementStatusPill } from './healthShared';
 
-/** The student's current application, above the hospital catalogue. */
+/** The student's place (or older pending request), above the hospital catalogue. */
 export function MyPlacementCard({ placement, onChanged }: { placement: HealthPlacement; onChanged: () => void }) {
   const { t, formatDate } = useI18n();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A held place can be given back until the stage starts (the server decides; this only hides the button).
+  const held = placement.status === 'accepted';
+  const started = !!placement.startDate && placement.startDate <= new Date().toISOString().slice(0, 10);
 
   async function cancel() {
     setBusy(true);
     try {
       await apiCancelMyHealthPlacement(placement.id);
-      toast(t('Application cancelled'), 'success');
+      toast(held ? t('Place given back') : t('Application cancelled'), 'success');
       setConfirming(false);
       onChanged();
     } catch (e) {
@@ -36,7 +40,7 @@ export function MyPlacementCard({ placement, onChanged }: { placement: HealthPla
     <div className="card space-y-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">{t('My application')}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">{held || placement.status === 'completed' ? t('My placement') : t('My application')}</p>
           <p className="mt-1 font-semibold">{placement.hospitalName ?? '—'} · {placement.departmentName ?? '—'}</p>
           <p className="mt-0.5 text-sm text-surface-500">{t('Sent on {date}', { date: formatDate(placement.createdAt) })}</p>
         </div>
@@ -46,16 +50,17 @@ export function MyPlacementCard({ placement, onChanged }: { placement: HealthPla
         <p className="text-sm">{t('From {start} to {end}', { start: formatDate(placement.startDate), end: formatDate(placement.endDate) })}</p>
       )}
       {placement.decisionNote && <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm dark:bg-surface-800">{placement.decisionNote}</p>}
-      {placement.status === 'pending' && (
+      {held && !placement.startDate && <p className="text-sm text-surface-500">{t('The school will set the dates of your stage.')}</p>}
+      {(placement.status === 'pending' || (held && !started)) && (
         <div>
-          <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>{t('Cancel my application')}</button>
+          <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>{held ? t('Give my place back') : t('Cancel my application')}</button>
         </div>
       )}
       {confirming && (
         <ConfirmModal
-          title={t('Cancel this application?')}
-          description={t('You will be able to apply to another department afterwards.')}
-          confirmLabel={t('Cancel my application')}
+          title={held ? t('Give this place back?') : t('Cancel this application?')}
+          description={held ? t('The place becomes free for another student. You will be able to take another one afterwards.') : t('You will be able to apply to another department afterwards.')}
+          confirmLabel={held ? t('Give my place back') : t('Cancel my application')}
           cancelLabel={t('Keep it')}
           busy={busy}
           onConfirm={() => void cancel()}
@@ -66,16 +71,25 @@ export function MyPlacementCard({ placement, onChanged }: { placement: HealthPla
   );
 }
 
-/** Staff: applications waiting for a decision. Hidden when there are none. */
+/**
+ * Staff: who holds a place (students take them directly since feedback #45)
+ * and any older request still waiting for a decision. Hidden when empty.
+ */
 export function PendingApplicationsPanel({ onChanged }: { onChanged: () => void }) {
   const { t, formatDate } = useI18n();
+  const toast = useToast();
   const [pending, setPending] = useState<HealthPlacement[]>([]);
+  const [held, setHeld] = useState<HealthPlacement[]>([]);
+  const [releasing, setReleasing] = useState<HealthPlacement | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<{ placement: HealthPlacement; decision: 'accept' | 'refuse' } | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setPending((await apiListHealthPlacements()).filter((p) => p.status === 'pending'));
+      const all = await apiListHealthPlacements();
+      setPending(all.filter((p) => p.status === 'pending'));
+      setHeld(all.filter((p) => p.status === 'accepted'));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -83,11 +97,58 @@ export function PendingApplicationsPanel({ onChanged }: { onChanged: () => void 
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  if (!pending.length && !error) return null;
+  async function release() {
+    if (!releasing) return;
+    setBusy(true);
+    try {
+      await apiUpdateHealthPlacement(releasing.id, { status: 'cancelled' });
+      toast(t('Place released'), 'success');
+      setReleasing(null);
+      void load();
+      onChanged();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!pending.length && !held.length && !error) return null;
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">{t('Applications awaiting a decision ({count})', { count: pending.length })}</h2>
       {error && <ErrorNote>{error}</ErrorNote>}
+      {held.length > 0 && (
+        <details open={held.length <= 8}>
+          <summary className="cursor-pointer text-lg font-semibold">{t('Places taken by students ({count})', { count: held.length })}</summary>
+          <ul className="mt-2 divide-y divide-surface-100 dark:divide-surface-800">
+            {held.map((placement) => (
+              <li key={placement.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-medium">{placement.studentName ?? t('Student #{id}', { id: placement.studentId })}</p>
+                  <p className="text-sm text-surface-500">
+                    {placement.hospitalName ?? '—'} · {placement.departmentName ?? '—'} · {formatDate(placement.createdAt)}
+                    {placement.startDate && placement.endDate && ` · ${t('From {start} to {end}', { start: formatDate(placement.startDate), end: formatDate(placement.endDate) })}`}
+                  </p>
+                  {placement.motivation && <p className="mt-1 text-sm">{placement.motivation}</p>}
+                </div>
+                <button type="button" className="btn-secondary" onClick={() => setReleasing(placement)}><X size={15} /> {t('Release the place')}</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {releasing && (
+        <ConfirmModal
+          title={t('Release this place?')}
+          description={t('{student} loses the place in {department} and it becomes free again.', { student: releasing.studentName ?? t('Student #{id}', { id: releasing.studentId }), department: releasing.departmentName ?? '—' })}
+          confirmLabel={t('Release the place')}
+          cancelLabel={t('Keep it')}
+          busy={busy}
+          onConfirm={() => void release()}
+          onClose={() => setReleasing(null)}
+        />
+      )}
+      {pending.length > 0 && <h2 className="text-lg font-semibold">{t('Applications awaiting a decision ({count})', { count: pending.length })}</h2>}
       <ul className="divide-y divide-surface-100 dark:divide-surface-800">
         {pending.map((placement) => (
           <li key={placement.id} className="flex flex-wrap items-center justify-between gap-3 py-3">

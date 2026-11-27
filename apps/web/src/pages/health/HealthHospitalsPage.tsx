@@ -979,7 +979,7 @@ function HospitalsStudentView() {
   const { t } = useI18n();
   const [placements, setPlacements] = useState<HealthPlacement[]>([]);
   const [applying, setApplying] = useState<{ hospital: HealthHospital; department: HealthDepartment } | null>(null);
-  // One application at a time: a pending or accepted one closes the catalogue's Apply buttons.
+  // One place at a time: a pending request or a held place closes the catalogue's buttons.
   const active = placements.find((placement) => placement.status === 'pending' || placement.status === 'accepted') ?? null;
   const latest = active ?? placements[0] ?? null;
   const [hospitals, setHospitals] = useState<HealthHospital[]>([]);
@@ -1055,7 +1055,7 @@ function HospitalsStudentView() {
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{t('Hospitals open to internship applications')}</h2>
+          <h2 className="text-lg font-semibold">{t('Hospitals with internship places')}</h2>
           <p className="mt-1 text-sm text-surface-500">{t('Availability reflects the hospital agreement and the department capacity.')}</p>
         </div>
         <button type="button" className="btn-secondary" onClick={() => void reload()} disabled={loading}><RefreshCw size={15} /> {t('Refresh availability')}</button>
@@ -1249,7 +1249,7 @@ function DepartmentStudentRow({
       : t('Pending — department approval or capacity');
   const title = !available
     ? missing.map((item) => t(clearanceLabel(item))).join('\n')
-    : canApply ? '' : t('You already have an application in progress.');
+    : canApply ? '' : t('You already hold a place.');
   const availablePlaces = Math.max(0, department.maxQuota - department.currentEnrolled);
   return (
     <details className={`rounded-lg border p-3 ${
@@ -1258,7 +1258,13 @@ function DepartmentStudentRow({
         : 'border-surface-200 dark:border-surface-800'
     }`}>
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{department.name}</span>
+        <span className="font-medium">
+          {department.name}
+          {/* Visible without opening the row: places are what a student looks for (feedback #45). */}
+          <span className={`ml-2 text-xs font-normal ${availablePlaces > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-surface-400'}`}>
+            {availablePlaces > 0 ? t('{n} place(s) left', { n: availablePlaces }) : t('Full')}
+          </span>
+        </span>
         <StatusPill good={available} tone={available ? 'good' : missing.some((item) => item.includes('Convention')) ? 'hospital' : missing.some((item) => item.includes('Chef') || item.includes('Quota')) ? 'department' : 'health'} label={status} />
       </summary>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 pt-3 dark:border-surface-800">
@@ -1270,7 +1276,7 @@ function DepartmentStudentRow({
           onClick={onApply}
           className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {t('Apply to this department')}
+          {t('Take this place')}
         </button>
       </div>
       {!available && missing.length > 0 && (
@@ -1278,7 +1284,7 @@ function DepartmentStudentRow({
           {missing.map((item) => <li key={item}>{t(clearanceLabel(item))}</li>)}
         </ul>
       )}
-      {available && <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} /> {canApply ? t('All clearance gates are valid: you can apply.') : t('You already have an application in progress.')}</p>}
+      {available && <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} /> {canApply ? t('All authorisations are valid: you can take a place.') : t('You already hold a place.')}</p>}
       {!available && missing.length === 0 && <p className="mt-2 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><ShieldAlert size={13} /> {t('Availability could not be confirmed.')}</p>}
     </details>
   );
@@ -1307,7 +1313,7 @@ function ApplyModal({
     setError(null);
     try {
       await apiApplyHealthPlacement({ hospitalId: hospital.id, departmentId: department.id, motivation: motivation.trim() || null });
-      toast(t('Application sent'), 'success');
+      toast(t('Place taken'), 'success');
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -1320,17 +1326,17 @@ function ApplyModal({
     <Modal
       onClose={onClose}
       onSubmit={submit}
-      title={t('Apply for this placement')}
+      title={t('Take this place?')}
       description={`${hospital.nameFr} · ${department.name}`}
       footer={(
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{t('Send my application')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{t('Take this place')}</button>
         </>
       )}
     >
       <div className="space-y-3">
-        <p className="text-sm text-surface-500">{t('The school decides on each application. You can hold one application at a time.')}</p>
+        <p className="text-sm text-surface-500">{t('The place is yours at once and the department has one place fewer. You can hold one place at a time and give it back until the stage starts.')}</p>
         <div>
           <label className="label" htmlFor="health-apply-motivation">{t('Motivation (optional)')}</label>
           <textarea id="health-apply-motivation" className="field" rows={4} maxLength={2000} value={motivation} onChange={(e) => setMotivation(e.target.value)} />

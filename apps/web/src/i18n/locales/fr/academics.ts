@@ -539,6 +539,27 @@ const academics = {
   "Evaluation link": "Lien d’évaluation",
   "Placement cancelled": "Annulé",
   "Apply to this department": "Candidater",
+  // Health internships: a student takes a free place directly (feedback #45).
+  "Take this place": "Prendre cette place",
+  "Take this place?": "Prendre cette place ?",
+  "Place taken": "Place prise",
+  "{n} place(s) left": "{n} place(s) libre(s)",
+  "Full": "Complet",
+  "You already hold a place.": "Vous avez déjà une place.",
+  "All authorisations are valid: you can take a place.": "Toutes les autorisations sont valides : vous pouvez prendre une place.",
+  "The place is yours at once and the department has one place fewer. You can hold one place at a time and give it back until the stage starts.": "La place vous est attribuée immédiatement et le service compte une place de moins. Vous ne pouvez détenir qu’une place à la fois, et la rendre jusqu’au début du stage.",
+  "Hospitals with internship places": "Hôpitaux proposant des places de stage",
+  "My placement": "Mon stage",
+  "Place given back": "Place rendue",
+  "Give my place back": "Rendre ma place",
+  "Give this place back?": "Rendre cette place ?",
+  "The place becomes free for another student. You will be able to take another one afterwards.": "La place redevient libre pour un autre étudiant. Vous pourrez ensuite en prendre une autre.",
+  "The school will set the dates of your stage.": "L’école fixera les dates de votre stage.",
+  "Places taken by students ({count})": "Places prises par les étudiants ({count})",
+  "Release the place": "Libérer la place",
+  "Release this place?": "Libérer cette place ?",
+  "Place released": "Place libérée",
+  "{student} loses the place in {department} and it becomes free again.": "{student} perd sa place dans {department}, qui redevient libre.",
 } satisfies Record<string, string>;
 
 export default academics;
