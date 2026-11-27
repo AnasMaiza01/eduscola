@@ -10,6 +10,7 @@ import classesPlugin from '@eduscola/plugin-classes';
 import studentsPlugin from '@eduscola/plugin-students';
 import auditPlugin from '@eduscola/plugin-audit';
 import aiPlugin from '@eduscola/plugin-ai-assistant';
+import feedbackPlugin from '@eduscola/plugin-feedback';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { ASSISTANT_TOOLS, riskFor, toolByName, WriteTool } from '../../gateway/src/assistant/tools';
@@ -48,7 +49,7 @@ async function main(): Promise<void> {
   for (const [id, name] of [['acme', 'Acme'], ['globex', 'Globex']] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, studentsPlugin, auditPlugin, aiPlugin];
+  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, studentsPlugin, auditPlugin, aiPlugin, feedbackPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) {
     for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
@@ -260,6 +261,27 @@ async function main(): Promise<void> {
     check('ui_fill returns the fields to fill', fillStep?.kind === 'fill' && fillStep.fields?.length === 2);
     check('ui_fill refuses control characters and an empty list', (await call(adminClient, 'ui_fill', { fields: [{ ref: 'e3', value: 'a\u0007b' }] })).isError && (await call(adminClient, 'ui_fill', { fields: [] })).isError);
     check('screen tools prepare no action', !(await call(adminClient, 'ui_click', { ref: 'e1' })).meta['eduscola/actionId']);
+
+    banner('9d. Reporting a problem (report_problem)');
+    const reports = async () => db.tenantQueryForTenant<{ user_id: string; type: string; description: string; page_url: string | null; status: string }>('acme', `SELECT user_id, type, description, page_url, status FROM feedback__feedback WHERE user_id = 'mcp-admin'`);
+    const text = 'ZZ-MCP report: the grades export button does nothing.\nExpected a download.';
+    const report = await call(adminClient, 'report_problem', { type: 'bug', description: text, pagePath: '/dashboard/grades' });
+    const reportId = String(report.json?.actionId ?? '');
+    check('report_problem only prepares: an action awaits approval', !report.isError && report.json.status === 'awaiting_user_approval' && /^\d+$/.test(reportId));
+    check('…and nothing is sent yet', (await reports()).length === 0);
+    const card = (await send('GET', `/ai/assistant/actions/${reportId}`, admin)).body.action;
+    check('the card shows the type, the page and the full text', card?.risk === 'medium' && card.changes.map((c: any) => c.after).join('|') === `bug|/dashboard/grades|${text}`);
+    check('approve → sent once, as the user, with the page', (await send('POST', `/ai/assistant/actions/${reportId}/approve`, admin, {})).body.action?.status === 'executed');
+    const sent = await reports();
+    check('…the report is the one the card showed, waiting for review', sent.length === 1 && sent[0].description === text && sent[0].type === 'bug' && sent[0].page_url === '/dashboard/grades' && sent[0].status === 'pending');
+    const rejectedReport = String((await call(adminClient, 'report_problem', { type: 'other', description: 'ZZ-MCP report the user declined' })).json?.actionId ?? '');
+    await send('POST', `/ai/assistant/actions/${rejectedReport}/reject`, admin);
+    check('a declined report is never sent', (await reports()).length === 1);
+    check('a feature request type is refused by validation', (await call(adminClient, 'report_problem', { type: 'feature', description: 'ZZ-MCP add dark mode' })).isError);
+    check('a page that is not an app path is refused', (await call(adminClient, 'report_problem', { type: 'bug', description: 'ZZ-MCP x', pagePath: 'https://evil.example/x' })).isError);
+    check('control characters in the text are refused', (await call(adminClient, 'report_problem', { type: 'bug', description: 'ZZ-MCP \u001b[2J spoof' })).isError);
+    check('report_problem is offered to every role', teacherTools.includes('report_problem') && readerTools.includes('report_problem'));
+
     await adminClient.close();
     await teacherClient.close();
     await readerClient.close();
@@ -426,7 +448,7 @@ async function main(): Promise<void> {
     for (const s of made) await send('DELETE', `/students/${s.id}`, s.tenant === 'acme' ? admin : globex).catch(() => undefined);
     for (const t of ['acme', 'globex']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ai_assistant__message WHERE conversation_id IN (SELECT id FROM ai_assistant__conversation WHERE user_id LIKE 'mcp-%')`).catch(() => undefined);
-      for (const tbl of ['ai_assistant__action', 'ai_assistant__conversation']) await db.tenantQueryForTenant(t, `DELETE FROM ${tbl} WHERE user_id LIKE 'mcp-%'`).catch(() => undefined);
+      for (const tbl of ['ai_assistant__action', 'ai_assistant__conversation', 'feedback__feedback']) await db.tenantQueryForTenant(t, `DELETE FROM ${tbl} WHERE user_id LIKE 'mcp-%'`).catch(() => undefined);
     }
     await db.controlQuery(`DELETE FROM roles WHERE tenant_id = 'acme' AND name = ANY($1::text[])`, [[READER, FIELD]]).catch(() => undefined);
     await db.controlQuery(`DELETE FROM ai_usage WHERE tenant_id = ANY($1::text[]) AND provider = 'mock' AND created_at >= $2`, [['acme', 'globex'], startedAt]).catch(() => undefined);

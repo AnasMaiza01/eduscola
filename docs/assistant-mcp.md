@@ -91,6 +91,7 @@ A user may hold at most 10 pending actions.
 | `internships_list`, `internship_overview` | low | `GET /internships`, `/:id/overview`, `/:id/documents` | `internships` view |
 | `internship_transition` | high | `POST /internships/:id/transition` (never `override`) | `internships` write + the route's own rules |
 | `statistics` | low | `GET /statistics/:section` | Admin/Manager, `statistics` |
+| `report_problem` | medium | `POST /feedback` (type, description ≤ 2 000, page path; no screenshot) | every signed-in user. User decision 2026-11-27: the assistant may send a problem report when the user asks. Its text feeds the AI Fixer, so it is a Prepare tool like any change: the full text is on the card and only the user's approval sends it. The widget itself stays `data-assistant-ignore` |
 | `open_page` | low | none: returns a destination from a fixed page list (`tools/navigation.ts`) | the page's own feature and role; checked by the MCP server before the browser navigates |
 | `ui_read`, `ui_click`, `ui_fill` | low (server) | none: the step runs in the user's browser, as the user — see "Working on the screen" | every role with `ai` |
 

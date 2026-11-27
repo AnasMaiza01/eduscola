@@ -173,7 +173,14 @@ const STATUS_LABEL: Record<AssistantAction['status'], TranslationKey> = {
   failed: msg('Failed'),
 };
 /** Values the server renders for booleans. */
-const VALUE_LABEL: Record<string, TranslationKey> = { yes: msg('Yes'), no: msg('No') };
+const VALUE_LABEL: Record<string, TranslationKey> = {
+  yes: msg('Yes'),
+  no: msg('No'),
+  // report_problem's types, worded as in the Report a problem widget.
+  bug: msg('Something is broken'),
+  display: msg('Display / layout issue'),
+  other: msg('Other problem'),
+};
 
 function ActionCard({ action, now, onDecided }: { action: AssistantAction; now: number; onDecided: (a: AssistantAction) => void }) {
   const { t, lang } = useI18n();
@@ -230,7 +237,7 @@ function ActionCard({ action, now, onDecided }: { action: AssistantAction; now: 
               <dd className="flex flex-wrap items-center gap-x-1.5 break-words">
                 <span className="text-surface-500 line-through decoration-surface-300 dark:text-surface-400">{value(c.before)}</span>
                 <span aria-hidden className="text-surface-400">→</span>
-                <span className="font-medium text-surface-900 dark:text-surface-50">{value(c.after)}</span>
+                <span className="whitespace-pre-wrap font-medium text-surface-900 dark:text-surface-50">{value(c.after)}</span>
               </dd>
             </div>
           ))}
