@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { useBranding } from '../branding';
 import { useSubscription } from '../subscription';
 import { GlobalSearch } from '../components/GlobalSearch';
+import { useDockedWidgetOpen } from '../floatingWidgets';
 import { AssistantSidebar } from '../components/AssistantSidebar';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
@@ -55,6 +56,10 @@ export function AppShell() {
   const [showChangePw, setShowChangePw] = useState(false);
   const [showLogout, setShowLogout] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false); // slide-in drawer on mobile
+  // The AI assistant docked as a third column (≥lg) takes 400–440 px from the page:
+  // below xl the header then has no room for the year and language (feedback #679).
+  const assistantDocked = useDockedWidgetOpen();
+  const headerScopeClass = assistantDocked ? 'hidden xl:block' : 'hidden md:block';
   // `lg` — the breakpoint at which the drawer becomes the static sidebar column.
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   // Whether the (fixed, full-width, bottom-of-viewport) CookieBanner is up —
@@ -723,8 +728,10 @@ export function AppShell() {
           </button>
         </div>
         {/* Phones only: the header has no room for them below md (feedback #674:
-            from md up they live in the header, never in the menu). */}
-        <div className="mb-4 flex flex-wrap items-center gap-2 md:hidden">
+            from md up they live in the header, never in the menu). One exception:
+            while the AI assistant is docked beside the page on a screen under xl,
+            the header is only 384–639 px wide, so they come here (feedback #679). */}
+        <div className={'mb-4 flex flex-wrap items-center gap-2 ' + (assistantDocked ? 'xl:hidden' : 'md:hidden')}>
           {!companySupervisor && <AcademicYearSelector />}
           <LanguageSwitcher />
         </div>
@@ -838,7 +845,17 @@ export function AppShell() {
         close button. This bar starts directly with the École/year/language/
         icon cluster below.
       */}
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
+      {/*
+        The header is a size CONTAINER (feedback #679): its controls compact on
+        the header's OWN width, not the window's. With the AI assistant docked
+        beside the page the column loses 400–440 px, so at 1440 px the header was
+        ~800 px wide while the viewport breakpoints still laid it out for 1200 —
+        "Déconnexion" ran under the assistant. Below 60rem the "École" label, the
+        year's "Année" label and the logout text drop out and the gaps tighten;
+        the school badge and the year select narrow. `!` because an arbitrary
+        at-rule variant is not ordered after the responsive ones.
+      */}
+      <header className="flex h-16 shrink-0 items-center gap-3 [container-type:inline-size] border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
@@ -849,7 +866,7 @@ export function AppShell() {
             >
               <Menu size={20} />
             </button>
-            <span className="hidden text-sm text-surface-500 lg:inline">{t('School')}</span>
+            <span className="hidden text-sm text-surface-500 lg:inline [@container_(max-width:60rem)]:!hidden">{t('School')}</span>
             {/* A plain badge for the usual single-school account; a switcher for
                 anyone who belongs to more than one. */}
             <SchoolSwitcher school={user?.school ?? ''} />
@@ -870,17 +887,18 @@ export function AppShell() {
             that also lives on the profile page), so they are the right things
             to hold back until there is genuinely room for them.
           */}
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
-            {/* Below md (phones) these live in the nav drawer instead. */}
-            {!companySupervisor && <div className="hidden md:block"><AcademicYearSelector /></div>}
-            <div className="hidden md:block"><LanguageSwitcher /></div>
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3 [@container_(max-width:60rem)]:!gap-1.5">
+            {/* Below md (phones) these live in the nav drawer instead — and below xl
+                while the assistant is docked (see the drawer). */}
+            {!companySupervisor && <div className={headerScopeClass}><AcademicYearSelector /></div>}
+            <div className={headerScopeClass}><LanguageSwitcher /></div>
             {/* Groups the "what am I scoped to" controls (year, language) apart
                 from the action icons that follow — the two clusters were
                 previously packed edge-to-edge with nothing marking where one
                 ends and the other begins. Gated to the same `md` breakpoint as
                 its two neighbours above, so it never appears orphaned next to
                 a hidden drawer-only control. */}
-            <div className="hidden h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 md:block" aria-hidden="true" />
+            <div className={'h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 ' + headerScopeClass} aria-hidden="true" />
             {hasFeature('ai') && <div className="hidden 2xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the
                 internal-messages menu below, which every authenticated account has. */}
@@ -936,7 +954,7 @@ export function AppShell() {
               className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 transition-colors duration-150 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 sm:px-3"
               title={t('Logout')}
             >
-              <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
+              <LogOut size={16} /> <span className="hidden sm:inline [@container_(max-width:60rem)]:!hidden">{t('Logout')}</span>
             </button>
           </div>
         </div>

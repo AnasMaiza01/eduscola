@@ -17,7 +17,7 @@ export function SchoolSwitcher({ school }: { school: string }) {
           widened the whole header past the viewport. */}
       <span
         title={school || undefined}
-        className="min-w-0 max-w-[10rem] truncate rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300 sm:max-w-[16rem]"
+        className="min-w-0 max-w-[10rem] truncate [@container_(max-width:60rem)]:!max-w-[8rem] rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300 sm:max-w-[16rem]"
       >
         {school || '—'}
       </span>

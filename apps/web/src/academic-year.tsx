@@ -99,12 +99,12 @@ export function AcademicYearSelector() {
   if (!years.length) return null;
   return (
     <label className="flex items-center gap-1.5" title={t('Academic year')}>
-      <span className="hidden text-xs font-medium text-surface-400 xl:inline">{t('Year')}</span>
+      <span className="hidden text-xs font-medium text-surface-400 xl:inline [@container_(max-width:60rem)]:!hidden">{t('Year')}</span>
       <select
         value={selected ? String(selected.id) : ''}
         onChange={(e) => select(e.target.value)}
         aria-label={t('Academic year')}
-        className="min-w-[10rem] rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200"
+        className="min-w-[10rem] [@container_(max-width:46rem)]:!min-w-[7.5rem] rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200"
       >
         {years.map((y) => (
           <option key={y.id} value={String(y.id)}>
