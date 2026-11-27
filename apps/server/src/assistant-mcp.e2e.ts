@@ -14,6 +14,7 @@ import feedbackPlugin from '@eduscola/plugin-feedback';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { ASSISTANT_TOOLS, riskFor, toolByName, WriteTool } from '../../gateway/src/assistant/tools';
+import { PAGES } from '../../gateway/src/assistant/tools/navigation';
 
 /* eslint-disable no-console */
 /**
@@ -248,6 +249,15 @@ async function main(): Promise<void> {
     check('open_page is offered to every role', teacherTools.includes('open_page') && readerTools.includes('open_page'));
     check('a role without the page feature cannot open it', (await call(readerClient, 'open_page', { page: 'administration' })).isError);
     check("…and a role with the feature can open it", !(await call(readerClient, 'open_page', { page: 'grades' })).isError);
+    // The page list had drifted from the sidebar: "go to the academics page" found nothing.
+    // Read from the list itself: the suite's tool calls are counted against the per-minute limit.
+    const pages = PAGES as Record<string, { path: string; roles?: readonly string[] }>;
+    check('the sidebar pages are known: Académique, Scolarité, Évaluations', pages.academics?.path === '/dashboard/academics' && pages.scolarite?.path === '/dashboard/scolarite' && pages.evaluations?.path === '/dashboard/evaluations');
+    check('…and a tab of a page (Réinscriptions)', pages.re_enrollments?.path === '/dashboard/scolarite?tab=re-enrollments');
+    check('every page stays inside the dashboard', Object.values(pages).every((p) => /^\/dashboard(\/|\?|$)/.test(p.path)));
+    check('staff pages keep their role list', !!pages.scolarite?.roles?.includes('Admin') && !pages.scolarite?.roles?.includes('Teacher'));
+    const openPage = (await adminClient.listTools()).tools.find((t) => t.name === 'open_page');
+    check('open_page tells the model the French names and synonyms', /academics = Academics \/ Académique \[[^\]]*filières/.test(String(openPage?.description)));
     check('navigation changes nothing (no action is prepared)', !(await call(adminClient, 'open_page', { page: 'students' })).meta['eduscola/actionId']);
 
     banner('9c. Screen tools over MCP (ui_read, ui_click, ui_fill)');

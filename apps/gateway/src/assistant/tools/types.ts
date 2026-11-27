@@ -28,6 +28,8 @@ export interface Destination {
   label: { en: string; fr: string };
   feature: string | null;
   roles?: readonly string[];
+  /** Other names people use for the page (French, synonyms); shown to the model only. */
+  aka?: string;
 }
 
 export interface ReadTool<S extends z.ZodRawShape = z.ZodRawShape> extends ToolBase<S> {
