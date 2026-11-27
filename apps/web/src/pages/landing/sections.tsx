@@ -26,6 +26,7 @@ import {
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import {
   AUDIENCES,
+  LIVE_MODULE_COUNT,
   BENEFITS,
   CHALLENGES,
   DIFFERENCE,
@@ -111,7 +112,7 @@ export function Modules() {
     <section id="modules" className={SECTION}>
       <SectionHead
         title={t('Complete functional coverage')}
-        lead={t('16 operational modules to run all of your activities.')}
+        lead={t('{count} operational modules to run all of your activities.', { count: LIVE_MODULE_COUNT })}
         more={
           <Link to="/modules" className={MORE_LINK}>
             {t('Discover all the modules')} <ArrowRight size={14} aria-hidden="true" />
@@ -260,7 +261,7 @@ export function Institutions() {
  * the pilot programme. Put real figures and a signed quote here when they exist.
  */
 const FACTS: { icon: LucideIcon; value: string; label: TranslationKey }[] = [
-  { icon: LayoutGrid, value: '16', label: msg('operational modules') },
+  { icon: LayoutGrid, value: String(LIVE_MODULE_COUNT), label: msg('operational modules') },
   { icon: Languages, value: '2', label: msg('interface languages') },
   { icon: ShieldCheck, value: '1', label: msg('isolated space per institution') },
 ];
@@ -438,7 +439,7 @@ export function ClosingCall() {
 const TREE: { to: string; icon: LucideIcon; label: TranslationKey; children?: { to: string; label: TranslationKey }[] }[] = [
   { to: '/', icon: Home, label: msg('Home') },
   { to: '/solution', icon: Layers, label: msg('The EduScola solution'), children: [{ to: '/explorer', label: msg('Explore the platform') }] },
-  { to: '/modules', icon: LayoutGrid, label: msg('Modules (16)') },
+  { to: '/modules', icon: LayoutGrid, label: msg('Modules ({count})') },
   { to: '/intelligence-qualite-competences', icon: Sparkles, label: msg('AI & Quality') },
   { to: '/migration', icon: Repeat, label: msg('Migration & integration') },
   { to: '/offres', icon: FileText, label: msg('Offers & business model') },
@@ -470,7 +471,7 @@ export function Sidebar() {
                 }
               >
                 <n.icon size={17} className="shrink-0 text-brand-600" aria-hidden="true" />
-                {t(n.label)}
+                {t(n.label, { count: LIVE_MODULE_COUNT })}
               </Link>
               {n.children && (
                 <ul className="mb-1.5 ms-[50px] mt-0.5 border-s border-[#cfd3e6]">

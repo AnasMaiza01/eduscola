@@ -26,7 +26,7 @@ import { SiteFooter } from '../components/marketing/SiteFooter';
 import { SiteStructuredData } from '../components/StructuredData';
 import { apiGetBlogPosts, BlogPost } from '../api';
 import { msg, useI18n, type TranslationKey } from '../i18n';
-import { HERO_CHECKS } from './landing/content';
+import { HERO_CHECKS, LIVE_MODULE_COUNT } from './landing/content';
 import { BTN_OUTLINE, BTN_PRIMARY, CARD, MORE_LINK, SECTION, SectionHead } from './landing/ui';
 import { ClosingCall, Difference, Faq, Institutions, Migration, Modules, Offers, Roles, Sidebar, Trust, Versus } from './landing/sections';
 
@@ -129,7 +129,7 @@ function Hero() {
           })}
         </h1>
         <p className="mb-[18px] mt-3 max-w-[470px] text-[0.9rem] text-navy-700">
-          {t('Student administration, teaching, online learning, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
+          {t('Student administration, teaching, online course materials, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
         </p>
         <div className="flex flex-wrap gap-2.5">
           <Link to="/demo" className={BTN_PRIMARY}>
@@ -149,7 +149,7 @@ function Hero() {
             <span className="grid h-[15px] w-[15px] shrink-0 place-items-center rounded-full bg-brand-600 text-white">
               <Check size={9} strokeWidth={3.5} aria-hidden="true" />
             </span>
-            {t(c)}
+            {t(c, { count: LIVE_MODULE_COUNT })}
           </li>
         ))}
       </ul>

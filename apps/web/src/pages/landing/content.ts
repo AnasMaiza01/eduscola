@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  BarChart3,
   BookOpen,
   Brain,
   Briefcase,
@@ -15,13 +16,13 @@ import {
   LineChart,
   MonitorPlay,
   Network,
-  Presentation,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Shuffle,
   Sparkles,
   Target,
+  UserCheck,
   Users,
   Wallet,
   Workflow,
@@ -29,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { msg, type TranslationKey } from '../../i18n';
+import { MARKETING_MODULES } from '../../marketing/modules';
 
 /**
  * The home page's CONTENT, apart from its layout (./sections.tsx, ../LandingPage.tsx).
@@ -56,8 +58,9 @@ export interface Item {
 
 // ── Hero ─────────────────────────────────────────────────────────────────────
 export const HERO_CHECKS: TranslationKey[] = [
-  msg('16 operational modules'),
-  msg('Built-in AI agents'),
+  // {count} = LIVE_MODULE_COUNT, the same count the /modules page states.
+  msg('{count} operational modules'),
+  msg('Built-in AI assistant'),
   msg('Secure migration'),
   msg('SaaS, secure and scalable'),
 ];
@@ -98,27 +101,34 @@ export const BENEFITS: Item[] = [
   },
 ];
 
-// ── The 16 modules ───────────────────────────────────────────────────────────
-// Each one is a module of the running product (the dashboard's own sidebar).
+// ── The modules ──────────────────────────────────────────────────────────────
+// The LIVE modules of the /modules page (marketing/modules.ts), so both pages show
+// the same list and the same count — never a second catalogue here. Only the icon
+// and the tile colour (the design's palette) are this page's own.
 export type Tone = 'green' | 'cyan' | 'brand' | 'orange' | 'red';
-export const MODULES: { icon: LucideIcon; label: TranslationKey; tone: Tone }[] = [
-  { icon: LayoutDashboard, label: msg('Dashboard'), tone: 'green' },
-  { icon: GraduationCap, label: msg('Student administration'), tone: 'cyan' },
-  { icon: Users, label: msg('Students'), tone: 'brand' },
-  { icon: Presentation, label: msg('Teachers'), tone: 'brand' },
-  { icon: BookOpen, label: msg('Programmes'), tone: 'brand' },
-  { icon: CalendarDays, label: msg('Planning'), tone: 'brand' },
-  { icon: ClipboardList, label: msg('Exams'), tone: 'cyan' },
-  { icon: ClipboardCheck, label: msg('site::Assessments'), tone: 'cyan' },
-  { icon: Wallet, label: msg('Finance'), tone: 'orange' },
-  { icon: FileText, label: msg('Documents'), tone: 'brand' },
-  { icon: MonitorPlay, label: msg('Online learning (EAD)'), tone: 'cyan' },
-  { icon: Target, label: msg('Competencies (APC)'), tone: 'brand' },
-  { icon: BadgeCheck, label: msg('Quality (ISO 21001)'), tone: 'red' },
-  { icon: Brain, label: msg('Analytics & AI'), tone: 'cyan' },
-  { icon: Briefcase, label: msg('Internships & companies'), tone: 'orange' },
-  { icon: Settings, label: msg('Administration'), tone: 'cyan' },
-];
+const TILE: Record<string, { icon: LucideIcon; tone: Tone }> = {
+  dashboard: { icon: LayoutDashboard, tone: 'green' },
+  analytics: { icon: BarChart3, tone: 'cyan' },
+  'student-records': { icon: Users, tone: 'brand' },
+  'courses-programs': { icon: BookOpen, tone: 'brand' },
+  planning: { icon: CalendarDays, tone: 'brand' },
+  assessment: { icon: ClipboardCheck, tone: 'cyan' },
+  attendance: { icon: UserCheck, tone: 'cyan' },
+  exams: { icon: ClipboardList, tone: 'cyan' },
+  finance: { icon: Wallet, tone: 'orange' },
+  documents: { icon: FileText, tone: 'brand' },
+  'e-learning': { icon: MonitorPlay, tone: 'cyan' },
+  competency: { icon: Target, tone: 'brand' },
+  quality: { icon: BadgeCheck, tone: 'red' },
+  'educational-intelligence': { icon: Brain, tone: 'cyan' },
+  internships: { icon: Briefcase, tone: 'orange' },
+  administration: { icon: Settings, tone: 'cyan' },
+};
+export const MODULES: { icon: LucideIcon; label: TranslationKey; tone: Tone }[] = MARKETING_MODULES.filter((m) => m.status === 'live').map((m) => ({
+  label: m.title,
+  ...(TILE[m.key] ?? { icon: Layers, tone: 'brand' as Tone }),
+}));
+export { LIVE_MODULE_COUNT } from '../../marketing/modules';
 
 // ── Who it is for, role by role (cahier des charges §5: the eight publics) ──
 // Not in the design's mock-up, but required: every public is named, with its
@@ -181,7 +191,7 @@ export const AUDIENCES: Audience[] = [
     message: msg('Migrate and connect without disruption'),
     points: [
       msg('A staged migration validated by the institution before switch-over'),
-      msg('Single sign-on and Microsoft 365 account provisioning'),
+      msg('Single sign-on and Microsoft 365 account provisioning, on request'),
       msg('Per-institution data isolation, encryption at rest and a full audit trail'),
     ],
   },
@@ -222,35 +232,41 @@ export const AUDIENCES: Audience[] = [
 
 
 // ── The EduScola difference ──────────────────────────────────────────────────
+// Each bullet is a shipped capability (checked 2026-11-27): the assistant's tools
+// (apps/gateway/src/assistant), assisted import, the iso-competency plugin
+// (requirements, evidence, KPI, audits with corrective actions, competency
+// mapping and assessment) and analytics/statistics. The mock-up's "teaching AI
+// agent", "quality AI agent" and "predictive steering" (APC conversion, resource
+// generation, drop-out prediction) do NOT exist and are not claimed.
 export const DIFFERENCE: { icon: LucideIcon; title: TranslationKey; points: TranslationKey[] }[] = [
   {
     icon: Brain,
-    title: msg('Teaching AI agent'),
+    title: msg('AI assistant'),
     points: [
-      msg('Conversion of courses to the APC'),
-      msg('Teaching recommendations'),
-      msg('Generation of resources'),
-      msg('Follow-up of learning outcomes and competencies'),
+      msg('Answers questions about your own data'),
+      msg('Opens the right page and fills in the screens with you'),
+      msg('Prepares changes that you approve before they run'),
+      msg('AI-assisted import of student and teacher files'),
     ],
   },
   {
     icon: BadgeCheck,
-    title: msg('Quality AI agent (ISO 21001)'),
+    title: msg('Quality (ISO 21001) and competencies'),
     points: [
-      msg('Follow-up of quality indicators'),
-      msg('Document management'),
-      msg('Identification of gaps'),
-      msg('Action plans and audits'),
+      msg('ISO 21001 requirements with their compliance status'),
+      msg('Evidence and an indicator for each requirement'),
+      msg('Internal audits and corrective actions'),
+      msg('Competency frameworks linked to courses and assessed per student'),
     ],
   },
   {
     icon: LineChart,
-    title: msg('Predictive steering'),
+    title: msg('Steering and statistics'),
     points: [
-      msg('Performance analysis'),
-      msg('Risk detection (drop-out)'),
-      msg('Anticipation of needs'),
-      msg('Support for strategic decisions'),
+      msg('Enrolment, results, attendance and finance indicators'),
+      msg('Enrolment and collections over time'),
+      msg('Figures for each academic year'),
+      msg('Indicators exported for your reports'),
     ],
   },
 ];
@@ -328,7 +344,7 @@ export const PLANS: Plan[] = [
       msg('Teacher, student and parent spaces'),
       msg('Timetabling, admissions, internships and documents'),
       msg('Quality (ISO 21001), competencies and educational intelligence'),
-      msg('Microsoft Teams integration, SSO and MFA'),
+      msg('Cash desk, teacher fees and the AI assistant'),
     ],
   },
 ];
@@ -364,11 +380,11 @@ export const FAQS: { q: TranslationKey; a: TranslationKey }[] = [
   },
   {
     q: msg('What security measures does EduScola implement?'),
-    a: msg('One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication and single sign-on, encryption of the most sensitive personal fields, an audit trail and rotating backups. EduScola claims no security certification.'),
+    a: msg('One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication, encryption of the most sensitive personal fields and an audit trail. Single sign-on is available on request. EduScola claims no security certification.'),
   },
   {
     q: msg('Does it work on phones and tablets?'),
-    a: msg('Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, with nothing to install. There is no app-store application to date.'),
+    a: msg('Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, and it can be installed from the browser as an app. There is no app-store application to date.'),
   },
   {
     q: msg('In which languages is EduScola available?'),
@@ -376,7 +392,7 @@ export const FAQS: { q: TranslationKey; a: TranslationKey }[] = [
   },
   {
     q: msg('Does EduScola connect to Microsoft 365?'),
-    a: msg('Yes, on the Institutional offer: single sign-on and the provisioning of Microsoft 365 accounts for Microsoft Teams.'),
+    a: msg('Yes. Single sign-on with a Microsoft or Google account, and the provisioning of Microsoft 365 accounts for Microsoft Teams, are built in. They are switched on during deployment, on request, whatever the offer.'),
   },
   {
     q: msg('How is EduScola priced?'),

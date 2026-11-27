@@ -108,11 +108,7 @@ const landing = {
   'Higher education & vocational training': 'Enseignement supérieur & Formation professionnelle',
   'Run your institution with a <accent>unified and intelligent</accent> educational platform':
     'Pilotez votre établissement avec une plateforme éducative <accent>unifiée et intelligente</accent>',
-  'Student administration, teaching, online learning, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.':
-    'Scolarité, pédagogie, enseignement en ligne, qualité (ISO 21001), approche par compétences (APC) et aide à la décision, dans un ERP conçu pour la performance et l’employabilité.',
   'See EduScola in action': 'Voir EduScola en action',
-  '16 operational modules': '16 modules opérationnels',
-  'Built-in AI agents': 'Agents IA intégrés',
   'Secure migration': 'Migration sécurisée',
   'SaaS, secure and scalable': 'SaaS, sécurisé et évolutif',
   'The challenges institutions face today': 'Les défis des établissements aujourd’hui',
@@ -132,33 +128,11 @@ const landing = {
   'A secure migration, with your data carried over and support from start to finish.':
     'Une migration sécurisée, avec reprise de vos données et accompagnement de bout en bout.',
   'Complete functional coverage': 'Une couverture fonctionnelle complète',
-  '16 operational modules to run all of your activities.': '16 modules opérationnels pour piloter l’ensemble de vos activités.',
   'Discover all the modules': 'Découvrir tous les modules',
-  'Student administration': 'Scolarité',
-  'Programmes': 'Programmes',
-  'site::Assessments': 'Évaluations',
   'site::Teaching': 'Pédagogie',
-  'Online learning (EAD)': 'Enseignement à distance (EAD)',
-  'Competencies (APC)': 'Compétences (APC)',
   'Quality (ISO 21001)': 'Qualité (ISO 21001)',
-  'Analytics & AI': 'Analytique & IA',
-  'Internships & companies': 'Stages & Entreprises',
   'The EduScola difference: intelligence at the service of quality and competencies':
     'La différence EduScola : l’intelligence au service de la qualité et des compétences',
-  'Teaching AI agent': 'Agent IA pédagogique',
-  'Conversion of courses to the APC': 'Conversion de cours vers l’APC',
-  'Teaching recommendations': 'Recommandations pédagogiques',
-  'Generation of resources': 'Génération de ressources',
-  'Follow-up of learning outcomes and competencies': 'Suivi des acquis et des compétences',
-  'Quality AI agent (ISO 21001)': 'Agent IA Qualité (ISO 21001)',
-  'Follow-up of quality indicators': 'Suivi des indicateurs qualité',
-  'Document management': 'Gestion documentaire',
-  'Identification of gaps': 'Identification des écarts',
-  'Action plans and audits': 'Plans d’actions et audits',
-  'Predictive steering': 'Pilotage prédictif',
-  'Risk detection (drop-out)': 'Détection des risques (décrochage)',
-  'Anticipation of needs': 'Anticipation des besoins',
-  'Support for strategic decisions': 'Aide à la décision stratégique',
   'A secure, controlled migration': 'Une migration sécurisée et maîtrisée',
   'Join EduScola with complete peace of mind, supported from start to finish.':
     'Rejoignez EduScola en toute sérénité, avec un accompagnement de bout en bout.',
@@ -205,7 +179,6 @@ const landing = {
 
   // ── Design fidelity pass (new_design/, 2026-11-27): sidebar and trust facts ──
   'Site map': 'Plan du site',
-  'Modules (16)': 'Modules (16)',
   'Offers & business model': 'Offres & Modèle économique',
   'Blog (articles)': 'Blog (Articles)',
   'Legal information': 'Informations juridiques',
@@ -214,6 +187,39 @@ const landing = {
   'operational modules': 'modules opérationnels',
   'interface languages': 'langues d’interface',
   'isolated space per institution': 'espace isolé par établissement',
+
+  // ── Claims corrected against the code (2026-11-27 verification) ─────────────
+  '{count} operational modules': '{count} modules opérationnels',
+  '{count} operational modules to run all of your activities.': '{count} modules opérationnels pour piloter l’ensemble de vos activités.',
+  'Modules ({count})': 'Modules ({count})',
+  'Built-in AI assistant': 'Assistant IA intégré',
+  'Student administration, teaching, online course materials, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.':
+    'Scolarité, pédagogie, supports de cours en ligne, qualité (ISO 21001), approche par compétences (APC) et aide à la décision, dans un ERP conçu pour la performance et l’employabilité.',
+  'AI assistant': 'Assistant IA',
+  'Answers questions about your own data': 'Répond aux questions sur vos propres données',
+  'Opens the right page and fills in the screens with you': 'Ouvre la bonne page et remplit les écrans avec vous',
+  'Prepares changes that you approve before they run': 'Prépare les modifications, que vous validez avant exécution',
+  'AI-assisted import of student and teacher files': 'Import assisté par l’IA des fichiers étudiants et enseignants',
+  'Quality (ISO 21001) and competencies': 'Qualité (ISO 21001) et compétences',
+  'ISO 21001 requirements with their compliance status': 'Exigences ISO 21001 et leur état de conformité',
+  'Evidence and an indicator for each requirement': 'Preuves et indicateur pour chaque exigence',
+  'Internal audits and corrective actions': 'Audits internes et actions correctives',
+  'Competency frameworks linked to courses and assessed per student': 'Référentiels de compétences reliés aux cours et évalués par étudiant',
+  'Steering and statistics': 'Pilotage et statistiques',
+  'Enrolment, results, attendance and finance indicators': 'Indicateurs d’effectifs, de résultats, d’assiduité et de finances',
+  'Enrolment and collections over time': 'Évolution des effectifs et des encaissements',
+  'Figures for each academic year': 'Chiffres par année universitaire',
+  'Indicators exported for your reports': 'Export des indicateurs pour vos rapports',
+  'Cash desk, teacher fees and the AI assistant': 'Caisse, honoraires des enseignants et assistant IA',
+  'Single sign-on and Microsoft 365 account provisioning, on request': 'Authentification unique et création des comptes Microsoft 365, sur demande',
+  'One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication, encryption of the most sensitive personal fields and an audit trail. Single sign-on is available on request. EduScola claims no security certification.':
+    'Un schéma de base de données par établissement, des permissions par rôle définies écran par écran, des mots de passe hachés, des sessions qui expirent, une authentification à deux facteurs optionnelle, le chiffrement des données personnelles les plus sensibles et un journal d’audit. L’authentification unique est disponible sur demande. EduScola ne revendique aucune certification de sécurité.',
+  'Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, and it can be installed from the browser as an app. There is no app-store application to date.':
+    'Oui. L’interface est responsive : emploi du temps, notes, assiduité et documents sont accessibles depuis le navigateur d’un téléphone ou d’une tablette, et elle peut être installée comme une application depuis le navigateur. Il n’existe pas, à ce jour, d’application dans les magasins d’applications.',
+  'Yes. Single sign-on with a Microsoft or Google account, and the provisioning of Microsoft 365 accounts for Microsoft Teams, are built in. They are switched on during deployment, on request, whatever the offer.':
+    'Oui. L’authentification unique avec un compte Microsoft ou Google et la création des comptes Microsoft 365 pour Microsoft Teams sont intégrées. Elles sont activées lors du déploiement, sur demande, quelle que soit l’offre.',
+  // The hero illustration's dashboard.
+  Programmes: 'Programmes',
 } satisfies Record<string, string>;
 
 export default landing;
