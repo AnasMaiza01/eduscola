@@ -11,6 +11,8 @@ import { ASSISTANT_TOOLS, AssistantTool, riskFor } from './tools';
 export const ACTION_META_KEY = 'eduscola/actionId';
 /** `_meta` key on a navigation result: the page the interface should open. */
 export const NAVIGATE_META_KEY = 'eduscola/navigate';
+/** `_meta` key on a screen tool's result: the step for the user's interface (validated here, run there). */
+export const SCREEN_META_KEY = 'eduscola/screen';
 /** `_meta` key on a tool definition: its fixed risk class. */
 export const RISK_META_KEY = 'eduscola/risk';
 
@@ -98,6 +100,11 @@ export class AssistantMcpServerFactory {
         return ok({ opened: destination.label.en, note: 'The interface is opening this page now. Tell the user which page you opened.' }, {
           [NAVIGATE_META_KEY]: { path: destination.path, label: destination.label },
         });
+      }
+      if (tool.kind === 'read' && tool.screen) {
+        // Nothing to run here: the step acts on the user's own screen, as the user.
+        done('handed_to_interface');
+        return ok({ status: 'handed_to_interface' }, { [SCREEN_META_KEY]: tool.screen(args) });
       }
       if (tool.kind === 'read') {
         const data = await tool.run(new ApiClient(caller), args);

@@ -35,7 +35,19 @@ export interface ReadTool<S extends z.ZodRawShape = z.ZodRawShape> extends ToolB
   run(api: ApiClient, args: z.objectOutputType<S, z.ZodTypeAny>): Promise<unknown>;
   /** Navigation tools only: where the user is taken. The server checks the permission first. */
   destination?(args: z.objectOutputType<S, z.ZodTypeAny>): Destination;
+  /**
+   * Screen tools only: the step the user's interface is to carry out. The MCP
+   * server only validates and hands it back; the assistant's loop reads the
+   * screen it holds or passes the step to the browser. Nothing runs server-side.
+   */
+  screen?(args: z.objectOutputType<S, z.ZodTypeAny>): ScreenStep;
 }
+
+/** A screen tool's request, before the loop gives it a call id. */
+export type ScreenStep =
+  | { kind: 'read' }
+  | { kind: 'click'; ref: string }
+  | { kind: 'fill'; fields: Array<{ ref: string; value: string }> };
 
 /** A label in both interface languages. */
 export interface Bilingual {

@@ -5411,7 +5411,24 @@ export interface AssistantAction {
 export interface AssistantToolTrace { tool: string; title: string; ok: boolean }
 export interface AssistantChatMessage { id: string; role: 'user' | 'assistant'; text: string; tools: AssistantToolTrace[]; actionIds: string[]; createdAt: string }
 export interface AssistantConversation { id: string; title: string; updatedAt: string }
-export interface AssistantChatReply { conversation: AssistantConversation; message: AssistantChatMessage; actions: AssistantAction[]; navigation: { path: string; label: { en: string; fr: string } } | null }
+/** The user's screen as the assistant reads it (mirror of contracts `AssistantScreenSchema`). */
+export type AssistantUiRole = 'button' | 'link' | 'tab' | 'textbox' | 'textarea' | 'select' | 'checkbox' | 'radio' | 'option' | 'menuitem';
+export type AssistantScreenNode =
+  | { text: string }
+  | { ref: string; role: AssistantUiRole; name: string; type?: string; value?: string; options?: string[]; checked?: boolean; selected?: boolean; disabled?: boolean; required?: boolean; approval?: boolean };
+export interface AssistantScreen { scope: 'page' | 'dialog'; dialog?: string; nodes: AssistantScreenNode[]; truncated?: boolean }
+/** A step the browser carries out on the user's screen for the assistant (mirror of contracts `AssistantUiStep`). */
+export type AssistantUiStep =
+  | { callId: string; kind: 'navigate'; path: string; label: { en: string; fr: string } }
+  | { callId: string; kind: 'click'; ref: string }
+  | { callId: string; kind: 'fill'; fields: Array<{ ref: string; value: string }> };
+export interface AssistantChatReply {
+  conversation: AssistantConversation;
+  /** Null while the browser still has steps to carry out (`turn`). */
+  message: AssistantChatMessage | null;
+  actions: AssistantAction[];
+  turn: { id: string; text: string; steps: AssistantUiStep[] } | null;
+}
 
 /** A refused approval still says what became of the action (expired, stale, already run…). */
 export class AssistantRequestError extends Error {
@@ -5434,8 +5451,11 @@ async function assistantCall<T>(method: string, path: string, body?: unknown): P
   return (await res.json()) as T;
 }
 
-export const apiAssistantChat = (message: string, opts: { conversationId?: string; page?: AssistantPage; language?: 'fr' | 'en' }) =>
+export const apiAssistantChat = (message: string, opts: { conversationId?: string; page?: AssistantPage; screen?: AssistantScreen; language?: 'fr' | 'en' }) =>
   assistantCall<AssistantChatReply>('POST', '/chat', { message, ...opts });
+/** The browser carried out a turn's screen steps: their results and the screen as it is now. */
+export const apiAssistantContinue = (turnId: string, body: { results: Array<{ callId: string; ok: boolean; note: string }>; page?: AssistantPage; screen?: AssistantScreen; stop?: boolean }) =>
+  assistantCall<AssistantChatReply>('POST', `/turns/${encodeURIComponent(turnId)}/continue`, body);
 export const apiAssistantConversations = () => assistantCall<{ conversations: AssistantConversation[] }>('GET', '/conversations');
 export const apiAssistantConversation = (id: string) =>
   assistantCall<{ conversation: AssistantConversation; messages: AssistantChatMessage[]; actions: AssistantAction[] }>('GET', `/conversations/${encodeURIComponent(id)}`);

@@ -1,6 +1,6 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Bot, Check, Clock, History, Loader2, MapPin, PanelRightClose, Plus, Send, ShieldAlert, Sparkles, Trash2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bot, Check, Clock, History, Loader2, MapPin, MousePointerClick, PanelRightClose, Plus, Send, ShieldAlert, Sparkles, Square, Trash2, Wrench, X } from 'lucide-react';
 import {
   AssistantAction,
   AssistantChatMessage,
@@ -8,15 +8,19 @@ import {
   AssistantPage,
   AssistantRequestError,
   AssistantRisk,
+  AssistantScreen,
   AssistantToolTrace,
+  AssistantUiStep,
   apiAssistantApprove,
   apiAssistantChat,
+  apiAssistantContinue,
   apiAssistantConversation,
   apiAssistantConversations,
   apiAssistantDeleteConversation,
   apiAssistantReject,
 } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
+import { ApprovalRequest, holdGuard, readScreen, releaseGuard, runStep, targetName } from './assistantScreen';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
@@ -30,11 +34,30 @@ import { msg, useI18n, type TranslationKey } from '../i18n';
  * It only talks to /ai/assistant/*. A change the assistant proposes arrives as
  * an action card: nothing happens until the user presses Approve here, and the
  * server — not this file — decides whether an approval is still valid.
+ *
+ * The assistant can also work on the user's screen (assistantScreen.ts): a
+ * reply may carry steps (open a page, click, fill fields) that this panel
+ * carries out, then sends back with the screen as it is. A click that would
+ * save, and any request that would change data while it works, waits for the
+ * user's Approve on a card in this conversation. The panel itself is marked
+ * `data-assistant-ignore`: the assistant can never read or press it.
  */
 
 const OPEN_KEY = 'eduscola.assistant.open';
 const CONVERSATION_KEY = 'eduscola.assistant.conversation';
 const DESKTOP = '(min-width: 1024px)';
+
+/** A screen step waiting for (or given) the user's decision, shown in the conversation. */
+interface ScreenApproval {
+  kind: 'click' | 'request';
+  /** The control's label as the page shows it (page text, not translated). */
+  target?: string;
+  where?: string | null;
+  fields?: Array<{ label: string; value: string }>;
+  method?: string;
+  path?: string;
+  status: 'pending' | 'approved' | 'declined';
+}
 
 interface UiMessage {
   key: string;
@@ -43,6 +66,16 @@ interface UiMessage {
   tools: AssistantToolTrace[];
   actionIds: string[];
   failed?: boolean;
+  approval?: ScreenApproval;
+}
+
+/** The screen, or nothing when it cannot be read: a hint, never worth failing the message over. */
+function screenNow(): AssistantScreen | undefined {
+  try {
+    return readScreen();
+  } catch {
+    return undefined;
+  }
 }
 
 const fromServer = (m: AssistantChatMessage): UiMessage => ({ key: `m${m.id}`, role: m.role, text: m.text, tools: m.tools ?? [], actionIds: m.actionIds ?? [] });
@@ -237,6 +270,58 @@ function ActionCard({ action, now, onDecided }: { action: AssistantAction; now: 
   );
 }
 
+function ScreenApprovalCard({ approval, onDecide }: { approval: ScreenApproval; onDecide: (yes: boolean) => void }) {
+  const { t } = useI18n();
+  const pending = approval.status === 'pending';
+  return (
+    <div data-testid="assistant-screen-approval" data-status={approval.status}
+      className={'rounded-xl border bg-white p-3 text-sm shadow-sm dark:bg-surface-900 ' + (pending ? 'border-amber-300 dark:border-amber-500/40' : 'border-surface-200 dark:border-surface-700')}>
+      <div className="flex items-start gap-2">
+        <MousePointerClick size={16} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-300" />
+        <div className="min-w-0">
+          <div className="font-semibold text-surface-900 dark:text-surface-50">
+            {approval.kind === 'click' ? t('Click «{name}» on the page?', { name: approval.target ?? '' }) : t('Let the page send a change?')}
+          </div>
+          {approval.kind === 'click' && approval.where && <div className="truncate text-surface-600 dark:text-surface-300">{t('In: {place}', { place: approval.where })}</div>}
+          {approval.kind === 'request' && <div className="break-all font-mono text-xs text-surface-600 dark:text-surface-300">{approval.method} {approval.path}</div>}
+        </div>
+      </div>
+      {approval.kind === 'click' && !!approval.fields?.length && (
+        <dl className="mt-2 divide-y divide-surface-100 rounded-lg bg-surface-50 px-2.5 dark:divide-surface-800 dark:bg-surface-800/60">
+          {approval.fields.map((f, i) => (
+            <div key={i} className="flex gap-2 py-1">
+              <dt className="w-2/5 shrink-0 truncate text-xs text-surface-500 dark:text-surface-400">{f.label}</dt>
+              <dd className="min-w-0 break-words text-xs font-medium text-surface-900 dark:text-surface-50">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {pending ? (
+        <>
+          <p className="mt-2 text-xs text-surface-500 dark:text-surface-400">
+            {approval.kind === 'click' ? t('Check the form on the page before you approve.') : t('The assistant pressed something that would change data. Nothing is sent until you approve.')}
+          </p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button type="button" onClick={() => onDecide(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition hover:bg-brand-700">
+              <Check size={14} /> {t('Approve')}
+            </button>
+            <button type="button" onClick={() => onDecide(false)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-surface-300 px-3 text-xs font-semibold text-surface-700 transition hover:bg-surface-50 dark:border-surface-600 dark:text-surface-200 dark:hover:bg-surface-800">
+              <X size={14} /> {t('Decline')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className={'mt-2 flex items-center gap-1.5 text-xs font-medium ' + (approval.status === 'approved' ? 'text-emerald-700 dark:text-emerald-300' : 'text-surface-500 dark:text-surface-400')}>
+          {approval.status === 'approved' ? <Check size={14} /> : <X size={14} />}
+          {approval.status === 'approved' ? t('Approved') : t('Declined')}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** `bottomInset`: a fixed banner (cookie consent) is covering the bottom of the viewport. */
 export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolean }) {
   const { t, lang, formatDateTime } = useI18n();
@@ -258,6 +343,11 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const seq = useRef(0);
+  /** What the assistant is doing on the screen right now, shown in place of "Thinking…". */
+  const [working, setWorking] = useState<string | null>(null);
+  const [acting, setActing] = useState(false);
+  const stopRef = useRef(false);
+  const resolvers = useRef(new Map<string, (yes: boolean) => void>());
 
   const setOpen = useCallback((next: boolean) => {
     setOpenState(next);
@@ -328,6 +418,37 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
     return () => window.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
 
+  const decideApproval = useCallback((key: string, yes: boolean) => {
+    const resolve = resolvers.current.get(key);
+    if (!resolve) return;
+    resolvers.current.delete(key);
+    setMessages((list) => list.map((m) => (m.key === key && m.approval ? { ...m, approval: { ...m.approval, status: yes ? 'approved' : 'declined' } } : m)));
+    resolve(yes);
+  }, []);
+
+  /** A screen step waits for the user: a card in the conversation, and the panel opens if it was closed. */
+  const askApproval = useCallback((req: ApprovalRequest) => new Promise<boolean>((resolve) => {
+    if (stopRef.current) return resolve(false);
+    const key = `a${++seq.current}`;
+    resolvers.current.set(key, resolve);
+    const approval: ScreenApproval = req.kind === 'click'
+      ? { kind: 'click', target: req.target, where: req.where, fields: req.fields, status: 'pending' }
+      : { kind: 'request', method: req.method, path: req.path, status: 'pending' };
+    setMessages((m) => [...m, { key, role: 'assistant', text: '', tools: [], actionIds: [], approval }]);
+    setOpen(true);
+  }), [setOpen]);
+
+  function stop() {
+    stopRef.current = true;
+    for (const key of Array.from(resolvers.current.keys())) decideApproval(key, false);
+  }
+
+  function describeStep(step: AssistantUiStep): string {
+    if (step.kind === 'navigate') return t('Opening {page}…', { page: lang === 'fr' ? step.label.fr : step.label.en });
+    if (step.kind === 'click') return t('Clicking «{name}»…', { name: targetName(step.ref) ?? step.ref });
+    return t('Filling in fields…');
+  }
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || loading) return;
@@ -335,20 +456,48 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
     setInput('');
     setMessages((m) => [...m, { key: `u${++seq.current}`, role: 'user', text: message, tools: [], actionIds: [] }]);
     setLoading(true);
+    stopRef.current = false;
+    let started = false;
     try {
-      const reply = await apiAssistantChat(message, { conversationId: conversationId ?? undefined, page: currentPage(), language: lang === 'en' ? 'en' : 'fr' });
-      mergeActions(reply.actions);
-      setMessages((m) => [...m, fromServer(reply.message)]);
-      // The assistant opened a page for the user: take them there. Same tab, same shell, the sidebar stays.
-      if (reply.navigation) navigate(reply.navigation.path);
+      let reply = await apiAssistantChat(message, { conversationId: conversationId ?? undefined, page: currentPage(), screen: screenNow(), language: lang === 'en' ? 'en' : 'fr' });
+      started = true;
       if (reply.conversation.id !== conversationId) remember(reply.conversation.id);
+      // Steps on the screen: carry them out, report, and let the assistant go on.
+      while (reply.turn) {
+        const turn = reply.turn;
+        mergeActions(reply.actions);
+        setActing(true);
+        holdGuard(askApproval);
+        setWorking(turn.text || null);
+        const results: Array<{ callId: string; ok: boolean; note: string }> = [];
+        let halted = false;
+        for (const step of turn.steps) {
+          if (halted || stopRef.current) {
+            results.push({ callId: step.callId, ok: false, note: stopRef.current ? 'not run: the user stopped the assistant' : 'not run: the user declined an earlier step' });
+            continue;
+          }
+          setWorking(describeStep(step));
+          const outcome = await runStep(step, askApproval, navigate).catch(() => ({ ok: false, note: 'the step failed in the browser', declined: false }));
+          results.push({ callId: step.callId, ok: outcome.ok, note: outcome.note.slice(0, 300) });
+          if (outcome.declined) halted = true;
+        }
+        setWorking(null);
+        reply = await apiAssistantContinue(turn.id, { results, page: currentPage(), screen: stopRef.current ? undefined : screenNow(), ...(stopRef.current ? { stop: true } : {}) });
+      }
+      mergeActions(reply.actions);
+      const answer = reply.message;
+      if (answer) setMessages((m) => [...m, fromServer(answer)]);
       setConversations(null);
     } catch (err) {
       const e = err as AssistantRequestError;
       // The conversation was removed elsewhere: the next message starts a new one.
-      if (e.status === 404) remember(null);
+      if (e.status === 404 && !started) remember(null);
       setMessages((m) => [...m, { key: `e${++seq.current}`, role: 'assistant', text: e.message, tools: [], actionIds: [], failed: true }]);
     } finally {
+      releaseGuard();
+      for (const key of Array.from(resolvers.current.keys())) decideApproval(key, false);
+      setWorking(null);
+      setActing(false);
       setLoading(false);
       composer.current?.focus();
     }
@@ -398,7 +547,7 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
 
   if (!open) {
     return othersOpen ? null : (
-      <button type="button" onClick={() => setOpen(true)} title={t('AI Assistant')} aria-label={t('AI Assistant')}
+      <button type="button" data-assistant-ignore onClick={() => setOpen(true)} title={t('AI Assistant')} aria-label={t('AI Assistant')}
         className="fixed bottom-6 right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-brand-600 text-white shadow-elevated transition hover:bg-brand-700">
         <Sparkles size={24} />
       </button>
@@ -406,7 +555,7 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
   }
 
   return (
-    <aside aria-label={t('AI Assistant')} data-testid="assistant-sidebar"
+    <aside aria-label={t('AI Assistant')} data-testid="assistant-sidebar" data-assistant-ignore
       className="fixed inset-0 z-50 flex min-h-0 flex-col bg-white dark:bg-surface-900 lg:static lg:z-auto lg:w-[400px] lg:shrink-0 lg:border-l lg:border-surface-200 lg:dark:border-surface-800 2xl:w-[440px]">
       <header className="flex h-16 shrink-0 items-center gap-1 border-b border-surface-200 px-3 dark:border-surface-800">
         {view === 'history' ? (
@@ -447,7 +596,7 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
             {restoring && <p className="flex items-center gap-2 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</p>}
             {!restoring && messages.length === 0 && (
               <div className="space-y-3 pt-2">
-                <p className="text-sm text-surface-700 dark:text-surface-200">{t('Ask about your school, or ask me to prepare a change. I never change anything without your approval.')}</p>
+                <p className="text-sm text-surface-700 dark:text-surface-200">{t('Ask about your school, or ask me to do something on this page. I never change anything without your approval.')}</p>
                 <div className="flex flex-col gap-1.5">
                   {suggestions.map((s) => (
                     <button key={s} type="button" onClick={() => send(t(s))}
@@ -458,7 +607,9 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
                 </div>
               </div>
             )}
-            {messages.map((m) => (
+            {messages.map((m) => m.approval ? (
+              <ScreenApprovalCard key={m.key} approval={m.approval} onDecide={(yes) => decideApproval(m.key, yes)} />
+            ) : (
               <div key={m.key} className="space-y-2">
                 <div className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
                   <div className={'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ' + (m.role === 'user' ? 'bg-brand-600 text-white' : m.failed ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-200' : 'bg-surface-100 text-surface-800 dark:bg-surface-800 dark:text-surface-100')}>
@@ -480,7 +631,12 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
               </div>
             ))}
             {loading && (
-              <div className="flex justify-start"><div className="flex items-center gap-1.5 rounded-2xl bg-surface-100 px-3 py-2 text-sm text-surface-500 dark:bg-surface-800"><Loader2 size={14} className="animate-spin" /> {t('Thinking…')}</div></div>
+              <div className="flex items-center justify-start gap-2">
+                <div className="flex min-w-0 items-center gap-1.5 rounded-2xl bg-surface-100 px-3 py-2 text-sm text-surface-500 dark:bg-surface-800">
+                  <Loader2 size={14} className="shrink-0 animate-spin" /> <span className="min-w-0 break-words">{working ?? t('Thinking…')}</span>
+                </div>
+                {acting && <button type="button" onClick={stop} className={iconButton + ' shrink-0'} title={t('Stop')} aria-label={t('Stop')}><Square size={14} /></button>}
+              </div>
             )}
           </div>
 

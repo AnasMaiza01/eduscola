@@ -298,7 +298,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   }
 
   return (
-    <div data-feedback-widget>
+    <div data-feedback-widget data-assistant-ignore>
       {toast && (
         <div className="fixed bottom-40 right-6 z-[75] flex items-center gap-2 rounded-xl bg-surface-900 px-4 py-3 text-sm font-medium text-white shadow-elevated dark:bg-surface-100 dark:text-surface-900">
           <CheckCircle2 size={16} className="text-emerald-400 dark:text-emerald-600" /> {toast}

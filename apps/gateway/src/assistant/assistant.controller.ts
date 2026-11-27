@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { RequestContextService } from '@eduscola/bus';
-import { AssistantApproveSchema, AssistantChatSchema } from '@eduscola/contracts';
+import { AssistantApproveSchema, AssistantChatSchema, AssistantContinueSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -9,6 +9,7 @@ import { ActionError, AssistantActions } from './actions.service';
 import { AssistantService } from './assistant.service';
 
 const ID = /^\d{1,18}$/;
+const TURN = /^[0-9a-f]{32}$/;
 
 /** Per-user message budget, on top of the school's monthly AI cap enforced in core. */
 const MESSAGES_PER_HOUR = 60;
@@ -30,7 +31,9 @@ function overBudget(key: string): boolean {
  * The operational assistant, as the browser sees it. The browser talks ONLY to
  * these routes: it never reaches the model or MCP itself.
  *
- *   POST   /ai/assistant/chat                      one message → answer, tool indicators, prepared actions
+ *   POST   /ai/assistant/chat                      one message → answer, tool indicators, prepared actions,
+ *                                                  or steps for the user's screen (then `continue`)
+ *   POST   /ai/assistant/turns/:id/continue        the browser carried out those steps: their results + the screen now
  *   GET    /ai/assistant/tools                     what the assistant can do for THIS user
  *   GET    /ai/assistant/conversations             the user's conversations
  *   GET    /ai/assistant/conversations/:id         one conversation with its messages and actions
@@ -79,6 +82,16 @@ export class AssistantController {
     const caller = this.caller(req);
     if (overBudget(`${caller.user.tenantId}:${caller.user.userId}`)) throw new HttpException('You have sent many messages this hour. Please try again later.', 429);
     return this.guarded(() => this.assistant.chat(caller, parsed.data));
+  }
+
+  /** Not a new message: bounded by the turn's own step caps, so it does not spend the hourly budget. */
+  @Post('turns/:id/continue')
+  @HttpCode(200)
+  continue(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    if (!TURN.test(id)) throw new HttpException('The assistant is no longer waiting for this step. Ask again.', 404);
+    const parsed = AssistantContinueSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('invalid step results');
+    return this.guarded(() => this.assistant.continue(this.caller(req), id, parsed.data));
   }
 
   @Get('tools')

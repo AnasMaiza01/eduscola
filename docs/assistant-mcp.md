@@ -92,6 +92,7 @@ A user may hold at most 10 pending actions.
 | `internship_transition` | high | `POST /internships/:id/transition` (never `override`) | `internships` write + the route's own rules |
 | `statistics` | low | `GET /statistics/:section` | Admin/Manager, `statistics` |
 | `open_page` | low | none: returns a destination from a fixed page list (`tools/navigation.ts`) | the page's own feature and role; checked by the MCP server before the browser navigates |
+| `ui_read`, `ui_click`, `ui_fill` | low (server) | none: the step runs in the user's browser, as the user — see "Working on the screen" | every role with `ai` |
 
 Adding a tool = one entry in `tools/*.ts` (`readTool` / `writeTool`). A write
 tool needs `prepare` (reads only; returns the subject, the old → new values and
@@ -102,6 +103,50 @@ details, identity numbers, family, address, photo and money are not exposed.
 Adding an MCP server = one more entry in `AssistantService.servers()`; its tools
 are namespaced `<server>__<tool>`. An external server's write tools would not go
 through the approval rule above, so only add one that is read-only or trusted.
+
+## Working on the screen
+
+The assistant can use the user's screen the way the user would: read it,
+click a control, type into fields. Files: `tools/screen.ts` (the three tools),
+`screen-view.ts` (the screen as the model reads it), `assistant.service.ts`
+(the paused turn), `apps/web/src/components/assistantScreen.ts` (reading the
+screen, carrying out steps, the request guard).
+
+```
+browser ──POST /chat {message, page, screen}──▶ loop: ui_read is answered from that screen
+browser ◀── {message: null, turn: {id, steps}} ── loop pauses on ui_click / ui_fill / open_page
+browser: carries the steps out (approval cards in the conversation), reads the screen again
+browser ──POST /turns/:id/continue {results, screen}──▶ loop goes on … until an answer
+```
+
+- **The screen** is read by the browser: visible text and the controls, in
+  document order, each control with a ref (`data-assistant-ref="e12"`). With a
+  modal open only the modal is read and only it can be used. Password values
+  are never sent. The assistant's own panel and the problem-report widget carry
+  `data-assistant-ignore`: never read, never clicked (the model can never press
+  an Approve button). The screen is DATA in the prompt, and it is not stored:
+  only the question and the answer are kept.
+- **Steps** come back from the MCP server as `_meta['eduscola/screen']` (validated
+  there, run nowhere server-side). The loop checks every ref is on the latest
+  screen, holds at most 20 steps and 12 model rounds per message, and parks the
+  turn in memory for 15 minutes (single gateway process, like the rate counters;
+  a restart drops a waiting turn and the browser shows "ask again"). Only the
+  user who started a turn, in the same school, can continue it, once.
+  `open_page` is a `navigate` step too, so the assistant can go on from the page
+  it opened.
+- **Approval — the rule not to break.** While the assistant works, the browser
+  wraps `fetch`: any request but GET/HEAD/OPTIONS (other than `/ai/assistant/*`
+  and the page-view beacon) waits for the user's Approve on a card in the
+  conversation, whatever control triggered it; declined = the request throws and
+  is never sent. Clicks that look like a commit (a submit button, a save/send/
+  delete/validate… label, a dialog's action button) ask BEFORE the click, with
+  the form's fields on the card, and are marked "asks approval" on the screen.
+  The browser decides this from the real element, never from the model or the
+  server. The guard stays on between steps and 3 s after the turn. Stop (in the
+  panel) declines what is waiting and ends the turn without another model call.
+- Whatever a click triggers goes through the same route, permissions,
+  `ScopeService` and audit as the user's own click. The server-side two-phase
+  rule above is unchanged; prefer a "Prepare" tool when one covers the change.
 
 ## Storage
 
@@ -122,12 +167,16 @@ Needs `ANTHROPIC_API_KEY` in `.env` (`test-mock` = offline scripted mock) and a
 school on the Enterprise plan. Open the dashboard and press the bottom-right
 button. Optional: `ASSISTANT_MESSAGES_PER_HOUR` (default 60 per user).
 
-Gates: `npm run e2e:assistant-mcp` (offline, 90 checks), `npm run build`,
+Gates: `npm run e2e:assistant-mcp` (offline, 124 checks), `npm run build`,
 `npm run boundaries`, `web:typecheck`, `i18n:check`, `test:i18n`,
 `test:ui:typecheck`. Browser spec: `apps/web/tests/e2e/ai-analytics.spec.ts`.
 
 ## Known limits
 
+- Screen work: a page that saves on a timer more than 3 s after the assistant's
+  last step is outside the guard (none does today); a waiting turn lives in the
+  gateway process's memory; images, file uploads and other sites are out of
+  reach.
 - Answers are not streamed: the sidebar shows "Thinking…" then the whole answer,
   with the tool indicators after the fact.
 - With `RATE_LIMIT=true`, a chat message spends the user's own request budget

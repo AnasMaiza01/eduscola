@@ -398,3 +398,13 @@ approval-gated changes. Full description: `docs/assistant-mcp.md`. Decisions:
 - `/mcp` and `/ai/assistant` are skipped by the generic audit interceptor: they
   write their own entries (`assistant_prepare|execute|reject|stale|…`), and the
   route an approved action calls is audited as the user's own change.
+- Screen tools (2026-11-27, owner decisions: "the user should see the approval in
+  the conversation"; the screen view includes visible text): `ui_read` /
+  `ui_click` / `ui_fill` act on the user's own screen through a paused turn
+  (`POST /ai/assistant/turns/:id/continue`, in-memory, 15 min, owner-bound,
+  single-use). The browser reads the screen (refs `data-assistant-ref`) and
+  decides approval itself: every non-GET request during the assistant's work
+  waits for an Approve card in the conversation (fetch guard), and
+  commit-looking clicks ask before the click. `open_page` became a `navigate`
+  step (the reply's old `navigation` field is gone). Details in
+  `docs/assistant-mcp.md` "Working on the screen".

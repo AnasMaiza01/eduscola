@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { HttpException, Injectable } from '@nestjs/common';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import {
@@ -5,19 +6,29 @@ import {
   AiToolCall,
   AssistantAction,
   AssistantChatDto,
+  AssistantContinueDto,
   AssistantConversation,
   AssistantMessage,
   AssistantPage,
+  AssistantScreen,
   AssistantToolTrace,
+  AssistantUiStep,
 } from '@eduscola/contracts';
 import { AssistantCaller } from './caller';
 import { ActionError, AssistantActions } from './actions.service';
 import { CONVERSATION_HEADER } from './mcp.controller';
-import { ACTION_META_KEY, NAVIGATE_META_KEY } from './mcp.server';
+import { ACTION_META_KEY, NAVIGATE_META_KEY, SCREEN_META_KEY } from './mcp.server';
 import { McpServerEntry, McpToolbox, ToolboxTool } from './mcp.toolbox';
+import { refsOf, renderScreen } from './screen-view';
+import { ScreenStep } from './tools';
 
-/** Model round-trips per user message: enough for search → open → prepare, bounded against loops. */
-const MAX_STEPS = 8;
+/** Model round-trips per user message: enough for open → read → click → fill → save → answer, bounded against loops. */
+const MAX_STEPS = 12;
+/** Steps on the user's screen per user message. */
+const MAX_SCREEN_STEPS = 20;
+/** How long a turn waits for the browser (an approval included) before it is dropped. */
+const TURN_TTL_MS = 15 * 60_000;
+const MAX_WAITING_TURNS = 2000;
 /** Earlier messages replayed as context. */
 const HISTORY_MESSAGES = 16;
 const MAX_TOKENS = 4096;
@@ -45,16 +56,52 @@ Rules
 - You only ever work in the user's own school and role. Never ask for, accept or mention a school id, tenant, role or permission as something the user could set.
 - Stay on the subject of this school and this app. Decline anything else in one sentence.
 
+Working on the screen
+- You can use the user's screen the way they would: ui_read shows its text and controls (each control has a ref such as e12), ui_click clicks a control, ui_fill types into fields or picks options. After each step you receive the screen as it is now. Use refs from the latest screen only; read it again rather than guess.
+- Use the screen when the user asks you to do something on the page (fill a form, open a dialog, switch a tab, press a button), or when no other tool covers what they asked. When a "Prepare …" tool covers the change, prefer it.
+- A click that would save, send, delete or otherwise change data is NOT done by you: the panel asks the user to approve it first. Controls marked "asks approval" always ask; other clicks ask as soon as they would change data. If the user declines, stop and say so; never look for another way to make the same change.
+- Fill only what the user asked for or gave you. Never invent a value for a required field: ask for it. Do not press a save button the user did not ask you to press; when in doubt, fill the form and tell them to check it and save.
+- You cannot see images, upload files or leave the app.
+
 Style
 - Answer in the language the user writes in (French or English). Be brief and concrete: lead with the answer, use short lists for several records, and give names rather than ids unless an id is asked for.`;
 
 export interface ChatReply {
   conversation: AssistantConversation;
-  message: AssistantMessage;
+  /** The answer; null while the interface still has screen steps to carry out. */
+  message: AssistantMessage | null;
   actions: AssistantAction[];
-  /** The page the interface should open, when the assistant took the user somewhere. */
-  navigation: { path: string; label: { en: string; fr: string } } | null;
+  /** Steps for the user's screen. The browser carries them out and calls `continue` with the results. */
+  turn: { id: string; text: string; steps: AssistantUiStep[] } | null;
 }
+
+/**
+ * One user message being answered. It lives in this process while the browser
+ * carries out screen steps (an approval may take minutes), never in the
+ * database: the screen's text is not kept at rest.
+ */
+interface Turn {
+  id: string;
+  tenantId: string;
+  userId: string;
+  conversation: AssistantConversation;
+  language: AssistantChatDto['language'];
+  messages: AiConverseMessage[];
+  traces: AssistantToolTrace[];
+  actionIds: string[];
+  answer: string;
+  rounds: number;
+  screenSteps: number;
+  page: AssistantPage | undefined;
+  screen: AssistantScreen | undefined;
+  /** The paused model turn: its tool results in call order, the browser's still missing. */
+  results: Array<Record<string, unknown> | null>;
+  waiting: Array<{ index: number; step: AssistantUiStep; tool: string; title: string }>;
+  expiresAt: number;
+}
+
+const toolResult = (id: string, content: string, isError = false): Record<string, unknown> => ({ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) });
+const toolError = (id: string, message: string) => toolResult(id, JSON.stringify({ error: message }), true);
 
 interface ConverseReply {
   status: string;
@@ -117,6 +164,13 @@ export class AssistantService {
     const conversation = dto.conversationId
       ? (await this.actions.store<{ conversation: AssistantConversation }>(caller, 'conversations.get', { id: dto.conversationId })).conversation
       : (await this.actions.store<{ conversation: AssistantConversation }>(caller, 'conversations.create', { title: dto.message.replace(/\s+/g, ' ').slice(0, 80) })).conversation;
+    // A new message ends whatever was still waiting on the screen in this conversation.
+    for (const [id, waiting] of this.turns) {
+      if (waiting.tenantId === caller.user.tenantId && waiting.userId === caller.user.userId && waiting.conversation.id === conversation.id) {
+        this.turns.delete(id);
+        await this.finish(caller, waiting, waiting.language === 'en' ? 'Stopped: you sent a new message.' : 'Interrompu : vous avez envoyé un nouveau message.');
+      }
+    }
     const history = await this.actions.store<{ messages: AssistantMessage[]; actions: AssistantAction[] }>(caller, 'conversations.get', { id: conversation.id });
 
     const messages: AiConverseMessage[] = history.messages
@@ -138,56 +192,171 @@ export class AssistantService {
 
     await this.actions.store(caller, 'messages.append', { conversationId: conversation.id, role: 'user', text: dto.message });
 
-    const toolbox = await McpToolbox.open(this.servers(caller, conversation.id));
-    const traces: AssistantToolTrace[] = [];
-    const actionIds: string[] = [];
-    let navigation: ChatReply['navigation'] = null;
-    let answer = '';
+    return this.run(caller, {
+      id: randomBytes(16).toString('hex'),
+      tenantId: caller.user.tenantId,
+      userId: caller.user.userId,
+      conversation,
+      language: dto.language,
+      messages,
+      traces: [],
+      actionIds: [],
+      answer: '',
+      rounds: 0,
+      screenSteps: 0,
+      page: dto.page,
+      screen: dto.screen,
+      results: [],
+      waiting: [],
+      expiresAt: 0,
+    });
+  }
+
+  /**
+   * The browser carried out a turn's screen steps. Only the user who started the
+   * turn, in the same school, can pick it up, once: it is taken out of the map
+   * before anything is awaited, so a replay or a second tab finds nothing.
+   */
+  async continue(caller: AssistantCaller, turnId: string, dto: AssistantContinueDto): Promise<ChatReply> {
+    const turn = this.turns.get(turnId);
+    if (!turn || turn.tenantId !== caller.user.tenantId || turn.userId !== caller.user.userId || turn.expiresAt <= Date.now()) {
+      throw new ActionError(404, 'The assistant is no longer waiting for this step. Ask again.');
+    }
+    const expected = turn.waiting.map((w) => w.step.callId).sort();
+    const got = dto.results.map((r) => r.callId).sort();
+    if (expected.length !== got.length || expected.some((id, i) => id !== got[i])) {
+      throw new ActionError(400, 'The results do not match the steps the assistant asked for.');
+    }
+    this.turns.delete(turnId);
+    turn.page = dto.page ?? turn.page;
+    turn.screen = dto.screen;
+    const byCall = new Map(dto.results.map((r) => [r.callId, r]));
+    turn.waiting.forEach((w, i) => {
+      const r = byCall.get(w.step.callId)!;
+      turn.traces.push({ tool: w.tool, title: w.title, ok: r.ok });
+      const outcome = JSON.stringify({ ok: r.ok, outcome: r.note });
+      // The screen as it is now travels once, with the last step of the batch.
+      const last = i === turn.waiting.length - 1;
+      turn.results[w.index] = toolResult(w.step.callId, last && !dto.stop ? `${outcome}\n\n${renderScreen(turn.page, turn.screen)}` : outcome, !r.ok);
+    });
+    turn.messages.push({ role: 'user', content: turn.results as Array<Record<string, unknown>> });
+    turn.results = [];
+    turn.waiting = [];
+    if (dto.stop) return this.finish(caller, turn, turn.language === 'en' ? 'Stopped at your request.' : 'Arrêté à votre demande.');
+    return this.run(caller, turn);
+  }
+
+  private readonly turns = new Map<string, Turn>();
+
+  private park(turn: Turn): void {
+    const now = Date.now();
+    for (const [id, t] of this.turns) if (t.expiresAt <= now) this.turns.delete(id);
+    if (this.turns.size >= MAX_WAITING_TURNS) throw new ActionError(503, 'The assistant is busy right now. Please try again in a minute.');
+    turn.expiresAt = now + TURN_TTL_MS;
+    this.turns.set(turn.id, turn);
+  }
+
+  /** What the browser is asked to do for one screen tool call, or why it cannot be asked. */
+  private stepFor(callId: string, step: ScreenStep | undefined, destination: unknown, turn: Turn): AssistantUiStep | { error: string } {
+    if (turn.screenSteps >= MAX_SCREEN_STEPS) return { error: 'Too many steps on the screen for one request. Tell the user what is left to do.' };
+    const dest = destination as { path?: unknown; label?: { en: string; fr: string } } | undefined;
+    if (dest && typeof dest.path === 'string' && dest.label) return { callId, kind: 'navigate', path: dest.path, label: dest.label };
+    if (!step || step.kind === 'read') return { error: 'Unknown screen step.' };
+    const known = refsOf(turn.screen);
+    if (!turn.screen) return { error: 'The screen is not available. Call ui_read first.' };
+    const refs = step.kind === 'click' ? [step.ref] : step.fields.map((f) => f.ref);
+    const missing = refs.filter((r) => !known.has(r));
+    if (missing.length) return { error: `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not on the latest screen. Call ui_read and use refs from it.` };
+    return step.kind === 'click' ? { callId, kind: 'click', ref: step.ref } : { callId, kind: 'fill', fields: step.fields };
+  }
+
+  /** Asks the model, runs its tools, and either answers or pauses on steps for the user's screen. */
+  private async run(caller: AssistantCaller, turn: Turn): Promise<ChatReply> {
+    const en = turn.language === 'en';
+    const toolbox = await McpToolbox.open(this.servers(caller, turn.conversation.id));
     try {
-      const titles = new Map(toolbox.tools.map((t) => [t.name, dto.language === 'en' ? t.title : t.titleFr ?? t.title]));
+      const titles = new Map(toolbox.tools.map((t) => [t.name, en ? t.title : t.titleFr ?? t.title]));
       const tools = toolbox.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
-      for (let step = 0; step < MAX_STEPS; step += 1) {
-        const reply = await this.converse(caller, messages, tools);
-        if (reply.text) answer = reply.text;
+      let roundText = '';
+      while (turn.rounds < MAX_STEPS) {
+        turn.rounds += 1;
+        const reply = await this.converse(caller, turn.messages, tools);
+        roundText = reply.text;
+        if (reply.text) turn.answer = reply.text;
         if (!reply.toolCalls.length) {
-          if (reply.stopReason === 'max_tokens' && !answer) answer = dto.language === 'en' ? 'My answer was cut short. Please ask again more narrowly.' : 'Ma réponse a été interrompue. Reformulez votre demande plus précisément.';
-          break;
+          if (reply.stopReason === 'max_tokens' && !turn.answer) turn.answer = en ? 'My answer was cut short. Please ask again more narrowly.' : 'Ma réponse a été interrompue. Reformulez votre demande plus précisément.';
+          return await this.finish(caller, turn);
         }
         // The assistant turn goes back exactly as it came (it can carry signed reasoning).
-        messages.push({ role: 'assistant', content: reply.content });
-        const results: Array<Record<string, unknown>> = [];
+        turn.messages.push({ role: 'assistant', content: reply.content });
+        const results: Array<Record<string, unknown> | null> = [];
+        const waiting: Turn['waiting'] = [];
         for (const call of reply.toolCalls) {
           const result = await toolbox.call(call.name, call.input);
-          traces.push({ tool: call.name, title: titles.get(call.name) ?? call.name, ok: !result.isError });
+          const title = titles.get(call.name) ?? call.name;
           const actionId = result.meta[ACTION_META_KEY];
-          if (typeof actionId === 'string') actionIds.push(actionId);
-          const destination = result.meta[NAVIGATE_META_KEY] as ChatReply['navigation'] | undefined;
-          if (destination && typeof destination.path === 'string') navigation = destination;
-          results.push({ type: 'tool_result', tool_use_id: call.id, content: result.text, ...(result.isError ? { is_error: true } : {}) });
+          if (typeof actionId === 'string') turn.actionIds.push(actionId);
+          const screenStep = result.meta[SCREEN_META_KEY] as ScreenStep | undefined;
+          const destination = result.meta[NAVIGATE_META_KEY];
+          if (!result.isError && screenStep?.kind === 'read') {
+            // Answered from the screen the browser sent with this request: no round trip.
+            turn.traces.push({ tool: call.name, title, ok: !!turn.screen });
+            results.push(toolResult(call.id, renderScreen(turn.page, turn.screen), !turn.screen));
+            continue;
+          }
+          if (!result.isError && (screenStep || destination)) {
+            const step = this.stepFor(call.id, screenStep, destination, turn);
+            if ('error' in step) {
+              turn.traces.push({ tool: call.name, title, ok: false });
+              results.push(toolError(call.id, step.error));
+              continue;
+            }
+            turn.screenSteps += 1;
+            waiting.push({ index: results.length, step, tool: call.name, title });
+            results.push(null);
+            continue;
+          }
+          turn.traces.push({ tool: call.name, title, ok: !result.isError });
+          results.push(toolResult(call.id, result.text, result.isError));
+        }
+        if (waiting.length) {
+          turn.results = results;
+          turn.waiting = waiting;
+          this.park(turn);
+          const prepared = await this.preparedActions(caller, turn);
+          return { conversation: turn.conversation, message: null, actions: prepared, turn: { id: turn.id, text: roundText, steps: waiting.map((w) => w.step) } };
         }
         // Every result of the turn in ONE user message.
-        messages.push({ role: 'user', content: results });
-        if (step === MAX_STEPS - 1 && !answer) answer = dto.language === 'en' ? 'I could not finish this in the allowed number of steps. Please narrow the request.' : 'Je n’ai pas pu terminer en un nombre d’étapes raisonnable. Précisez votre demande.';
+        turn.messages.push({ role: 'user', content: results as Array<Record<string, unknown>> });
       }
+      if (!roundText) turn.answer = en ? 'I could not finish this in the allowed number of steps. Please narrow the request.' : 'Je n’ai pas pu terminer en un nombre d’étapes raisonnable. Précisez votre demande.';
+      return await this.finish(caller, turn);
     } finally {
       await toolbox.close();
     }
-    if (!answer) answer = dto.language === 'en' ? 'I have nothing to add.' : 'Je n’ai rien à ajouter.';
+  }
 
+  private async preparedActions(caller: AssistantCaller, turn: Turn): Promise<AssistantAction[]> {
+    const prepared = await Promise.all(turn.actionIds.map((id) => this.actions.get(caller, id).catch(() => null)));
+    return prepared.filter((a): a is AssistantAction => a !== null);
+  }
+
+  /** Stores the answer with what the assistant did, and closes the turn. */
+  private async finish(caller: AssistantCaller, turn: Turn, override?: string): Promise<ChatReply> {
+    const answer = override ?? (turn.answer || (turn.language === 'en' ? 'I have nothing to add.' : 'Je n’ai rien à ajouter.'));
     const stored = await this.actions.store<{ message: { id: string; createdAt: string } }>(caller, 'messages.append', {
-      conversationId: conversation.id,
+      conversationId: turn.conversation.id,
       role: 'assistant',
       text: answer,
-      tools: traces,
-      actionIds,
+      tools: turn.traces,
+      actionIds: turn.actionIds,
     });
-    const prepared = await Promise.all(actionIds.map((id) => this.actions.get(caller, id).catch(() => null)));
-    this.log.info('assistant answered', { conversationId: conversation.id, tools: traces.length, actions: actionIds.length, userId: caller.user.userId });
+    this.log.info('assistant answered', { conversationId: turn.conversation.id, tools: turn.traces.length, actions: turn.actionIds.length, screenSteps: turn.screenSteps, userId: caller.user.userId });
     return {
-      conversation,
-      message: { id: stored.message.id, role: 'assistant', text: answer, tools: traces, actionIds, createdAt: stored.message.createdAt },
-      actions: prepared.filter((a): a is AssistantAction => a !== null),
-      navigation,
+      conversation: turn.conversation,
+      message: { id: stored.message.id, role: 'assistant', text: answer, tools: turn.traces, actionIds: turn.actionIds, createdAt: stored.message.createdAt },
+      actions: await this.preparedActions(caller, turn),
+      turn: null,
     };
   }
 
