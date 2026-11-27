@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Hospital, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
@@ -197,7 +197,7 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
         <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : error ? null : hospitals.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 py-12 text-center">
-          <Hospital className="text-brand-600" size={28} />
+          <Building2 className="text-brand-600" size={28} />
           <p className="text-sm text-surface-600 dark:text-surface-300">{t("Aucun hôpital n'est configuré pour cet établissement.")}</p>
           <button type="button" className="btn-primary" onClick={() => void seedPresets()} disabled={seeding}>
             {seeding && <Loader2 size={15} className="animate-spin" />}
@@ -206,7 +206,7 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
         </div>
       ) : filteredHospitals.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-12 text-center text-surface-500">
-          <Hospital size={24} />
+          <Building2 size={24} />
           <p className="text-sm font-medium">{t('No hospitals match your search.')}</p>
           <button
             type="button"
@@ -1121,10 +1121,10 @@ function HospitalsStudentView() {
       {loading ? (
         <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
       ) : hospitals.length === 0 ? (
-        <div className="card py-12 text-center text-sm text-surface-500"><Hospital className="mx-auto mb-2" />{t('No hospitals are listed yet.')}</div>
+        <div className="card py-12 text-center text-sm text-surface-500"><Building2 className="mx-auto mb-2" />{t('No hospitals are listed yet.')}</div>
       ) : filteredHospitals.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-12 text-center text-surface-500">
-          <Hospital size={24} />
+          <Building2 size={24} />
           <p className="text-sm font-medium">{t('No hospitals match your search.')}</p>
           <button
             type="button"
@@ -1179,7 +1179,7 @@ function HospitalStudentCard({
       <HospitalImage imageUrl={hospital.imageUrl} name={hospital.nameFr} className="h-40 w-full rounded-lg" />
       <header className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Hospital size={20} /></span>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Building2 size={20} /></span>
           <div>
             <h3 className="font-semibold">{hospital.nameFr}</h3>
             {hospital.nameAr && <p className="text-sm text-surface-500" dir="rtl">{hospital.nameAr}</p>}
@@ -1221,7 +1221,7 @@ function HospitalImage({ imageUrl, name, className }: { imageUrl: string | null;
     <span className={`inline-flex items-center justify-center overflow-hidden bg-surface-100 text-brand-600 dark:bg-surface-800 ${className}`}>
       {imageUrl && !failed
         ? <img src={imageUrl} alt={name} className="h-full w-full object-cover" onError={() => setFailed(true)} />
-        : <Hospital size={24} aria-label={name} />}
+        : <Building2 size={24} aria-label={name} />}
     </span>
   );
 }
