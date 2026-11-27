@@ -36,24 +36,69 @@ test.describe('analytics, search + AI', () => {
     await expect(results.first()).toBeVisible();
   });
 
-  test('the AI assistant answers a question (provider stubbed)', async ({ adminPage }) => {
-    // Never hit the real LLM: stub the gateway's answer.
-    await adminPage.route('**/ai/**', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({ answer: 'You have 5 students enrolled this term.', sources: [] }),
-      });
+  test('the assistant sidebar answers, shows what it did, and a change waits for approval (backend stubbed)', async ({ adminPage }) => {
+    // Never hit the real LLM, and never change data: /ai/assistant/* is stubbed.
+    const action = {
+      id: '7', conversationId: '3', tool: 'student_update', title: 'Update a student file', titleFr: 'Modifier la fiche d’un étudiant',
+      summary: 'Ada Lovelace', risk: 'medium', status: 'pending',
+      changes: [{ label: 'Nationality', labelFr: 'Nationalité', before: 'French', after: 'British' }],
+      confirmationCode: null, error: null, createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), decidedAt: null,
+    };
+    let approvals = 0;
+    await adminPage.route('**/ai/assistant/**', async (route) => {
+      const url = route.request().url();
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (url.endsWith('/chat')) {
+        return json({
+          conversation: { id: '3', title: 'Nationality', updatedAt: new Date().toISOString() },
+          message: {
+            id: '11', role: 'assistant', text: 'The change is ready for your approval.',
+            tools: [{ tool: 'students_search', title: 'Search students', ok: true }, { tool: 'student_update', title: 'Update a student file', ok: true }],
+            actionIds: ['7'], createdAt: new Date().toISOString(),
+          },
+          actions: [action],
+        });
+      }
+      if (url.endsWith('/actions/7/approve')) {
+        approvals += 1;
+        return json({ action: { ...action, status: 'executed', decidedAt: new Date().toISOString() } });
+      }
+      if (url.endsWith('/conversations')) return json({ conversations: [{ id: '3', title: 'Nationality', updatedAt: new Date().toISOString() }] });
+      return json({ message: 'Conversation not found' }, 404);
     });
 
     await adminPage.goto('/dashboard');
-    await adminPage.getByTitle('AI Assistant').click();
-    await expect(adminPage.getByText("Hi! I'm your EduScola assistant.", { exact: false })).toBeVisible();
+    await adminPage.getByRole('button', { name: 'AI Assistant' }).click();
+    const panel = adminPage.getByTestId('assistant-sidebar');
+    await expect(panel).toBeVisible();
+    // Empty state: starter prompts, and the promise that nothing changes unapproved.
+    await expect(panel.getByText('I never change anything without your approval.', { exact: false })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'What can you do?' })).toBeVisible();
 
-    await adminPage.getByPlaceholder('Ask a question…').fill('How many students do we have?');
-    await adminPage.getByPlaceholder('Ask a question…').press('Enter');
+    await panel.getByPlaceholder('Ask a question…').fill("Change Ada's nationality to British");
+    await panel.getByPlaceholder('Ask a question…').press('Enter');
 
-    await expect(adminPage.getByText('You have 5 students enrolled this term.')).toBeVisible();
+    await expect(panel.getByText('The change is ready for your approval.')).toBeVisible();
+    await expect(panel.getByText('Search students')).toBeVisible();
+    const card = panel.getByTestId('assistant-action');
+    await expect(card).toHaveAttribute('data-status', 'pending');
+    await expect(card.getByText('Medium risk')).toBeVisible();
+    await expect(card.getByText('French')).toBeVisible();
+    await expect(card.getByText('British')).toBeVisible();
+    expect(approvals, 'nothing is approved by showing the card').toBe(0);
+
+    await card.getByRole('button', { name: 'Approve' }).click();
+    await expect(card).toHaveAttribute('data-status', 'executed');
+    await expect(card.getByText('Done')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    expect(approvals).toBe(1);
+
+    // The panel is a column of the page on desktop: it survives navigation.
+    await adminPage.goto('/dashboard/students');
+    await expect(adminPage.getByTestId('assistant-sidebar')).toBeVisible();
+    await adminPage.getByTestId('assistant-sidebar').getByRole('button', { name: 'Close' }).click();
+    await expect(adminPage.getByTestId('assistant-sidebar')).toHaveCount(0);
+    await expect(adminPage.getByRole('button', { name: 'AI Assistant' })).toBeVisible();
   });
 });

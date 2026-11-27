@@ -5385,6 +5385,65 @@ export async function apiAskAssistant(question: string, context?: AiContext, pag
   return (await res.json()) as AssistantAnswer;
 }
 
+// --- Operational assistant (right sidebar) -----------------------------------
+// Mirrors packages/contracts/src/ai-assistant.ts. The browser only ever talks to
+// /ai/assistant/*: the model and the MCP tools live behind the gateway.
+
+export type AssistantRisk = 'low' | 'medium' | 'high' | 'critical';
+export type AssistantActionStatus = 'pending' | 'executing' | 'executed' | 'failed' | 'stale' | 'rejected' | 'expired';
+export interface AssistantChange { label: string; labelFr?: string; before: string | null; after: string | null }
+export interface AssistantAction {
+  id: string;
+  conversationId: string | null;
+  tool: string;
+  title: string;
+  titleFr: string;
+  summary: string;
+  risk: AssistantRisk;
+  status: AssistantActionStatus;
+  changes: AssistantChange[];
+  confirmationCode: string | null;
+  error: string | null;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+}
+export interface AssistantToolTrace { tool: string; title: string; ok: boolean }
+export interface AssistantChatMessage { id: string; role: 'user' | 'assistant'; text: string; tools: AssistantToolTrace[]; actionIds: string[]; createdAt: string }
+export interface AssistantConversation { id: string; title: string; updatedAt: string }
+export interface AssistantChatReply { conversation: AssistantConversation; message: AssistantChatMessage; actions: AssistantAction[] }
+
+/** A refused approval still says what became of the action (expired, stale, already run…). */
+export class AssistantRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly action?: AssistantAction) {
+    super(message);
+  }
+}
+
+async function assistantCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}/ai/assistant${path}`, {
+    method,
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...authHeader() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const err = await res.json().catch(() => ({}));
+    throw new AssistantRequestError(typeof err.message === 'string' ? err.message : translate('The assistant could not answer right now.'), res.status, err.action);
+  }
+  return (await res.json()) as T;
+}
+
+export const apiAssistantChat = (message: string, opts: { conversationId?: string; page?: AssistantPage; language?: 'fr' | 'en' }) =>
+  assistantCall<AssistantChatReply>('POST', '/chat', { message, ...opts });
+export const apiAssistantConversations = () => assistantCall<{ conversations: AssistantConversation[] }>('GET', '/conversations');
+export const apiAssistantConversation = (id: string) =>
+  assistantCall<{ conversation: AssistantConversation; messages: AssistantChatMessage[]; actions: AssistantAction[] }>('GET', `/conversations/${encodeURIComponent(id)}`);
+export const apiAssistantDeleteConversation = (id: string) => assistantCall<{ deleted: boolean }>('DELETE', `/conversations/${encodeURIComponent(id)}`);
+export const apiAssistantApprove = (id: string, confirmation?: string) =>
+  assistantCall<{ action: AssistantAction }>('POST', `/actions/${encodeURIComponent(id)}/approve`, confirmation ? { confirmation } : {});
+export const apiAssistantReject = (id: string) => assistantCall<{ action: AssistantAction }>('POST', `/actions/${encodeURIComponent(id)}/reject`, {});
+
 // --- ISO 21001 & Competency -------------------------------------------------
 
 export type IsoRequirementStatus = 'draft' | 'implemented' | 'under-review' | 'compliant' | 'non-compliant';

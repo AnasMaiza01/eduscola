@@ -140,6 +140,10 @@ export const SHARED_TABLES: readonly string[] = [
   'materials__material',
   'messages__message',
   'notifications__notification',
+  // The assistant's memory follows the user, not an academic year.
+  'ai_assistant__conversation',
+  'ai_assistant__message',
+  'ai_assistant__action',
   'audit__log',
   'audit__error_log',
   'blog__post',

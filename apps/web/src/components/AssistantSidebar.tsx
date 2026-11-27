@@ -1,0 +1,500 @@
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, Bot, Check, Clock, History, Loader2, MapPin, PanelRightClose, Plus, Send, ShieldAlert, Sparkles, Trash2, Wrench, X } from 'lucide-react';
+import {
+  AssistantAction,
+  AssistantChatMessage,
+  AssistantConversation,
+  AssistantPage,
+  AssistantRequestError,
+  AssistantRisk,
+  AssistantToolTrace,
+  apiAssistantApprove,
+  apiAssistantChat,
+  apiAssistantConversation,
+  apiAssistantConversations,
+  apiAssistantDeleteConversation,
+  apiAssistantReject,
+} from '../api';
+import { useFloatingWidgetCoordination } from '../floatingWidgets';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+
+/**
+ * The assistant, as a right sidebar of the dashboard.
+ *
+ * ≥lg it is a column beside the page (the page keeps its full height and simply
+ * gets narrower); below it is a full-screen drawer. It stays open across
+ * navigation and remembers its conversation, so it follows the user from page
+ * to page and knows which one they are on.
+ *
+ * It only talks to /ai/assistant/*. A change the assistant proposes arrives as
+ * an action card: nothing happens until the user presses Approve here, and the
+ * server — not this file — decides whether an approval is still valid.
+ */
+
+const OPEN_KEY = 'eduscola.assistant.open';
+const CONVERSATION_KEY = 'eduscola.assistant.conversation';
+const DESKTOP = '(min-width: 1024px)';
+
+interface UiMessage {
+  key: string;
+  role: 'user' | 'assistant';
+  text: string;
+  tools: AssistantToolTrace[];
+  actionIds: string[];
+  failed?: boolean;
+}
+
+const fromServer = (m: AssistantChatMessage): UiMessage => ({ key: `m${m.id}`, role: m.role, text: m.text, tools: m.tools ?? [], actionIds: m.actionIds ?? [] });
+
+function stored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    /* private mode: the panel simply does not remember */
+  }
+}
+
+/** Minimal markdown-ish render: preserve newlines, bold **x**, inline `code`. */
+function render(text: string) {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) => {
+    if (p.startsWith('**') && p.endsWith('**')) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith('`') && p.endsWith('`')) return <code key={i} className="rounded bg-surface-200 px-1 text-[0.85em] dark:bg-surface-700">{p.slice(1, -1)}</code>;
+    return <span key={i}>{p}</span>;
+  });
+}
+
+/** On-screen text as one bounded line (the server rejects control characters). */
+function oneLine(text: string | null | undefined, max: number): string | undefined {
+  const line = (text ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max).trim();
+  return line || undefined;
+}
+
+/**
+ * Where the user is, read from the location and from what the screen shows, so
+ * "this page", "this tab" and "the link" mean something to the assistant. Tabs
+ * are the selected `role="tab"` and the in-page links marked
+ * `aria-current="page"` inside <main> (which keeps the nav rail out); the
+ * dialog is the open modal's title.
+ */
+function currentPage(): AssistantPage {
+  const main = document.querySelector('main');
+  const tabs: string[] = [];
+  main?.querySelectorAll('[role="tab"][aria-selected="true"], a[aria-current="page"]').forEach((tab) => {
+    const label = oneLine(tab.textContent, 120);
+    if (label && !tabs.includes(label) && tabs.length < 4) tabs.push(label);
+  });
+  const dialog = document.querySelector('[role="dialog"]');
+  const dialogTitleId = dialog?.getAttribute('aria-labelledby');
+  const dialogTitle = dialog?.getAttribute('aria-label')
+    ?? (dialogTitleId ? document.getElementById(dialogTitleId) : dialog?.querySelector('h1, h2, h3'))?.textContent;
+  const { href, pathname, search, hash } = window.location;
+  return {
+    url: href.length <= 1000 ? href : undefined,
+    path: `${pathname}${search}${hash}`.slice(0, 500),
+    title: oneLine(document.title, 200),
+    heading: oneLine(main?.querySelector('h1')?.textContent, 200),
+    ...(tabs.length ? { tabs } : {}),
+    dialog: oneLine(dialogTitle, 200),
+  };
+}
+
+/** Starter questions for the module the user is in. The first matching prefix wins. */
+const SUGGESTIONS: Array<{ match: RegExp; prompts: TranslationKey[] }> = [
+  { match: /\/(grades|evaluations|deliberation|transcripts)/, prompts: [msg('Show the grades of a student'), msg('Which grades of a class are below 10?'), msg('Correct a grade')] },
+  { match: /\/(attendance|roll-call)/, prompts: [msg("Show a student's absences this month"), msg('Which sessions had the most absences this week?'), msg('Mark an absence as justified')] },
+  { match: /\/documents/, prompts: [msg('Which document requests are waiting?'), msg('Mark a document request as ready'), msg('Which document types can we issue?')] },
+  { match: /\/(internships|health-plugin|stages)/, prompts: [msg('Which internship files are waiting for review?'), msg('What is missing in an internship file?'), msg('Which internships are in progress?')] },
+  { match: /\/(planning|calendar|timetable)/, prompts: [msg('What are the next holidays?'), msg('Add an event to the calendar'), msg('Which academic year is active?')] },
+  { match: /\/(academics|programs|modules|courses|classes)/, prompts: [msg('List the classes and their number of students'), msg('Which courses belong to a module?'), msg('Assign a student to a class')] },
+  { match: /\/(scolarite|students|admissions)/, prompts: [msg('Find a student by name'), msg('How many students are registered this year?'), msg("Correct a student's nationality")] },
+  { match: /\/statistics/, prompts: [msg('How many students are registered this year?'), msg('What is the attendance rate by class?'), msg('How are students spread across programs?')] },
+];
+const DEFAULT_SUGGESTIONS: TranslationKey[] = [msg('What can you do?'), msg('How many students are registered this year?'), msg('Which document requests are waiting?')];
+
+const RISK_LABEL: Record<Exclude<AssistantRisk, 'low'>, TranslationKey> = {
+  medium: msg('Medium risk'),
+  high: msg('High risk'),
+  critical: msg('Critical risk'),
+};
+const RISK_STYLE: Record<Exclude<AssistantRisk, 'low'>, string> = {
+  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200',
+  high: 'bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-200',
+  critical: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-200',
+};
+const STATUS_LABEL: Record<AssistantAction['status'], TranslationKey> = {
+  pending: msg('Waiting for your approval'),
+  executing: msg('Running…'),
+  executed: msg('Done'),
+  rejected: msg('Rejected'),
+  expired: msg('Expired — nothing was changed'),
+  stale: msg('Not run: the data changed in the meantime'),
+  failed: msg('Failed'),
+};
+/** Values the server renders for booleans. */
+const VALUE_LABEL: Record<string, TranslationKey> = { yes: msg('Yes'), no: msg('No') };
+
+function ActionCard({ action, now, onDecided }: { action: AssistantAction; now: number; onDecided: (a: AssistantAction) => void }) {
+  const { t, lang } = useI18n();
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const msLeft = new Date(action.expiresAt).getTime() - now;
+  // The server is the judge of expiry; this only stops offering a button that would be refused.
+  const status = action.status === 'pending' && msLeft <= 0 ? 'expired' : action.status;
+  const pending = status === 'pending';
+  const risk = action.risk === 'low' ? 'medium' : action.risk;
+  const needsCode = risk === 'critical' && !!action.confirmationCode;
+  const codeOk = !needsCode || code.trim().toUpperCase() === action.confirmationCode;
+  const value = (v: string | null) => (v === null ? '—' : VALUE_LABEL[v] ? t(VALUE_LABEL[v]) : v);
+
+  async function decide(kind: 'approve' | 'reject') {
+    setBusy(kind);
+    setError(null);
+    try {
+      const res = kind === 'approve' ? await apiAssistantApprove(action.id, needsCode ? code.trim().toUpperCase() : undefined) : await apiAssistantReject(action.id);
+      onDecided(res.action);
+    } catch (err) {
+      const e = err as AssistantRequestError;
+      if (e.action) onDecided(e.action);
+      setError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const tone = status === 'executed' ? 'text-emerald-700 dark:text-emerald-300' : pending || status === 'executing' ? 'text-surface-600 dark:text-surface-300' : 'text-surface-500 dark:text-surface-400';
+  const minutes = Math.max(0, Math.floor(msLeft / 60000));
+  const seconds = Math.max(0, Math.floor((msLeft % 60000) / 1000));
+
+  return (
+    <div data-testid="assistant-action" data-status={status} className={'rounded-xl border bg-white p-3 text-sm shadow-sm dark:bg-surface-900 ' + (risk === 'critical' && pending ? 'border-red-300 dark:border-red-500/40' : 'border-surface-200 dark:border-surface-700')}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-semibold text-surface-900 dark:text-surface-50">{lang === 'fr' ? action.titleFr || action.title : action.title}</div>
+          <div className="truncate text-surface-600 dark:text-surface-300">{action.summary}</div>
+        </div>
+        <span className={'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ' + RISK_STYLE[risk]}>
+          {risk === 'critical' && <ShieldAlert size={12} />}
+          {t(RISK_LABEL[risk])}
+        </span>
+      </div>
+
+      {action.changes.length > 0 && (
+        <dl className="mt-2 divide-y divide-surface-100 rounded-lg bg-surface-50 px-2.5 dark:divide-surface-800 dark:bg-surface-800/60">
+          {action.changes.map((c, i) => (
+            <div key={i} className="py-1.5">
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-500 dark:text-surface-400">{lang === 'fr' ? c.labelFr || c.label : c.label}</dt>
+              <dd className="flex flex-wrap items-center gap-x-1.5 break-words">
+                <span className="text-surface-500 line-through decoration-surface-300 dark:text-surface-400">{value(c.before)}</span>
+                <span aria-hidden className="text-surface-400">→</span>
+                <span className="font-medium text-surface-900 dark:text-surface-50">{value(c.after)}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {pending && needsCode && (
+        <label className="mt-2 block text-xs text-red-700 dark:text-red-200">
+          {t('This cannot be undone. Type {code} to confirm.', { code: action.confirmationCode ?? '' })}
+          <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} maxLength={12}
+            className="field mt-1 w-full font-mono uppercase tracking-widest" aria-label={t('Confirmation code')} />
+        </label>
+      )}
+
+      {pending ? (
+        <div className="mt-2.5 flex items-center gap-2">
+          <button type="button" onClick={() => decide('approve')} disabled={busy !== null || !codeOk}
+            className={'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition disabled:opacity-50 ' + (risk === 'critical' ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-600 hover:bg-brand-700')}>
+            {busy === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t('Approve')}
+          </button>
+          <button type="button" onClick={() => decide('reject')} disabled={busy !== null}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-surface-300 px-3 text-xs font-semibold text-surface-700 transition hover:bg-surface-50 disabled:opacity-50 dark:border-surface-600 dark:text-surface-200 dark:hover:bg-surface-800">
+            {busy === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} {t('Reject')}
+          </button>
+          <span className="ml-auto inline-flex items-center gap-1 text-[11px] tabular-nums text-surface-500 dark:text-surface-400" title={t('Time left to decide')}>
+            <Clock size={12} /> {minutes}:{String(seconds).padStart(2, '0')}
+          </span>
+        </div>
+      ) : (
+        <div className={'mt-2 flex items-center gap-1.5 text-xs font-medium ' + tone}>
+          {status === 'executed' ? <Check size={14} /> : status === 'executing' ? <Loader2 size={14} className="animate-spin" /> : status === 'rejected' ? <X size={14} /> : <AlertTriangle size={14} />}
+          {t(STATUS_LABEL[status])}
+        </div>
+      )}
+      {(error || (status === 'failed' && action.error)) && <p className="mt-1.5 text-xs text-red-600 dark:text-red-300">{error ?? action.error}</p>}
+    </div>
+  );
+}
+
+/** `bottomInset`: a fixed banner (cookie consent) is covering the bottom of the viewport. */
+export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolean }) {
+  const { t, lang, formatDateTime } = useI18n();
+  const location = useLocation();
+  const isDesktop = () => typeof window.matchMedia === 'function' && window.matchMedia(DESKTOP).matches;
+  // Remembered open only where it is a column; a full-screen drawer never opens by itself.
+  const [open, setOpenState] = useState(() => stored(OPEN_KEY) === '1' && isDesktop());
+  const [view, setView] = useState<'chat' | 'history'>('chat');
+  const [conversationId, setConversationId] = useState<string | null>(() => stored(CONVERSATION_KEY));
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [actions, setActions] = useState<Record<string, AssistantAction>>({});
+  const [conversations, setConversations] = useState<AssistantConversation[] | null>(null);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [page, setPage] = useState<AssistantPage | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const scroller = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const seq = useRef(0);
+
+  const setOpen = useCallback((next: boolean) => {
+    setOpenState(next);
+    store(OPEN_KEY, next ? '1' : null);
+  }, []);
+  // The corner widgets share one corner: opening one closes the others (floatingWidgets.ts).
+  const othersOpen = useFloatingWidgetCoordination('assistant', open, setOpen);
+
+  const remember = useCallback((id: string | null) => {
+    setConversationId(id);
+    store(CONVERSATION_KEY, id);
+  }, []);
+
+  const mergeActions = useCallback((list: AssistantAction[]) => {
+    if (list.length) setActions((prev) => ({ ...prev, ...Object.fromEntries(list.map((a) => [a.id, a])) }));
+  }, []);
+
+  const loadConversation = useCallback(async (id: string) => {
+    setRestoring(true);
+    try {
+      const res = await apiAssistantConversation(id);
+      setMessages(res.messages.map(fromServer));
+      setActions(Object.fromEntries(res.actions.map((a) => [a.id, a])));
+      remember(id);
+    } catch {
+      // Deleted elsewhere, or another account on this browser: start clean.
+      setMessages([]);
+      setActions({});
+      remember(null);
+    } finally {
+      setRestoring(false);
+    }
+  }, [remember]);
+
+  // Restore the remembered conversation the first time the panel is shown.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!open || restored.current) return;
+    restored.current = true;
+    if (conversationId) void loadConversation(conversationId);
+  }, [open, conversationId, loadConversation]);
+
+  // The page chip follows navigation; headings and tabs render a moment after the route changes.
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => setPage(currentPage()), 250);
+    return () => window.clearTimeout(timer);
+  }, [open, location.pathname, location.search]);
+
+  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [messages, loading, view]);
+
+  // A clock only while something is waiting for a decision.
+  const hasPending = useMemo(() => Object.values(actions).some((a) => a.status === 'pending'), [actions]);
+  useEffect(() => {
+    if (!open || !hasPending) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [open, hasPending]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      // Escape closes the drawer; a column is part of the page and stays.
+      if (e.key === 'Escape' && !isDesktop() && !document.querySelector('[role="dialog"]')) setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
+
+  async function send(text: string) {
+    const message = text.trim();
+    if (!message || loading) return;
+    setView('chat');
+    setInput('');
+    setMessages((m) => [...m, { key: `u${++seq.current}`, role: 'user', text: message, tools: [], actionIds: [] }]);
+    setLoading(true);
+    try {
+      const reply = await apiAssistantChat(message, { conversationId: conversationId ?? undefined, page: currentPage(), language: lang === 'en' ? 'en' : 'fr' });
+      mergeActions(reply.actions);
+      setMessages((m) => [...m, fromServer(reply.message)]);
+      if (reply.conversation.id !== conversationId) remember(reply.conversation.id);
+      setConversations(null);
+    } catch (err) {
+      const e = err as AssistantRequestError;
+      // The conversation was removed elsewhere: the next message starts a new one.
+      if (e.status === 404) remember(null);
+      setMessages((m) => [...m, { key: `e${++seq.current}`, role: 'assistant', text: e.message, tools: [], actionIds: [], failed: true }]);
+    } finally {
+      setLoading(false);
+      composer.current?.focus();
+    }
+  }
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    void send(input);
+  }
+  function onComposerKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void send(input);
+    }
+  }
+
+  function newConversation() {
+    remember(null);
+    setMessages([]);
+    setActions({});
+    setView('chat');
+    composer.current?.focus();
+  }
+
+  async function showHistory() {
+    setView('history');
+    try {
+      setConversations((await apiAssistantConversations()).conversations);
+    } catch {
+      setConversations([]);
+    }
+  }
+
+  async function removeConversation(id: string) {
+    try {
+      await apiAssistantDeleteConversation(id);
+    } catch {
+      /* already gone */
+    }
+    setConversations((list) => (list ?? []).filter((c) => c.id !== id));
+    if (id === conversationId) newConversation();
+  }
+
+  const suggestions = (SUGGESTIONS.find((s) => s.match.test(location.pathname))?.prompts ?? DEFAULT_SUGGESTIONS);
+  const where = page ? [page.heading ?? page.title, ...(page.tabs ?? [])].filter(Boolean).join(' › ') : '';
+  const iconButton = 'grid h-8 w-8 place-items-center rounded-lg text-surface-500 transition hover:bg-surface-100 hover:text-surface-800 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100';
+
+  if (!open) {
+    return othersOpen ? null : (
+      <button type="button" onClick={() => setOpen(true)} title={t('AI Assistant')} aria-label={t('AI Assistant')}
+        className="fixed bottom-6 right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-brand-600 text-white shadow-elevated transition hover:bg-brand-700">
+        <Sparkles size={24} />
+      </button>
+    );
+  }
+
+  return (
+    <aside aria-label={t('AI Assistant')} data-testid="assistant-sidebar"
+      className="fixed inset-0 z-50 flex min-h-0 flex-col bg-white dark:bg-surface-900 lg:static lg:z-auto lg:w-[400px] lg:shrink-0 lg:border-l lg:border-surface-200 lg:dark:border-surface-800 2xl:w-[440px]">
+      <header className="flex h-16 shrink-0 items-center gap-1 border-b border-surface-200 px-3 dark:border-surface-800">
+        {view === 'history' ? (
+          <button type="button" className={iconButton} onClick={() => setView('chat')} title={t('Back to the conversation')} aria-label={t('Back to the conversation')}><ArrowLeft size={18} /></button>
+        ) : (
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200"><Bot size={18} /></span>
+        )}
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-surface-900 dark:text-surface-50">{view === 'history' ? t('Conversations') : t('AI Assistant')}</h2>
+        <button type="button" className={iconButton} onClick={newConversation} title={t('New conversation')} aria-label={t('New conversation')}><Plus size={18} /></button>
+        <button type="button" className={iconButton} onClick={showHistory} title={t('Conversations')} aria-label={t('Conversations')}><History size={18} /></button>
+        <button type="button" className={iconButton} onClick={() => setOpen(false)} title={t('Close')} aria-label={t('Close')}><PanelRightClose size={18} /></button>
+      </header>
+
+      {view === 'history' ? (
+        <div className="min-h-0 flex-1 overflow-auto p-2">
+          {conversations === null && <p className="flex items-center gap-2 p-3 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</p>}
+          {conversations?.length === 0 && <p className="p-3 text-sm text-surface-500">{t('No conversation yet.')}</p>}
+          {conversations?.map((c) => (
+            <div key={c.id} className={'group flex items-center gap-1 rounded-lg px-2 ' + (c.id === conversationId ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-surface-50 dark:hover:bg-surface-800')}>
+              <button type="button" className="min-w-0 flex-1 py-2 text-left" onClick={() => { setView('chat'); void loadConversation(c.id); }}>
+                <div className="truncate text-sm font-medium text-surface-800 dark:text-surface-100">{c.title || t('New conversation')}</div>
+                <div className="text-xs text-surface-500 dark:text-surface-400">{formatDateTime(c.updatedAt)}</div>
+              </button>
+              <button type="button" className={iconButton + ' opacity-60 group-hover:opacity-100'} onClick={() => removeConversation(c.id)} title={t('Delete')} aria-label={t('Delete')}><Trash2 size={15} /></button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          {where && (
+            <div className="flex shrink-0 items-center gap-1.5 border-b border-surface-100 bg-surface-50 px-3 py-1.5 text-xs text-surface-600 dark:border-surface-800 dark:bg-surface-800/50 dark:text-surface-300" title={t('The assistant knows which page you are on.')}>
+              <MapPin size={12} className="shrink-0" />
+              <span className="truncate">{where}</span>
+            </div>
+          )}
+
+          <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+            {restoring && <p className="flex items-center gap-2 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</p>}
+            {!restoring && messages.length === 0 && (
+              <div className="space-y-3 pt-2">
+                <p className="text-sm text-surface-700 dark:text-surface-200">{t('Ask about your school, or ask me to prepare a change. I never change anything without your approval.')}</p>
+                <div className="flex flex-col gap-1.5">
+                  {suggestions.map((s) => (
+                    <button key={s} type="button" onClick={() => send(t(s))}
+                      className="rounded-xl border border-surface-200 px-3 py-2 text-left text-sm text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 dark:border-surface-700 dark:text-surface-200 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10">
+                      {t(s)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {messages.map((m) => (
+              <div key={m.key} className="space-y-2">
+                <div className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+                  <div className={'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ' + (m.role === 'user' ? 'bg-brand-600 text-white' : m.failed ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-200' : 'bg-surface-100 text-surface-800 dark:bg-surface-800 dark:text-surface-100')}>
+                    {render(m.text)}
+                  </div>
+                </div>
+                {m.tools.length > 0 && (
+                  <ul className="flex flex-wrap gap-1" aria-label={t('What the assistant did')}>
+                    {m.tools.map((tool, i) => (
+                      <li key={i} className={'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ' + (tool.ok ? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200')}>
+                        {tool.ok ? <Wrench size={11} /> : <AlertTriangle size={11} />} {tool.title}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {m.actionIds.map((id) => actions[id] && (
+                  <ActionCard key={id} action={actions[id]} now={now} onDecided={(a) => mergeActions([a])} />
+                ))}
+              </div>
+            ))}
+            {loading && (
+              <div className="flex justify-start"><div className="flex items-center gap-1.5 rounded-2xl bg-surface-100 px-3 py-2 text-sm text-surface-500 dark:bg-surface-800"><Loader2 size={14} className="animate-spin" /> {t('Thinking…')}</div></div>
+            )}
+          </div>
+
+          <form onSubmit={onSubmit} className="shrink-0 border-t border-surface-200 p-3 dark:border-surface-800">
+            <div className="flex items-end gap-2">
+              <textarea ref={composer} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onComposerKey} rows={2} maxLength={4000}
+                placeholder={t('Ask a question…')} aria-label={t('Ask a question…')} className="field max-h-40 min-h-[2.75rem] flex-1 resize-none" />
+              <button type="submit" className="btn-primary shrink-0" disabled={loading || !input.trim()} aria-label={t('Send')}>
+                {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] text-surface-400">{t('The assistant can be wrong. Check a change before you approve it.')}</p>
+          </form>
+        </>
+      )}
+      {/* Keeps the composer above the banner instead of under it. */}
+      {bottomInset && <div aria-hidden className="h-44 shrink-0 sm:h-24" />}
+    </aside>
+  );
+}

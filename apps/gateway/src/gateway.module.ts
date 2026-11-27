@@ -60,6 +60,12 @@ import { AnalyticsController } from './analytics/analytics.controller';
 import { StatisticsController } from './statistics/statistics.controller';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { AiController } from './ai/ai.controller';
+import { AssistantController } from './assistant/assistant.controller';
+import { McpController } from './assistant/mcp.controller';
+import { AssistantService } from './assistant/assistant.service';
+import { AssistantActions } from './assistant/actions.service';
+import { AssistantAccess } from './assistant/access.service';
+import { AssistantMcpServerFactory } from './assistant/mcp.server';
 import { IsoRequirementsController, IsoAuditsController, IsoCompetenciesController, IsoController, IsoStudentCompetenciesController } from './iso/iso.controllers';
 import { FeedbackController } from './feedback/feedback.controller';
 import { MessagesController } from './messages/messages.controller';
@@ -164,6 +170,8 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     StatisticsController,
     DashboardController,
     AiController,
+    AssistantController,
+    McpController,
     IsoRequirementsController,
     IsoAuditsController,
     IsoCompetenciesController,
@@ -202,6 +210,10 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     PushController,
   ],
   providers: [
+    AssistantService,
+    AssistantActions,
+    AssistantAccess,
+    AssistantMcpServerFactory,
     AssistedImportService,
     AuthService,
     AuthGuard,

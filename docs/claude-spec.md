@@ -375,3 +375,26 @@ QA report « Parcours Stages » (2026-11-25, `report/iTeam University – Rappor
 - **L1/T1**: the `student` space carries `relation: 'studentRecord'` (no record → no space → no Stages entry for a Student); the 403 keeps its English message, mapped to French in `explainInternshipError`. No merge: `scripts/stages-data-report.mjs` (read-only) lists the accounts and name-matched records.
 - **T3**: `professionalSupervisorFirstName/LastName` on create/update/declare, stored in `company_supervisor_first/last_name`, display name joined; a legacy single name is split on its first space (`splitPersonName`), never copied whole into the first name.
 - Gates: `npm run test:internships-rules` (+6), `npm run e2e:internships-qa-rules` (57, new), `e2e:internships` 74, `e2e:internships-workflow` 140, `e2e:internships-pfe` 252, `e2e:internships-pfe-tenants` 71. The legacy suites now: park acme's active types for the type-less suite, widen `dates` where they replay fixed dates, approve office files explicitly, and use the recorded override where one student holds parallel scenario files.
+
+## Operational assistant over MCP (2026-11-27)
+
+The floating single-question widget became a right sidebar with tool use and
+approval-gated changes. Full description: `docs/assistant-mcp.md`. Decisions:
+
+- MCP server inside the gateway (`apps/gateway/src/assistant/`), official SDK 1.x,
+  stateless Streamable HTTP at `POST /mcp`, one server per verified request.
+- Tools wrap existing REST routes over loopback with the user's token, so every
+  guard, scope check and the audit interceptor apply unchanged.
+- `AiProvider.converse` + `AiService.converse` + `core.aiConverse` (4th AI RPC):
+  one step of a tool-calling conversation; the gateway owns the loop. Assistant
+  blocks are replayed verbatim within a turn (signed thinking); across turns only
+  the visible text is kept.
+- Changes are two-phase (`AssistantActions`): prepare → pending action in
+  `ai_assistant__action` → approve route. Bound to user + school, hashed
+  arguments, data-version check, deadline by risk, atomic single-use claim,
+  typed code for critical.
+- Storage: three shared-placement tables in the `ai-assistant` plugin
+  (migrations 0001/0002; Prisma twin `20261127100000_ai_assistant_conversations_actions`).
+- `/mcp` and `/ai/assistant` are skipped by the generic audit interceptor: they
+  write their own entries (`assistant_prepare|execute|reject|stale|…`), and the
+  route an approved action calls is audited as the user's own change.

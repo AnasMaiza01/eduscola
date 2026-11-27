@@ -77,7 +77,7 @@ export const RULES = [
     'hooks/useMediaQuery\\.ts', 'hooks/usePersistedState\\.ts', 'hooks/useStaffWrite\\.ts', 'subscription\\.tsx', 'branding\\.tsx'),
   ...r('statistics', 'pages/StatisticsPage\\.tsx', 'utils/statsFormat\\.ts'),
   ...r('dashboard',
-    'pages/(Dashboard|Notifications|MyChild)Page\\.tsx', 'components/dashboard/.*', 'components/(AiAssistant|RollCallsOverview)\\.tsx'),
+    'pages/(Dashboard|Notifications|MyChild)Page\\.tsx', 'components/dashboard/.*', 'components/(AssistantSidebar|RollCallsOverview)\\.tsx'),
   ...r('students',
     'pages/(Students|StudentDetail|StudentRequests|Scolarite|Parents|ParentDetail|Applicants)Page\\.tsx',
     'components/(AddStudentModal|StudentPicker|StudentStatusBadge|StudentAvatar|StudentClassAssignment|StudentAbsences|StudentCoursesView)\\.tsx',

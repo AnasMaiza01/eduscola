@@ -18,7 +18,11 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 // /public is skipped for two reasons: it is anonymous (there is no actor worth
 // recording) and POST /public/events is high-volume telemetry — auditing every
 // page view would bury the tenant audit trail it is meant to keep readable.
-const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin', '/leads', '/public'];
+// /mcp and /ai/assistant are skipped because they audit themselves with what
+// actually happened (action prepared / approved / rejected / executed, and the
+// route an approved action calls is audited as the user's own change); a
+// generic "create mcp" line per protocol message would only bury that.
+const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin', '/leads', '/public', '/mcp', '/ai/assistant'];
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 @Injectable()

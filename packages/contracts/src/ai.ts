@@ -62,6 +62,57 @@ export interface AiExtractResult {
   usage: AiUsage;
 }
 
+/** A tool the model may call during a conversation. `inputSchema` is JSON Schema. */
+export interface AiToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/**
+ * One message of a tool-calling conversation. `content` is plain text or the
+ * provider's own content blocks. Blocks returned in `AiConverseResult.content`
+ * must be sent back UNCHANGED as the assistant message of the next call of the
+ * same turn (they can carry signed reasoning the provider verifies); a tool's
+ * answer is a user message of `{ type: 'tool_result', tool_use_id, content,
+ * is_error? }` blocks.
+ */
+export interface AiConverseMessage {
+  role: 'user' | 'assistant';
+  content: string | Array<Record<string, unknown>>;
+}
+
+/** One step of a tool-calling conversation: the caller runs the loop. */
+export interface AiConverseRequest {
+  feature: AiFeature;
+  system: string;
+  messages: AiConverseMessage[];
+  tools: AiToolDefinition[];
+  maxTokens?: number;
+  userId?: string | null;
+  /** Mark the system prompt and the tool list as cacheable across calls. */
+  cacheSystem?: boolean;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export interface AiConverseResult {
+  /** The assistant message as the provider returned it; echo it back verbatim. */
+  content: Array<Record<string, unknown>>;
+  /** The visible text of this step. */
+  text: string;
+  /** Tools the model asks to run before it can continue (empty = it is done). */
+  toolCalls: AiToolCall[];
+  stopReason: 'end' | 'tool_use' | 'max_tokens';
+  provider: string;
+  model: string;
+  usage: AiUsage;
+}
+
 export type AiErrorCode =
   /** No provider key on the server. */
   | 'not_configured'

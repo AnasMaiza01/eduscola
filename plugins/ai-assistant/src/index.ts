@@ -1,4 +1,5 @@
 import { PluginModule, PluginRegistration, PluginExecutionContext, AskAssistantSchema, AiContext, AiError, AssistantPage } from '@eduscola/contracts';
+import { STORE_MIGRATIONS, STORE_RPC, registerStore } from './store';
 
 /**
  * AI Assistant — answers natural-language questions about the institution.
@@ -137,7 +138,7 @@ const aiAssistant: PluginModule = {
     data: { namespace: 'ai_assistant' },
     publishes: [],
     subscribes: [],
-    rpc: [{ operation: 'ask', version: 1 }],
+    rpc: [{ operation: 'ask', version: 1 }, ...STORE_RPC],
     entitlement: 'ai-assistant',
     marketplace: {
       displayName: 'AI Assistant',
@@ -145,10 +146,12 @@ const aiAssistant: PluginModule = {
       category: 'ai',
       subscriptionFeature: 'ai',
     },
-    migrations: [], // owns no data — read-only aggregation over the bus + LLM
+    // The assistant's own memory only (conversations, prepared actions): school data stays in its plugins.
+    migrations: STORE_MIGRATIONS,
   },
 
   register(reg: PluginRegistration): void {
+    registerStore(reg);
     reg.onRequest('ask', 1, async (payload, ctx) => {
       const parsed = AskAssistantSchema.safeParse(payload);
       if (!parsed.success) throw new Error('question is required');

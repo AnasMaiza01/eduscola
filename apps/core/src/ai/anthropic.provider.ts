@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { AiError, AiUsage } from '@eduscola/contracts';
-import { AiProvider, ProviderRequest, ProviderTextResult, ProviderTool, ProviderToolResult } from './ai-provider';
+import { AiProvider, ProviderConverseRequest, ProviderConverseResult, ProviderRequest, ProviderTextResult, ProviderTool, ProviderToolResult } from './ai-provider';
 
 /**
  * Claude through the official SDK.
@@ -72,7 +72,47 @@ export class AnthropicProvider implements AiProvider {
     throw new AiError('no_tool_call', 'The AI did not return structured data.');
   }
 
-  private system(req: ProviderRequest): Anthropic.TextBlockParam[] {
+  /**
+   * One step of a tool-calling conversation; the caller owns the loop and runs
+   * the tools. The assistant blocks come back untouched (thinking included) so
+   * the caller can replay them exactly, which the API requires while a tool
+   * call is open. Tools are not `strict` (their schemas have optional fields):
+   * whoever executes a call validates its input.
+   */
+  async converse(req: ProviderConverseRequest): Promise<ProviderConverseResult> {
+    const last = req.tools.length - 1;
+    const res = await this.send({
+      model: this.model,
+      max_tokens: req.maxTokens,
+      system: this.system(req),
+      messages: req.messages as unknown as Anthropic.MessageParam[],
+      output_config: { effort: 'medium' },
+      // Render order is tools → system → messages: one breakpoint on the last
+      // tool and one on the system prompt cache the whole fixed prefix.
+      tools: req.tools.map((tool, i) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
+        ...(req.cacheSystem && i === last ? { cache_control: { type: 'ephemeral' as const } } : {}),
+      })),
+    });
+    const toolCalls = res.content.flatMap((block) =>
+      block.type === 'tool_use' ? [{ id: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown> }] : [],
+    );
+    const text = res.content
+      .map((block) => (block.type === 'text' ? block.text : ''))
+      .join('')
+      .trim();
+    return {
+      content: res.content as unknown as Array<Record<string, unknown>>,
+      text,
+      toolCalls: res.stop_reason === 'tool_use' ? toolCalls : [],
+      stopReason: res.stop_reason === 'tool_use' ? 'tool_use' : res.stop_reason === 'max_tokens' ? 'max_tokens' : 'end',
+      usage: usageOf(res.usage),
+    };
+  }
+
+  private system(req: { system: string; cacheSystem: boolean }): Anthropic.TextBlockParam[] {
     return [{ type: 'text', text: req.system, ...(req.cacheSystem ? { cache_control: { type: 'ephemeral' as const } } : {}) }];
   }
 

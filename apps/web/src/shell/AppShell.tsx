@@ -6,7 +6,7 @@ import { useAuth } from '../auth';
 import { useBranding } from '../branding';
 import { useSubscription } from '../subscription';
 import { GlobalSearch } from '../components/GlobalSearch';
-import { AiAssistant } from '../components/AiAssistant';
+import { AssistantSidebar } from '../components/AssistantSidebar';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
 import { NotificationBell } from '../components/NotificationBell';
@@ -1023,8 +1023,9 @@ export function AppShell() {
         </main>
       </div>
 
-      {/* Floating AI assistant (Enterprise). */}
-      {hasFeature('ai') && <AiAssistant />}
+      {/* AI assistant (Enterprise): a third column on ≥lg, a full-screen drawer
+          below; closed, it is the bottom-right launcher the widgets stack on. */}
+      {hasFeature('ai') && <AssistantSidebar bottomInset={cookieBannerUp} />}
       {/* Floating feedback widget (all tiers, all users) — feeds the AI Fixer
           pipeline. It stacks above the assistant, so it must know whether the
           assistant is actually there: without this, tiers that don't get the

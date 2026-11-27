@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { AI_FEATURES, AiCompleteRpcStatus, AiError, AiFeature, RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
+import { AI_FEATURES, AiCompleteRpcStatus, AiConverseMessage, AiError, AiFeature, AiToolDefinition, RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import { AiService } from './ai.service';
@@ -12,6 +12,8 @@ const PLATFORM_TENANT = 'platform';
  *
  *   core.aiStatus({})                                     → { configured, provider, model }
  *   core.aiComplete({ feature, system, prompt, userId? }) → { status, text }
+ *   core.aiConverse({ feature, system, messages, tools, userId? })
+ *                                                         → { status, content, text, toolCalls, stopReason }
  *   core.aiExtract({ feature, system, prompt, tool, userId?, maxTokens? })
  *                                                         → { status, input }
  *
@@ -95,7 +97,38 @@ export class AiRpc implements OnModuleInit {
         }
       }),
     );
-    this.log.info('ai RPC responders registered', { operations: 3 });
+    // One step of a tool-calling conversation for a SCHOOL: the gateway's
+    // assistant runs the loop and the tools, core only talks to the model.
+    await this.bus.respond('core', 'aiConverse', 1, (req) =>
+      this.handle(req, async (p) => {
+        const feature = String(p.feature ?? '') as AiFeature;
+        if (!AI_FEATURES.includes(feature)) throw new Error('unknown AI feature');
+        if (req.tenantId === PLATFORM_TENANT) throw new Error('aiConverse needs a school');
+        const system = typeof p.system === 'string' ? p.system : '';
+        const messages = Array.isArray(p.messages) ? (p.messages as AiConverseMessage[]) : [];
+        const tools = Array.isArray(p.tools) ? (p.tools as AiToolDefinition[]) : [];
+        if (!system || !messages.length) throw new Error('system and messages are required');
+        const sound =
+          messages.every((m) => (m?.role === 'user' || m?.role === 'assistant') && (typeof m.content === 'string' || Array.isArray(m.content))) &&
+          tools.every((t) => typeof t?.name === 'string' && typeof t.description === 'string' && !!t.inputSchema && typeof t.inputSchema === 'object');
+        if (!sound) throw new Error('messages or tools are malformed');
+        try {
+          const res = await this.ai.converse(req.tenantId, {
+            feature,
+            system,
+            messages,
+            tools,
+            userId: typeof p.userId === 'string' ? p.userId : null,
+            maxTokens: typeof p.maxTokens === 'number' ? p.maxTokens : undefined,
+            cacheSystem: true,
+          });
+          return { status: 'ok', content: res.content, text: res.text, toolCalls: res.toolCalls, stopReason: res.stopReason };
+        } catch (err) {
+          return { status: err instanceof AiError ? err.code : 'provider_error', content: [], text: '', toolCalls: [], stopReason: 'end' };
+        }
+      }),
+    );
+    this.log.info('ai RPC responders registered', { operations: 4 });
   }
 
   private async handle(

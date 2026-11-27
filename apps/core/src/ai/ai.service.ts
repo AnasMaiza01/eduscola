@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import {
   AiCompleteRequest,
   AiCompleteResult,
+  AiConverseRequest,
+  AiConverseResult,
   AiError,
   AiExtractRequest,
   AiExtractResult,
@@ -27,6 +29,10 @@ function env(name: string): string {
 function envInt(name: string, fallback: number, min: number, max: number): number {
   const n = Number(env(name));
   return env(name) && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
+}
+
+function providerRequest(req: AiCompleteRequest): ProviderRequest {
+  return { system: req.system, prompt: req.prompt, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, cacheSystem: req.cacheSystem === true };
 }
 
 /**
@@ -96,15 +102,15 @@ export class AiService {
   }
 
   async complete(tenantId: string | null, req: AiCompleteRequest): Promise<AiCompleteResult> {
-    return this.run(tenantId, req, async (provider, providerReq) => {
-      const res = await provider.complete(providerReq);
+    return this.run(tenantId, req, async (provider) => {
+      const res = await provider.complete(providerRequest(req));
       return { result: { text: res.text, provider: provider.name, model: provider.model, usage: res.usage }, usage: res.usage };
     });
   }
 
   async extract(tenantId: string | null, req: AiExtractRequest): Promise<AiExtractResult> {
-    return this.run(tenantId, req, async (provider, providerReq) => {
-      const res = await provider.extract(providerReq, req.tool);
+    return this.run(tenantId, req, async (provider) => {
+      const res = await provider.extract(providerRequest(req), req.tool);
       // Verified here, for every provider alike: `strict` is a vendor promise.
       const violation = schemaViolation(res.input, req.tool.inputSchema);
       if (violation) {
@@ -113,6 +119,26 @@ export class AiService {
         throw Object.assign(new AiError('invalid_output', 'The AI returned data that does not match the expected structure.'), { usage: res.usage });
       }
       return { result: { input: res.input, provider: provider.name, model: provider.model, usage: res.usage }, usage: res.usage };
+    });
+  }
+
+  /**
+   * One step of a tool-calling conversation (the caller runs the loop and the
+   * tools). Metered and capped like every other call: one usage row per step.
+   */
+  async converse(tenantId: string | null, req: AiConverseRequest): Promise<AiConverseResult> {
+    return this.run(tenantId, req, async (provider) => {
+      const res = await provider.converse({
+        system: req.system,
+        messages: req.messages,
+        tools: req.tools,
+        maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+        cacheSystem: req.cacheSystem === true,
+      });
+      return {
+        result: { content: res.content, text: res.text, toolCalls: res.toolCalls, stopReason: res.stopReason, provider: provider.name, model: provider.model, usage: res.usage },
+        usage: res.usage,
+      };
     });
   }
 
@@ -169,23 +195,17 @@ export class AiService {
 
   private async run<T>(
     tenantId: string | null,
-    req: AiCompleteRequest,
-    call: (provider: AiProvider, providerReq: ProviderRequest) => Promise<{ result: T; usage: AiUsage }>,
+    req: { feature: AiFeature; userId?: string | null },
+    call: (provider: AiProvider) => Promise<{ result: T; usage: AiUsage }>,
   ): Promise<T> {
     const provider = this.resolve();
     if (!provider) throw new AiError('not_configured', 'No AI provider is configured on the server.');
     await this.assertUnderCap(tenantId, req.feature);
 
-    const providerReq: ProviderRequest = {
-      system: req.system,
-      prompt: req.prompt,
-      maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
-      cacheSystem: req.cacheSystem === true,
-    };
     const started = Date.now();
     const base = { tenantId, userId: req.userId ?? null, feature: req.feature, provider: provider.name, model: provider.model };
     try {
-      const { result, usage } = await call(provider, providerReq);
+      const { result, usage } = await call(provider);
       await this.record({ ...base, usage, status: 'ok', latencyMs: Date.now() - started });
       return result;
     } catch (err) {
