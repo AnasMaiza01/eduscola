@@ -225,7 +225,19 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 
   async function load() {
     try {
-      setApplicant(await apiGetApplicant(applicantId));
+      const loaded = await apiGetApplicant(applicantId);
+      setApplicant(loaded);
+      // Opening an application IS reviewing it (feedback #41): a separate "Start review"
+      // click before Accept/Reject made no sense. The lifecycle (submitted → under_review →
+      // accepted/rejected) is kept, so the move is made here, once, on open.
+      if (loaded.status === 'submitted') {
+        try {
+          setApplicant(await apiUpdateApplicant(applicantId, { status: 'under_review' }));
+          await onChanged();
+        } catch {
+          /* a read-only viewer: the file still shows, as submitted */
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     }
