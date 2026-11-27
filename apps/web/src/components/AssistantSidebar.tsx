@@ -363,8 +363,18 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
     setOpenState(next);
     store(OPEN_KEY, next ? '1' : null);
   }, []);
+  // Where the sidebar is a column (≥lg) it is part of the layout, not a panel
+  // over the corner: the problem-report button stays beside it (feedback #678).
+  const [desktop, setDesktop] = useState(isDesktop);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(DESKTOP);
+    const onChange = () => setDesktop(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
   // The corner widgets share one corner: opening one closes the others (floatingWidgets.ts).
-  const othersOpen = useFloatingWidgetCoordination('assistant', open, setOpen);
+  const othersOpen = useFloatingWidgetCoordination('assistant', open, setOpen, { docked: open && desktop });
 
   const remember = useCallback((id: string | null) => {
     setConversationId(id);

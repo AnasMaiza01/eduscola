@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, FormEvent, PointerEvent } from 'react';
 import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Undo2, Wrench, X } from 'lucide-react';
 import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
-import { useFloatingWidgetCoordination } from '../floatingWidgets';
+import { useDockedWidgetOpen, useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
@@ -156,7 +156,11 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   const [toast, setToast] = useState<string | null>(null);
   // Closes us (and hides our launcher) the moment another floating widget
   // opens, and vice versa — see floatingWidgets.ts.
-  const othersOpen = useFloatingWidgetCoordination('feedback', open, setOpen);
+  const othersOpen = useFloatingWidgetCoordination('feedback', open, setOpen, { besideDocked: true });
+  // The assistant docked as a column (≥lg, lg:w-[400px] 2xl:w-[440px] in
+  // AssistantSidebar) covers the corner: sit just left of it instead of
+  // hiding, so a problem can be reported while it stays open (feedback #678).
+  const besideColumn = useDockedWidgetOpen() ? 'right-[424px] 2xl:right-[464px]' : null;
 
   // Fetch the capture library as the panel opens, not on Send (see utils/html2canvas.ts).
   useEffect(() => {
@@ -300,7 +304,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   return (
     <div data-feedback-widget data-assistant-ignore>
       {toast && (
-        <div className="fixed bottom-40 right-6 z-[75] flex items-center gap-2 rounded-xl bg-surface-900 px-4 py-3 text-sm font-medium text-white shadow-elevated dark:bg-surface-100 dark:text-surface-900">
+        <div className={'fixed bottom-40 z-[75] flex ' + (besideColumn ?? 'right-6') + ' items-center gap-2 rounded-xl bg-surface-900 px-4 py-3 text-sm font-medium text-white shadow-elevated dark:bg-surface-100 dark:text-surface-900'}>
           <CheckCircle2 size={16} className="text-emerald-400 dark:text-emerald-600" /> {toast}
         </div>
       )}
@@ -319,7 +323,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         <button onClick={() => setOpen(true)} title={t('Report a problem')}
           className={
             'fixed bottom-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
-            (assistantPresent ? 'right-24' : 'right-6')
+            (besideColumn ?? (assistantPresent ? 'right-24' : 'right-6'))
           }>
           <MessageSquareWarning size={24} />
         </button>
@@ -331,7 +335,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
               so the panel reads clearly instead of competing with it. Backdrop
               click closes the panel, matching every other overlay in the app. */}
           <div className="fixed inset-0 z-[65] bg-black/40" onClick={closePanel} />
-          <div className="fixed bottom-6 right-6 z-[70] flex max-h-[36rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900">
+          <div className={'fixed bottom-6 z-[70] flex max-h-[36rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900 ' + (besideColumn ?? 'right-6')}>
             <div className="flex items-center justify-between border-b border-surface-200 bg-accent-600 px-4 py-3 text-white dark:border-surface-700">
               <div className="flex items-center gap-2 font-semibold"><MessageSquareWarning size={18} /> {t('Report a problem')}</div>
               <button onClick={closePanel} className="text-white/80 hover:text-white" aria-label={t('Close')}><X size={18} /></button>
