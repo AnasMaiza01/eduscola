@@ -274,8 +274,8 @@ async function main(): Promise<void> {
   const enroll = await call('enrollStudent', { id: intlStudent?.id, academicYearId: '2025-2026', year: '2025-2026' });
   const newRow = enroll.payload?.student as { id: string; previous_student_id: string | null; is_redoublant: boolean; nationality: string | null; visa_type: string | null } | undefined;
   check(
-    'enrollStudent copies personal columns into a NEW row linked via previous_student_id',
-    enroll.ok === true && newRow?.previous_student_id === String(intlStudent?.id) && newRow?.is_redoublant === true && newRow?.nationality === 'Chinese' && newRow?.visa_type === 'residence-permit',
+    'enrollStudent copies personal columns into a NEW row linked via previous_student_id, not flagged as repeating (feedback #677)',
+    enroll.ok === true && newRow?.previous_student_id === String(intlStudent?.id) && newRow?.is_redoublant === false && newRow?.nationality === 'Chinese' && newRow?.visa_type === 'residence-permit',
   );
   const enrollAgain = await call('enrollStudent', { id: intlStudent?.id, academicYearId: '2025-2026' });
   check('double enrollment in the same year is refused (no fork)', enrollAgain.ok === false);

@@ -64,3 +64,4 @@ export * from './security/field-cipher';
 export * from './security/password-policy';
 export * from './table-placement';
 export * from './year-schema';
+export * from './reenrollment';

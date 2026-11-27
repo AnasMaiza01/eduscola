@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, StudentStatus,
-  apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent, apiUpdateStudent,
+  apiRegisterStudent, apiBatchReEnroll, apiPreviewReEnroll, ReEnrollLevelMode, ReEnrollPlanItem, ReEnrollPlanStatus, apiExportStudents, apiDeleteStudent, apiUpdateStudent,
   apiListPrograms, Program, tenantPublicUrl, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, Teacher, apiListStudentRequests, StudentRequest,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
@@ -853,6 +853,19 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
 
 /** ============================== Réinscriptions ============================== */
 
+const PLAN_STATUS_LABEL: Record<Exclude<ReEnrollPlanStatus, 'ready'>, TranslationKey> = {
+  final_year: msg('Final year: not re-enrolled'),
+  unknown_level: msg('Level unknown: choose a level'),
+  already_enrolled: msg('Already enrolled in this year'),
+  not_found: msg('Student not found'),
+};
+
+/**
+ * Feedback #677: a re-enrolled student moves UP a level by default, in their
+ * own filière, and every move is shown before it runs. The rule (class level
+ * + 1, bounded by the programme's length) runs server-side in the students
+ * plugin; this tab only picks the options and shows the plan.
+ */
 function ReEnrollmentTab() {
   const { t, rich } = useI18n();
   const toast = useToast();
@@ -862,12 +875,18 @@ function ReEnrollmentTab() {
   const [sourceYearId, setSourceYearId] = useState('');
   const [classId, setClassId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [targetYearId, setTargetYearId] = useState('');
+  const [targetProgramId, setTargetProgramId] = useState('');
+  const [levelMode, setLevelMode] = useState<ReEnrollLevelMode>('next');
+  const [customLevel, setCustomLevel] = useState('');
+  const [plan, setPlan] = useState<Map<string, ReEnrollPlanItem>>(new Map());
+  const [planning, setPlanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
+  const [result, setResult] = useState<{ succeeded: number; skipped: number; failed: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -883,14 +902,42 @@ function ReEnrollmentTab() {
     });
   }, [years, academicYearId]);
 
+  useEffect(() => { apiListPrograms().then(setPrograms).catch(() => setPrograms([])); }, []);
   useEffect(() => { apiListClasses(sourceYearId || undefined).then(setClasses).catch(() => undefined); }, [sourceYearId]);
 
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     if (!sourceYearId) { setStudents([]); return; }
     setLoading(true);
     apiListStudents({ academicYearId: sourceYearId, classId: classId || undefined, status: 'registered' })
       .then(setStudents).catch(() => setStudents([])).finally(() => setLoading(false));
-  }, [sourceYearId, classId]);
+  }, [sourceYearId, classId, reloadKey]);
+
+  const options = useMemo(() => ({
+    targetAcademicYearId: targetYearId,
+    programId: targetProgramId || undefined,
+    levelMode,
+    level: levelMode === 'custom' ? customLevel.trim() || undefined : undefined,
+  }), [targetYearId, targetProgramId, levelMode, customLevel]);
+  const optionsReady = !!targetYearId && (levelMode !== 'custom' || !!options.level);
+
+  // The plan covers every listed student, so the table shows where each one
+  // would go before anything is selected or run.
+  useEffect(() => {
+    setPlan(new Map());
+    if (!optionsReady || students.length === 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setPlanning(true);
+      apiPreviewReEnroll({ studentIds: students.map((st) => String(st.id)), ...options })
+        .then((res) => { if (!cancelled) setPlan(new Map(res.items.map((i) => [i.studentId, i]))); })
+        .catch((err) => { if (!cancelled) setError((err as Error).message); })
+        .finally(() => { if (!cancelled) setPlanning(false); });
+    }, 300);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [students, options, optionsReady]);
+
+  const readyCount = [...selected].filter((id) => plan.get(id)?.status === 'ready').length;
 
   function toggle(id: string) {
     setSelected((s) => { const next = new Set(s); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -900,15 +947,16 @@ function ReEnrollmentTab() {
   }
 
   async function onReenroll() {
-    if (!targetYearId || selected.size === 0) return;
+    if (!optionsReady || selected.size === 0) return;
     setBusy(true);
     setError(null);
     setResult(null);
     try {
-      const res = await apiBatchReEnroll({ studentIds: [...selected], targetAcademicYearId: targetYearId });
-      setResult({ succeeded: res.succeeded, failed: res.failed });
+      const res = await apiBatchReEnroll({ studentIds: [...selected], ...options });
+      setResult({ succeeded: res.succeeded, skipped: res.skipped, failed: res.failed });
       if (res.succeeded > 0) toast(t('Re-enrolled {n} student(s)', { n: res.succeeded }), 'success');
       setSelected(new Set());
+      setReloadKey((k) => k + 1);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -916,9 +964,11 @@ function ReEnrollmentTab() {
     }
   }
 
+  const level = (name: string | null, lvl: string | null) => [name, lvl].filter(Boolean).join(' · ') || '—';
+
   return (
     <div className="space-y-4">
-      <div className="card">
+      <div className="card space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('From academic year')}</label>
@@ -929,7 +979,7 @@ function ReEnrollmentTab() {
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{rich('Class <hint>(optional filter)</hint>', { hint: (c) => <span className="text-surface-400">{c}</span> })}</label>
-            <select className="field w-full" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <select className="field w-full" value={classId} onChange={(e) => { setClassId(e.target.value); setSelected(new Set()); }}>
               <option value="">{t('All classes')}</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
             </select>
@@ -942,43 +992,112 @@ function ReEnrollmentTab() {
             </select>
           </div>
         </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">{t('Target programme')}</label>
+            <select className="field w-full" value={targetProgramId} onChange={(e) => setTargetProgramId(e.target.value)}>
+              <option value="">{t('Same programme')}</option>
+              {programs.map((p) => (<option key={p.id} value={String(p.id)}>{p.name}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">{t('Level')}</label>
+            <select className="field w-full" value={levelMode} onChange={(e) => setLevelMode(e.target.value as ReEnrollLevelMode)}>
+              <option value="next">{t('Next level')}</option>
+              <option value="same">{t('Same level (repeating the year)')}</option>
+              <option value="custom">{t('Another level…')}</option>
+            </select>
+          </div>
+          {levelMode === 'custom' && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">{t('Target level')}</label>
+              <input className="field w-full" value={customLevel} maxLength={20} placeholder={t('e.g. 1A, L2')} onChange={(e) => setCustomLevel(e.target.value)} />
+            </div>
+          )}
+        </div>
+        <p className="text-xs text-surface-500">
+          {t('By default each student moves up one level in their own programme, into the class of the new year that has that programme and level when there is exactly one. When the programme changes (common core to a specialisation), pick the target programme; to start again at another level (preparatory cycle to engineering 1st year), choose Another level.')}
+        </p>
       </div>
 
       {result && (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-          {result.failed > 0
-            ? t('Done: {succeeded} succeeded, {failed} failed.', { succeeded: result.succeeded, failed: result.failed })
-            : t('Done: {succeeded} succeeded.', { succeeded: result.succeeded })}
+          {t('Done: {succeeded} re-enrolled, {skipped} skipped, {failed} failed.', { succeeded: result.succeeded, skipped: result.skipped, failed: result.failed })}
         </p>
       )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
       <div className="card overflow-hidden p-0">
-        <div className="flex items-center justify-between border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={students.length > 0 && selected.size === students.length} onChange={toggleAll} disabled={students.length === 0} />
             {t('{selected} / {total} selected', { selected: selected.size, total: students.length })}
+            {selected.size > 0 && readyCount < selected.size && (
+              <span className="font-normal text-amber-700 dark:text-amber-300">{t('{n} will be skipped', { n: selected.size - readyCount })}</span>
+            )}
           </label>
-          <button className="btn-primary py-1.5 text-xs" onClick={onReenroll} disabled={busy || selected.size === 0 || !targetYearId}>
+          <button className="btn-primary py-1.5 text-xs" onClick={onReenroll} disabled={busy || planning || readyCount === 0 || !optionsReady}>
             {busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <RefreshCw size={14} className="mr-1.5" />} {t('Re-enroll selected')}
           </button>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[44rem] text-sm">
+            <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500 dark:bg-surface-800/50">
+              <tr>
+                <th className="w-10 px-4 py-2" />
+                <th className="px-2 py-2">{t('Student')}</th>
+                <th className="px-2 py-2">{t('Now')}</th>
+                <th className="px-2 py-2">{t('After re-enrollment')}</th>
+              </tr>
+            </thead>
             <tbody>
               {loading ? (
-                <tr><td className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
               ) : !sourceYearId ? (
-                <tr><td className="px-4 py-8 text-center text-surface-400">{t('Pick a source academic year to list its students.')}</td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('Pick a source academic year to list its students.')}</td></tr>
               ) : students.length === 0 ? (
-                <tr><td className="px-4 py-8 text-center text-surface-400">{t('No students found.')}</td></tr>
-              ) : students.map((s) => (
-                <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="w-10 px-4 py-2.5"><input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} /></td>
-                  <td className="px-2 py-2.5 font-medium">{s.name}</td>
-                  <td className="px-2 py-2.5 text-surface-500">{s.email}</td>
-                </tr>
-              ))}
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('No students found.')}</td></tr>
+              ) : students.map((s) => {
+                const item = plan.get(String(s.id));
+                return (
+                  <tr key={s.id} className="border-b border-surface-100 align-top last:border-0 dark:border-surface-800/60">
+                    <td className="w-10 px-4 py-2.5"><input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} /></td>
+                    <td className="px-2 py-2.5">
+                      <div className="font-medium">{s.name}</div>
+                      <div className="text-xs text-surface-500">{s.email}</div>
+                    </td>
+                    <td className="px-2 py-2.5 text-surface-600 dark:text-surface-300">
+                      {item ? (
+                        <>
+                          <div>{level(item.from.programName, item.from.level)}</div>
+                          <div className="text-xs text-surface-400">{item.from.className ?? t('No class')}</div>
+                        </>
+                      ) : planning ? <Loader2 size={14} className="animate-spin text-surface-400" /> : '—'}
+                    </td>
+                    <td className="px-2 py-2.5">
+                      {!item ? (planning ? <Loader2 size={14} className="animate-spin text-surface-400" /> : '—') : item.to ? (
+                        <>
+                          <div className="font-medium text-surface-800 dark:text-surface-100">
+                            {level(item.to.programName, item.to.level)}
+                            {item.to.isRedoublant && <span className="ml-2 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Repeating')}</span>}
+                          </div>
+                          <div className="text-xs text-surface-500">
+                            {item.to.className
+                              ? item.to.className
+                              : item.to.matchingClasses > 1
+                                ? t('{n} classes match: assign in Class assignment', { n: item.to.matchingClasses })
+                                : t('No matching class yet: assign in Class assignment')}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <AlertTriangle size={13} /> {t(PLAN_STATUS_LABEL[item.status as Exclude<ReEnrollPlanStatus, 'ready'>])}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

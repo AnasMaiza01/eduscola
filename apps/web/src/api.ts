@@ -1215,16 +1215,44 @@ export async function apiRegisterStudent(
   return res.json();
 }
 
+/** Mirrors contracts/reenrollment.ts (the web app does not import contracts). */
+export type ReEnrollLevelMode = 'next' | 'same' | 'custom';
+export type ReEnrollPlanStatus = 'ready' | 'final_year' | 'unknown_level' | 'already_enrolled' | 'not_found';
+export interface ReEnrollInput {
+  studentIds: string[];
+  targetAcademicYearId: string;
+  /** Target filière; omitted = each student keeps their own. */
+  programId?: string;
+  levelMode?: ReEnrollLevelMode;
+  /** Required when levelMode is `custom`. */
+  level?: string;
+  classId?: string;
+}
+export interface ReEnrollPlanItem {
+  studentId: string;
+  name: string | null;
+  status: ReEnrollPlanStatus;
+  from: { programId: string | null; programName: string | null; level: string | null; classId: string | null; className: string | null };
+  to: {
+    programId: string | null;
+    programName: string | null;
+    level: string | null;
+    classId: string | null;
+    className: string | null;
+    matchingClasses: number;
+    isRedoublant: boolean;
+  } | null;
+}
 export interface ReEnrollResult {
   total: number;
   succeeded: number;
+  skipped: number;
   failed: number;
-  results: Array<{ id: string; ok: boolean; error?: string; newId?: string }>;
+  results: Array<{ id: string; ok: boolean; skipped?: ReEnrollPlanStatus; error?: string; newId?: string }>;
 }
 
-/** POST /students/re-enroll — batch re-enroll a list of students into a new academic year (Admin/Manager). */
-export async function apiBatchReEnroll(input: { studentIds: string[]; targetAcademicYearId: string; classId?: string }): Promise<ReEnrollResult> {
-  const res = await fetch(`${BASE}/students/re-enroll`, {
+async function postReEnroll<T>(path: string, input: ReEnrollInput): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
@@ -1235,6 +1263,16 @@ export async function apiBatchReEnroll(input: { studentIds: string[]; targetAcad
     throw new Error(body.message ?? translate('Failed to re-enroll students'));
   }
   return res.json();
+}
+
+/** POST /students/re-enroll/preview — where each student would go (filière, niveau, class), nothing written. */
+export function apiPreviewReEnroll(input: ReEnrollInput): Promise<{ targetAcademicYearId: string; items: ReEnrollPlanItem[] }> {
+  return postReEnroll('/students/re-enroll/preview', input);
+}
+
+/** POST /students/re-enroll — batch re-enroll into a new academic year, one level up by default (Admin/Manager). */
+export function apiBatchReEnroll(input: ReEnrollInput): Promise<ReEnrollResult> {
+  return postReEnroll('/students/re-enroll', input);
 }
 
 export interface BatchResult {

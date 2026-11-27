@@ -9,6 +9,9 @@ import {
   StatsScopeSchema,
   withStatsTimeout,
   ALL_YEARS,
+  ReEnrollPlanItem,
+  levelNumber,
+  shiftLevel,
 } from '@eduscola/contracts';
 
 /**
@@ -482,6 +485,7 @@ const students: PluginModule = {
       { operation: 'statsMeta', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
       { operation: 'enrollStudent', version: 1 },
+      { operation: 'planReEnroll', version: 1 },
       { operation: 'listEnrollments', version: 1 },
       { operation: 'getEnrollment', version: 1 },
       { operation: 'createEnrollment', version: 1 },
@@ -1780,7 +1784,19 @@ const students: PluginModule = {
        * and this handler silently ignored it, so every re-enrolled student
        * kept last year's class no matter what the operator chose.
        */
-      const classOverride = String((payload as { classId?: unknown }).classId ?? '').trim() || null;
+      const rawClass = (payload as { classId?: unknown }).classId;
+      // `classId: null` = enrol with NO class (a re-enrolment whose target
+      // class is placed later); absent = keep last year's class, as before.
+      const noClass = rawClass === null;
+      const classOverride = noClass ? null : String(rawClass ?? '').trim() || null;
+      // From planReEnroll (feedback #677): the filière and niveau of the new
+      // year. The level lands in `year`, which the enrolment mirror keeps as
+      // `level_year`. Neither given = the old copy-forward, unchanged.
+      const programOverride = String((payload as { programId?: unknown }).programId ?? '').trim() || null;
+      const levelOverride = String((payload as { level?: unknown }).level ?? '').trim() || null;
+      // Repeating the year is a decision, not a side effect of re-enrolling:
+      // every re-enrolled student used to come out flagged "Repeating".
+      const isRedoublant = (payload as { isRedoublant?: unknown }).isRedoublant === true;
       if (!id) throw new Error('id is required');
       if (!academicYearId) throw new Error('academicYearId is required');
 
@@ -1811,7 +1827,7 @@ const students: PluginModule = {
         );
         const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
         const vals: unknown[] = [
-          src.name, src.email, src.program_id, classOverride ?? src.class_id,
+          src.name, src.email, programOverride ?? src.program_id, noClass ? null : classOverride ?? src.class_id,
           src.first_name, src.last_name, src.gender, src.nationality, src.date_of_birth, src.place_of_birth,
           src.cin, src.passport, src.photo, src.photo_thumb,
           src.phone1, src.phone2, src.address, src.email_pro,
@@ -1821,7 +1837,7 @@ const students: PluginModule = {
           src.previous_school, src.previous_program, src.previous_level, src.previous_diploma, src.previous_diploma_year,
           src.visa_type, src.visa_expiry, src.equivalence_assessment, src.language_proficiency,
           src.is_international, src.specialization,
-          yearLabel, academicYearId, id, true,
+          levelOverride ?? yearLabel, academicYearId, id, isRedoublant,
         ];
         const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
         const rows = await t.query<{ id: string }>(
@@ -1838,10 +1854,132 @@ const students: PluginModule = {
       });
       // The new row carries a class, so it needs its own roster entry; the
       // PREVIOUS row keeps its own, because last year's roster is history.
-      await syncClassMembership(ctx, student, classOverride ?? src.class_id);
+      await syncClassMembership(ctx, student, noClass ? null : classOverride ?? src.class_id);
       ctx.logger.info('student re-enrolled', { from: id, to: academicYearId, newId: student });
       const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [student]))[0];
       return { student: row, previous: src, reenrolled: true };
+    });
+
+    /**
+     * Where each selected student goes when re-enrolled (feedback #677),
+     * WITHOUT writing anything: the Réinscriptions tab shows this before the
+     * operator confirms, and the gateway's batch route enrols exactly the
+     * `ready` items. Rule and data shapes: contracts/reenrollment.ts.
+     *
+     * The level comes from the student's class (falling back to the
+     * student's own `year` when it holds a bare level like `2`); the
+     * programme length bounds it; the target class is set only when ONE
+     * class of the target year has that filière and level number (iTeam's
+     * groups G1…G10 are placed in Affectation aux classes instead).
+     */
+    reg.onRequest('planReEnroll', 1, async (payload, ctx) => {
+      const p = payload as Record<string, unknown>;
+      const ids = [...new Set((Array.isArray(p.studentIds) ? p.studentIds : []).map((v) => String(v).trim()).filter(Boolean))];
+      const target = String(p.targetAcademicYearId ?? '').trim();
+      if (!ids.length) throw new Error('studentIds is required');
+      if (!target) throw new Error('targetAcademicYearId is required');
+      const mode = p.levelMode === 'same' || p.levelMode === 'custom' ? p.levelMode : 'next';
+      const customLevel = String(p.level ?? '').trim();
+      if (mode === 'custom' && !customLevel) throw new Error('level is required when levelMode is custom');
+      const programOverride = String(p.programId ?? '').trim() || null;
+      const classOverride = String(p.classId ?? '').trim() || null;
+
+      // Source rows sit in other academic years than the target.
+      const db = ctx.db.allYears();
+      const rows = await db.query<{ id: string; name: string | null; program_id: string | null; class_id: string | null; year: string | null; academic_year_id: string | null }>(
+        `SELECT id::text AS id, name, program_id, class_id, year, academic_year_id
+           FROM students__student WHERE id::text = ANY($1::text[]) AND deleted_at IS NULL`,
+        [ids],
+      );
+      const already = new Set(
+        (await db.query<{ prev: string }>(
+          `SELECT previous_student_id::text AS prev FROM students__student
+            WHERE academic_year_id = $1 AND previous_student_id::text = ANY($2::text[]) AND deleted_at IS NULL`,
+          [target, ids],
+        )).map((r) => r.prev),
+      );
+
+      type ClassLite = { id: string; name: string | null; program_id: string | null; level: string | null };
+      const classes = new Map<string, ClassLite | null>();
+      await Promise.all(
+        [...new Set(rows.map((r) => r.class_id).filter((v): v is string => !!v))].map(async (cid) => {
+          const res = await ctx.request('classes', 'getById', 1, { id: cid });
+          classes.set(cid, res.ok ? ((res.payload as { class?: ClassLite | null })?.class ?? null) : null);
+        }),
+      );
+      const targetRes = await ctx.request('classes', 'list', 1, { academicYearId: target });
+      const targetClasses = targetRes.ok ? ((targetRes.payload as { classes?: ClassLite[] })?.classes ?? []) : [];
+
+      const programIds = new Set<string>();
+      for (const r of rows) {
+        const cls = r.class_id ? classes.get(r.class_id) : null;
+        const pid = r.program_id || cls?.program_id;
+        if (pid) programIds.add(String(pid));
+      }
+      if (programOverride) programIds.add(programOverride);
+      const programs = new Map<string, { name: string | null; durationYears: number | null }>();
+      await Promise.all(
+        [...programIds].map(async (pid) => {
+          const res = await ctx.request('programs', 'getById', 1, { id: pid, includeDeleted: true });
+          const prog = res.ok ? (res.payload as { program?: { name?: string; durationYears?: number } | null })?.program : null;
+          programs.set(pid, { name: prog?.name ?? null, durationYears: typeof prog?.durationYears === 'number' && prog.durationYears > 0 ? prog.durationYears : null });
+        }),
+      );
+
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const items: ReEnrollPlanItem[] = ids.map((sid) => {
+        const r = byId.get(sid);
+        if (!r) {
+          return { studentId: sid, name: null, status: 'not_found', from: { programId: null, programName: null, level: null, classId: null, className: null }, to: null };
+        }
+        const cls = r.class_id ? classes.get(r.class_id) ?? null : null;
+        const fromProgramId = r.program_id || (cls?.program_id ? String(cls.program_id) : null);
+        const ownYear = String(r.year ?? '').trim();
+        const fromLevel = cls?.level?.trim() || (levelNumber(ownYear) != null ? ownYear : null);
+        const from = {
+          programId: fromProgramId,
+          programName: fromProgramId ? programs.get(fromProgramId)?.name ?? null : null,
+          level: fromLevel,
+          classId: r.class_id || null,
+          className: cls?.name ?? null,
+        };
+        const base = { studentId: sid, name: r.name, from };
+        if (String(r.academic_year_id ?? '') === target || already.has(sid)) return { ...base, status: 'already_enrolled', to: null };
+
+        const toProgramId = programOverride ?? fromProgramId;
+        let toLevel: string | null;
+        if (mode === 'custom') toLevel = customLevel;
+        else if (mode === 'same') toLevel = fromLevel;
+        else {
+          const n = levelNumber(fromLevel);
+          if (n == null) return { ...base, status: 'unknown_level', to: null };
+          const duration = toProgramId ? programs.get(toProgramId)?.durationYears ?? null : null;
+          if (duration != null && n + 1 > duration) return { ...base, status: 'final_year', to: null };
+          toLevel = shiftLevel(fromLevel, 1);
+        }
+
+        const wanted = levelNumber(toLevel);
+        const matches = toProgramId && wanted != null
+          ? targetClasses.filter((c) => String(c.program_id ?? '') === toProgramId && levelNumber(c.level) === wanted)
+          : [];
+        const chosen = classOverride
+          ? targetClasses.find((c) => String(c.id) === classOverride) ?? { id: classOverride, name: null, program_id: null, level: null }
+          : matches.length === 1 ? matches[0] : null;
+        return {
+          ...base,
+          status: 'ready',
+          to: {
+            programId: toProgramId,
+            programName: toProgramId ? programs.get(toProgramId)?.name ?? null : null,
+            level: toLevel,
+            classId: chosen ? String(chosen.id) : null,
+            className: chosen?.name ?? null,
+            matchingClasses: matches.length,
+            isRedoublant: mode === 'same' && toProgramId === fromProgramId,
+          },
+        };
+      });
+      return { targetAcademicYearId: target, items };
     });
 
     /**

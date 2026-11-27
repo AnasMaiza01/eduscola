@@ -408,3 +408,7 @@ approval-gated changes. Full description: `docs/assistant-mcp.md`. Decisions:
   commit-looking clicks ask before the click. `open_page` became a `navigate`
   step (the reply's old `navigation` field is gone). Details in
   `docs/assistant-mcp.md` "Working on the screen".
+
+## Re-enrolment into the next level (feedback #677, 2026-11-27)
+
+Scolarité › Réinscriptions moves students UP a level by default. Rule (`packages/contracts/src/reenrollment.ts`, run by the students plugin's `planReEnroll`): the level is the source class's `level` (fallback: the student's own `year` when it is a bare level like `2`), the next one is the same label with its number +1 (`L1`→`L2`, `1A`→`2A`, `1`→`2`), and a level past the target programme's `duration_years` is `final_year` (not moved). Options: target filière (common core → specialisation keeps the +1), `same` level (= repeating, the only case that sets `is_redoublant`), or a typed level (preparatory cycle → engineering 1A). The target class is set only when exactly ONE class of the target year has that programme and level number; otherwise the student is enrolled without a class and placed in Affectation aux classes. `POST /students/re-enroll/preview` shows the plan; `POST /students/re-enroll` enrols only `ready` items and reports the others as `skipped`. `enrollStudent` no longer flags every re-enrolment as repeating. Suite: `npm run e2e:reenrollment`.

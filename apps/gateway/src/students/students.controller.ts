@@ -18,7 +18,7 @@ import {
 import { randomInt } from 'node:crypto';
 import { v4 as uuid } from 'uuid';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { MAX_STUDENT_PHOTO_BATCH } from '@eduscola/contracts';
+import { MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema } from '@eduscola/contracts';
 import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -285,44 +285,73 @@ export class StudentsController {
   }
 
   /**
-   * Scolarité: batch re-enrollment. Loops the existing single-student
-   * `enrollStudent` op (which already does the copy-forward + duplicate-guard
-   * + previous_student_id linking) so the plugin's semantics stay exactly
-   * as-is; this endpoint only adds the "do it for a list, tell me what
-   * happened" orchestration a bulk UI needs, plus the notification email.
-   * `classId` is an OPTIONAL override applied to every student — omit it to
-   * keep each student's own current class (the plugin's default behaviour).
+   * Scolarité › Réinscriptions: where each selected student would go —
+   * filière, niveau, class — without changing anything (feedback #677). The
+   * rule lives in the students plugin (`planReEnroll`); see
+   * contracts/reenrollment.ts.
+   */
+  @Post('re-enroll/preview')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async reEnrollPreview(@Body() body: unknown): Promise<ReEnrollPlan> {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    return (await this.call('students', 'planReEnroll', this.parseReEnroll(body))) as ReEnrollPlan;
+  }
+
+  /**
+   * Scolarité: batch re-enrollment. Plans the move first (same rule as the
+   * preview: next level by default, a chosen filière/level, the one matching
+   * class of the target year), then runs the existing single-student
+   * `enrollStudent` op for every `ready` student, so the copy-forward,
+   * duplicate guard and previous_student_id link stay the plugin's. A
+   * student the plan cannot place (final year, unknown level, already
+   * enrolled) is reported as skipped with its reason, never moved blindly.
    */
   @Post('re-enroll')
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
-  async reEnroll(@Body() body: { studentIds?: string[]; targetAcademicYearId?: string; classId?: string }) {
+  async reEnroll(@Body() body: unknown) {
     this.scope.assertNotScoped(await this.scope.resolve());
-    const ids = Array.isArray(body?.studentIds) ? body.studentIds.map(String).filter(Boolean) : [];
-    const targetAcademicYearId = String(body?.targetAcademicYearId ?? '').trim();
-    if (!ids.length) throw new BadRequestException('studentIds must be a non-empty array');
-    if (!targetAcademicYearId) throw new BadRequestException('targetAcademicYearId is required');
+    const dto = this.parseReEnroll(body);
+    const plan = (await this.call('students', 'planReEnroll', dto)) as ReEnrollPlan;
 
     const ctx = this.context.get();
-    const results: Array<{ id: string; ok: boolean; error?: string; newId?: string }> = [];
-    for (const id of ids) {
+    const results: Array<{ id: string; ok: boolean; skipped?: ReEnrollPlanStatus; error?: string; newId?: string }> = [];
+    for (const item of plan.items) {
+      if (item.status !== 'ready' || !item.to) {
+        results.push({ id: item.studentId, ok: false, skipped: item.status });
+        continue;
+      }
       try {
         const payload = (await this.call('students', 'enrollStudent', {
-          id,
-          academicYearId: targetAcademicYearId,
-          ...(body?.classId ? { classId: body.classId } : {}),
+          id: item.studentId,
+          academicYearId: dto.targetAcademicYearId,
+          programId: item.to.programId,
+          level: item.to.level,
+          classId: item.to.classId,
+          isRedoublant: item.to.isRedoublant,
         })) as { student?: { id?: unknown; email?: unknown; name?: unknown } };
-        results.push({ id, ok: true, newId: payload.student?.id != null ? String(payload.student.id) : undefined });
+        results.push({ id: item.studentId, ok: true, newId: payload.student?.id != null ? String(payload.student.id) : undefined });
         const email = String(payload.student?.email ?? '').trim();
         if (email) {
           this.sendReenrollmentEmail(ctx.tenantId, email, String(payload.student?.name ?? '')).catch(() => undefined);
         }
       } catch (err) {
-        results.push({ id, ok: false, error: (err as Error).message ?? 're-enrollment failed' });
+        results.push({ id: item.studentId, ok: false, error: (err as Error).message ?? 're-enrollment failed' });
       }
     }
     const succeeded = results.filter((r) => r.ok).length;
-    return { total: ids.length, succeeded, failed: ids.length - succeeded, results };
+    const skipped = results.filter((r) => r.skipped).length;
+    return { total: plan.items.length, succeeded, skipped, failed: plan.items.length - succeeded - skipped, results };
+  }
+
+  private parseReEnroll(body: unknown): ReEnrollDto {
+    const parsed = ReEnrollSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new BadRequestException(issue?.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue?.message ?? 'invalid re-enrollment request');
+    }
+    return parsed.data;
   }
 
   /**
