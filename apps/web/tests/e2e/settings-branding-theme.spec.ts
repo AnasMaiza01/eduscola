@@ -34,7 +34,7 @@ import { test, expect } from '../fixtures/auth';
  * defaults, so both are restored in afterEach, not a trailing statement.
  */
 const OCEAN_PRIMARY_RGB = '3 105 161'; // #0369A1
-const DEFAULT_PRIMARY_RGB = '7 131 89'; // #078359, DEFAULT_PRIMARY_COLOR
+const DEFAULT_PRIMARY_RGB = '10 102 224'; // #0A66E0, DEFAULT_PRIMARY_COLOR
 
 async function brandVar(page: import('@playwright/test').Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-600').trim());
@@ -58,8 +58,8 @@ test.describe('settings — branding & theme', () => {
   test.afterEach(async ({ adminPage }) => {
     // Restore custom colours to the platform defaults...
     await adminPage.goto('/dashboard/settings');
-    await setColorInput(adminPage, 'Primary colour', '#078359');
-    await setColorInput(adminPage, 'Secondary colour', '#14B8A6');
+    await setColorInput(adminPage, 'Primary colour', '#0A66E0');
+    await setColorInput(adminPage, 'Secondary colour', '#06B6D4');
     await adminPage.getByRole('button', { name: 'Save changes' }).click();
     await expect(adminPage.getByText('Saved', { exact: true })).toBeVisible();
     // ...and the theme back to Default (the "use my own colours" theme).

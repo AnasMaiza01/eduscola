@@ -167,7 +167,7 @@ export class PasswordResetRpc implements OnModuleInit {
       `<h2 style="margin:0 0 12px">Réinitialisation de votre mot de passe</h2>` +
       `<p>Vous avez demandé la réinitialisation de votre mot de passe${esc(where)}.</p>` +
       `<p>Ce lien expire dans <strong>1 heure</strong> et ne peut servir qu'une seule fois.</p>` +
-      `<p style="margin:20px 0"><a href="${esc(link)}" style="display:inline-block;background:#078359;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Choisir un nouveau mot de passe</a></p>` +
+      `<p style="margin:20px 0"><a href="${esc(link)}" style="display:inline-block;background:#0A66E0;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Choisir un nouveau mot de passe</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;:<br><a href="${esc(link)}">${esc(link)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email&nbsp;: votre mot de passe reste inchangé.</p></div>`;
     // The school's code lets the layout show its logo; the bare name is the fallback when the school cannot be looked up.

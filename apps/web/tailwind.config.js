@@ -6,7 +6,7 @@ import colors from 'tailwindcss/colors';
  * what keeps opacity utilities like `bg-brand-600/40` working, and is why the
  * variables hold space-separated RGB triplets rather than hex.
  *
- * The defaults live in src/index.css (the design tokens: EduScola green + teal),
+ * The defaults live in src/index.css (the design tokens: EduScola blue + cyan),
  * so nothing changes until a tenant picks a colour.
  */
 const varPalette = (name) =>
@@ -24,25 +24,25 @@ export default {
   theme: {
     extend: {
       colors: {
-        // EduScola green primary, teal accent — per-tenant overridable via CSS
+        // EduScola blue primary, cyan accent — per-tenant overridable via CSS
         // variables. Tokens and the contrast rule: src/index.css.
         brand: varPalette('brand'),
         accent: varPalette('accent'),
-        // The logo's navy, as a fixed ramp (800 is the sampled wordmark colour).
+        // The logo's navy, as a fixed ramp (900 is the design's navy, #0B1F44).
         // Dark surfaces, headings, and the "informational" tone that used to be
         // blue. Not themable: it is EduScola's, not the school's.
         navy: {
-          50: '#F3F6F8',
-          100: '#E4EAEF',
-          200: '#C8D3DC',
-          300: '#A1B2C0',
-          400: '#74899B',
-          500: '#566D80',
-          600: '#415668',
-          700: '#304353',
-          800: '#1D2F3C',
-          900: '#152430',
-          950: '#0D1826',
+          50: '#F5F8FD',
+          100: '#E3E8F3',
+          200: '#C7D1E6',
+          300: '#9FAECB',
+          400: '#7283A6',
+          500: '#56658A',
+          600: '#3C4A6E',
+          700: '#263659',
+          800: '#0F2A5C',
+          900: '#0B1F44',
+          950: '#071530',
         },
         surface: colors.slate,
         // The shell chrome (sidebar + header): the tenant's own hue at a fixed
@@ -58,6 +58,8 @@ export default {
         // regional-indicator codepoints (index.css), so every other character
         // falls through to Inter as before.
         sans: ['Twemoji Country Flags', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // Headings of the public site and of the sign-in screens (the design's pairing).
+        display: ['Twemoji Country Flags', 'Poppins', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       boxShadow: {

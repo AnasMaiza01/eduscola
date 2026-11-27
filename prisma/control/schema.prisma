@@ -116,8 +116,8 @@ model Tenant {
   /// Per-tenant sign-in branding (0029). The colour defaults are tailwind
   /// indigo-600 / cyan-500 — exactly what the app already rendered — so an
   /// existing tenant looks unchanged until an Admin picks its own palette.
-  primary_color           String               @default("#078359")
-  secondary_color         String               @default("#14B8A6")
+  primary_color           String               @default("#0A66E0")
+  secondary_color         String               @default("#06B6D4")
   login_background        String?
   /// Selected predefined theme id (0030); null = default theme / own branding
   /// colours. The catalogue and tier gate live in code (contracts/theme.ts).

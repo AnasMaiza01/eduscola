@@ -706,9 +706,10 @@ export function AppShell() {
               />
             ) : (
               <div className="flex min-w-0 items-center gap-2">
-                {/* No school logo uploaded: the EduScola mark stands in (the mark alone
-                    reads on both the light and the dark rail), beside the school's name. */}
-                <img src="/brand/eduscola-mark.svg" alt="" width={412} height={359} className="h-8 w-auto shrink-0" draggable={false} />
+                {/* No school logo uploaded: the EduScola mark stands in, beside the school's
+                    name. Its left face is navy, so the dark rail takes the light drawing. */}
+                <img src="/brand/eduscola-mark.webp" alt="" width={301} height={301} className="h-8 w-auto shrink-0 dark:hidden" draggable={false} />
+                <img src="/brand/eduscola-mark-dark.webp" alt="" width={301} height={301} loading="lazy" className="hidden h-8 w-auto shrink-0 dark:block" draggable={false} />
                 <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
               </div>
             )}

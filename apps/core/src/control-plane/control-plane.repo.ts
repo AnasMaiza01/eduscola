@@ -393,8 +393,8 @@ export class ControlPlaneRepo {
       `UPDATE tenants
           SET logo_url                = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
               favicon_url             = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END,
-              primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#078359') ELSE primary_color END,
-              secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#14B8A6') ELSE secondary_color END,
+              primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#0A66E0') ELSE primary_color END,
+              secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
               login_background        = CASE WHEN $10::boolean THEN $11 ELSE login_background END,
               show_logo_on_documents  = CASE WHEN $12::boolean THEN $13 ELSE show_logo_on_documents END,
               student_name_order      = CASE WHEN $14::boolean THEN $15 ELSE student_name_order END

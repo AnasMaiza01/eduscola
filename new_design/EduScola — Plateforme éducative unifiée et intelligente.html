@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduScola — Plateforme éducative unifiée et intelligente</title>
+<meta name="description" content="EduScola, l’ERP éducatif SaaS pour l’enseignement supérieur et la formation professionnelle : scolarité, pédagogie, EAD, qualité ISO 21001, APC et pilotage par l’IA.">
+<meta name="theme-color" content="#0a66e0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/eduscola-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Palette alignée sur le logo EduScola : bleu électrique + bleu nuit */
+  --navy:#0b1f44; --navy2:#0f2a5c; --ink:#0b1a3a; --text:#38425e; --muted:#5f6b86;
+  --purple:#0a66e0; --purple2:#3d8bff; --purple-soft:#e7f0ff; --blue:#0891b2; --blue-soft:#e3f6fa;
+  --sky:#a9cdf7; --lav:#eaf2ff; --line:#e3e8f3; --bg:#f5f8fd; --card:#fff;
+  --red:#e8384f; --red-soft:#fdeef0; --green:#17a567; --green-soft:#e9f8f0; --orange:#f08a24; --orange-soft:#fff3e4;
+  --radius:12px; --shadow:0 2px 10px rgba(30,37,80,.06);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+:focus-visible{outline:2.5px solid var(--purple);outline-offset:2px;border-radius:6px}
+.skip{position:absolute;left:12px;top:-60px;z-index:100;background:var(--navy);color:#fff;padding:8px 14px;border-radius:8px;font-weight:600}
+.skip:focus{top:10px}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--bg);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,.pop{font-family:Poppins,Inter,system-ui,sans-serif;color:var(--ink);margin:0}
+a{color:inherit;text-decoration:none}
+ul{list-style:none;margin:0;padding:0}
+p{margin:0}
+.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.wrap{max-width:1320px;margin:0 auto;padding:0 28px}
+
+/* ---------- Header ---------- */
+header.top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50}
+.nav{display:flex;align-items:center;gap:18px;height:64px}
+.logo{display:flex;align-items:center;gap:9px;margin-right:auto;flex:none}
+.logo img{display:block;height:44px;width:auto}
+.wm span:first-child{color:var(--navy)} .wm span:last-child{color:var(--purple)}
+.menu{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.menu a{display:flex;align-items:center;gap:5px;padding:8px 11px;font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;position:relative}
+.menu a:hover{color:var(--purple)}
+.menu a.active{color:var(--purple);font-weight:600}
+.menu a.active::after{content:"";position:absolute;left:11px;right:11px;bottom:-14px;height:2.5px;border-radius:2px;background:var(--purple)}
+.menu .ic{font-size:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:Poppins,sans-serif;font-weight:600;font-size:13px;border-radius:9px;padding:10px 16px;border:1.5px solid transparent;cursor:pointer;white-space:nowrap;transition:.15s}
+.btn .ic{font-size:15px}
+.btn-primary{background:var(--purple);color:#fff;box-shadow:0 4px 12px rgba(10,102,224,.28)}
+.btn-primary:hover{background:#0752b8}
+.btn-outline{background:#fff;color:var(--navy);border-color:var(--navy)}
+.btn-outline:hover{background:var(--lav)}
+.btn-ghost{background:#fff;color:var(--purple);border-color:var(--purple)}
+.btn-ghost:hover{background:var(--purple-soft)}
+.burger{display:none;background:none;border:1.5px solid var(--line);border-radius:8px;padding:7px;font-size:20px;color:var(--navy);cursor:pointer}
+
+/* ---------- Layout ---------- */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:24px;padding-top:22px;padding-bottom:28px}
+main{min-width:0}
+section{margin-bottom:34px}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:12px}
+h2{font-size:23px;font-weight:600;letter-spacing:-.4px;line-height:1.2}
+.sub{font-size:13px;color:var(--text);margin-top:3px}
+.more{display:inline-flex;align-items:center;gap:6px;font-family:Poppins,sans-serif;font-weight:600;font-size:12.5px;color:var(--purple);background:#fff;border:1px solid var(--line);padding:6px 12px;border-radius:8px;white-space:nowrap}
+.more:hover{background:var(--purple-soft)}
+.hl{color:var(--purple)}
+
+/* ---------- Hero ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:24px;align-items:center;margin-bottom:22px}
+.badge{display:inline-flex;gap:8px;align-items:center;background:var(--purple-soft);color:var(--purple);font-size:11px;font-weight:500;padding:4px 10px;border-radius:6px;margin-bottom:12px;flex-wrap:wrap}
+.badge i{width:1px;height:11px;background:var(--purple);opacity:.5}
+h1{font-size:31px;font-weight:600;line-height:1.14;letter-spacing:-.8px}
+.hero p.lead{font-size:14.5px;margin:12px 0 18px;max-width:470px;color:var(--text)}
+.hero .cta{display:flex;gap:10px;flex-wrap:wrap}
+.hero .cta .btn{padding:10px 13px;font-size:12.5px}
+.checks{display:flex;gap:22px;flex-wrap:wrap;margin-top:22px;font-size:12px;color:var(--ink)}
+.checks li{display:flex;align-items:center;gap:7px}
+.cb{width:15px;height:15px;border-radius:50%;background:var(--purple);color:#fff;display:inline-grid;place-items:center;flex:none}
+.cb .ic{font-size:9px;stroke-width:3.5}
+
+/* device mockups */
+.devices{position:relative;padding:0 46px 26px 0}
+.laptop .screen{background:#10143a;border:7px solid #1b1e2e;border-radius:12px 12px 0 0;aspect-ratio:16/10.2;overflow:hidden;display:flex}
+.laptop .base{height:11px;background:linear-gradient(#d9dce6,#a9adbb);border-radius:0 0 14px 14px;margin:0 -24px;position:relative}
+.laptop .base::after{content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);width:70px;height:4px;background:#8f93a3;border-radius:0 0 6px 6px}
+.dash-side{width:23%;background:#151a4a;color:#c9cdf0;padding:8px 5px;font-size:6.5px;display:flex;flex-direction:column;gap:2px}
+.dash-side .dl{display:flex;align-items:center;gap:3px;color:#fff;font-family:Poppins,sans-serif;font-weight:600;font-size:8px;margin:0 0 6px 3px}
+.dash-side .dl img{width:11px;height:11px}
+.dash-side span{display:flex;align-items:center;gap:4px;padding:3.5px 4px;border-radius:3px;white-space:nowrap;overflow:hidden}
+.dash-side span .ic{font-size:7px}
+.dash-side span.on{background:var(--purple);color:#fff}
+.dash-main{flex:1;background:#f7f8fd;padding:6px 8px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.dash-top{display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:6px;color:var(--muted)}
+.dash-top b{width:9px;height:9px;border-radius:50%;background:var(--sky);display:inline-block}
+.dash-main h5{font-family:Poppins,sans-serif;font-size:9px;margin:0;color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.kpis div{background:#fff;border:1px solid var(--line);border-radius:4px;padding:4px 5px}
+.kpis small{display:block;font-size:5.5px;color:var(--muted)}
+.kpis b{display:block;font-family:Poppins,sans-serif;font-size:10.5px;color:var(--ink);line-height:1.3}
+.kpis em{font-style:normal;font-size:5px;color:var(--green)}
+.dash-row{display:grid;grid-template-columns:1.25fr 1fr;gap:4px;flex:1;min-height:0}
+.panel{background:#fff;border:1px solid var(--line);border-radius:4px;padding:4px 5px;min-height:0;display:flex;flex-direction:column}
+.panel h6{margin:0 0 3px;font-size:6px;color:var(--ink);font-weight:600}
+.panel svg{width:100%;flex:1;min-height:0}
+.ev{display:flex;justify-content:space-between;font-size:5.5px;padding:3px 0;border-top:1px solid var(--line);color:var(--text)}
+.ev:first-of-type{border-top:0}
+.ev i{font-style:normal;color:var(--muted)}
+.phone{position:absolute;right:0;bottom:0;width:23%;min-width:88px;background:#fff;border:5px solid #1b1e2e;border-radius:16px;aspect-ratio:9/17;padding:12px 7px 8px;box-shadow:0 12px 28px rgba(20,24,63,.25);display:flex;flex-direction:column;align-items:center}
+.phone::before{content:"";position:absolute;top:4px;left:50%;transform:translateX(-50%);width:28%;height:4px;border-radius:3px;background:#1b1e2e}
+.phone .pl{display:flex;flex-direction:column;align-items:center;font-family:Poppins,sans-serif;font-weight:700;font-size:8px;margin:4px 0 8px}
+.phone .pl img{width:18px;height:18px}
+.phone .pl{letter-spacing:-.2px}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:5px;width:100%}
+.pgrid div{background:var(--lav);border-radius:5px;padding:5px 2px 3px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:5px;color:var(--ink)}
+.pgrid .ic{font-size:11px;color:var(--navy)}
+
+/* ---------- Défis / Bénéfices ---------- */
+.versus{display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1.1fr);gap:12px;align-items:start}
+.versus h2{margin-bottom:12px;font-size:21px;min-height:26px}
+.vcol{display:flex;flex-direction:column;gap:8px}
+.vitem{display:flex;gap:0;border-radius:10px;overflow:hidden;align-items:stretch}
+.vitem .vi{width:64px;display:grid;place-items:center;font-size:26px;flex:none}
+.vitem .vt{padding:7px 12px;flex:1}
+.vitem h4{font-size:14.5px;font-weight:600;line-height:1.25}
+.vitem p{font-size:12px;line-height:1.35;margin-top:2px}
+.vitem.r{background:#fff6f7}.vitem.r .vi{background:var(--red-soft);color:var(--red)}
+.vitem.g{background:#f1faf5}.vitem.g .vi{background:var(--green-soft);color:var(--green)}
+.varrow{width:38px;height:38px;border-radius:50%;background:var(--lav);color:var(--purple);display:grid;place-items:center;font-size:20px;margin:130px auto 0}
+
+/* ---------- Modules ---------- */
+.modules{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:9px}
+.mod{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:10.5px;font-weight:500;color:var(--ink);transition:.15s;min-width:0}
+.mod:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.mod .ic{font-size:22px}
+.mod.c-green{background:#f0faf5;border-color:#d5f0e2}.mod.c-green .ic{color:var(--green)}
+.mod.c-blue{background:#ecf9fb;border-color:#cbedf4}.mod.c-blue .ic{color:var(--blue)}
+.mod.c-purple{background:#eef5ff;border-color:#d6e6fd}.mod.c-purple .ic{color:var(--purple)}
+.mod.c-orange{background:#fff7ee;border-color:#fde6c8}.mod.c-orange .ic{color:var(--orange)}
+.mod.c-red{background:#fff4f5;border-color:#fbd9de}.mod.c-red .ic{color:var(--red)}
+
+/* ---------- Différence ---------- */
+.diff{display:grid;grid-template-columns:minmax(0,.95fr) repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.diff>h2{align-self:center;font-size:21px}
+.dcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.dcard h4{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:8px}
+.dcard h4 .ic{font-size:18px;color:var(--purple)}
+.dcard li{display:flex;gap:7px;align-items:flex-start;font-size:11.5px;padding:2.5px 0;color:var(--text)}
+.dcard li .ic{font-size:12px;color:var(--navy);margin-top:2px;stroke-width:2.5}
+
+/* ---------- Migration ---------- */
+.steps{display:flex;align-items:stretch;gap:6px}
+.step{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 8px;display:flex;align-items:center;gap:9px;min-width:0}
+.step b{width:24px;height:24px;border-radius:50%;background:var(--purple);color:#fff;display:grid;place-items:center;font-size:12px;flex:none;font-family:Poppins,sans-serif;box-shadow:0 0 0 4px var(--purple-soft)}
+.step span{font-family:Poppins,sans-serif;font-weight:600;font-size:12px;overflow-wrap:anywhere;color:var(--ink);line-height:1.25}
+.sarrow{display:grid;place-items:center;color:var(--purple);font-size:15px;flex:none}
+
+/* ---------- Types ---------- */
+.types{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#fff;border:1px solid var(--line);border-radius:10px}
+.type{padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:12px;font-weight:500;color:var(--ink);border-left:1px solid var(--line);line-height:1.25}
+.type:first-child{border-left:0}
+.type .ic{font-size:28px;color:var(--purple);stroke-width:1.6}
+
+/* ---------- Confiance ---------- */
+.trust{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:22px;align-items:start}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center}
+.stat b{display:flex;align-items:center;justify-content:center;gap:8px;font-family:Poppins,sans-serif;font-size:22px;font-weight:600;color:var(--purple);line-height:1.2}
+.stat b .ic{font-size:20px;color:var(--blue)}
+.stat small{font-size:11.5px;color:var(--text)}
+.stat:last-child small{color:var(--purple)}
+.quote{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px;position:relative}
+.quote p{font-size:12.5px;color:var(--ink);padding-left:22px;position:relative}
+.quote p::after{content:" ”";font-family:Georgia,serif;color:var(--purple);font-weight:700}
+.quote p::before{content:"“";position:absolute;left:0;top:-8px;font-family:Georgia,serif;font-size:30px;color:var(--purple);line-height:1}
+.who{display:flex;align-items:center;gap:10px;margin:10px 0 0 22px}
+.avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#d7dcf5,#b9c2ea);display:grid;place-items:center;color:var(--navy);font-size:20px;flex:none}
+.who b{display:block;font-family:Poppins,sans-serif;font-size:13px;color:var(--ink)}
+.who small{font-size:11.5px;color:var(--muted)}
+
+/* ---------- Offres ---------- */
+.offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:6px}
+.offer{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px 14px;position:relative;display:flex;flex-direction:column}
+.offer.reco{border:1.5px solid var(--purple);box-shadow:0 6px 20px rgba(10,102,224,.12)}
+.ribbon{position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:var(--purple);color:#fff;font-size:10.5px;font-weight:600;padding:3px 12px;border-radius:20px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.ribbon .ic{font-size:10px;fill:#ffd24a;stroke:#ffd24a}
+.offer header{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.offer header .ic{font-size:24px;color:var(--purple);stroke-width:1.7}
+.offer h3{font-size:16.5px;font-weight:600;line-height:1.2}
+.offer header small{font-size:11px;color:var(--purple)}
+.offer ul{flex:1;margin-bottom:12px}
+.offer li{display:flex;gap:8px;font-size:12px;padding:2.5px 0;color:var(--ink)}
+.offer li .ic{font-size:13px;color:var(--purple);margin-top:2px;stroke-width:2.5}
+.offer .btn{align-self:center;min-width:62%;padding:7px 14px;font-size:11.5px;border-radius:7px}
+.offer .btn-outline{border-width:1px}
+
+/* ---------- Ressources ---------- */
+.posts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.post{display:flex;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;transition:.15s}
+.post:hover{box-shadow:var(--shadow)}
+.thumb{width:36%;flex:none;min-height:78px;display:block}
+.thumb svg{width:100%;height:100%;display:block}
+.post .pb{padding:7px 8px 7px 0;min-width:0}
+.tag{display:inline-block;background:var(--blue-soft);color:var(--blue);font-size:9.5px;font-weight:600;padding:1px 7px;border-radius:5px;margin-bottom:4px}
+.post h4{font-size:11.5px;font-weight:600;line-height:1.3;letter-spacing:-.1px}
+.meta{display:flex;gap:14px;font-size:10px;color:var(--muted);margin-top:6px}
+.meta span{display:flex;align-items:center;gap:4px}
+.meta .ic{font-size:10px}
+
+/* ---------- CTA ---------- */
+.cta-band{background:linear-gradient(100deg,#072f73 0%,#0a66e0 55%,#0b4fb0 100%);border-radius:14px;color:#fff;padding:22px 34px;display:flex;align-items:center;gap:24px;position:relative;overflow:hidden;margin-bottom:0}
+.cta-band h2{color:#fff;font-size:23px}
+.cta-band p{font-size:13px;opacity:.92;margin-top:6px;max-width:470px}
+.cta-band .txt{flex:1;position:relative;z-index:1}
+.cta-band .acts{display:flex;gap:14px;flex-wrap:wrap;flex:none;position:relative;z-index:1}
+.btn-white{background:#fff;color:var(--purple);padding:12px 20px}
+.btn-line{border-color:rgba(255,255,255,.75);color:#fff;padding:12px 20px}
+.btn-line:hover{background:rgba(255,255,255,.12)}
+.cta-band .bld{position:absolute;right:0;top:0;height:100%;width:260px;opacity:.16;color:#fff}
+
+/* ---------- Sidebar ---------- */
+aside{display:flex;flex-direction:column;gap:18px}
+.side{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 14px;box-shadow:var(--shadow)}
+.side>h3{font-size:16.5px;font-weight:600;letter-spacing:-.3px;margin-bottom:12px}
+.tree>li{margin-bottom:5px}
+.tree>li>a{display:flex;align-items:center;gap:12px;font-family:Poppins,sans-serif;font-weight:600;font-size:12.5px;color:var(--ink);padding:5px 8px;border-radius:7px}
+.tree>li>a .ic{font-size:17px;color:var(--purple)}
+.tree>li>a:hover{background:var(--purple-soft)}
+.tree>li>a.active{background:var(--lav);color:var(--purple);box-shadow:inset 3px 0 0 var(--purple)}
+.tree ul{margin:2px 0 6px 50px;border-left:1px solid #cfd3e6}
+.tree ul li{position:relative;padding:1.5px 0 1.5px 14px;font-size:11.5px;color:var(--text)}
+.tree ul li::before{content:"";position:absolute;left:0;top:50%;width:9px;border-top:1px solid #cfd3e6}
+.tree ul li a:hover{color:var(--purple)}
+.side.plain{background:transparent;border:0;box-shadow:none;padding:0}
+.side.plain>h3{padding:0 6px}
+.access{border-radius:12px;color:#fff;padding:14px 14px 16px;display:flex;gap:12px;margin-bottom:12px}
+.access.a1{background:linear-gradient(135deg,#0a66e0,#3d8bff)}
+.access.a2{background:linear-gradient(135deg,#0b1f44,#13306b)}
+.access>.ic{font-size:30px;margin-top:10px;stroke-width:1.6}
+.access h4{color:#fff;font-size:13.5px;font-weight:600}
+.access p{font-size:11px;opacity:.92;margin:4px 0 12px;line-height:1.4}
+.access .btn{background:#fff;color:var(--navy);font-size:11px;padding:5px 14px;border-radius:6px}
+.keys li{display:flex;gap:9px;font-size:11.5px;padding:4px 0;color:var(--ink);line-height:1.3}
+.keys .ic{font-size:13px;color:var(--navy);stroke-width:2.6;margin-top:1px}
+.swatches{display:flex;gap:10px;margin-bottom:14px}
+.swatches i{flex:1;aspect-ratio:1;border-radius:7px;max-width:34px}
+.typo{display:flex;align-items:center;gap:16px;font-size:11.5px;color:var(--ink);margin-bottom:14px}
+.typo b{font-family:Poppins,sans-serif;font-size:21px;font-weight:600}
+.icons{display:flex;justify-content:space-between;font-size:19px;color:var(--navy)}
+.icons .ic{stroke-width:1.8}
+
+footer{background:var(--navy);color:#b8c4dc;padding:22px 0;font-size:12px;margin-top:6px}
+footer .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+footer .logo{margin:0}
+footer .logo img{height:40px}
+footer nav{display:flex;gap:18px;flex-wrap:wrap}
+footer nav a:hover{color:#fff}
+
+/* ---------- Responsive ---------- */
+@media (max-width:1320px){
+  .menu a{padding:8px 7px;font-size:12.5px}
+  .nav .btn-outline .lbl{display:none}
+}
+@media (max-width:1180px){
+  .layout{grid-template-columns:minmax(0,1fr) 260px}
+  .modules{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .diff{grid-template-columns:repeat(3,minmax(0,1fr))}.diff>h2{grid-column:1/-1}
+}
+@media (max-width:980px){
+  .burger{display:inline-flex}
+  .menu{display:none;position:absolute;left:0;right:0;top:64px;background:#fff;border-bottom:1px solid var(--line);flex-direction:column;align-items:stretch;padding:8px 20px 14px;box-shadow:var(--shadow)}
+  .menu.open{display:flex}
+  .menu a.active::after{display:none}
+  .nav .btn-outline{display:none}
+  .layout{grid-template-columns:1fr}
+  aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+}
+@media (max-width:760px){
+  .wrap{padding:0 16px}
+  .nav .btn-primary{display:none}
+  .hero,.versus,.trust{grid-template-columns:1fr}
+  h1{font-size:28px}
+  .varrow{margin:4px auto;transform:rotate(90deg)}
+  .steps{flex-direction:column}.sarrow{transform:rotate(90deg);padding:2px}
+  .types{grid-template-columns:repeat(2,1fr)}.type{border-left:0;border-top:1px solid var(--line)}
+  .offers,.posts,.diff{grid-template-columns:1fr}
+  .offers{gap:22px}
+  .cta-band{flex-direction:column;align-items:flex-start;padding:22px}
+  .sec-head{flex-direction:column;align-items:flex-start}
+  aside{grid-template-columns:1fr}
+}
+@media (max-width:460px){.logo img{height:36px}.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- ============ SVG ICON SPRITE ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3"/></symbol>
+<symbol id="i-hex" viewBox="0 0 24 24"><path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17.5 14c2.6 0 4.2 1.9 4.2 4.6"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h7a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H2zM22 4h-7a3 3 0 0 0-3 3v13a2.5 2.5 0 0 1 2.5-2.5H22z"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/><path d="M9 12l2.5 2.5L21 5M17 5h4v4"/><path d="M16 12a4 4 0 1 1-4-4"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 21v-6M10 21V11M15 21v-8M20 21V5"/></symbol>
+<symbol id="i-growth" viewBox="0 0 24 24"><path d="M5 21v-5M10 21v-8M15 21v-6M20 21V10M4 9l5-4 4 3 7-5M16 3h4v4"/></symbol>
+<symbol id="i-cap" viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5zM6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5M22 9v6"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/></symbol>
+<symbol id="i-grade" viewBox="0 0 24 24"><path d="M4 19 9.5 5h1L16 19M6.2 14h7.6M18 5v6M15 8h6"/></symbol>
+<symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v4c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 10v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4M4 14v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M10 8l4 2-4 2z"/></symbol>
+<symbol id="i-brief" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+<symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 21h18M12 3l9 5.500H3zM5 9v9M9.500 9v9M14.500 9v9M19 9v9M3 18h18"/></symbol>
+<symbol id="i-school" viewBox="0 0 24 24"><path d="M3 21h18M5 21V10h14v11M3 10l9-6 9 6M9 21v-6h6v6M12 7.500v.01"/></symbol>
+<symbol id="i-institute" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h2M13 13h3v4h-3z"/></symbol>
+<symbol id="i-network" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.500"/><circle cx="5" cy="18" r="2.500"/><circle cx="19" cy="18" r="2.500"/><circle cx="12" cy="13" r="1.500"/><path d="M12 7.500V11.500M10.700 14l-4 2.500M13.300 14l4 2.500"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.800 5.700 6.200.9-4.500 4.400 1.100 6.200L12 17.300 6.400 20.200l1.100-6.200L3 9.600l6.200-.9z"/></symbol>
+<symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.500 16.500c-1.500 1.260-2 5-2 5s3.740-.5 5-2c.71-.84.7-2.130-.09-2.910a2.180 2.180 0 0 0-2.910-.09zM12 15l-3-3a22 22 0 0 1 2-3.950A12.880 12.880 0 0 1 22 2c0 2.720-.78 7.500-6 11a22.350 22.350 0 0 1-4 2zM9 12H4s.55-3.030 2-4c1.620-1.080 5 0 5 0M12 15v5s3.030-.55 4-2c1.080-1.620 0-5 0-5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+</defs>
+</svg>
+
+<!-- ============ HEADER ============ -->
+<a href="#main" class="skip">Aller au contenu</a>
+<header class="top">
+  <div class="wrap nav">
+    <a href="#accueil" class="logo" aria-label="EduScola — Accueil">
+      <img src="assets/eduscola-logo.png" alt="EduScola — Innovative ERP for Education" width="209" height="44">
+    </a>
+    <nav class="menu" id="menu" aria-label="Navigation principale">
+      <a href="#accueil" class="active" aria-current="true">Accueil</a>
+      <a href="#solution">Solution</a>
+      <a href="#modules">Modules</a>
+      <a href="#ia-qualite">IA &amp; Qualité</a>
+      <a href="#migration">Migration</a>
+      <a href="#offres">Offres</a>
+      <a href="#ressources">Ressources</a>
+      <a href="#confiance">À propos</a>
+    </nav>
+    <a href="#acces" class="btn btn-outline" aria-label="Se connecter"><svg class="ic"><use href="#i-user"/></svg> <span class="lbl">Se connecter</span></a>
+    <a href="#contact" class="btn btn-primary"><svg class="ic"><use href="#i-calendar"/></svg> Demander une démonstration</a>
+    <button class="burger" id="burger" aria-label="Ouvrir le menu" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
+  </div>
+</header>
+
+<div class="wrap layout">
+<main id="main">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero" id="accueil">
+    <div>
+      <span class="badge">ERP éducatif SaaS <i></i> Enseignement supérieur &amp; Formation professionnelle</span>
+      <h1>Pilotez votre établissement avec une plateforme éducative <span class="hl">unifiée et intelligente</span></h1>
+      <p class="lead">Scolarité, pédagogie, enseignement en ligne, qualité (ISO 21001), approche par compétences (APC) et aide à la décision, dans un ERP conçu pour la performance et l’employabilité.</p>
+      <div class="cta">
+        <a href="#contact" class="btn btn-primary"><svg class="ic"><use href="#i-calendar"/></svg> Demander une démonstration</a>
+        <a href="#contact" class="btn btn-outline"><svg class="ic"><use href="#i-play"/></svg> Voir EduScola en action (2 min)</a>
+      </div>
+    </div>
+
+    <div class="devices" aria-hidden="true">
+      <div class="laptop">
+        <div class="screen">
+          <div class="dash-side">
+            <div class="dl"><img src="assets/eduscola-icon.png" alt=""> <span>Edu<span style="color:#5aa0ff">Scola</span></span></div>
+            <span class="on"><svg class="ic"><use href="#i-grid"/></svg>Tableau de bord</span>
+            <span><svg class="ic"><use href="#i-users"/></svg>Étudiants</span>
+            <span><svg class="ic"><use href="#i-book"/></svg>Pédagogie</span>
+            <span><svg class="ic"><use href="#i-calendar"/></svg>Planning</span>
+            <span><svg class="ic"><use href="#i-clip"/></svg>Examens</span>
+            <span><svg class="ic"><use href="#i-hex"/></svg>Compétences</span>
+            <span><svg class="ic"><use href="#i-shield"/></svg>Qualité (ISO 21001)</span>
+            <span><svg class="ic"><use href="#i-bars"/></svg>Statistiques</span>
+            <span><svg class="ic"><use href="#i-gear"/></svg>Administration</span>
+          </div>
+          <div class="dash-main">
+            <div class="dash-top"><svg class="ic" style="font-size:7px"><use href="#i-user"/></svg> Directeur ▾ <b></b></div>
+            <h5>Tableau de bord</h5>
+            <div class="kpis">
+              <div><small>Étudiants</small><b>12 842</b><em>↗ +4,2 %</em></div>
+              <div><small>Enseignants</small><b>684</b><em>↗ +2,1 %</em></div>
+              <div><small>Programmes</small><b>56</b><em>&nbsp;</em></div>
+              <div><small>Taux de réussite</small><b>87 %</b><em>↗ +1,8 %</em></div>
+            </div>
+            <div class="dash-row">
+              <div class="panel">
+                <h6>Évolution des effectifs</h6>
+                <svg viewBox="0 0 200 80" preserveAspectRatio="none">
+                  <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a66e0" stop-opacity=".3"/><stop offset="1" stop-color="#0a66e0" stop-opacity="0"/></linearGradient></defs>
+                  <g stroke="#e6e8f5" stroke-width=".6"><path d="M0 15h200M0 35h200M0 55h200M0 75h200"/></g>
+                  <path d="M0 62 28 54 56 57 84 44 112 46 140 32 168 26 200 12V80H0z" fill="url(#ga)"/>
+                  <path d="M0 62 28 54 56 57 84 44 112 46 140 32 168 26 200 12" fill="none" stroke="#0a66e0" stroke-width="1.800"/>
+                </svg>
+              </div>
+              <div class="panel">
+                <h6>Événements à venir</h6>
+                <div class="ev"><span>Examens</span><i>15 juin</i></div>
+                <div class="ev"><span>Conseil pédagogique</span><i>22 juin</i></div>
+                <div class="ev"><span>Rentrée</span><i>02 sept.</i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="base"></div>
+      </div>
+      <div class="phone">
+        <div class="pl"><img src="assets/eduscola-icon.png" alt=""><span class="wm"><span>Edu</span><span>Scola</span></span></div>
+        <div class="pgrid">
+          <div><svg class="ic"><use href="#i-book"/></svg>Cours</div>
+          <div><svg class="ic"><use href="#i-grade"/></svg>Notes</div>
+          <div><svg class="ic"><use href="#i-calendar"/></svg>Planning</div>
+          <div><svg class="ic"><use href="#i-clip"/></svg>Examens</div>
+          <div><svg class="ic"><use href="#i-coins"/></svg>Finances</div>
+          <div><svg class="ic"><use href="#i-doc"/></svg>Documents</div>
+        </div>
+      </div>
+    </div>
+
+    <ul class="checks" style="grid-column:1/-1;margin-top:0">
+      <li><span class="cb"><svg class="ic"><use href="#i-check"/></svg></span>16 modules opérationnels</li>
+      <li><span class="cb"><svg class="ic"><use href="#i-check"/></svg></span>Agents IA intégrés</li>
+      <li><span class="cb"><svg class="ic"><use href="#i-check"/></svg></span>Migration sécurisée</li>
+      <li><span class="cb"><svg class="ic"><use href="#i-check"/></svg></span>SaaS, sécurisé et évolutif</li>
+    </ul>
+  </section>
+
+  <!-- ============ DÉFIS / BÉNÉFICES ============ -->
+  <section class="versus" id="solution">
+    <div>
+      <h2>Les défis des établissements aujourd’hui</h2>
+      <div class="vcol">
+        <div class="vitem r"><div class="vi"><svg class="ic"><use href="#i-db"/></svg></div><div class="vt"><h4>Données dispersées</h4><p>Multiplication des fichiers, manque de vision consolidée et de pilotage.</p></div></div>
+        <div class="vitem r"><div class="vi"><svg class="ic"><use href="#i-shield"/></svg></div><div class="vt"><h4>Exigences qualité et compétences</h4><p>ISO 21001, approche par compétences (APC) et transformation pédagogique complexe.</p></div></div>
+        <div class="vitem r"><div class="vi"><svg class="ic"><use href="#i-repeat"/></svg></div><div class="vt"><h4>Risque et complexité de migration</h4><p>Crainte de perte de données et d’interruption des services académiques.</p></div></div>
+      </div>
+    </div>
+    <div class="varrow" aria-hidden="true"><svg class="ic"><use href="#i-arrow"/></svg></div>
+    <div>
+      <h2>Avec <span class="hl">EduScola</span>, vous bénéficiez de</h2>
+      <div class="vcol">
+        <div class="vitem g"><div class="vi"><svg class="ic"><use href="#i-target"/></svg></div><div class="vt"><h4>Une gestion unifiée et efficace</h4><p>Des processus intégrés, automatisés et collaboratifs.</p></div></div>
+        <div class="vitem g"><div class="vi"><svg class="ic"><use href="#i-growth"/></svg></div><div class="vt"><h4>Un accompagnement intelligent</h4><p>IA, ISO 21001 et APC intégrés pour la qualité et la performance.</p></div></div>
+        <div class="vitem g"><div class="vi"><svg class="ic"><use href="#i-layers"/></svg></div><div class="vt"><h4>Une transition maîtrisée</h4><p>Une migration sécurisée, avec reprise de vos données et accompagnement de bout en bout.</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MODULES ============ -->
+  <section id="modules">
+    <div class="sec-head">
+      <div><h2>Une couverture fonctionnelle complète</h2><p class="sub">16 modules opérationnels pour piloter l’ensemble de vos activités.</p></div>
+      <a href="#modules" class="more">Découvrir tous les modules <svg class="ic"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="modules">
+      <a href="#modules" class="mod c-green"><svg class="ic"><use href="#i-bars"/></svg>Tableau de bord</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-cap"/></svg>Scolarité</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-users"/></svg>Étudiants</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-user"/></svg>Enseignants</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-book"/></svg>Programmes</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-calendar"/></svg>Planning</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-clip"/></svg>Examens</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-grade"/></svg>Évaluations</a>
+      <a href="#modules" class="mod c-orange"><svg class="ic"><use href="#i-coins"/></svg>Finances</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-folder"/></svg>Documents</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-monitor"/></svg>EAD / LMS</a>
+      <a href="#modules" class="mod c-purple"><svg class="ic"><use href="#i-hex"/></svg>Compétences (APC)</a>
+      <a href="#modules" class="mod c-red"><svg class="ic"><use href="#i-shield"/></svg>Qualité (ISO 21001)</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-sparkles"/></svg>Analytique &amp; IA</a>
+      <a href="#modules" class="mod c-orange"><svg class="ic"><use href="#i-brief"/></svg>Stages &amp; Entreprises</a>
+      <a href="#modules" class="mod c-blue"><svg class="ic"><use href="#i-gear"/></svg>Administration</a>
+    </div>
+  </section>
+
+  <!-- ============ DIFFÉRENCE ============ -->
+  <section class="diff" id="ia-qualite">
+    <h2>La différence EduScola&nbsp;: l’intelligence au service de la qualité et des compétences</h2>
+    <div class="dcard">
+      <h4><svg class="ic"><use href="#i-cpu"/></svg>Agent IA pédagogique</h4>
+      <ul>
+        <li><svg class="ic"><use href="#i-check"/></svg>Conversion de cours vers l’APC</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Recommandations pédagogiques</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Génération de ressources</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Suivi des acquis et des compétences</li>
+      </ul>
+    </div>
+    <div class="dcard">
+      <h4><svg class="ic"><use href="#i-shield"/></svg>Agent IA Qualité (ISO 21001)</h4>
+      <ul>
+        <li><svg class="ic"><use href="#i-check"/></svg>Suivi des indicateurs qualité</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Gestion documentaire</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Identification des écarts</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Plans d’actions et audits</li>
+      </ul>
+    </div>
+    <div class="dcard">
+      <h4><svg class="ic"><use href="#i-growth"/></svg>Pilotage prédictif</h4>
+      <ul>
+        <li><svg class="ic"><use href="#i-check"/></svg>Analyse des performances</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Détection des risques (décrochage)</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Anticipation des besoins</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Aide à la décision stratégique</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ MIGRATION ============ -->
+  <section id="migration">
+    <div class="sec-head"><div><h2>Une migration sécurisée et maîtrisée</h2><p class="sub">Rejoignez EduScola en toute sérénité, avec un accompagnement de bout en bout.</p></div></div>
+    <div class="steps">
+      <div class="step"><b>1</b><span>Diagnostic<br>&amp; cadrage</span></div>
+      <div class="sarrow"><svg class="ic"><use href="#i-arrow"/></svg></div>
+      <div class="step"><b>2</b><span>Préparation<br>&amp; reprise des données</span></div>
+      <div class="sarrow"><svg class="ic"><use href="#i-arrow"/></svg></div>
+      <div class="step"><b>3</b><span>Tests<br>&amp; validation</span></div>
+      <div class="sarrow"><svg class="ic"><use href="#i-arrow"/></svg></div>
+      <div class="step"><b>4</b><span>Déploiement<br>&amp; formation</span></div>
+      <div class="sarrow"><svg class="ic"><use href="#i-arrow"/></svg></div>
+      <div class="step"><b>5</b><span>Accompagnement<br>&amp; support</span></div>
+    </div>
+  </section>
+
+  <!-- ============ TYPES ============ -->
+  <section id="etablissements">
+    <div class="sec-head"><h2>Une solution adaptée à votre type d’établissement</h2></div>
+    <div class="types">
+      <div class="type"><svg class="ic"><use href="#i-bank"/></svg>Universités<br>et facultés</div>
+      <div class="type"><svg class="ic"><use href="#i-school"/></svg>Écoles<br>d’ingénieurs</div>
+      <div class="type"><svg class="ic"><use href="#i-cap"/></svg>Écoles privées<br>et business schools</div>
+      <div class="type"><svg class="ic"><use href="#i-institute"/></svg>Instituts<br>et centres de formation</div>
+      <div class="type"><svg class="ic"><use href="#i-network"/></svg>Groupes<br>multi-sites</div>
+    </div>
+  </section>
+
+  <!-- ============ CONFIANCE ============ -->
+  <section class="trust" id="confiance">
+    <div>
+      <h2>Ils font confiance à EduScola</h2>
+      <div class="stats">
+        <div class="stat"><b><svg class="ic"><use href="#i-users"/></svg>4</b><small>établissements actifs</small></div>
+        <div class="stat"><b><svg class="ic"><use href="#i-cap"/></svg>+12 000</b><small>utilisateurs</small></div>
+        <div class="stat"><b><svg class="ic"><use href="#i-bars"/></svg>92 %</b><small>de taux de satisfaction</small></div>
+      </div>
+    </div>
+    <figure class="quote" style="margin:0">
+      <p>EduScola nous a permis de centraliser nos processus, d’améliorer le suivi des étudiants et de structurer notre démarche qualité. Un vrai levier de pilotage pour notre institution.</p>
+      <figcaption class="who">
+        <span class="avatar"><svg class="ic"><use href="#i-user"/></svg></span>
+        <span><b>Pr. Karim Ben Ali</b><small>Directeur d’établissement</small></span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============ OFFRES ============ -->
+  <section id="offres">
+    <div class="sec-head">
+      <div><h2>Des offres adaptées à vos besoins</h2><p class="sub">Un modèle SaaS flexible, évolutif et accompagné.</p></div>
+      <a href="#offres" class="more">Comparer les offres <svg class="ic"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="offers">
+      <article class="offer">
+        <header><svg class="ic"><use href="#i-rocket"/></svg><div><h3>Essentielle</h3><small>Pour petites structures</small></div></header>
+        <ul>
+          <li><svg class="ic"><use href="#i-check"/></svg>Gestion académique et administrative</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>Modules de base</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>Support standard</li>
+        </ul>
+        <a href="#contact" class="btn btn-outline">Demander une proposition</a>
+      </article>
+      <article class="offer reco">
+        <span class="ribbon"><svg class="ic"><use href="#i-star"/></svg>Recommandée</span>
+        <header><svg class="ic"><use href="#i-rocket"/></svg><div><h3>Professionnelle</h3><small>Pour établissements structurés</small></div></header>
+        <ul>
+          <li><svg class="ic"><use href="#i-check"/></svg>Tous les modules métiers</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>EAD, compétences et analytique</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>Accompagnement au déploiement</li>
+        </ul>
+        <a href="#contact" class="btn btn-primary">Demander une démonstration</a>
+      </article>
+      <article class="offer">
+        <header><svg class="ic"><use href="#i-rocket"/></svg><div><h3>Institutionnelle</h3><small>Pour grandes structures et groupes</small></div></header>
+        <ul>
+          <li><svg class="ic"><use href="#i-check"/></svg>Couverture complète (IA, qualité, intégrations)</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>Multi-établissements</li>
+          <li><svg class="ic"><use href="#i-check"/></svg>Accompagnement renforcé et support dédié</li>
+        </ul>
+        <a href="#contact" class="btn btn-outline">Nous contacter</a>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ RESSOURCES ============ -->
+  <section id="ressources">
+    <div class="sec-head">
+      <div><h2>Ressources et actualités</h2><p class="sub">Guides, articles et retours d’expérience pour réussir votre transformation numérique.</p></div>
+      <a href="#ressources" class="more">Voir tous les articles <svg class="ic"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="posts">
+      <a href="#ressources" class="post">
+        <span class="thumb"><svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice"><rect width="120" height="90" fill="#16224a"/><circle cx="95" cy="20" r="30" fill="#24407c" opacity=".6"/><rect x="18" y="14" width="46" height="60" rx="4" fill="#fff"/><path d="M26 26h30M26 34h30M26 42h20" stroke="#b9c2ea" stroke-width="3" stroke-linecap="round"/><circle cx="41" cy="58" r="9" fill="none" stroke="#0a66e0" stroke-width="2.500"/><text x="41" y="61" font-size="7" font-family="Poppins,sans-serif" font-weight="700" fill="#0a66e0" text-anchor="middle">ISO</text><path d="M74 62l8 8 18-22" fill="none" stroke="#6fe0a8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <div class="pb"><span class="tag">Qualité</span><h4 class="pop">ISO 21001&nbsp;: un levier de performance pour vos établissements</h4>
+          <div class="meta"><span><svg class="ic"><use href="#i-calendar"/></svg>12 juin 2025</span><span><svg class="ic"><use href="#i-clock"/></svg>5 min</span></div></div>
+      </a>
+      <a href="#ressources" class="post">
+        <span class="thumb"><svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice"><rect width="120" height="90" fill="#eef1f7"/><rect y="66" width="120" height="24" fill="#d9deea"/><circle cx="62" cy="44" r="30" fill="#fff" stroke="#e8384f" stroke-width="7"/><circle cx="62" cy="44" r="15" fill="#fff" stroke="#e8384f" stroke-width="6"/><circle cx="62" cy="44" r="5" fill="#e8384f"/><path d="M62 44 96 14" stroke="#2a3050" stroke-width="2.500" stroke-linecap="round"/><path d="M96 14l-9 1 8 8z" fill="#f08a24"/></svg></span>
+        <div class="pb"><span class="tag">Pédagogie</span><h4 class="pop">L’Approche par Compétences (APC)&nbsp;: mode d’emploi et bonnes pratiques</h4>
+          <div class="meta"><span><svg class="ic"><use href="#i-calendar"/></svg>28 mai 2025</span><span><svg class="ic"><use href="#i-clock"/></svg>7 min</span></div></div>
+      </a>
+      <a href="#ressources" class="post">
+        <span class="thumb"><svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice"><rect width="120" height="90" fill="#0f1b3d"/><circle cx="60" cy="40" r="38" fill="#1c3a78" opacity=".55"/><rect x="28" y="24" width="64" height="40" rx="3" fill="#0a1230" stroke="#6fb1ff" stroke-width="2"/><path d="M36 54V44M46 54V38M56 54V46M66 54V34M76 54V41" stroke="#6fb1ff" stroke-width="4" stroke-linecap="round"/><path d="M18 68h84l6 8H12z" fill="#2b3a66"/><circle cx="100" cy="18" r="3" fill="#6fb1ff"/><circle cx="18" cy="24" r="2" fill="#6fb1ff"/><path d="M100 18 92 24M18 24l10 4" stroke="#6fb1ff" stroke-width="1"/></svg></span>
+        <div class="pb"><span class="tag">Transformation numérique</span><h4 class="pop">ERP vs LMS&nbsp;: quelles différences et pourquoi un ERP éducatif&nbsp;?</h4>
+          <div class="meta"><span><svg class="ic"><use href="#i-calendar"/></svg>15 mai 2025</span><span><svg class="ic"><use href="#i-clock"/></svg>6 min</span></div></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- ============ CTA ============ -->
+  <section class="cta-band" id="contact">
+    <svg class="bld ic" viewBox="0 0 260 120" preserveAspectRatio="xMaxYMax slice" style="stroke-width:1.500"><path d="M20 120V60h220v60M10 60 130 14l120 46M130 14V2M50 120V74M80 120V74M110 120V74M150 120V74M180 120V74M210 120V74M120 120V92h20v28"/><circle cx="130" cy="42" r="8"/></svg>
+    <div class="txt">
+      <h2>Prêt à transformer la gestion de votre établissement&nbsp;?</h2>
+      <p>Échangez avec nos experts et découvrez comment EduScola peut répondre à vos enjeux académiques, qualité et de performance.</p>
+    </div>
+    <div class="acts">
+      <a href="#contact" class="btn btn-white"><svg class="ic"><use href="#i-calendar"/></svg> Demander une démonstration</a>
+      <a href="#contact" class="btn btn-line"><svg class="ic"><use href="#i-play"/></svg> Voir la vidéo (2 min)</a>
+    </div>
+  </section>
+
+</main>
+
+<!-- ============ SIDEBAR ============ -->
+<aside>
+  <div class="side">
+    <h3>Arborescence du site vitrine</h3>
+    <ul class="tree">
+      <li><a href="#accueil" class="active"><svg class="ic"><use href="#i-home"/></svg>Accueil</a></li>
+      <li><a href="#solution"><svg class="ic"><use href="#i-layers"/></svg>Solution EduScola</a>
+        <ul><li><a href="#solution">Présentation générale</a></li><li><a href="#solution">Architecture &amp; Sécurité</a></li><li><a href="#solution">Intégrations</a></li></ul></li>
+      <li><a href="#modules"><svg class="ic"><use href="#i-grid"/></svg>Modules (16)</a></li>
+      <li><a href="#ia-qualite"><svg class="ic"><use href="#i-sparkles"/></svg>IA &amp; Qualité</a>
+        <ul><li><a href="#ia-qualite">Agent IA pédagogique</a></li><li><a href="#ia-qualite">Agent IA Qualité (ISO 21001)</a></li><li><a href="#ia-qualite">Approche par Compétences (APC)</a></li><li><a href="#ia-qualite">Pilotage prédictif</a></li></ul></li>
+      <li><a href="#migration"><svg class="ic"><use href="#i-swap"/></svg>Migration &amp; Intégration</a></li>
+      <li><a href="#offres"><svg class="ic"><use href="#i-hex"/></svg>Offres &amp; Modèle économique</a></li>
+      <li><a href="#confiance"><svg class="ic"><use href="#i-users"/></svg>Partenaires &amp; Références</a></li>
+      <li><a href="#ressources"><svg class="ic"><use href="#i-book"/></svg>Ressources</a>
+        <ul><li><a href="#ressources">Blog (Articles)</a></li><li><a href="#ressources">Guides &amp; Livres blancs</a></li><li><a href="#ressources">Études de cas</a></li><li><a href="#ressources">Vidéos &amp; Webinaires</a></li></ul></li>
+      <li><a href="#confiance"><svg class="ic"><use href="#i-info"/></svg>À propos de Neivos</a>
+        <ul><li><a href="#confiance">La société</a></li><li><a href="#confiance">Équipe</a></li><li><a href="#confiance">Engagements</a></li><li><a href="#confiance">Informations juridiques</a></li></ul></li>
+      <li><a href="#contact"><svg class="ic"><use href="#i-mail"/></svg>Contact / Démonstration</a></li>
+    </ul>
+  </div>
+
+  <div class="side plain" id="acces">
+    <h3>Les accès de la plateforme</h3>
+    <div class="access a1">
+      <svg class="ic"><use href="#i-users"/></svg>
+      <div><h4>Accès à EduScola (ERP)</h4><p>Étudiants, enseignants, administration et direction des établissements</p>
+      <a href="#acces" class="btn">Se connecter <svg class="ic" style="font-size:12px"><use href="#i-arrow"/></svg></a></div>
+    </div>
+    <div class="access a2" style="margin-bottom:0">
+      <svg class="ic"><use href="#i-gear"/></svg>
+      <div><h4>Administration Neivos</h4><p>Gestion de la plateforme, des établissements et des abonnements</p>
+      <a href="#acces" class="btn">Accès réservé <svg class="ic" style="font-size:12px"><use href="#i-arrow"/></svg></a></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <h3>Éléments clés de la conception</h3>
+    <ul class="keys">
+      <li><svg class="ic"><use href="#i-check"/></svg>Design moderne et responsive (mobile, tablette, desktop)</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Parcours de conversion optimisé</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Accessibilité (WCAG 2.2 – niveau AA)</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Performance (Core Web Vitals)</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Référencement (SEO)</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Analytics et suivi des leads</li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Administration des contenus (CMS)</li>
+    </ul>
+  </div>
+
+  <div class="side">
+    <h3>Charte graphique (orientation)</h3>
+    <div class="swatches">
+      <i style="background:#0b1f44" title="#0B1F44"></i>
+      <i style="background:#0a66e0" title="#0A66E0"></i>
+      <i style="background:#3d8bff" title="#3D8BFF"></i>
+      <i style="background:#a9cdf7" title="#A9CDF7"></i>
+      <i style="background:#eaf2ff" title="#EAF2FF"></i>
+    </div>
+    <div class="typo"><b>Aa</b> Inter / Poppins (moderne, lisible)</div>
+    <div class="icons">
+      <svg class="ic"><use href="#i-cap"/></svg>
+      <svg class="ic"><use href="#i-growth"/></svg>
+      <svg class="ic"><use href="#i-shield"/></svg>
+      <svg class="ic"><use href="#i-layers"/></svg>
+      <svg class="ic"><use href="#i-users"/></svg>
+      <svg class="ic"><use href="#i-calendar"/></svg>
+    </div>
+  </div>
+</aside>
+</div>
+
+<footer>
+  <div class="wrap">
+    <a href="#accueil" class="logo" aria-label="EduScola — Retour en haut">
+      <img src="assets/eduscola-logo-light.png" alt="EduScola — Innovative ERP for Education" width="190" height="40">
+    </a>
+    <nav aria-label="Liens de pied de page">
+      <a href="#solution">Solution</a><a href="#modules">Modules</a><a href="#offres">Offres</a><a href="#ressources">Ressources</a><a href="#contact">Contact</a>
+    </nav>
+    <span>© <span id="yr">2026</span> EduScola — Par Neivos Groupe</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.getElementById('burger'),m=document.getElementById('menu');
+  function close(){m.classList.remove('open');b.setAttribute('aria-expanded','false');}
+  b.addEventListener('click',function(){var o=m.classList.toggle('open');b.setAttribute('aria-expanded',String(o));});
+  m.addEventListener('click',function(e){if(e.target.closest('a'))close();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
+  document.addEventListener('click',function(e){if(!m.contains(e.target)&&!b.contains(e.target))close();});
+  document.getElementById('yr').textContent=new Date().getFullYear();
+
+  /* Surlignage de la section visible dans le menu et l'arborescence */
+  var links=[].slice.call(document.querySelectorAll('.menu a, .tree>li>a'));
+  var ids=['accueil','solution','modules','ia-qualite','migration','etablissements','confiance','offres','ressources','contact'];
+  var secs=ids.map(function(id){return document.getElementById(id);}).filter(Boolean);
+  function spy(){
+    var y=window.scrollY+120,cur=secs[0].id;
+    secs.forEach(function(s){if(s.offsetTop<=y)cur=s.id;});
+    if(window.innerHeight+window.scrollY>=document.body.scrollHeight-4)cur='contact';
+    links.forEach(function(a){var on=a.getAttribute('href')==='#'+cur;a.classList.toggle('active',on);if(on)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current');});
+  }
+  window.addEventListener('scroll',spy,{passive:true});spy();
+})();
+</script>
+</body>
+</html>

@@ -13,9 +13,9 @@
  *
  * The `/ <alpha-value>` form is what keeps opacity utilities (`bg-brand-600/40`)
  * working, which is why the variables hold SPACE-SEPARATED RGB triplets
- * ("7 131 89") rather than hex strings.
+ * ("10 102 224") rather than hex strings.
  *
- * The defaults in `index.css` are the EduScola design tokens (logo green, teal
+ * The defaults in `index.css` are the EduScola design tokens (logo blue, cyan
  * accent, navy chrome); a tenant that has chosen no colours renders with those.
  */
 

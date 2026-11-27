@@ -36,8 +36,8 @@ const TOO_LARGE: Record<ImageKind, TranslationKey> = {
   favicon: msg('That favicon is too large. Please pick a smaller file.'),
 };
 const BAD_HEX: Record<'primary' | 'secondary', TranslationKey> = {
-  primary: msg('The primary colour must be a hex value like #078359.'),
-  secondary: msg('The secondary colour must be a hex value like #078359.'),
+  primary: msg('The primary colour must be a hex value like #0A66E0.'),
+  secondary: msg('The secondary colour must be a hex value like #0A66E0.'),
 };
 
 /**

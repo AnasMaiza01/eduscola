@@ -167,7 +167,7 @@ async function main(): Promise<void> {
     check('short_name is derived and fits a home screen', m.body.short_name === deriveAppShortName(acmeName) && [...String(m.body.short_name)].length <= 12);
     check('display: standalone', m.body.display === 'standalone');
     check('id / start_url / scope are the origin root', m.body.id === '/' && m.body.start_url === '/dashboard?source=pwa' && m.body.scope === '/');
-    check('theme_color falls back to the default palette', m.body.theme_color === '#078359');
+    check('theme_color falls back to the default palette', m.body.theme_color === '#0A66E0');
     check('background_color is set', /^#[0-9A-F]{6}$/i.test(String(m.body.background_color)));
     const icons: Array<{ src: string; sizes: string; type: string; purpose: string }> = m.body.icons ?? [];
     const has = (sizes: string, purpose: string) => icons.some((i) => i.sizes === sizes && i.purpose === purpose && i.type === 'image/png');
@@ -256,7 +256,7 @@ async function main(): Promise<void> {
     const g = await manifestOf(asTenant('globex'));
     const globexRow = await repo.getTenant('globex');
     check('globex manifest carries its own name', !!globexRow?.name && g.body.name === globexRow.name && g.body.name !== acmeName);
-    check('globex did NOT inherit acme\'s colour', g.body.theme_color === '#078359');
+    check('globex did NOT inherit acme\'s colour', g.body.theme_color === '#0A66E0');
     const m3 = await manifestOf(asTenant('acme'));
     check('globex icon version differs from acme\'s', !!versionOf(g.body) && versionOf(g.body) !== versionOf(m3.body));
     if (hasSharp) {
@@ -271,7 +271,7 @@ async function main(): Promise<void> {
     check('clear logo → 200', (await put('acme', { logoUrl: null, primaryColor: null })) === 200);
     const m4 = await manifestOf(asTenant('acme'));
     check('version returns to the no-logo fingerprint', versionOf(m4.body) === v1);
-    check('theme_color returns to the default', m4.body.theme_color === '#078359');
+    check('theme_color returns to the default', m4.body.theme_color === '#0A66E0');
 
     // ========================================================================
     banner('7. Manifest — identity fields and the caching contract');

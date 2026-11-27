@@ -35,7 +35,7 @@ const COPY = {
 } as const;
 
 const PLATFORM = 'EduScola';
-const DEFAULT_COLOR = '#078359';
+const DEFAULT_COLOR = '#0A66E0';
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

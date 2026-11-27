@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 import { useI18n } from '../i18n';
 
 /**
- * The EduScola logo. Every file it draws lives in /public/brand and is traced from
- * the one source artwork (new_logo/, see scripts/brand/build-logo-assets.py) — never
- * redraw, recolour, stretch or crop it here.
+ * The EduScola logo. Every file it draws lives in /public/brand and is cut from
+ * the one source artwork (new_design/assets, see scripts/brand/build-logo-assets.py) —
+ * never redraw, recolour, stretch or crop it here.
  *
  * THREE LOCKUPS
  *   default   mark + wordmark, no tagline. Headers and anything under 64px tall.
@@ -15,10 +15,10 @@ import { useI18n } from '../i18n';
  *
  * MINIMUM SIZES: default 24px tall, `lockup` 64px, `mark` 16px.
  * CLEAR SPACE: keep at least the height of the cap's board (≈ a third of the logo's
- * height) free on every side; the SVGs carry no built-in padding beyond a 9px bleed.
+ * height) free on every side; the files carry no built-in padding.
  *
- * SURFACES. The wordmark's "Edu" is navy, so on a dark surface it must be the
- * light variant: `tone="dark"` forces it (a navy section on a light page),
+ * SURFACES. The wordmark's "Edu" and the cap's left face are navy, so on a dark
+ * surface they must be the light variant: `tone="dark"` forces it (a navy section on a light page),
  * `tone="light"` forces the navy one, and the default `auto` follows the app's
  * dark mode. `auto` renders both files and hides one; the hidden one is
  * `loading="lazy"`, which browsers do not fetch while it is display:none.
@@ -28,9 +28,9 @@ import { useI18n } from '../i18n';
  * `w-auto` keeps the ratio.
  */
 const FILES = {
-  logo: { light: '/brand/eduscola-logo.svg', dark: '/brand/eduscola-logo-dark.svg', width: 1454, height: 359 },
-  lockup: { light: '/brand/eduscola-lockup.svg', dark: '/brand/eduscola-lockup-dark.svg', width: 1530, height: 359 },
-  mark: { light: '/brand/eduscola-mark.svg', dark: '/brand/eduscola-mark.svg', width: 412, height: 359 },
+  logo: { light: '/brand/eduscola-logo.webp', dark: '/brand/eduscola-logo-dark.webp', width: 685, height: 144 },
+  lockup: { light: '/brand/eduscola-lockup.webp', dark: '/brand/eduscola-lockup-dark.webp', width: 1222, height: 257 },
+  mark: { light: '/brand/eduscola-mark.webp', dark: '/brand/eduscola-mark-dark.webp', width: 301, height: 301 },
 } as const;
 
 export function Logo({
@@ -70,7 +70,7 @@ export function Logo({
     />
   );
   const img =
-    mark || tone !== 'auto' ? (
+    tone !== 'auto' ? (
       one(tone === 'dark' ? file.dark : file.light, '', true)
     ) : (
       <>

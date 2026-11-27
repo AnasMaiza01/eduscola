@@ -1,115 +1,151 @@
 #!/usr/bin/env python3
 """
-build-logo-assets.py — derive every EduScola logo asset from the one source PNG.
+build-logo-assets.py — derive every EduScola logo asset from the source artwork.
 
-    python3 scripts/brand/build-logo-assets.py          (needs: pillow, numpy, potracer)
+    python3 scripts/brand/build-logo-assets.py          (needs: pillow, numpy)
 
-SOURCE OF TRUTH: new_logo/Logo éducatif moderne EduScola.png (1774×887, opaque
-off-white background, tagline baked in). It is a raster with no transparency, so
-it cannot be used on a tinted or dark surface, and it blurs above ~1× size.
+SOURCE OF TRUTH: new_design/assets/ (the blue identity, 2026-11-27):
+    eduscola-logo.png        1222×257, transparent, navy "Edu" + blue "Scola" + tagline
+    eduscola-logo-light.png  the same for DARK surfaces (white "Edu", white cap face)
+    eduscola-icon.png        301×301, the cap alone
 
-WHAT THIS DOES: traces the artwork instead of redrawing it. Every outline (mark
-silhouette, "Edu", "Scola", tagline, divider) is the source's own contour, traced
-by potrace on a 4× supersample. The only thing rebuilt by hand is the SHADING of
-the mark: the source's gradients are noisy and trace into blotches, so the four
-facets (cap, left face, two right faces) are painted as linear gradients whose
-stops were sampled from the source, clipped to the traced silhouette.
+The artwork is raster with real transparency, so nothing is traced or redrawn:
+every file written here is a crop, a resize or a composition of those three.
+Never recolour, stretch or redraw the logo anywhere else.
 
-Colours sampled from the source (median of each region):
-    green  #01C57E   navy  #1D2F3C   slate (tagline)  #808B93
+Colours sampled from the artwork (median of each region):
+    blue  #0061D1 ("Scola", the cap)   navy  #021C3F ("Edu")   slate  #43566B (tagline)
+The interface blue (#0A66E0, --brand-600) is the design's, one step brighter.
 
-Writes SVGs into apps/web/public/brand/. The rasters (favicons, apple-touch-icon,
-Open Graph card, e-mail PNGs) are rendered from those SVGs by render-rasters.mjs.
+Writes apps/web/public/{brand,pwa,assets}/…, the favicons, the Open Graph card and
+the back-office copies. Re-run after changing the source, and commit the result.
 """
 import os
 import numpy as np
-import potrace
-from PIL import Image, ImageFilter
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(ROOT, 'new_logo', 'Logo éducatif moderne EduScola.png')
-OUT = os.path.join(ROOT, 'apps', 'web', 'public', 'brand')
-K = 4  # supersampling factor: potrace fits smoother curves on a larger bitmap
+SRC = os.path.join(ROOT, 'new_design', 'assets')
+PUB = os.path.join(ROOT, 'apps', 'web', 'public')
+BRAND = os.path.join(PUB, 'brand')
+ADMIN = os.path.join(ROOT, 'apps', 'admin', 'public')
 
-NAVY, SLATE = '#1d2f3c', '#808b93'
-ON_DARK, SLATE_ON_DARK = '#f4f7f9', '#a9b5be'
+NAVY = (11, 31, 68)        # #0B1F44
+DEEP = (7, 21, 48)         # #071530
+BLUE = (10, 102, 224)      # #0A66E0
 
-im = Image.open(SRC).convert('RGB')
-big = im.resize((im.width * K, im.height * K), Image.LANCZOS).filter(ImageFilter.GaussianBlur(K * 0.5))
-red = np.asarray(big).astype(float)[..., 0]
-H, W = red.shape
-X = np.arange(W)[None, :] / K
-Y = np.arange(H)[:, None] / K
-
-
-def region(x0, y0, x1, y1):
-    return (X >= x0) & (X < x1) & (Y >= y0) & (Y < y1)
+# In the 1222×257 lockups: the cap ends at x=301, the wordmark starts at x=370 and
+# the tagline occupies rows 218–250 to the right of the cap.
+MARK_W, TAGLINE_TOP, WORD_LEFT = 301, 200, 340
 
 
-def trace(mask, turd=8):
-    # potracer treats True as background, hence the inversion.
-    curves = potrace.Bitmap(~mask).trace(turdsize=turd * K, alphamax=1.0, opttolerance=0.5)
-    f = lambda p: '%.1f %.1f' % (p.x / K, p.y / K)
-    out = []
-    for c in curves:
-        out.append('M' + f(c.start_point))
-        for s in c.segments:
-            out.append('L' + f(s.c) + 'L' + f(s.end_point) if s.is_corner else 'C' + f(s.c1) + ' ' + f(s.c2) + ' ' + f(s.end_point))
-        out.append('Z')
-    return ''.join(out)
+def load(name):
+    return Image.open(os.path.join(SRC, name)).convert('RGBA')
 
 
-# Ink coverage from the red channel: white is 254, green ink ~2, navy 29, slate ~123.
-green = (254 - red) / 252 > 0.5
-navy = (254 - red) / (254 - 29) > 0.5
-slate = (254 - red) / (254 - 123) > 0.5
-
-MARK = trace(green & region(120, 250, 560, 615))
-EDU = trace(navy & region(640, 300, 1058, 515))
-SCOLA = trace(green & region(1058, 300, 1660, 515))
-TAG = trace(slate & region(640, 520, 1660, 600), turd=2)
-DIV = trace(slate & region(575, 315, 610, 585), turd=2)
-
-# Mark bbox 131,262 → 524.5,603. Facet gradients, stops sampled from the source.
-MARK_DEFS = '''<linearGradient id="{p}c" gradientUnits="userSpaceOnUse" x1="0" y1="262" x2="0" y2="428"><stop offset="0" stop-color="#04e18c"/><stop offset=".25" stop-color="#02d487"/><stop offset=".5" stop-color="#02c783"/><stop offset=".75" stop-color="#02b47e"/><stop offset="1" stop-color="#02a879"/></linearGradient>
-<linearGradient id="{p}l" gradientUnits="userSpaceOnUse" x1="195" y1="0" x2="330" y2="0"><stop offset="0" stop-color="#029b74"/><stop offset=".45" stop-color="#029773"/><stop offset=".72" stop-color="#028a6b"/><stop offset="1" stop-color="#02775f"/></linearGradient>
-<linearGradient id="{p}u" gradientUnits="userSpaceOnUse" x1="455" y1="405" x2="335" y2="500"><stop offset="0" stop-color="#029f76"/><stop offset=".5" stop-color="#02b77f"/><stop offset="1" stop-color="#02d386"/></linearGradient>
-<linearGradient id="{p}d" gradientUnits="userSpaceOnUse" x1="455" y1="500" x2="335" y2="600"><stop offset="0" stop-color="#01bf80"/><stop offset="1" stop-color="#03de8a"/></linearGradient>
-<clipPath id="{p}m"><path d="{mark}"/></clipPath>'''
-MARK_BODY = '''<g clip-path="url(#{p}m)"><path fill="url(#{p}c)" d="M100 240H560V358L330 441 100 350Z"/><path fill="url(#{p}l)" d="M100 350 330 441V630H100Z"/><path fill="url(#{p}u)" d="M330 441 484 380V456L330 525Z"/><path fill="url(#{p}d)" d="M330 525 484 456V630H330Z"/><path fill="#019d75" d="M484 366 560 336V630H484Z"/></g>'''
-SCOLA_DEF = '<linearGradient id="{p}s" gradientUnits="userSpaceOnUse" x1="1063" y1="0" x2="1642" y2="0"><stop offset="0" stop-color="#01bd7d"/><stop offset=".6" stop-color="#02c680"/><stop offset=".85" stop-color="#01ae79"/><stop offset="1" stop-color="#01aa78"/></linearGradient>'
+def save(im, path, **kw):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.save(path, **kw)
+    print('   %-62s %dx%d' % (os.path.relpath(path, ROOT), im.width, im.height))
 
 
-def svg(name, view, body, defs, title='EduScola'):
-    x, y, w, h = view
-    doc = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" role="img" aria-label="{title}">'
-           f'<title>{title}</title><defs>{defs}</defs>{body}</svg>')
-    path = os.path.join(OUT, name)
-    with open(path, 'w') as fh:
-        fh.write(doc)
-    print('%-28s %6.1f kB  %dx%d' % (name, len(doc) / 1024, w, h))
+def without_tagline(lockup):
+    a = np.asarray(lockup).copy()
+    a[TAGLINE_TOP:, WORD_LEFT:, 3] = 0
+    return Image.fromarray(a, 'RGBA')
 
 
-def build(prefix, dark):
-    p = prefix
-    defs = MARK_DEFS.format(p=p, mark=MARK) + SCOLA_DEF.format(p=p)
-    mark = MARK_BODY.format(p=p)
-    edu = ON_DARK if dark else NAVY
-    slate_c = SLATE_ON_DARK if dark else SLATE
-    word = f'<path fill="{edu}" d="{EDU}"/><path fill="url(#{p}s)" d="{SCOLA}"/>'
-    suffix = '-dark' if dark else ''
-    # Full lockup, exactly the source composition (mark · divider · wordmark · tagline),
-    # cropped to the artwork with a 9px bleed.
-    svg(f'eduscola-lockup{suffix}.svg', (122, 253, 1530, 359),
-        mark + f'<path fill="{slate_c}" d="{DIV}"/>' + word + f'<path fill="{slate_c}" d="{TAG}"/>', defs,
-        'EduScola — Innovative ERP for Education')
-    # Compact lockup for small sizes: no tagline, no divider (it only exists to separate
-    # the tagline block), wordmark closed up to the mark and centred on it.
-    svg(f'eduscola-logo{suffix}.svg', (122, 253, 1454, 359),
-        mark + f'<g transform="translate(-76 23)">{word}</g>', defs)
+def tile(mark, size, fraction, background=(255, 255, 255, 255)):
+    """The mark centred on a square tile, filling `fraction` of its side."""
+    out = Image.new('RGBA', (size, size), background)
+    side = max(1, round(size * fraction))
+    m = mark.resize((side, side), Image.LANCZOS)
+    out.alpha_composite(m, ((size - side) // 2, (size - side) // 2))
+    return out
 
 
-os.makedirs(OUT, exist_ok=True)
-build('l', False)
-build('d', True)
-svg('eduscola-mark.svg', (122, 253, 412, 359), MARK_BODY.format(p='k'), MARK_DEFS.format(p='k', mark=MARK))
+def glow(w, h, cx, cy, rx, ry, colour, strength):
+    """An elliptical radial highlight, as an RGBA layer."""
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    d = np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2)
+    alpha = np.clip(1 - d / 0.6, 0, 1) * strength * 255
+    layer = np.zeros((h, w, 4), dtype=np.uint8)
+    layer[..., :3] = colour
+    layer[..., 3] = alpha.astype(np.uint8)
+    return Image.fromarray(layer, 'RGBA')
+
+
+lockup, lockup_dark, icon = load('eduscola-logo.png'), load('eduscola-logo-light.png'), load('eduscola-icon.png')
+# The header logo is shown at most 48 px tall: 3× that is enough, and a third of the bytes.
+LOGO_H = 144
+compact = lambda im: im.resize((round(LOGO_H * im.width / im.height), LOGO_H), Image.LANCZOS)
+logo, logo_dark = compact(without_tagline(lockup)), compact(without_tagline(lockup_dark))
+# The cap as drawn for dark surfaces (its left face is white, not navy), squared up.
+mark_dark = Image.new('RGBA', (MARK_W, MARK_W), (0, 0, 0, 0))
+mark_dark.alpha_composite(lockup_dark.crop((0, 0, MARK_W, lockup_dark.height)), (0, (MARK_W - lockup_dark.height) // 2))
+
+print('brand/')
+WEBP = dict(format='WEBP', quality=92, method=6)
+save(logo, os.path.join(BRAND, 'eduscola-logo.webp'), **WEBP)
+save(logo_dark, os.path.join(BRAND, 'eduscola-logo-dark.webp'), **WEBP)
+save(lockup, os.path.join(BRAND, 'eduscola-lockup.webp'), **WEBP)
+save(lockup_dark, os.path.join(BRAND, 'eduscola-lockup-dark.webp'), **WEBP)
+save(icon, os.path.join(BRAND, 'eduscola-mark.webp'), **WEBP)
+save(mark_dark, os.path.join(BRAND, 'eduscola-mark-dark.webp'), **WEBP)
+# PNG, for structured data (Organization.logo) and anything that cannot take WebP.
+save(lockup, os.path.join(BRAND, 'eduscola-lockup.png'), optimize=True)
+
+print('favicons')
+sizes = {s: tile(icon, s, 1.0, (0, 0, 0, 0)) for s in (16, 32, 48)}
+save(sizes[16], os.path.join(PUB, 'favicon-16x16.png'), optimize=True)
+save(sizes[32], os.path.join(PUB, 'favicon-32x32.png'), optimize=True)
+sizes[48].save(os.path.join(PUB, 'favicon.ico'), format='ICO', sizes=[(16, 16), (32, 32), (48, 48)])
+print('   apps/web/public/favicon.ico  16+32+48')
+# iOS composites onto black and rounds the corners itself: OPAQUE white, mark inside a safe area.
+save(tile(icon, 180, 0.72).convert('RGB'), os.path.join(PUB, 'apple-touch-icon.png'), optimize=True)
+
+# Installable app (PWA) — the PLATFORM icons: what the apex host installs, and what a
+# school falls back to until icons are drawn from its own logo.
+#   icon-*      purpose "any": the mark fills ~70 % of an opaque white tile.
+#   maskable-*  launchers crop to a circle/squircle: the mark stays in the central safe zone.
+#   badge-96    Android status-bar glyph: ALPHA ONLY is used, so a white silhouette.
+print('pwa/')
+for s in (192, 512):
+    save(tile(icon, s, 0.70).convert('RGB'), os.path.join(PUB, 'pwa', 'icon-%d.png' % s), optimize=True)
+    save(tile(icon, s, 0.54).convert('RGB'), os.path.join(PUB, 'pwa', 'maskable-%d.png' % s), optimize=True)
+save(tile(icon, 180, 0.72).convert('RGB'), os.path.join(PUB, 'pwa', 'apple-touch-icon.png'), optimize=True)
+silhouette = np.asarray(tile(icon, 96, 0.9, (0, 0, 0, 0))).copy()
+silhouette[..., :3] = 255
+save(Image.fromarray(silhouette, 'RGBA'), os.path.join(PUB, 'pwa', 'badge-96.png'), optimize=True)
+
+# Open Graph / Twitter card, 1200×630: the full lockup on the brand's navy.
+print('cards and mail')
+og = Image.new('RGBA', (1200, 630), DEEP + (255,))
+og.alpha_composite(glow(1200, 630, 940, 50, 900, 500, BLUE, 0.55))
+og.alpha_composite(glow(1200, 630, 100, 630, 700, 420, BLUE, 0.35))
+w = 860
+big = lockup_dark.resize((w, round(w * lockup_dark.height / lockup_dark.width)), Image.LANCZOS)
+og.alpha_composite(big, ((1200 - w) // 2, (630 - big.height) // 2))
+save(og.convert('RGB'), os.path.join(PUB, 'og-image.png'), optimize=True)
+
+# PNGs for mail clients (no WebP/SVG support). Same paths as before, so mails
+# already sent pick up the new logo too. The mail layout sets the height only.
+h = 180
+mail = without_tagline(lockup)
+save(mail.resize((round(h * mail.width / mail.height), h), Image.LANCZOS), os.path.join(PUB, 'assets', 'images', 'png', 'eduscola_logo_transparent.png'), optimize=True)
+save(tile(icon, 512, 1.0, (0, 0, 0, 0)), os.path.join(PUB, 'assets', 'images', 'png', 'eduscola_logo_img_transparent.png'), optimize=True)
+
+# The back-office SPA ships its own copies.
+print('admin')
+for name in ('favicon.ico', 'apple-touch-icon.png', 'favicon-32x32.png'):
+    with open(os.path.join(PUB, name), 'rb') as f:
+        data = f.read()
+    with open(os.path.join(ADMIN, name), 'wb') as f:
+        f.write(data)
+for name in ('eduscola-logo.webp', 'eduscola-logo-dark.webp', 'eduscola-mark.webp', 'eduscola-mark-dark.webp'):
+    os.makedirs(os.path.join(ADMIN, 'brand'), exist_ok=True)
+    with open(os.path.join(BRAND, name), 'rb') as f:
+        data = f.read()
+    with open(os.path.join(ADMIN, 'brand', name), 'wb') as f:
+        f.write(data)
+print('done')

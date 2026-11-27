@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     const starter = await listThemes('acme');
     check('GET /tenants/themes → 200', starter.status === 200);
     check('catalogue has 9 themes', starter.body.themes?.length === 9);
-    check('the stock green look is offered, named "Default"', starter.body.themes?.find((x: any) => x.id === 'eduscola')?.name === 'Default' && avail(starter.body, 'eduscola'));
+    check('the stock blue look is offered, named "Default"', starter.body.themes?.find((x: any) => x.id === 'eduscola')?.name === 'Default' && avail(starter.body, 'eduscola'));
     check('the own-colours entry is named "Current theme", not Default', starter.body.themes?.find((x: any) => x.id === 'default')?.name === 'Current theme');
     check('reports the tenant tier', starter.body.tier === 'starter');
     check('default available on starter', avail(starter.body, 'default'));
@@ -156,7 +156,7 @@ async function main(): Promise<void> {
     const downBrand = await getBranding('acme');
     check('downgraded → branding theme clamps to default', downBrand.body.branding?.theme === 'default');
     check('downgraded → dark = false again', downBrand.body.branding?.dark === false);
-    check('downgraded → primaryColor back to default #078359', downBrand.body.branding?.primaryColor === '#078359');
+    check('downgraded → primaryColor back to default #0A66E0', downBrand.body.branding?.primaryColor === '#0A66E0');
     check('downgraded → GET /tenants/themes current = default', (await listThemes('acme')).body.current === 'default');
     check('downgraded → PUBLIC sign-in also default', (await pub('acme')).body.theme === 'default');
     // Re-upgrade restores the previously-chosen theme (the selection is preserved).
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
 
     // ========================================================================
     banner('8. The DEFAULT theme uses the tenant\'s OWN branding colours');
-    await putBranding('acme', { primaryColor: '#1A56DB', secondaryColor: '#0891B2' });
+    await putBranding('acme', { primaryColor: '#1A56DB', secondaryColor: '#06B6D4' });
     await putTheme('acme', 'default');
     const def = await getBranding('acme');
     check('default theme → uses the custom primary #1A56DB', def.body.branding?.primaryColor === '#1A56DB');
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
     await putTheme('acme', 'default');
     check('switching back to default restores the custom colour', (await getBranding('acme')).body.branding?.primaryColor === '#1A56DB');
     await putTheme('acme', 'eduscola');
-    check('eduscola theme → stock green #078359 even with a custom colour set', (await getBranding('acme')).body.branding?.primaryColor === '#078359');
+    check('eduscola theme → stock blue #0A66E0 even with a custom colour set', (await getBranding('acme')).body.branding?.primaryColor === '#0A66E0');
     await putTheme('acme', 'default');
     await putBranding('acme', { primaryColor: null, secondaryColor: null });
 

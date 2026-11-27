@@ -180,7 +180,7 @@ function sanitize(html) {
         // Normalise the icon: drop every runtime-created rel="icon" link, then
         // declare exactly one static one right after <meta charset>.
         .replace(/<link\s+rel="icon"[^>]*>/g, '')
-        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/svg+xml" href="/favicon.svg">');
+        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">');
     })
     .join('')
     .replace(/<meta\b[^>]*>/g, dropShadowedMeta());

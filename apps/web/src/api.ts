@@ -5603,8 +5603,8 @@ export interface Branding {
 /** Mirrors the contract defaults (the web app deliberately does not import
  *  @eduscola/contracts). Must match DEFAULT_PRIMARY/SECONDARY_COLOR there and
  *  the :root values in index.css. */
-export const DEFAULT_PRIMARY_COLOR = '#078359';
-export const DEFAULT_SECONDARY_COLOR = '#14B8A6';
+export const DEFAULT_PRIMARY_COLOR = '#0A66E0';
+export const DEFAULT_SECONDARY_COLOR = '#06B6D4';
 
 /** What the PUBLIC branding endpoint returns — no tenant id, no internals. */
 export interface PublicBranding {

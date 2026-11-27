@@ -1391,4 +1391,22 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
          AND (permissions->'view') ? 'documents'
          AND NOT COALESCE(permissions->'write', '[]'::jsonb) ? 'documents';`,
   },
+  {
+    /**
+     * Blue brand identity (new_design, 2026-11-27): the platform default palette
+     * moves from the green/teal of 0056 (#078359 / #14B8A6) to the blue of the new
+     * logo (#0A66E0) and its cyan accent (#06B6D4).
+     *
+     * Same shape as 0056: the columns are NOT NULL with a default, so a school
+     * that never chose a colour HOLDS the old default as a value. Repoint the
+     * defaults and those rows; a school holding any other colour chose it and is
+     * left alone. Idempotent; twin: prisma/control 20261127160000_blue_default_palette.
+     */
+    id: '0059_blue_default_palette',
+    up: `
+      ALTER TABLE tenants ALTER COLUMN primary_color   SET DEFAULT '#0A66E0';
+      ALTER TABLE tenants ALTER COLUMN secondary_color SET DEFAULT '#06B6D4';
+      UPDATE tenants SET primary_color   = '#0A66E0' WHERE upper(primary_color)   = '#078359';
+      UPDATE tenants SET secondary_color = '#06B6D4' WHERE upper(secondary_color) = '#14B8A6';`,
+  },
 ];

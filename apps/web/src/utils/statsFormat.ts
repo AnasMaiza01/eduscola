@@ -75,7 +75,7 @@ function readColors(): ChartColors {
     return raw ? `rgb(${raw})` : fallback;
   };
   const dark = root.classList.contains('dark');
-  const primary = v('--brand-600', 'rgb(7 131 89)');
+  const primary = v('--brand-600', 'rgb(10 102 224)');
   const brand400 = v('--brand-400', 'rgb(39 212 143)');
   const secondary = v('--accent-500', 'rgb(20 184 166)');
   return {

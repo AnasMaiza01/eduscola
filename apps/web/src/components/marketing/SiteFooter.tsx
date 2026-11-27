@@ -64,7 +64,7 @@ const link = 'inline-block py-1.5 text-sm text-navy-300 transition hover:text-wh
 export function SiteFooter() {
   const { t, rich } = useI18n();
   return (
-    <footer className="site-dark bg-navy-950 text-navy-300">
+    <footer className="site-dark bg-navy-900 text-navy-300">
       <div className="mx-auto max-w-7xl px-5 pb-10 pt-16 lg:px-8">
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,2fr)]">
           <div>

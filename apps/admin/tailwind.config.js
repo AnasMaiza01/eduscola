@@ -7,12 +7,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        // The EduScola identity (logo green, teal accent, navy) — the same values as the
+        // The EduScola identity (logo blue, cyan accent, navy) — the same values as the
         // design tokens in apps/web/src/index.css and tailwind.config.js; keep them in step.
-        // brand-500 is the logo green (fills only: 2.26:1 on white); text and buttons use 600+.
-        brand: { 50: '#ECFDF5', 100: '#D0FAE6', 200: '#A3F3CE', 300: '#66E6AF', 400: '#27D48F', 500: '#01C57E', 600: '#078359', 700: '#066A4A', 800: '#08543C', 900: '#084533', 950: '#02271D' },
-        accent: colors.teal,
-        navy: { 50: '#F3F6F8', 100: '#E4EAEF', 200: '#C8D3DC', 300: '#A1B2C0', 400: '#74899B', 500: '#566D80', 600: '#415668', 700: '#304353', 800: '#1D2F3C', 900: '#152430', 950: '#0D1826' },
+        // Text and buttons use brand-600 (#0A66E0, 5.3:1 on white) or darker.
+        brand: { 50: '#EAF2FF', 100: '#D6E6FD', 200: '#A9CDF7', 300: '#7DB1FA', 400: '#3D8BFF', 500: '#1F7AF0', 600: '#0A66E0', 700: '#0752B8', 800: '#0A4391', 900: '#0C3973', 950: '#08224A' },
+        accent: colors.cyan,
+        navy: { 50: '#F5F8FD', 100: '#E3E8F3', 200: '#C7D1E6', 300: '#9FAECB', 400: '#7283A6', 500: '#56658A', 600: '#3C4A6E', 700: '#263659', 800: '#0F2A5C', 900: '#0B1F44', 950: '#071530' },
         surface: colors.slate,
       },
       fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] },

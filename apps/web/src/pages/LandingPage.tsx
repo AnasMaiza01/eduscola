@@ -1,48 +1,49 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Helmet } from 'react-helmet-async';
-import { ArrowRight, Newspaper } from 'lucide-react';
-import { NeivosLogo } from '../components/NeivosLogo';
+import {
+  ArrowRight,
+  BadgeCheck,
+  BarChart3,
+  Bell,
+  BookOpen,
+  CalendarDays,
+  Check,
+  ClipboardList,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
+  Newspaper,
+  Settings,
+  Target,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { Seo } from '../components/Seo';
 import { SiteHeader } from '../components/marketing/SiteHeader';
 import { SiteFooter } from '../components/marketing/SiteFooter';
 import { SiteStructuredData } from '../components/StructuredData';
-import { ProgramCard } from '../components/ProgramCard';
-import { apiGetPrograms, apiGetBlogPosts, Program, BlogPost } from '../api';
-import { useI18n } from '../i18n';
-import { BrowserFrame, SectionHead, Shot, WRAP } from './landing/ui';
-import {
-  ClosingCall,
-  Contact,
-  Definition,
-  Faq,
-  Institutions,
-  Migration,
-  Mobile,
-  Modules,
-  Offers,
-  Outcomes,
-  Partners,
-  Platform,
-  Problems,
-  ProductTour,
-  Roles,
-  Security,
-} from './landing/sections';
+import { apiGetBlogPosts, BlogPost } from '../api';
+import { msg, useI18n, type TranslationKey } from '../i18n';
+import { HERO_CHECKS } from './landing/content';
+import { CARD, MORE_LINK, SectionHead, WRAP } from './landing/ui';
+import { Access, ClosingCall, Difference, Faq, Institutions, Migration, Modules, Offers, Partners, Versus } from './landing/sections';
 
 /**
  * The public home page (route "/"), no sign-in required.
  *
- * ONE ARGUMENT, TOLD IN ORDER: what EduScola is (hero, definition) → the problem an
- * institution recognises → what changes → the product itself → what it is made of →
- * what each role gets → how it is built and kept apart → who it is for and how they
- * start → phones → security → migration → offers → questions → next step.
+ * IT FOLLOWS THE 2026-11-27 DESIGN (new_design/*.html), section for section: hero
+ * with the device illustration → challenges and benefits → the 16 modules → the
+ * EduScola difference → migration → institution types → trust → offers →
+ * resources → the two accesses → closing band. The design is a dense mock-up
+ * board; the page keeps its composition, palette and type pairing at a size a
+ * visitor can read, and leaves out the board's annotations (site map, design
+ * notes, colour chart). The FAQ is kept from the previous page (answer engines).
  *
  * Layout is in ./landing/sections.tsx, content in ./landing/content.ts (read the
  * honesty rules at its top before changing a claim), colour in the design tokens
  * (index.css). The page is prerendered at build time (scripts/prerender.mjs), so
- * everything a crawler should read must be in the DOM without interaction: nothing
- * here is revealed by a script.
+ * everything a crawler should read must be in the DOM without interaction.
  *
  * Positioning mirrors index.html: EduScola is an educational ERP, never "an LMS"
  * or a generic "platform".
@@ -57,41 +58,20 @@ export function LandingPage() {
         description={t('EduScola is a SaaS educational ERP that centralises student administration, teaching, online learning, quality, competencies and decision support. Each institution has a fully isolated environment, its own visual identity and its own dedicated subdomain.')}
         url="/"
       />
-      {/* The two files the first screen cannot paint without: the site's typeface and
-          the hero capture (the page's largest element). Declared here, not in
-          index.html, because that shell is also the application's. */}
-      <Helmet>
-        <link rel="preload" as="font" type="font/woff2" href="/fonts/Geist-latin.woff2" crossOrigin="anonymous" />
-        <link
-          rel="preload"
-          as="image"
-          type="image/webp"
-          href="/screenshots/dashboard.webp"
-          imageSrcSet="/screenshots/dashboard-720.webp 720w, /screenshots/dashboard.webp 1440w"
-          imageSizes={HERO_SIZES}
-        />
-      </Helmet>
       <SiteStructuredData />
       <SiteHeader />
       <main id="main">
         <Hero />
-        <Definition />
-        <Problems />
-        <Outcomes />
-        <ProductTour />
+        <Versus />
         <Modules />
-        <Roles />
-        <Platform />
-        <Institutions />
-        <Mobile />
-        <Security />
+        <Difference />
         <Migration />
-        <Offers />
-        <Faq />
+        <Institutions />
         <Partners />
-        <FeaturedPrograms />
+        <Offers />
         <LatestPosts />
-        <Contact />
+        <Faq />
+        <Access />
         <ClosingCall />
       </main>
       <SiteFooter />
@@ -117,142 +97,191 @@ function useHashScroll(): void {
 }
 
 // ── Hero ─────────────────────────────────────────────────────────────────────
-const HERO_SIZES = '(min-width: 1280px) 1120px, 92vw';
-
 /**
- * What it is, who it is for, and the product itself — in that order, on one screen.
- *
- * The title and the paragraph are the cahier des charges' own (§7 Zone 2), close to
- * verbatim. The buttons are the three it names, in its order of prominence (§6: the
- * demonstration must be more visible than any sign-in), plus the interface tour.
- *
- * THE CENTREPIECE IS THE PRODUCT: a capture of the running dashboard, not artwork.
- * It replaced a three.js "network" animation that said nothing about an ERP and
- * cost a 600 kB chunk to say it.
+ * What it is and who it is for on the left, the product on a laptop and a phone on
+ * the right. The demonstration is the filled button (§6: it must be more visible
+ * than any sign-in). The design's second button promises a two-minute video; none
+ * exists, so it opens the interface tour instead.
  *
  * TYPE SIZE IS SET BY THE FRENCH (the default language, §12), which runs ~40 %
- * longer than the English: «Pilotez votre établissement avec une plateforme
- * éducative unifiée». `text-balance` evens the lines out.
+ * longer than the English. `text-balance` evens the lines out.
  */
 function Hero() {
   const { t, rich } = useI18n();
   return (
-    <section className="relative isolate overflow-hidden">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-x-0 top-0 h-[44rem] bg-[radial-gradient(70rem_30rem_at_50%_-6rem,rgb(var(--brand-200)/0.6),transparent_70%)]" />
-        <div className="bg-grid absolute inset-x-0 top-0 h-[36rem] opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
-      </div>
-
-      <div className={`${WRAP} pb-16 pt-14 sm:pb-24 sm:pt-20 lg:pt-24`}>
-        <div className="mx-auto max-w-5xl text-center">
-          <p className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-[0.8rem] font-semibold text-navy-700 shadow-sm ring-1 ring-navy-100">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand-500" aria-hidden="true" />
-            {t('Educational ERP · Higher education and vocational training')}
+    <section id="accueil" className="relative isolate overflow-hidden bg-navy-50">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60rem_26rem_at_85%_-4rem,rgb(var(--brand-200)/0.55),transparent_70%)]" />
+      <div className={`${WRAP} grid grid-cols-1 items-center gap-10 pb-10 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8 lg:pb-12 lg:pt-16`}>
+        <div>
+          <p className="inline-flex flex-wrap items-center gap-2 rounded-md bg-brand-50 px-3 py-1.5 text-[0.8125rem] font-medium text-brand-600 ring-1 ring-brand-100">
+            {t('SaaS educational ERP')}
+            <span className="h-3 w-px bg-brand-600/50" aria-hidden="true" />
+            {t('Higher education & vocational training')}
           </p>
-          <h1 className="mt-7 text-balance text-[2.5rem] font-semibold leading-[1.04] tracking-[-0.035em] text-navy-950 sm:text-6xl lg:text-[4.5rem]">
-            {rich('Run your institution on <accent>one unified educational platform</accent>', {
-              // Gradient text is large display type only: its lightest stop (teal-600)
-              // is 3.7:1 on white, which passes for large text and would not for body.
-              accent: (c) => (
-                <span className="bg-gradient-to-r from-brand-700 via-brand-600 to-accent-600 bg-clip-text text-transparent">{c}</span>
-              ),
+          <h1 className="mt-5 text-balance text-[2rem] font-semibold leading-[1.14] tracking-[-0.03em] text-navy-900 sm:text-[2.6rem] lg:text-[2.75rem]">
+            {rich('Run your institution with a <accent>unified and intelligent</accent> educational platform', {
+              accent: (c) => <span className="text-brand-600">{c}</span>,
             })}
           </h1>
-          <p className="mx-auto mt-7 max-w-3xl text-pretty text-lg leading-relaxed text-navy-600 sm:text-xl">
-            {t('EduScola brings student administration, teaching, online learning, quality, competencies and decision support together in an ERP designed for higher education and vocational training.')}
+          <p className="mt-5 max-w-xl text-pretty text-lg leading-relaxed text-navy-600">
+            {t('Student administration, teaching, online learning, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
           </p>
-          <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link to="/demo" className="site-btn-primary w-full sm:w-auto">
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Link to="/demo" className="site-btn-primary">
               {t('Request a demonstration')} <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <Link to="/explorer" className="site-btn-secondary w-full sm:w-auto">
-              {t('Explore the platform')}
+            <Link to="/explorer" className="site-btn-secondary">
+              {t('See EduScola in action')}
             </Link>
           </div>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm font-medium">
-            <Link to="/solution" className="py-2 text-navy-600 underline-offset-4 hover:text-navy-950 hover:underline">
-              {t('Discover the solution')}
-            </Link>
-            <Link to="/acceder" className="py-2 text-navy-600 underline-offset-4 hover:text-navy-950 hover:underline">
-              {t('Sign in to EduScola')}
-            </Link>
-          </div>
-          <p className="mt-6 text-sm text-navy-500">
-            {t('Higher education and vocational training · One isolated space per institution · 14 modules in production')}
-          </p>
         </div>
 
-        <div className="relative mx-auto mt-14 max-w-6xl sm:mt-20">
-          <div aria-hidden="true" className="absolute -inset-x-10 -bottom-10 top-10 -z-10 rounded-[3rem] bg-gradient-to-b from-brand-400/40 via-accent-400/20 to-transparent blur-3xl" />
-          <BrowserFrame>
-            <Shot
-              name="dashboard"
-              eager
-              alt={t('The EduScola dashboard: enrolment, attendance, results and revenue on one screen')}
-              sizes={HERO_SIZES}
-            />
-          </BrowserFrame>
-        </div>
+        <Devices />
 
-        {/* The cahier des charges' own slogan (on its cover; Annexe A "Identité"),
-            and who builds the product — the hand-over from the picture to the page. */}
-        <div className="mx-auto mt-14 max-w-3xl text-center sm:mt-20">
-          <p className="text-balance text-2xl font-medium tracking-[-0.01em] text-navy-900 sm:text-3xl">
-            {t('More than an ERP, an intelligent assistant for education')}
-          </p>
-          <p className="mt-4 inline-flex items-center gap-2 text-sm text-navy-500">
-            <NeivosLogo wordmark={false} markClassName="h-4 w-4" /> {t('Engineered by Neivos Groupe')}
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// ── Featured programs (live from the API) ────────────────────────────────────
-// Both API-driven sections render NOTHING until they have something to show, which
-// keeps the page clean where there is no public catalogue or no published post.
-function FeaturedPrograms() {
-  const { t } = useI18n();
-  const [programs, setPrograms] = useState<Program[]>([]);
-
-  useEffect(() => {
-    let alive = true;
-    apiGetPrograms()
-      .then((p) => alive && setPrograms(p.slice(0, 4)))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  if (programs.length === 0) return null;
-
-  return (
-    <section className="border-t border-navy-100 py-20 sm:py-28">
-      <div className={WRAP}>
-        <div className="flex items-end justify-between gap-4">
-          <SectionHead title={t('Explore our programs')} lead={t('Find the academic track that fits your goals.')} />
-          <Link to="/programs" className="hidden shrink-0 items-center gap-1.5 font-semibold text-brand-700 hover:text-brand-800 sm:inline-flex">
-            {t('View all')} <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {programs.map((p) => (
-            <ProgramCard key={p.id} program={p} />
+        <ul className="flex flex-wrap gap-x-7 gap-y-3 text-sm font-medium text-navy-900 lg:col-span-2">
+          {HERO_CHECKS.map((c) => (
+            <li key={c} className="flex items-center gap-2">
+              <span className="grid h-[1.125rem] w-[1.125rem] shrink-0 place-items-center rounded-full bg-brand-600 text-white">
+                <Check size={11} strokeWidth={3.5} aria-hidden="true" />
+              </span>
+              {t(c)}
+            </li>
           ))}
-        </div>
-        <div className="mt-8 text-center sm:hidden">
-          <Link to="/programs" className="inline-flex items-center gap-1.5 font-semibold text-brand-700">
-            {t('View all programs')} <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
+        </ul>
       </div>
     </section>
   );
 }
 
-// ── Latest blog posts (live from the API) ────────────────────────────────────
+/*
+ * The design's device illustration: a laptop showing a dashboard and a phone
+ * showing the student space, drawn in markup (no image to download, sharp at any
+ * size). It is an ILLUSTRATION — hidden from assistive technology, its figures are
+ * not claims — and everything in it scales with the laptop's width (`em` units on
+ * a container-relative font size), so it shrinks as one piece.
+ */
+const SIDE: { icon: LucideIcon; label: TranslationKey }[] = [
+  { icon: LayoutDashboard, label: msg('Dashboard') },
+  { icon: Users, label: msg('Students') },
+  { icon: BookOpen, label: msg('site::Teaching') },
+  { icon: CalendarDays, label: msg('Planning') },
+  { icon: ClipboardList, label: msg('Exams') },
+  { icon: Target, label: msg('Competencies') },
+  { icon: BadgeCheck, label: msg('Quality (ISO 21001)') },
+  { icon: BarChart3, label: msg('Statistics') },
+  { icon: Settings, label: msg('Administration') },
+];
+const KPIS: { label: TranslationKey; value: string; trend: string }[] = [
+  { label: msg('Students'), value: '12 842', trend: '↗ +4,2 %' },
+  { label: msg('Teachers'), value: '684', trend: '↗ +2,1 %' },
+  { label: msg('Programmes'), value: '56', trend: ' ' },
+  { label: msg('Pass rate'), value: '87 %', trend: '↗ +1,8 %' },
+];
+const EVENTS: { label: TranslationKey; when: TranslationKey }[] = [
+  { label: msg('Exams'), when: msg('15 June') },
+  { label: msg('Teaching council'), when: msg('22 June') },
+  { label: msg('Start of term'), when: msg('2 Sept.') },
+];
+const PHONE: { icon: LucideIcon; label: TranslationKey }[] = [
+  { icon: BookOpen, label: msg('Courses') },
+  { icon: GraduationCap, label: msg('Grades') },
+  { icon: CalendarDays, label: msg('Planning') },
+  { icon: ClipboardList, label: msg('Exams') },
+  { icon: Wallet, label: msg('Finance') },
+  { icon: FileText, label: msg('Documents') },
+];
+
+function Devices() {
+  const { t } = useI18n();
+  return (
+    <div aria-hidden="true" className="relative mx-auto w-full max-w-xl select-none pb-[5%] pe-[9%] [container-type:inline-size] lg:max-w-none">
+      {/* 1em = 1.9 % of the illustration's width: every size below is in em. */}
+      <div className="text-[1.9cqw] leading-tight">
+        <div className="flex aspect-[16/10.2] overflow-hidden rounded-t-[1.4em] border-[0.8em] border-[#1b1e2e] bg-navy-950">
+          <div className="flex w-[23%] flex-col gap-[0.25em] bg-navy-900 px-[0.6em] py-[0.9em] text-[0.8em] text-navy-200">
+            <div className="mb-[0.7em] ms-[0.3em] flex items-center gap-[0.4em] font-display text-[1.2em] font-semibold text-white">
+              <img src="/brand/eduscola-mark-dark.webp" alt="" width={301} height={301} className="h-[1.3em] w-[1.3em]" />
+              <span translate="no">
+                Edu<span className="text-brand-400">Scola</span>
+              </span>
+            </div>
+            {SIDE.map((s, i) => (
+              <span key={s.label} className={'flex items-center gap-[0.5em] overflow-hidden whitespace-nowrap rounded-[0.35em] px-[0.5em] py-[0.42em] ' + (i === 0 ? 'bg-brand-600 text-white' : '')}>
+                <s.icon className="h-[1.05em] w-[1.05em] shrink-0" aria-hidden="true" />
+                {t(s.label)}
+              </span>
+            ))}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-[0.6em] bg-navy-50 px-[1em] py-[0.75em]">
+            <div className="flex items-center justify-end gap-[0.6em] text-[0.75em] text-navy-500">
+              <Bell className="h-[1.2em] w-[1.2em]" aria-hidden="true" /> {t('Director')} ▾ <span className="h-[1.5em] w-[1.5em] rounded-full bg-brand-200" />
+            </div>
+            <p className="font-display text-[1.1em] font-semibold text-navy-900">{t('Dashboard')}</p>
+            <div className="grid grid-cols-4 gap-[0.5em]">
+              {KPIS.map((k) => (
+                <div key={k.label} className="rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.45em]">
+                  <span className="block truncate text-[0.68em] text-navy-500">{t(k.label)}</span>
+                  <span className="block font-display text-[1.3em] font-semibold leading-snug text-navy-900">{k.value}</span>
+                  <span className="block text-[0.62em] text-emerald-600">{k.trend}</span>
+                </div>
+              ))}
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-[1.25fr_1fr] gap-[0.5em]">
+              <div className="flex min-h-0 flex-col rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.5em]">
+                <span className="mb-[0.3em] text-[0.75em] font-semibold text-navy-900">{t('Enrolment trend')}</span>
+                <svg viewBox="0 0 200 80" preserveAspectRatio="none" className="min-h-0 w-full flex-1">
+                  <defs>
+                    <linearGradient id="lp-area" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stopColor="rgb(var(--brand-600))" stopOpacity="0.28" />
+                      <stop offset="1" stopColor="rgb(var(--brand-600))" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M0 62 L28 55 L56 58 L84 44 L112 47 L140 31 L168 26 L200 12 L200 80 L0 80 Z" fill="url(#lp-area)" />
+                  <path d="M0 62 L28 55 L56 58 L84 44 L112 47 L140 31 L168 26 L200 12" fill="none" stroke="rgb(var(--brand-600))" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                </svg>
+              </div>
+              <div className="flex min-h-0 flex-col rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.5em]">
+                <span className="mb-[0.2em] text-[0.75em] font-semibold text-navy-900">{t('Upcoming events')}</span>
+                {EVENTS.map((e, i) => (
+                  <span key={e.label} className={'flex justify-between gap-[0.5em] py-[0.38em] text-[0.68em] text-navy-600 ' + (i > 0 ? 'border-t border-navy-100' : '')}>
+                    <span className="truncate">{t(e.label)}</span>
+                    <span className="shrink-0 text-navy-500">{t(e.when)}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="relative -mx-[3%] h-[1.3em] rounded-b-[1.6em] bg-gradient-to-b from-[#d9dce6] to-[#a9adbb]">
+          <span className="absolute start-1/2 top-0 h-[0.45em] w-[8em] -translate-x-1/2 rounded-b-[0.7em] bg-[#8f93a3] rtl:translate-x-1/2" />
+        </div>
+
+        <div className="absolute bottom-0 end-0 flex aspect-[9/17] w-[23%] flex-col items-center rounded-[1.9em] border-[0.6em] border-[#1b1e2e] bg-white px-[0.8em] pb-[0.9em] pt-[1.5em] shadow-[0_12px_28px_rgb(11_31_68/0.25)]">
+          <span className="absolute start-1/2 top-[0.45em] h-[0.45em] w-[28%] -translate-x-1/2 rounded-full bg-[#1b1e2e] rtl:translate-x-1/2" />
+          <div className="mb-[0.9em] mt-[0.4em] flex flex-col items-center font-display text-[0.95em] font-bold tracking-tight">
+            <img src="/brand/eduscola-mark.webp" alt="" width={301} height={301} className="h-[2.2em] w-[2.2em]" />
+            <span className="text-navy-900" translate="no">
+              Edu<span className="text-brand-600">Scola</span>
+            </span>
+          </div>
+          <div className="grid w-full grid-cols-2 gap-[0.55em]">
+            {PHONE.map((p) => (
+              <span key={p.label} className="flex flex-col items-center gap-[0.25em] overflow-hidden rounded-[0.55em] bg-brand-50 px-[0.2em] pb-[0.4em] pt-[0.6em] text-[0.6em] text-navy-900">
+                <p.icon className="h-[2.1em] w-[2.1em] text-navy-900" strokeWidth={1.8} aria-hidden="true" />
+                <span className="max-w-full truncate">{t(p.label)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Resources: the latest blog posts (live from the API) ─────────────────────
+// Renders NOTHING until there is a published post: the design's three sample
+// articles are placeholders, and a resources zone with invented titles and dates
+// would be exactly the kind of proof this page does not make up.
 function LatestPosts() {
   const { t, formatDate } = useI18n();
   const [posts, setPosts] = useState<BlogPost[]>([]);
@@ -270,31 +299,36 @@ function LatestPosts() {
   if (posts.length === 0) return null;
 
   return (
-    <section className="border-t border-navy-100 py-20 sm:py-28">
+    <section id="ressources" className="scroll-mt-24 bg-navy-50 py-10 sm:py-14">
       <div className={WRAP}>
-        <div className="flex items-end justify-between gap-4">
-          <SectionHead title={t('From our blog')} lead={t('News, stories, and updates from our community.')} />
-          <Link to="/blog" className="hidden shrink-0 items-center gap-1.5 font-semibold text-brand-700 hover:text-brand-800 sm:inline-flex">
-            {t('Read more')} <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="mt-10 grid gap-8 md:grid-cols-3">
+        <SectionHead
+          title={t('Resources and news')}
+          lead={t('Guides, articles and feedback to make a success of your digital transformation.')}
+          more={
+            <Link to="/blog" className={MORE_LINK}>
+              {t('See all articles')} <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          }
+        />
+        <div className="mt-7 grid gap-4 md:grid-cols-3">
           {posts.map((post) => (
-            <Link key={post.id} to={`/blog/${post.slug}`} className="group flex flex-col">
+            <Link key={post.id} to={`/blog/${post.slug}`} className={`group flex overflow-hidden transition hover:shadow-md ${CARD}`}>
               {post.coverImage ? (
-                <img src={post.coverImage} alt="" loading="lazy" decoding="async" className="aspect-[16/10] w-full rounded-2xl object-cover" />
+                <img src={post.coverImage} alt="" loading="lazy" decoding="async" className="w-[36%] shrink-0 object-cover" />
               ) : (
-                <div className="grid aspect-[16/10] w-full place-items-center rounded-2xl bg-navy-950 text-brand-400">
-                  <Newspaper size={32} aria-hidden="true" />
-                </div>
-              )}
-              {post.publishedAt && (
-                <span className="mt-5 text-xs text-navy-500">
-                  {formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
+                <span className="grid w-[36%] shrink-0 place-items-center bg-gradient-to-br from-brand-100 to-brand-200 text-brand-600">
+                  <Newspaper size={30} strokeWidth={1.6} aria-hidden="true" />
                 </span>
               )}
-              <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-[-0.01em] group-hover:text-brand-700">{post.title}</h3>
-              {post.excerpt && <p className="mt-2 line-clamp-2 text-sm text-navy-600">{post.excerpt}</p>}
+              <div className="min-w-0 px-4 py-3.5">
+                <h3 className="line-clamp-3 text-[0.95rem] font-semibold leading-snug text-navy-900 group-hover:text-brand-600">{post.title}</h3>
+                {post.publishedAt && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-navy-500">
+                    <CalendarDays size={13} aria-hidden="true" />
+                    {formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
+                  </p>
+                )}
+              </div>
             </Link>
           ))}
         </div>

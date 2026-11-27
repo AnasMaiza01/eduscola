@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
-import { NeivosLogo, NEIVOS_URL } from '../NeivosLogo';
 import { LocaleMenu, LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 
@@ -60,10 +59,10 @@ const onSecondaryPage = (pathname: string) =>
   SECONDARY.some((p) => pathname === p.to || pathname.startsWith(`${p.to}/`));
 
 const leafClass = ({ isActive }: { isActive: boolean }) =>
-  'whitespace-nowrap text-sm font-medium transition ' +
+  'whitespace-nowrap text-sm transition ' +
   (isActive
-    ? 'text-brand-700 dark:text-brand-300'
-    : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white');
+    ? 'font-semibold text-brand-600 dark:text-brand-300'
+    : 'font-medium text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white');
 
 export function SiteHeader() {
   const { t } = useI18n();
@@ -104,7 +103,7 @@ export function SiteHeader() {
   }, [mobileOpen]);
 
   return (
-    <header className="site-ui sticky top-0 z-40 border-b border-navy-100 bg-white/85 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/85">
+    <header className="site-ui sticky top-0 z-40 border-b border-navy-100 bg-white dark:border-surface-800 dark:bg-surface-900">
       {/* First focusable element of every public page: jump past the navigation. */}
       <a
         href="#main"
@@ -116,24 +115,11 @@ export function SiteHeader() {
         {/* shrink-0: flex children shrink by default, and with `w-auto` the
             wordmark was compressed to zero width at 1024 px — the header lost
             its logo entirely before anything else gave way. */}
-        <div className="flex shrink-0 items-center gap-2.5">
-          {/* Compact lockup, no tagline: at this height the tagline would be 4px tall. */}
-          <Logo priority className="h-8 w-auto lg:h-9" />
-          {/* Combined brand header (EduScola + Neivos): EduScola stays the
-              primary mark — this is a divider + a subtle credit, not a second
-              logo competing for attention. Hidden below `sm` where the bar is
-              already tight for the wordmark alone. */}
-          <span className="hidden h-6 w-px bg-surface-200 md:block lg:hidden xl:block dark:bg-surface-700" aria-hidden="true" />
-          <a
-            href={NEIVOS_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="hidden items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-500 transition hover:border-brand-300 hover:text-surface-700 md:inline-flex dark:border-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
-          >
-            <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
-            {t('by Neivos')}
-          </a>
-        </div>
+        {/* shrink-0 (kept from the wrapper this replaced): with `w-auto` the wordmark
+            was compressed to zero width at 1024 px. Compact lockup, no tagline: at
+            this height the tagline would be 5px tall. The design's header carries the
+            logo alone — Neivos is credited in the footer. */}
+        <Logo priority className="h-9 w-auto shrink-0 lg:h-10" />
 
         {/* Desktop navigation from `lg`: three links and the toggle, short
             enough that the whole first row fits at 1024 px in French. */}
@@ -154,8 +140,8 @@ export function SiteHeader() {
             className={
               'inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium transition ' +
               (moreOpen || onSecondaryPage(pathname)
-                ? 'text-brand-700 dark:text-brand-300'
-                : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white')
+                ? 'text-brand-600 dark:text-brand-300'
+                : 'text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white')
             }
           >
             {t('More')}
@@ -178,7 +164,7 @@ export function SiteHeader() {
           <Link
             to="/acceder"
             aria-label={t('Sign in')}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-surface-300 px-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-400 hover:text-brand-700 lg:px-3 xl:px-3.5 dark:border-surface-700 dark:text-surface-200 dark:hover:border-brand-500 dark:hover:text-brand-300"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] border-[1.5px] border-navy-900 px-2.5 font-display text-[0.8125rem] font-semibold text-navy-900 transition hover:bg-brand-50 lg:px-3 xl:px-3.5 dark:border-surface-600 dark:text-surface-100 dark:hover:bg-surface-800"
           >
             <LogIn size={16} />
             <span className="hidden lg:inline">{t('Sign in')}</span>
@@ -187,7 +173,7 @@ export function SiteHeader() {
               access. It is the only filled button in the bar. */}
           <Link
             to="/demo"
-            className="hidden h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:inline-flex lg:px-3 xl:px-4"
+            className="hidden h-10 items-center whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white shadow-[0_4px_12px_rgb(var(--brand-600)/0.28)] transition hover:bg-brand-700 sm:inline-flex lg:px-3 xl:px-4"
           >
             {t('Request a demonstration')}
           </Link>
@@ -247,7 +233,7 @@ export function SiteHeader() {
               <LocaleSwitcher />
               <Link
                 to="/demo"
-                className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 sm:hidden"
+                className="inline-flex h-10 items-center whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white transition hover:bg-brand-700 sm:hidden"
               >
                 {t('Request a demonstration')}
               </Link>

@@ -251,7 +251,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
         table { border-collapse: collapse; width: 100%; margin: 0.5em 0; }
         td, th { border: 1px solid #9ca3af; padding: 6px 8px; vertical-align: top; }
         img { max-width: 100%; height: auto; }
-        .token, .placeholder { background: #d0fae6; color: #066a4a; border-radius: 4px; padding: 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; }
+        .token, .placeholder { background: #d6e6fd; color: #0752b8; border-radius: 4px; padding: 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; }
       </style></head><body>${logoTag}${html}</body></html>`;
       const dir = join(this.tmpRoot, randomUUID());
       try {
