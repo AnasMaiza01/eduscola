@@ -42,7 +42,8 @@ export interface TenantResponse {
   createdAt: string;
   updatedAt: string | null;
   /** White-label logo (data: URI), or null until the tenant's Admin uploads one. */
-  logoUrl: string | null;
+  logoUrl: string | null;  /** Bytes the tenant's data occupies in the database (list + detail reads); null when unknown. */
+  dbSizeBytes: number | null;
 }
 /** DELETE /admin/tenants/:id — the undo-window timestamps (spec shape). */
 export interface DeleteTenantResult {

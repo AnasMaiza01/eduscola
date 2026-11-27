@@ -57,7 +57,10 @@ export interface TenantResponse {
   createdAt: string;
   updatedAt: string | null;
   /** White-label logo (data: URI), or null until the tenant's Admin uploads one — see @eduscola/contracts branding.ts. */
-  logoUrl: string | null;
+  logoUrl: string | null;  /** Bytes the tenant's data occupies in Postgres (its schema + per-year
+   *  schemas, indexes included). Filled by the list and detail reads only;
+   *  null elsewhere or once the schema is purged. */
+  dbSizeBytes: number | null;
 }
 
 /** DELETE /admin/tenants/:id — the undo window timestamps, as specified. */

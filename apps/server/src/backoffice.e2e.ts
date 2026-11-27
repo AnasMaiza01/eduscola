@@ -128,6 +128,8 @@ async function main(): Promise<void> {
     const ids = (list.body.tenants ?? []).map((t: any) => t.id);
     check('list includes acme and globex', ids.includes('acme') && ids.includes('globex'));
     check('list carries total + userCount', typeof list.body.total === 'number' && list.body.tenants.every((t: any) => typeof t.userCount === 'number'));
+    const acmeRow = (list.body.tenants ?? []).find((t: any) => t.id === 'acme');
+    check('list carries each live client\'s database size in bytes', typeof acmeRow?.dbSizeBytes === 'number' && acmeRow.dbSizeBytes > 0);
     check('code mirrors id (no separate code column)', list.body.tenants.every((t: any) => t.code === t.id));
     const search = await send('GET', '/admin/tenants?search=acme', superToken);
     check('search=acme narrows to acme', search.body.tenants.length >= 1 && search.body.tenants.every((t: any) => t.id.includes('acme') || t.name.toLowerCase().includes('acme')));
@@ -139,6 +141,7 @@ async function main(): Promise<void> {
     banner('4. Tenant detail + usage');
     const detail = await send('GET', '/admin/tenants/globex', superToken);
     check('GET /admin/tenants/globex → 200 with name', detail.ok && detail.body.tenant?.name === 'Globex Academy');
+    check('detail carries the database size', typeof detail.body.tenant?.dbSizeBytes === 'number' && detail.body.tenant.dbSizeBytes > 0);
     check('unknown tenant → 404', (await send('GET', '/admin/tenants/does-not-exist', superToken)).status === 404);
     const usage = await send('GET', '/admin/tenants/globex/usage', superToken);
     check('usage returns counts + limits', usage.ok && typeof usage.body.usage?.userCount === 'number' && 'maxStudents' in (usage.body.usage?.limits ?? {}));

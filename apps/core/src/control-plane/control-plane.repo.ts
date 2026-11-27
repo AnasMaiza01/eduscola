@@ -1124,6 +1124,32 @@ export class ControlPlaneRepo {
   }
 
   /**
+   * On-disk size of each tenant's data, in bytes: every table (with its
+   * indexes and TOAST, where uploaded files live as bytea) in the tenant's
+   * schema plus its per-academic-year schemas, which hold their own rows as
+   * INHERITS children, so nothing is counted twice. A tenant whose schema is
+   * gone (purged) is absent from the map. Read from the catalogue on every
+   * call: sizes change constantly and are never cached.
+   */
+  async tenantDatabaseSizes(tenantIds: string[]): Promise<Map<string, number>> {
+    if (tenantIds.length === 0) return new Map();
+    const rows = await this.db.controlQuery<{ tenant_id: string; bytes: string }>(
+      `WITH s AS (
+         SELECT id AS tenant_id, schema_name FROM tenants WHERE id = ANY($1::text[])
+         UNION
+         SELECT tenant_id, schema_name FROM tenant_year_schemas WHERE tenant_id = ANY($1::text[])
+       )
+       SELECT s.tenant_id, COALESCE(sum(pg_total_relation_size(c.oid)), 0)::bigint AS bytes
+         FROM s
+         JOIN pg_namespace n ON n.nspname = s.schema_name
+         LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'm')
+        GROUP BY s.tenant_id`,
+      [tenantIds],
+    );
+    return new Map(rows.map((r) => [r.tenant_id, Number(r.bytes)]));
+  }
+
+  /**
    * Cheap control-plane user count for a single tenant (list/detail badge).
    * Counts MEMBERS (0036): someone enrolled here from another home school still
    * occupies one of this school's accounts.

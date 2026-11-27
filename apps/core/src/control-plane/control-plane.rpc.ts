@@ -68,7 +68,7 @@ function actorOf(p: Record<string, unknown>): { actorUserId: string | null; acto
   };
 }
 
-function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
+function toTenantResponse(row: TenantRow, userCount: number, dbSizeBytes: number | null = null): TenantResponse {
   return {
     id: row.id,
     code: row.id, // no separate code column — the tenant id IS its DNS-safe code
@@ -100,6 +100,7 @@ function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
     createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: latestOf(row.subscription_updated_at, row.suspended_at, row.deleted_at),
     logoUrl: row.logo_url,
+    dbSizeBytes,
   };
 }
 function toUserResponse(row: UserRow & { tenant_name: string | null; school_count?: number }): UserResponse {
@@ -778,14 +779,21 @@ export class ControlPlaneRpc implements OnModuleInit {
           limit,
           offset,
         });
-        return { tenants: rows.map((r) => toTenantResponse(r, r.user_count)), total, limit, offset };
+        const sizes = await this.repo.tenantDatabaseSizes(rows.map((r) => r.id));
+        return {
+          tenants: rows.map((r) => toTenantResponse(r, r.user_count, sizes.get(r.id) ?? null)),
+          total,
+          limit,
+          offset,
+        };
       }),
     );
     await this.bus.respond('core', 'adminGetTenant', 1, (req) =>
       this.handle(req, async (p) => {
         const t = await this.repo.getTenant(String(p.id));
         if (!t) return { tenant: null };
-        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
+        const sizes = await this.repo.tenantDatabaseSizes([t.id]);
+        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id), sizes.get(t.id) ?? null) };
       }),
     );
     await this.bus.respond('core', 'adminSuspendTenant', 1, (req) =>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api, ListTenantsResult, SUBSCRIPTION_TIERS, TenantResponse } from '../api';
-import { ErrorNote, useDebounced, PageHeader, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate, schoolCode } from '../ui';
+import { ErrorNote, useDebounced, PageHeader, Spinner, StatusBadge, TenantLogo, TierBadge, fmtBytes, fmtDate, schoolCode } from '../ui';
 import { CreateTenantModal } from '../components/CreateTenantModal';
 import { DeleteModal, RestoreModal, SuspendModal, TierModal } from '../components/TenantActionModals';
 
@@ -91,7 +91,7 @@ export function TenantsPage() {
         <Spinner />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
-          <table className="w-full min-w-[52rem] text-sm">
+          <table className="w-full min-w-[56rem] text-sm">
             <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500">
               <tr>
                 <th className="px-4 py-3">Code</th>
@@ -99,6 +99,7 @@ export function TenantsPage() {
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Tier</th>
                 <th className="px-4 py-3">Users</th>
+                <th className="px-4 py-3 text-right" title="Space the client's data takes in the database (tables, indexes and stored files)">Database</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-4 py-3 text-right">Actions</th>
@@ -117,6 +118,7 @@ export function TenantsPage() {
                   <td className="px-4 py-3 capitalize text-surface-600">{t.type?.replace(/_/g, ' ') ?? '—'}</td>
                   <td className="px-4 py-3"><TierBadge tier={t.subscriptionTier} /></td>
                   <td className="px-4 py-3 text-surface-700">{t.userCount}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-surface-700">{fmtBytes(t.dbSizeBytes)}</td>
                   <td className="px-4 py-3"><StatusBadge suspended={t.isSuspended} status={t.status} daysRemaining={t.daysRemaining} /></td>
                   <td className="px-4 py-3 text-surface-500">{fmtDate(t.createdAt)}</td>
                   <td className="px-4 py-3">
@@ -152,7 +154,7 @@ export function TenantsPage() {
               ))}
               {data.tenants.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-surface-500">
+                  <td colSpan={9} className="px-4 py-10 text-center text-surface-500">
                     No clients match these filters.
                   </td>
                 </tr>

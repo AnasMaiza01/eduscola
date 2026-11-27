@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { api, TenantResponse, TenantUsageResponse } from '../api';
-import { ErrorNote, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate } from '../ui';
+import { ErrorNote, Spinner, StatusBadge, TenantLogo, TierBadge, fmtBytes, fmtDate } from '../ui';
 import { TenantUsersCard } from '../components/TenantUsersCard';
 import { DeleteModal, RestoreModal, SuspendModal, TierModal } from '../components/TenantActionModals';
 
@@ -141,6 +141,7 @@ export function TenantDetailPage() {
           <h2 className="mb-3 font-semibold text-surface-900">Usage vs. limits</h2>
           <dl className="space-y-3 text-sm">
             <Row k="Users" v={String(usage.userCount)} />
+            <Row k="Database" v={fmtBytes(tenant.dbSizeBytes)} />
             {meters.map((m) => (
               <Meter key={m.label} {...m} />
             ))}
