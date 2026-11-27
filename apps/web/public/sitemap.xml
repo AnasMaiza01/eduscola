@@ -6,95 +6,141 @@
   and the authentication utilities (/login, /register, /verify, /apply) are
   deliberately absent and are also disallowed in robots.txt.
 
-  Two known limitations, both tracked for the SEO phase:
+  Notes:
    1. The host below must be the domain Neivos finally validates (§2 lists
       www.eduscola.net as indicative). Update it here AND in robots.txt.
-   2. This is a STATIC list, so it cannot enumerate the dynamic detail pages
+   2. Languages: French owns the clean URL, English is the same page with
+      ?lang=en (i18n/config.ts localizedPath) — each <url> declares both as
+      xhtml:link alternates, matching the hreflang links in every page's head.
+      <lastmod> is refreshed from git at build time by scripts/prerender.mjs.
+   3. This is a STATIC list, so it cannot enumerate the dynamic detail pages
       (/programs/:code, /blog/:slug). Those need a build-time generator that
       queries the published programs and posts. Until then they are reachable by
       internal links from /programs and /blog, which are listed here.
 -->
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://www.eduscola.net/</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/"/>
     <lastmod>2026-11-20</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/programs</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/programs"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/programs?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/programs"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/blog</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/blog"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/blog?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/blog"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/contact</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/contact"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/contact?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/contact"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/demo</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/demo"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/demo?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/demo"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/solution</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/solution"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/solution?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/solution"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/modules</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/modules"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/modules?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/modules"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/intelligence-qualite-competences</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/intelligence-qualite-competences"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/intelligence-qualite-competences?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/intelligence-qualite-competences"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/migration</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/migration"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/migration?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/migration"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/partenaires</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/partenaires"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/partenaires?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/partenaires"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/offres</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/offres"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/offres?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/offres"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/ressources</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/ressources"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/ressources?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/ressources"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/a-propos</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/a-propos"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/a-propos?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/a-propos"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/explorer</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/explorer"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/explorer?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/explorer"/>
     <lastmod>2026-08-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
@@ -102,24 +148,36 @@
   <!-- Legal pages: low priority, but they must be crawlable and reachable. -->
   <url>
     <loc>https://www.eduscola.net/mentions-legales</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/mentions-legales"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/mentions-legales?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/mentions-legales"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.2</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/confidentialite</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/confidentialite"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/confidentialite?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/confidentialite"/>
     <lastmod>2026-07-25</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.2</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/conditions-generales</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/conditions-generales"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/conditions-generales?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/conditions-generales"/>
     <lastmod>2026-08-21</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.2</priority>
   </url>
   <url>
     <loc>https://www.eduscola.net/politique-cookies</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://www.eduscola.net/politique-cookies"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.eduscola.net/politique-cookies?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.eduscola.net/politique-cookies"/>
     <lastmod>2026-08-21</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.2</priority>

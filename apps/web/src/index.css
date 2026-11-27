@@ -85,6 +85,99 @@ input[type='password']::-ms-clear {
   font-display: swap;
 }
 
+/* Inter (copy, dashboard and public site) and Poppins (public-site and sign-in
+   headings), SELF-HOSTED (OFL; public/fonts/Inter.LICENSE.md, Poppins.LICENSE.md):
+   the files Google Fonts served, unchanged. They used to come from
+   fonts.googleapis.com — two more origins, a stylesheet → font request chain on
+   every first visit, and every visitor's IP sent to Google, which the cookie
+   banner's "no third party" promise does not cover. Each face only downloads when
+   a character in its unicode-range is on screen (French needs the `latin` file
+   only); the prerendered public pages preload the two above-the-fold files
+   (scripts/prerender.mjs). */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-latin-ext.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-500-latin-ext.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-500-latin.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-600-latin-ext.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-600-latin.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-700-latin-ext.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/poppins-700-latin.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Metric-matched stand-ins while the web fonts load (size-adjust and the ascent,
+   descent and line-gap overrides of the Arial metrics, as next/font computes
+   them), so the swap moves the text as little as possible. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 107.4%;
+  ascent-override: 90.2%;
+  descent-override: 22.48%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Poppins Fallback';
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 113.38%;
+  ascent-override: 92.83%;
+  descent-override: 30.94%;
+  line-gap-override: 8.84%;
+}
+
 /* Stages & PFE module typeface (docs/stages/PLAN.md D8): self-hosted Geist, Latin
    subset, variable 400–700 (OFL, public/fonts/Geist.LICENSE.md). Scoped to the
    module's screens through .stages-ui; anything outside the subset falls back to Inter. */
@@ -232,19 +325,34 @@ body {
  */
 .site-ui {
   /* The design's pairing (new_design, « Charte graphique »): Inter for copy,
-     Poppins for headings. Both come from the one font stylesheet index.html
-     loads without blocking; until it arrives the system face stands in. */
-  font-family: 'Twemoji Country Flags', 'Inter', ui-sans-serif, system-ui, sans-serif;
+     Poppins for headings, self-hosted (the @font-face rules above); until they
+     arrive the metric-matched fallbacks stand in. */
+  font-family: 'Twemoji Country Flags', 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 .site-ui :where(h1, h2, h3, h4) {
-  font-family: 'Twemoji Country Flags', 'Poppins', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-family: 'Twemoji Country Flags', 'Poppins', 'Poppins Fallback', 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
 .site-ui :where(a, button, summary, [tabindex]):focus-visible {
   outline: 2px solid rgb(var(--brand-600));
   outline-offset: 3px;
   border-radius: 6px;
+}
+/*
+ * Below-the-fold blocks of the public pages: the browser skips their layout and
+ * paint until they come near the viewport. Measured on the home page (mobile, 4x
+ * CPU): every full layout of the page — the first one, the web-font swap — cost
+ * 350–575 ms, almost all of it for sections nobody can see yet. Content stays in
+ * the DOM (crawlers, find-in-page, anchors and assistive technology all see it);
+ * `auto` in the intrinsic size makes the browser remember a block's real height
+ * once it has been rendered, and the clip margin keeps card shadows that spill
+ * past the block's edge (paint containment would cut them off).
+ */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
+  overflow-clip-margin: 24px;
 }
 /* On the navy sections the 600 blue is too dark to see: use the light blue. */
 .site-dark :where(a, button, summary, [tabindex]):focus-visible {

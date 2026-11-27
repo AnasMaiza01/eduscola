@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HelmetProvider } from 'react-helmet-async';
 import * as Sentry from '@sentry/react';
-import App from './App';
+import App, { preloadPublicRoute } from './App';
 import { installErrorReporter } from './api';
 import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, ErrorFallback } from './chunk-recovery';
 import { captureUtm } from './utm';
@@ -10,20 +10,6 @@ import { initI18n } from './i18n/runtime';
 import { installAnalytics } from './analytics';
 import { installPwa } from './pwa/runtime';
 import './index.css';
-
-/**
- * Promote the preloaded Inter stylesheet to an applied one.
- *
- * index.html ships the webfont as `<link rel="preload" as="style" data-font-css>`
- * so it never blocks first paint. Flipping it to `rel="stylesheet"` used to be an
- * inline `onload=""` attribute in the HTML, but the production Content-Security-
- * Policy blocks inline event handlers — a script-src hash does not cover them —
- * so the font silently stopped applying. Doing it from the bundle (same-origin,
- * already allowed by script-src 'self') keeps the non-blocking behaviour without
- * punching a hole in the policy. Non-JS clients get the <noscript> stylesheet.
- */
-const fontCss = document.querySelector<HTMLLinkElement>('link[data-font-css]');
-if (fontCss) fontCss.rel = 'stylesheet';
 
 // Sentry — OPT-IN, no-op without VITE_SENTRY_DSN. Captures React errors plus Web
 // Vitals (LCP/FID/CLS) and page/navigation performance via browser tracing.
@@ -70,7 +56,11 @@ installHmrCrashRecovery();
 // The interface language's catalogues load BEFORE the first render, so the first paint is already
 // in the right language (never the English source, then a flip). initI18n never rejects: a failed
 // load starts the app in English and the language switcher reports it.
-initI18n(window.location.pathname.startsWith('/dashboard') ? 'app' : 'site').finally(() => {
+// A prerendered public page's own module is awaited too, so React's first commit IS that page
+// rather than a spinner over the HTML the visitor is already reading (see sitePage in App.tsx).
+// Neither promise rejects; a page that fails to load simply renders through lazy() as before.
+const path = window.location.pathname;
+Promise.all([initI18n(path.startsWith('/dashboard') ? 'app' : 'site'), preloadPublicRoute(path)]).finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Sentry.ErrorBoundary fallback={({ error }) => <ErrorFallback error={error} />}>

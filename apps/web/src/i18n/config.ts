@@ -68,6 +68,18 @@ export function resolveFor(lang: Lang, surface: Surface): Lang {
   return isOffered(lang, surface) ? lang : DEFAULT_LANG;
 }
 
+/**
+ * The public address of `pathname` in `lang`: the default language (French) owns the clean URL,
+ * every other language is the same page with `?lang=xx` (which the runtime honours on load).
+ * ONE rule for the canonical link, og:url and the hreflang alternates: a canonical that pointed
+ * the English page at the French URL (as it did) told search engines the English version was a
+ * duplicate, so it was never indexed, and hreflang alternates pointing at non-canonical URLs are
+ * ignored altogether.
+ */
+export function localizedPath(pathname: string, lang: Lang): string {
+  return lang === DEFAULT_LANG ? pathname : `${pathname}?lang=${lang}`;
+}
+
 export const dirOf = (lang: Lang): 'ltr' | 'rtl' => LANGUAGES[lang].dir;
 export const intlLocaleOf = (lang: Lang): string => LANGUAGES[lang].intl;
 

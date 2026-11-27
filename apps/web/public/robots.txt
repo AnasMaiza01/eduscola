@@ -14,7 +14,35 @@
 # must serve `Disallow: /` instead — that is handled at the edge, not here, so
 # this file stays correct for the production domain. See deploy/nginx/.
 
+# AI and answer-engine crawlers are WELCOME (generative-engine visibility: an
+# assistant can only cite what its crawler was allowed to read). They are named in
+# the SAME group as `*` on purpose: a crawler obeys only the most specific group
+# that names it and never inherits from `*`, so a separate "User-agent: GPTBot /
+# Allow: /" group would have let it into /dashboard, /login and /reset-password.
+# Several User-agent lines followed by one set of rules form a single group
+# (RFC 9309 §2.1), so every name below gets exactly the rules that follow.
+# Search: Googlebot, Bingbot, Applebot, DuckDuckBot, Qwant. AI / answer engines:
+# OpenAI (search, user-triggered fetch, training), Anthropic, Perplexity, Google's
+# and Apple's AI-use tokens, Mistral, Meta, Common Crawl.
 User-agent: *
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Applebot
+User-agent: DuckDuckBot
+User-agent: Qwantbot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: MistralAI-User
+User-agent: Meta-ExternalAgent
+User-agent: CCBot
 
 # Authenticated application — never index.
 Disallow: /dashboard

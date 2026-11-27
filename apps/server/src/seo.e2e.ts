@@ -193,6 +193,52 @@ async function main(): Promise<void> {
   check('Arabic is behind a flag and not offered by default', /VITE_LANG_AR/.test(config) && /languagesFor\('site'\)/.test(provider));
   check('no page is served with lang="ar" by default', !ROUTES.some((r) => /<html[^>]*lang="ar"/.test(read(r))));
 
+  // ========================================================================
+  banner('10. Languages: canonical and hreflang agree (French = clean URL, English = ?lang=en)');
+  const home = read('/');
+  const canonicalOf = (html: string) => /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
+  const altOf = (html: string, l: string) => new RegExp(`<link rel="alternate" hreflang="${l}" href="([^"]+)"`).exec(html)?.[1] ?? '';
+  check('the French page is canonical at its clean URL', canonicalOf(solution).endsWith('/solution'));
+  check('hreflang fr points at that same canonical URL', altOf(solution, 'fr') === canonicalOf(solution));
+  check('hreflang en points at ?lang=en', altOf(solution, 'en').endsWith('/solution?lang=en'));
+  check('x-default is the French URL', altOf(solution, 'x-default') === canonicalOf(solution));
+  check('no prerendered URL leaks the build origin', !ROUTES.some((r) => /localhost:\d+/.test(read(r))));
+  check('the sitemap declares the language alternates', /xmlns:xhtml=/.test(sitemap) && /hreflang="en" href="[^"]+\/solution\?lang=en"/.test(sitemap));
+  check('every sitemap <url> has a lastmod date', [...sitemap.matchAll(/<url>[\s\S]*?<\/url>/g)].every((m) => /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(m[0])));
+
+  // ========================================================================
+  banner('11. Performance: what a first visit downloads and when');
+  check('no third-party font origin (fonts are self-hosted)', !ROUTES.some((r) => /fonts\.(googleapis|gstatic)\.com/.test(read(r))));
+  // Only the H1's 8 kB face, AFTER the render-blocking stylesheet (prerender.mjs item 3 says why).
+  check('the H1 font is preloaded, with crossorigin, after the stylesheet', /<link rel="stylesheet"[^>]*\.css"><link rel="preload" href="\/fonts\/poppins-600-latin\.woff2" as="font" type="font\/woff2" crossorigin>/.test(home));
+  check('and nothing else is font-preloaded', count(home, /as="font"/g) === 1);
+  check('and the preloaded file exists', existsSync(join(DIST, 'fonts', 'poppins-600-latin.woff2')));
+  const css = readFileSync(join(process.cwd(), 'apps/web/src/index.css'), 'utf8');
+  const fontFiles = [...new Set([...css.matchAll(/url\('(\/fonts\/[^']+)'\)/g)].map((m) => m[1]))];
+  check('every @font-face file exists in the build (a missing one is a silent 404)', fontFiles.length >= 8 && fontFiles.every((f) => existsSync(join(DIST, f))));
+  check('below-the-fold sections defer their rendering (content-visibility)', count(home, /class="[^"]*\bcv-auto\b/g) >= 8);
+  check('the browser theme colour is the brand navy, not the old indigo', /<meta name="theme-color" content="#071530"/.test(home) && !/4f46e5/i.test(home));
+
+  // ========================================================================
+  banner('12. Answer and generative engines (GEO / AEO)');
+  const softwareLd = homeLd.find((d) => d['@type'] === 'SoftwareApplication');
+  const liveModules = (readFileSync(join(process.cwd(), 'apps/web/src/marketing/modules.ts'), 'utf8').match(/status: 'live'/g) ?? []).length;
+  check('SoftwareApplication lists the live modules as featureList', Array.isArray(softwareLd?.featureList) && softwareLd.featureList.length === liveModules);
+  const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8');
+  check('llms.txt states the same module count as the site', new RegExp(`Modules in production \\(${liveModules}\\)`).test(llms));
+  const faqLd = homeLd.find((d) => d['@type'] === 'FAQPage');
+  const contentSrc = readFileSync(join(process.cwd(), 'apps/web/src/pages/landing/content.ts'), 'utf8');
+  const faqQuestions = [...contentSrc.slice(contentSrc.indexOf('export const FAQS')).matchAll(/q: msg\('([^']+)'\)/g)].map((m) => m[1]);
+  check('llms.txt carries every home-page FAQ question', faqQuestions.length > 0 && faqQuestions.every((q) => llms.includes(`### ${q}`)));
+  check('the FAQPage carries as many questions as the FAQ source', (faqLd?.mainEntity ?? []).length === faqQuestions.length);
+  // A bot obeys only the most specific group naming it (RFC 9309), so a named AI
+  // crawler must share the `*` group, never get a looser group of its own.
+  // One group (checked last), so the whole file from `User-agent: *` on is that group.
+  const starGroup = robots.slice(robots.indexOf('User-agent: *'));
+  check('AI crawlers are named, in the same group as *', ['GPTBot', 'OAI-SearchBot', 'ClaudeBot', 'PerplexityBot', 'Google-Extended'].every((b) => new RegExp(`^User-agent: ${b}$`, 'm').test(starGroup)));
+  check('and that group still disallows the app and the sign-in surfaces', /Disallow: \/dashboard/.test(starGroup) && /Disallow: \/reset-password/.test(starGroup));
+  check('robots.txt has exactly one rule group', (robots.match(/^(Allow|Disallow):/gm) ?? []).length > 0 && !/^(Allow|Disallow):[^\n]*\n(#[^\n]*\n|\s*\n)*User-agent:/m.test(robots));
+
   banner('SEO / prerender / languages E2E — summary');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

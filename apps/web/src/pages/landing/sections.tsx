@@ -407,7 +407,7 @@ export function ClosingCall() {
   return (
     <section
       id="contact"
-      className="site-dark relative isolate mb-0 flex scroll-mt-20 flex-col items-start gap-6 overflow-hidden rounded-[14px] bg-[linear-gradient(100deg,#072f73_0%,#0a66e0_55%,#0b4fb0_100%)] p-[22px] text-white md:flex-row md:items-center md:px-[34px]"
+      className="site-dark cv-auto relative isolate mb-0 flex scroll-mt-20 flex-col items-start gap-6 overflow-hidden rounded-[14px] bg-[linear-gradient(100deg,#072f73_0%,#0a66e0_55%,#0b4fb0_100%)] p-[22px] text-white md:flex-row md:items-center md:px-[34px]"
     >
       <Building2 aria-hidden="true" strokeWidth={1} className="pointer-events-none absolute -end-6 top-1/2 -z-10 h-[150%] w-auto -translate-y-1/2 text-white opacity-[0.16]" />
       <div className="flex-1">
@@ -456,7 +456,7 @@ export function Sidebar() {
   const { t } = useI18n();
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
   return (
-    <aside className="grid grid-cols-1 content-start gap-[18px] md:grid-cols-2 lg:flex lg:flex-col">
+    <aside className="cv-auto grid grid-cols-1 content-start gap-[18px] md:grid-cols-2 lg:flex lg:flex-col">
       <nav className={SIDE} aria-label={t('Site map')}>
         <h2 className={SIDE_H}>{t('Site map')}</h2>
         <ul>

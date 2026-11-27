@@ -3,6 +3,7 @@ import { LEGAL } from '../legal-entity';
 import { CONTACT_EMAIL } from './ContactSection';
 import { NEIVOS_URL } from './NeivosLogo';
 import { useI18n } from '../i18n';
+import { MARKETING_MODULES } from '../marketing/modules';
 
 /**
  * JSON-LD structured data (cahier des charges §15: «des données structurées
@@ -125,6 +126,9 @@ export function SiteStructuredData() {
       '@type': 'Audience',
       audienceType: t('Universities, higher education schools, private institutions and vocational training centres.'),
     },
+    // The modules in production, by the names the /modules page gives them: what an
+    // answer engine lists when asked what the product covers. Roadmap entries are left out.
+    featureList: MARKETING_MODULES.filter((m) => m.status === 'live').map((m) => t(m.title)),
     publisher: { '@id': orgId },
     isPartOf: { '@id': siteId },
     // NO `offers` block: pricing is on quote, and no price is displayed on the

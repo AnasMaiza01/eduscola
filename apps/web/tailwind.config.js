@@ -57,9 +57,9 @@ export default {
         // and shows "TN" instead of 🇹🇳 (feedback #487). The face is limited to the
         // regional-indicator codepoints (index.css), so every other character
         // falls through to Inter as before.
-        sans: ['Twemoji Country Flags', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['Twemoji Country Flags', 'Inter', 'Inter Fallback', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         // Headings of the public site and of the sign-in screens (the design's pairing).
-        display: ['Twemoji Country Flags', 'Poppins', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['Twemoji Country Flags', 'Poppins', 'Poppins Fallback', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       boxShadow: {

@@ -149,10 +149,14 @@ async function renderDom(url, profileDir) {
  *     published origin.
  *  2. href-less `<link rel="icon">` / `<link rel="stylesheet">` husks left by
  *     head-mutating scripts — dropped.
- *  3. The `data-font-css` preload, which main.tsx flips to rel="stylesheet" at
- *     runtime and the dump then freezes as a RENDER-BLOCKING Google Fonts
- *     stylesheet — flipped back to the non-blocking preload (main.tsx re-flips
- *     it in every real visit).
+ *  3. No font preload: the self-hosted faces (index.css) are only discovered once
+ *     the stylesheet is parsed AND the text is laid out. The H1's face (Poppins
+ *     600 latin, 8 kB) is preloaded here, AFTER the stylesheet link — on
+ *     prerendered pages only, never in app.html. Measured (mobile, slow 4G, 4x
+ *     CPU, 2026-11-27): also preloading Inter (48 kB), or putting either preload
+ *     before the stylesheet, took bandwidth from the render-blocking CSS and
+ *     cost ~0.3 s of first paint; Inter stays font-display: swap behind a
+ *     metric-matched fallback, so its later arrival does not shift the layout.
  *  4. No clean `<link rel="icon">`: Google's favicon crawler reads the raw
  *     HTML without executing JS, and index.html deliberately ships no static
  *     icon link (the anti-FOUC script owns the tab, so tenant subdomains never
@@ -160,6 +164,9 @@ async function renderDom(url, profileDir) {
  *     marketing site, which is always EduScola-branded — so a static icon link
  *     is injected here, where it can't affect a tenant.
  */
+/** See item 3 above. `crossorigin` is required: fonts are fetched in CORS mode even same-origin, and a preload without it is downloaded twice. */
+const FONT_PRELOAD = '<link rel="preload" href="/fonts/poppins-600-latin.woff2" as="font" type="font/woff2" crossorigin>';
+
 function sanitize(html) {
   // Attribute-less <script> blocks (the anti-FOUC tab bootstrap) must survive
   // BYTE-IDENTICAL: the production CSP allows exactly that script's sha256, and
@@ -176,11 +183,11 @@ function sanitize(html) {
         .replaceAll(`http://localhost:${PORT}`, PUBLIC_ORIGIN)
         // href-less link husks left behind by head-mutating scripts.
         .replace(/<link\s+rel="(?:icon|stylesheet)">/g, '')
-        .replace(/<link rel="stylesheet"(?<attrs>[^>]*\bdata-font-css\b[^>]*)>/, '<link rel="preload"$<attrs>>')
         // Normalise the icon: drop every runtime-created rel="icon" link, then
         // declare exactly one static one right after <meta charset>.
         .replace(/<link\s+rel="icon"[^>]*>/g, '')
-        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">');
+        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">')
+        .replace(/(<link rel="stylesheet"[^>]*href="\/assets\/[^"]+\.css">)/, `$1${FONT_PRELOAD}`);
     })
     .join('')
     .replace(/<meta\b[^>]*>/g, dropShadowedMeta());
@@ -225,6 +232,60 @@ function validate(route, html) {
   const missingAlt = imgs.filter((t) => !/\balt=/.test(t)).length;
   if (missingAlt > 0) problems.push(`${missingAlt} <img> without alt`);
   return problems;
+}
+
+/**
+ * Where each sitemap URL's content comes from, so <lastmod> is the date its page
+ * last really changed (the last commit touching those files) instead of a date
+ * typed by hand and forgotten — a lastmod that never moves teaches a crawler to
+ * ignore it. The French catalogue is shared by every page and deliberately NOT
+ * counted: a typo fix on one page would otherwise "modify" all of them.
+ */
+const PAGE_SOURCES = {
+  '/': ['apps/web/src/pages/LandingPage.tsx', 'apps/web/src/pages/landing'],
+  '/solution': ['apps/web/src/pages/public/SolutionPage.tsx'],
+  '/modules': ['apps/web/src/pages/public/ModulesMarketingPage.tsx', 'apps/web/src/marketing/modules.ts'],
+  '/intelligence-qualite-competences': ['apps/web/src/pages/public/IntelligencePage.tsx'],
+  '/migration': ['apps/web/src/pages/public/MigrationPage.tsx'],
+  '/partenaires': ['apps/web/src/pages/public/PartnersPage.tsx'],
+  '/offres': ['apps/web/src/pages/public/OffersPage.tsx'],
+  '/ressources': ['apps/web/src/pages/public/ResourcesPage.tsx'],
+  '/a-propos': ['apps/web/src/pages/public/AboutPage.tsx'],
+  '/contact': ['apps/web/src/pages/public/ContactPage.tsx'],
+  '/demo': ['apps/web/src/pages/public/DemoPage.tsx'],
+  '/explorer': ['apps/web/src/pages/public/ExplorePage.tsx'],
+  '/mentions-legales': ['apps/web/src/pages/public/LegalNoticePage.tsx'],
+  '/confidentialite': ['apps/web/src/pages/public/PrivacyPolicyPage.tsx'],
+  '/conditions-generales': ['apps/web/src/pages/public/TermsPage.tsx'],
+  '/politique-cookies': ['apps/web/src/pages/public/CookiePolicyPage.tsx'],
+  '/programs': ['apps/web/src/pages/public/ProgramsPublicPage.tsx'],
+  '/blog': ['apps/web/src/pages/public/BlogListPage.tsx'],
+};
+
+async function refreshSitemapDates(distDir) {
+  const file = join(distDir, 'sitemap.xml');
+  if (!existsSync(file)) return;
+  let xml = readFileSync(file, 'utf8');
+  let updated = 0;
+  for (const [route, sources] of Object.entries(PAGE_SOURCES)) {
+    let date = '';
+    try {
+      ({ stdout: date } = await execFileAsync('git', ['log', '-1', '--format=%cs', '--', ...sources], { encoding: 'utf8' }));
+    } catch {
+      return; // no git (a tarball build): keep the dates the file ships with
+    }
+    date = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const loc = `<loc>${PUBLIC_ORIGIN}${route}</loc>`;
+    const at = xml.indexOf(loc);
+    if (at < 0) continue;
+    const end = xml.indexOf('</url>', at);
+    const block = xml.slice(at, end).replace(/<lastmod>[^<]*<\/lastmod>/, `<lastmod>${date}</lastmod>`);
+    xml = xml.slice(0, at) + block + xml.slice(end);
+    updated++;
+  }
+  writeFileSync(file, xml, 'utf8');
+  console.log(`   sitemap.xml: <lastmod> refreshed from git for ${updated} URL(s)`);
 }
 
 async function main() {
@@ -272,6 +333,7 @@ async function main() {
   }
 
   console.log(`\n   ${ROUTES.length} route(s) prerendered, ${failures} with problems`);
+  await refreshSitemapDates(distDir);
   // Problems are reported but do NOT fail the build: a marketing page that
   // prerenders imperfectly must not block a deploy that also carries a security
   // fix. deploy.sh surfaces the count.

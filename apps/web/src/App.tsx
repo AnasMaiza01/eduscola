@@ -1,4 +1,4 @@
-import { ReactNode, Suspense, lazy } from 'react';
+import { ComponentType, ReactNode, Suspense, lazy, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './auth';
@@ -44,8 +44,49 @@ function appPage<T>(load: () => Promise<T>): () => Promise<T> {
   return () => Promise.all([load(), requireBundles(BUNDLES_FOR.app).catch(() => undefined)]).then(([page]) => page);
 }
 
+/**
+ * A PRERENDERED public page (scripts/prerender.mjs writes its HTML at build time).
+ *
+ * `createRoot().render()` does not hydrate: its first commit REPLACES the prerendered
+ * markup. With a plain React.lazy that first commit was the Suspense spinner — the
+ * visitor's already-painted page vanished, then came back a moment later, which cost a
+ * second full layout, pushed LCP to the re-paint and made the H1 disappear for a frame.
+ * main.tsx now awaits `preloadPublicRoute()` before rendering, and a page whose module
+ * has already arrived renders synchronously, so the first commit is the page itself.
+ * Navigations inside the SPA still go through lazy() and the Suspense fallback as before.
+ */
+const SITE_PAGES = new Map<string, () => Promise<unknown>>();
+// Pages are rendered without props; a few declare optional ones, hence `any`.
+type AnyPage = ComponentType<any>;
+function sitePage(path: string, load: () => Promise<{ default: AnyPage }>) {
+  let ready: AnyPage | null = null;
+  let pending: Promise<{ default: AnyPage }> | null = null;
+  const start = () =>
+    (pending ??= publicPage(load)().then((m) => {
+      ready = m.default;
+      return m;
+    }));
+  const Lazy = lazy(start);
+  SITE_PAGES.set(path, start);
+  return function SitePage() {
+    // Chosen ONCE per mount: switching from <Lazy> to <Page> on a later render is a different
+    // element type, so React would remount the page and lose its state (a half-filled demo
+    // form) the first time it re-rendered after the module arrived.
+    const [Page] = useState(() => ready);
+    return Page ? <Page /> : <Lazy />;
+  };
+}
+
+/** Load the page module for `pathname` when it is a prerendered public page (else a no-op). */
+export function preloadPublicRoute(pathname: string): Promise<unknown> {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  // On a school's own host "/" is its sign-in, not the landing page (RootRoute).
+  if (path === '/' && getTenantCode()) return Promise.resolve();
+  return SITE_PAGES.get(path)?.().catch(() => undefined) ?? Promise.resolve();
+}
+
 // --- public marketing chunk -------------------------------------------------
-const LandingPage = lazy(publicPage(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))));
+const LandingPage = sitePage('/', () => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const LoginPage = lazy(publicPage(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))));
 const RegisterPage = lazy(publicPage(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage }))));
 const VerifyPage = lazy(publicPage(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage }))));
@@ -55,27 +96,27 @@ const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => 
 const HealthEvaluationExternalPage = lazy(publicPage(() => import('./pages/HealthEvaluationExternalPage').then((m) => ({ default: m.HealthEvaluationExternalPage }))));
 const ExternalSupervisorPage = lazy(publicPage(() => import('./pages/ExternalSupervisorPage').then((m) => ({ default: m.ExternalSupervisorPage }))));
 const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
-const ProgramsPublicPage = lazy(publicPage(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage }))));
+const ProgramsPublicPage = sitePage('/programs', () => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
 const ProgramDetailPage = lazy(publicPage(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage }))));
-const BlogListPage = lazy(publicPage(() => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage }))));
+const BlogListPage = sitePage('/blog', () => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })));
 const BlogPostPage = lazy(publicPage(() => import('./pages/public/BlogPostPage').then((m) => ({ default: m.BlogPostPage }))));
-const ContactPage = lazy(publicPage(() => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage }))));
-const DemoPage = lazy(publicPage(() => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage }))));
+const ContactPage = sitePage('/contact', () => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
+const DemoPage = sitePage('/demo', () => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage })));
 const AccessPage = lazy(publicPage(() => import('./pages/public/AccessPage').then((m) => ({ default: m.AccessPage }))));
-const LegalNoticePage = lazy(publicPage(() => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage }))));
-const PrivacyPolicyPage = lazy(publicPage(() => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage }))));
-const TermsPage = lazy(publicPage(() => import('./pages/public/TermsPage').then((m) => ({ default: m.TermsPage }))));
-const CookiePolicyPage = lazy(publicPage(() => import('./pages/public/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage }))));
-const ExplorePage = lazy(publicPage(() => import('./pages/public/ExplorePage').then((m) => ({ default: m.ExplorePage }))));
+const LegalNoticePage = sitePage('/mentions-legales', () => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage })));
+const PrivacyPolicyPage = sitePage('/confidentialite', () => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsPage = sitePage('/conditions-generales', () => import('./pages/public/TermsPage').then((m) => ({ default: m.TermsPage })));
+const CookiePolicyPage = sitePage('/politique-cookies', () => import('./pages/public/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage })));
+const ExplorePage = sitePage('/explorer', () => import('./pages/public/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 // The eight content pages required by CDC §6/§7.
-const SolutionPage = lazy(publicPage(() => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage }))));
-const ModulesMarketingPage = lazy(publicPage(() => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage }))));
-const IntelligencePage = lazy(publicPage(() => import('./pages/public/IntelligencePage').then((m) => ({ default: m.IntelligencePage }))));
-const MigrationPage = lazy(publicPage(() => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage }))));
-const PartnersPage = lazy(publicPage(() => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage }))));
-const OffersPage = lazy(publicPage(() => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage }))));
-const ResourcesPage = lazy(publicPage(() => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage }))));
-const AboutNeivosPage = lazy(publicPage(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage }))));
+const SolutionPage = sitePage('/solution', () => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage })));
+const ModulesMarketingPage = sitePage('/modules', () => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage })));
+const IntelligencePage = sitePage('/intelligence-qualite-competences', () => import('./pages/public/IntelligencePage').then((m) => ({ default: m.IntelligencePage })));
+const MigrationPage = sitePage('/migration', () => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage })));
+const PartnersPage = sitePage('/partenaires', () => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage })));
+const OffersPage = sitePage('/offres', () => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage })));
+const ResourcesPage = sitePage('/ressources', () => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
+const AboutNeivosPage = sitePage('/a-propos', () => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 
 // --- admin dashboard chunk --------------------------------------------------
 const AppShell = lazy(appPage(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell }))));

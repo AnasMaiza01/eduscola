@@ -84,35 +84,13 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.eduscola.net/og-image.png" />
     <meta name="twitter:title" content="EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!--
-      Load Inter (copy) and Poppins (public-site headings) without blocking first paint. A plain <link rel="stylesheet">
-      here is render-blocking: if the browser's network can't reach Google Fonts
-      (offline/proxied/restricted), the whole page stays blank until it times out.
-      Loading it as a preload that is flipped to a stylesheet once parsed paints
-      the page immediately with system fonts and swaps Inter in if/when it
-      arrives.
-
-      The flip USED to be an inline onload="" handler here. The production CSP
-      blocks that: a script-src hash does NOT cover inline event handlers (only
-      'unsafe-hashes' would, and that weakens the whole policy), so the handler
-      never ran and Inter never applied. It now happens in main.tsx — the app
-      bundle is same-origin, so it needs no CSP exception at all.
-      DO NOT reintroduce an inline on*="" attribute anywhere in this file.
+      Fonts: Inter + Poppins are SELF-HOSTED (@font-face in src/index.css, files in
+      public/fonts/). No third-party font origin, nothing render-blocking: the
+      prerendered public pages preload their two above-the-fold files
+      (scripts/prerender.mjs). DO NOT reintroduce an inline on*="" attribute
+      anywhere in this file — the production CSP blocks inline event handlers.
     -->
-    <link
-      rel="preload"
-      as="style"
-      data-font-css
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
   </head>
   <body class="h-full">
     <div id="root" class="h-full"></div>

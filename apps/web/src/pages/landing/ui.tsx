@@ -9,8 +9,8 @@ import { ReactNode } from 'react';
 /** The design's card: white, hairline border, 10 px radius. */
 export const CARD = 'rounded-[10px] border border-navy-100 bg-white';
 
-/** Space between the sections of the main column. */
-export const SECTION = 'mb-[34px] scroll-mt-20';
+/** Space between the sections of the main column; `cv-auto` (index.css) defers their rendering. */
+export const SECTION = 'cv-auto mb-[34px] scroll-mt-20';
 
 /** A section heading (the design's h2: 23 px, semibold). */
 export const H2 = 'text-balance font-display text-[1.375rem] font-semibold leading-tight tracking-[-0.02em] text-navy-900 sm:text-[1.45rem]';

@@ -1,4 +1,6 @@
 import { Helmet } from 'react-helmet-async';
+import { useI18n } from '../i18n';
+import { localizedPath } from '../i18n/config';
 
 /**
  * Per-page SEO. Renders <title>, description, canonical, and Open Graph / Twitter
@@ -13,7 +15,7 @@ export interface SeoProps {
   title: string;
   description?: string;
   image?: string;
-  /** Path or absolute URL of this page; used for canonical + og:url. */
+  /** Path or absolute URL of this page; used for canonical + og:url (a path gets the page's language, see `localizedPath`). */
   url?: string;
   /** 'website' (default) or 'article' for blog posts. */
   type?: 'website' | 'article';
@@ -36,7 +38,10 @@ export function Seo({ title, description, image = DEFAULT_IMAGE, url, type = 'we
   // One spelling of the name everywhere (title, og:site_name, structured data): a
   // consistent entity name is what lets a search or answer engine tie them together.
   const fullTitle = title.toLowerCase().includes(SITE_NAME.toLowerCase()) ? title : `${title} | ${SITE_NAME}`;
-  const canonical = absoluteUrl(url);
+  const { lang } = useI18n();
+  // The canonical of the page AS SHOWN: French at the clean path, English at ?lang=en —
+  // the same addresses the hreflang alternates (MarketingLocaleProvider) declare.
+  const canonical = absoluteUrl(url && url.startsWith('/') ? localizedPath(url, lang) : url);
   return (
     <Helmet>
       <title>{fullTitle}</title>

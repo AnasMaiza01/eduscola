@@ -1,7 +1,7 @@
 import { ReactNode, useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useLocation } from 'react-router-dom';
-import { Lang, dirOf, languagesFor } from './config';
+import { DEFAULT_LANG, Lang, dirOf, languagesFor, localizedPath } from './config';
 import { enterSurface } from './runtime';
 import { LanguageMenu, LanguageSwitcher, useI18n } from '../i18n';
 
@@ -13,7 +13,7 @@ import { LanguageMenu, LanguageSwitcher, useI18n } from '../i18n';
  *   (Arabic, site-only behind VITE_LANG_AR) falls back to French there instead of rendering
  *   untranslated.
  * - Emits the per-language SEO metadata §12 requires: `hreflang` alternates (each points at
- *   `?lang=xx`, which the runtime honours on load) and `og:locale`.
+ *   `localizedPath()`: the clean URL for French, `?lang=xx` for the others) and `og:locale`.
  *
  * Translation itself is `t()` against the validated catalogues in `locales/<lang>/marketing.ts`.
  * The old DOM-rewriting catalogue translator also rewrote records (a programme or blog title
@@ -45,10 +45,15 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
         <Helmet>
           <html lang={lang} dir={dirOf(lang)} />
           <meta property="og:locale" content={OG_LOCALE[lang]} />
+          {available
+            .filter((l) => l !== lang)
+            .map((l) => (
+              <meta key={`og-${l}`} property="og:locale:alternate" content={OG_LOCALE[l]} />
+            ))}
           {available.map((l) => (
-            <link key={l} rel="alternate" hrefLang={l} href={`${origin}${pathname}?lang=${l}`} />
+            <link key={l} rel="alternate" hrefLang={l} href={`${origin}${localizedPath(pathname, l)}`} />
           ))}
-          <link rel="alternate" hrefLang="x-default" href={`${origin}${pathname}`} />
+          <link rel="alternate" hrefLang="x-default" href={`${origin}${localizedPath(pathname, DEFAULT_LANG)}`} />
         </Helmet>
       )}
       {/*

@@ -7,16 +7,33 @@ This file is a plain-text summary for language models and answer engines. It sup
 ## Facts
 
 - Name: EduScola (one word, capital E and S). Tagline: "Innovative ERP for Education".
-- Category: educational ERP (enterprise resource planning for educational institutions), delivered as a web application (SaaS). It is not a learning management system: course files are one module among fourteen.
+- Category: educational ERP (enterprise resource planning for educational institutions), delivered as a web application (SaaS). It is not a learning management system: course files are one module among sixteen.
 - Publisher: Neivos Groupe (https://neivos-group.com). Contact: contact@eduscola.net.
 - Built for: universities and higher education schools, private institutions, IT and vocational training centres, training organisations with several sites or programmes.
 - Used by: executive and academic management, the registrar, quality and finance officers, IT, teachers, students and parents.
 - Interface languages: French (default) and English.
 - Website: https://www.eduscola.net
 
-## Modules in production (14)
+## Modules in production (16)
 
-Dashboard; analytics; student records; courses and programmes; planning (weekly sessions, rooms, academic calendar); assessment (grades, exams with seating plans, attendance, transcripts, jury deliberation); finance (student payments, instalments, teacher fees); documents (requests, approval, PDF issue); course materials; competency framework; quality and accreditation (ISO 21001 requirements, evidence, audits, compliance status); educational intelligence (an AI assistant over the institution's own data); internships; administration (users, roles, permissions, settings).
+The same sixteen modules the home page and https://www.eduscola.net/modules list:
+
+1. Dashboard: the state of the institution on one screen at sign-in (enrolment, staffing, class load, outstanding fees).
+2. Analytics: cohort performance, attendance trends and financial reporting, comparable across classes, programmes and academic years.
+3. Student records: students, teachers, classes and parents, with role-scoped access.
+4. Courses and programmes: subjects, modules, programmes and credit structures, with each programme's grading rules.
+5. Planning and timetables: recurring weekly sessions with conflict warnings, rooms and a shared academic calendar.
+6. Assessment and deliberation: marks, transcripts and jury deliberation, up to the signed procès-verbal.
+7. Attendance: session-by-session attendance, feeding the student file and the teacher's taught hours.
+8. Examinations: examination sessions with rooms, invigilators and seating plans that respect room capacity.
+9. Finance: student fees, instalments, receipts and overdue tracking; teacher fees computed from the sessions delivered.
+10. Documents: issuable documents with a request workflow (requested, prepared, delivered or refused) and parent e-signature where required.
+11. Course materials: files a teacher attaches to a course, downloadable by the students enrolled in it.
+12. Competency framework: competencies mapped onto courses and assessed per student, with gaps made visible.
+13. Quality and accreditation: ISO 21001 requirements, compliance indicators, internal audits and improvement plans, next to their evidence.
+14. Educational intelligence: an AI assistant and analysis over the institution's own data (performance patterns, students at risk, suggested actions); decision support that staff validate.
+15. Internships and company relations: placements, supervisors, reports, evaluation and validation.
+16. Administration: users, roles, permissions, branding, subscription and audit.
 
 Also available: admissions, internal messaging, bulk data import, audit trail. On the roadmap, not built: alumni and employability.
 
@@ -40,6 +57,54 @@ Three offers: Essential (up to 200 students), Professional (up to 1,000 students
 - No published customer references, testimonials, case studies or usage statistics.
 - No app-store mobile application: the web application is responsive.
 - No security or quality certification held by the product. "ISO 21001" refers to a module that helps an institution manage its own ISO 21001 requirements.
+
+## Frequently asked questions
+
+The questions and answers published on the home page (https://www.eduscola.net/#faq).
+
+### What is EduScola?
+
+EduScola is a SaaS educational ERP for higher education and vocational training institutions. It brings student administration, teaching, planning, assessment, finance, documents, quality and decision support into one platform, published by Neivos Groupe.
+
+### Who is EduScola for?
+
+Universities and higher education schools, private institutions, IT and vocational training centres, and training organisations with several sites or programmes. Inside the institution it serves management, the registrar, teachers, the quality and finance officers, students and parents.
+
+### How isolated is each institution’s data?
+
+Completely. Every institution gets its own database schema and a dedicated subdomain: data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.
+
+### Can several institutions really run on the same platform?
+
+Yes, that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.
+
+### How long does onboarding take?
+
+Minutes. Registration provisions your workspace automatically: schema, modules and default roles included. There is no deployment step and nothing to install.
+
+### Can we migrate our existing data?
+
+Yes. Migration is run as a project: analysis of the existing data, cleaning, test migrations, validation by your teams, then progressive deployment. Students and teachers can also be imported in bulk from spreadsheets, and the previous system stays available until you have validated the result.
+
+### What security measures does EduScola implement?
+
+One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication, encryption of the most sensitive personal fields and an audit trail. Single sign-on is available on request. EduScola claims no security certification.
+
+### Does it work on phones and tablets?
+
+Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, and it can be installed from the browser as an app. There is no app-store application to date.
+
+### In which languages is EduScola available?
+
+The interface is available in French and in English, and each user chooses their own language. Records entered by the institution are displayed as they were written.
+
+### Does EduScola connect to Microsoft 365?
+
+Yes. Single sign-on with a Microsoft or Google account, and the provisioning of Microsoft 365 accounts for Microsoft Teams, are built in. They are switched on during deployment, on request, whatever the offer.
+
+### How is EduScola priced?
+
+There are three offers: Essential, Professional and Institutional, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.
 
 ## Pages
 

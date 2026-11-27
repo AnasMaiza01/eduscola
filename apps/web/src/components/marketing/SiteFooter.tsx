@@ -37,7 +37,7 @@ const LEGAL: { text: string; to: string }[] = [
 export function SiteFooter() {
   const { t, rich } = useI18n();
   return (
-    <footer className="site-dark mt-1.5 bg-navy-900 text-xs text-[#b8c4dc]">
+    <footer className="site-dark cv-auto mt-1.5 bg-navy-900 text-xs text-[#b8c4dc]">
       <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-4 py-[22px] sm:px-7">
         <Logo lockup tone="dark" className="h-10 w-auto" />
         <nav aria-label={t('Explore')} className="flex flex-wrap gap-x-[18px] gap-y-2">

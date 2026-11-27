@@ -64,7 +64,8 @@ function applyFavicon(href: string): void {
 }
 
 /** The static values index.html ships — restored whenever no school is being painted. */
-const DEFAULT_THEME_COLOR = '#4f46e5';
+// Keep equal to index.html's <meta name="theme-color"> (the brand navy); the old indigo outlived the rebrand.
+const DEFAULT_THEME_COLOR = '#071530';
 const DEFAULT_TOUCH_ICON = '/apple-touch-icon.png';
 /**
  * A school's generated home-screen icon. Same-origin and relative on purpose:
