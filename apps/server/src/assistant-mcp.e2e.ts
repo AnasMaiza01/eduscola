@@ -237,6 +237,18 @@ async function main(): Promise<void> {
     check('a read-only role gets the read tools of its features', readerTools.includes('students_search') && readerTools.includes('grades_list'));
     check('…and no change tool, nor tools of features it lacks', !readerTools.includes('grade_update') && !readerTools.includes('attendance_sessions') && !readerTools.includes('internships_list'));
     check('a read-only role calling a change tool is refused', (await call(readerClient, 'grade_update', { gradeId: '1', value: 12 })).isError);
+    banner('9b. Navigation (open_page)');
+    const NAV = 'eduscola/navigate';
+    const adminClient = await mcp(admin);
+    const navGrades = await call(adminClient, 'open_page', { page: 'grades' });
+    check('open_page returns the page as a destination (no free URL)', !navGrades.isError && (navGrades.meta[NAV] as { path?: string } | undefined)?.path === '/dashboard/grades');
+    check('…and a page with an Admin-only route as well', ((await call(adminClient, 'open_page', { page: 'administration' })).meta[NAV] as { path?: string } | undefined)?.path === '/dashboard/administration');
+    check('an unknown page key is refused by validation, not navigated', (await call(adminClient, 'open_page', { page: '/dashboard/grades' })).isError);
+    check('open_page is offered to every role', teacherTools.includes('open_page') && readerTools.includes('open_page'));
+    check('a role without the page feature cannot open it', (await call(readerClient, 'open_page', { page: 'administration' })).isError);
+    check("…and a role with the feature can open it", !(await call(readerClient, 'open_page', { page: 'grades' })).isError);
+    check('navigation changes nothing (no action is prepared)', !(await call(adminClient, 'open_page', { page: 'students' })).meta['eduscola/actionId']);
+    await adminClient.close();
     await teacherClient.close();
     await readerClient.close();
 

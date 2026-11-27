@@ -1,5 +1,5 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Bot, Check, Clock, History, Loader2, MapPin, PanelRightClose, Plus, Send, ShieldAlert, Sparkles, Trash2, Wrench, X } from 'lucide-react';
 import {
   AssistantAction,
@@ -241,6 +241,7 @@ function ActionCard({ action, now, onDecided }: { action: AssistantAction; now: 
 export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolean }) {
   const { t, lang, formatDateTime } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
   const isDesktop = () => typeof window.matchMedia === 'function' && window.matchMedia(DESKTOP).matches;
   // Remembered open only where it is a column; a full-screen drawer never opens by itself.
   const [open, setOpenState] = useState(() => stored(OPEN_KEY) === '1' && isDesktop());
@@ -338,6 +339,8 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
       const reply = await apiAssistantChat(message, { conversationId: conversationId ?? undefined, page: currentPage(), language: lang === 'en' ? 'en' : 'fr' });
       mergeActions(reply.actions);
       setMessages((m) => [...m, fromServer(reply.message)]);
+      // The assistant opened a page for the user: take them there. Same tab, same shell, the sidebar stays.
+      if (reply.navigation) navigate(reply.navigation.path);
       if (reply.conversation.id !== conversationId) remember(reply.conversation.id);
       setConversations(null);
     } catch (err) {

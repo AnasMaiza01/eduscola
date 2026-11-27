@@ -9,6 +9,8 @@ import { ASSISTANT_TOOLS, AssistantTool, riskFor } from './tools';
 
 /** `_meta` key under which a write tool reports the action it prepared. */
 export const ACTION_META_KEY = 'eduscola/actionId';
+/** `_meta` key on a navigation result: the page the interface should open. */
+export const NAVIGATE_META_KEY = 'eduscola/navigate';
 /** `_meta` key on a tool definition: its fixed risk class. */
 export const RISK_META_KEY = 'eduscola/risk';
 
@@ -85,6 +87,18 @@ export class AssistantMcpServerFactory {
       return failed('Too many tool calls in a minute. Wait a moment before trying again.');
     }
     try {
+      if (tool.kind === 'read' && tool.destination) {
+        // A page is only a destination the user could open anyway: same permission, checked here.
+        const destination = tool.destination(args);
+        if (!(await this.access.allowed(caller.user, { kind: 'read', feature: destination.feature, roles: destination.roles }))) {
+          done('refused');
+          return failed('The user cannot open that page with their role or plan.');
+        }
+        done('ok');
+        return ok({ opened: destination.label.en, note: 'The interface is opening this page now. Tell the user which page you opened.' }, {
+          [NAVIGATE_META_KEY]: { path: destination.path, label: destination.label },
+        });
+      }
       if (tool.kind === 'read') {
         const data = await tool.run(new ApiClient(caller), args);
         done('ok');

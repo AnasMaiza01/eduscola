@@ -5411,7 +5411,7 @@ export interface AssistantAction {
 export interface AssistantToolTrace { tool: string; title: string; ok: boolean }
 export interface AssistantChatMessage { id: string; role: 'user' | 'assistant'; text: string; tools: AssistantToolTrace[]; actionIds: string[]; createdAt: string }
 export interface AssistantConversation { id: string; title: string; updatedAt: string }
-export interface AssistantChatReply { conversation: AssistantConversation; message: AssistantChatMessage; actions: AssistantAction[] }
+export interface AssistantChatReply { conversation: AssistantConversation; message: AssistantChatMessage; actions: AssistantAction[]; navigation: { path: string; label: { en: string; fr: string } } | null }
 
 /** A refused approval still says what became of the action (expired, stale, already run…). */
 export class AssistantRequestError extends Error {

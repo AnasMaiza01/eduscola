@@ -91,6 +91,7 @@ A user may hold at most 10 pending actions.
 | `internships_list`, `internship_overview` | low | `GET /internships`, `/:id/overview`, `/:id/documents` | `internships` view |
 | `internship_transition` | high | `POST /internships/:id/transition` (never `override`) | `internships` write + the route's own rules |
 | `statistics` | low | `GET /statistics/:section` | Admin/Manager, `statistics` |
+| `open_page` | low | none: returns a destination from a fixed page list (`tools/navigation.ts`) | the page's own feature and role; checked by the MCP server before the browser navigates |
 
 Adding a tool = one entry in `tools/*.ts` (`readTool` / `writeTool`). A write
 tool needs `prepare` (reads only; returns the subject, the old → new values and

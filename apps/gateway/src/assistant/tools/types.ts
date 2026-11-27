@@ -22,9 +22,19 @@ interface ToolBase<S extends z.ZodRawShape> {
   roles?: readonly string[];
 }
 
+/** A page of the app the user is taken to. The permission is the page's own. */
+export interface Destination {
+  path: string;
+  label: { en: string; fr: string };
+  feature: string | null;
+  roles?: readonly string[];
+}
+
 export interface ReadTool<S extends z.ZodRawShape = z.ZodRawShape> extends ToolBase<S> {
   kind: 'read';
   run(api: ApiClient, args: z.objectOutputType<S, z.ZodTypeAny>): Promise<unknown>;
+  /** Navigation tools only: where the user is taken. The server checks the permission first. */
+  destination?(args: z.objectOutputType<S, z.ZodTypeAny>): Destination;
 }
 
 /** A label in both interface languages. */

@@ -15,7 +15,7 @@ import { AssistantTool } from './tools';
 export class AssistantAccess {
   constructor(private readonly core: CoreClient) {}
 
-  async allowed(user: UserClaims, tool: AssistantTool): Promise<boolean> {
+  async allowed(user: UserClaims, tool: { kind: 'read' | 'write'; feature: string | null; roles?: readonly string[] }): Promise<boolean> {
     if (tool.roles && !tool.roles.includes(user.role ?? '')) return false;
     if (!tool.feature) return true;
     if (!(await this.core.checkFeature(user.tenantId, tool.feature))) return false;
