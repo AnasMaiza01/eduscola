@@ -68,6 +68,6 @@ export function LocaleSwitcher({ className = '' }: { className?: string }) {
 }
 
 /** The header's own, flag-led language menu (see `LanguageMenu`). */
-export function LocaleMenu(props: { className?: string; compactBelowXl?: boolean }) {
+export function LocaleMenu(props: { className?: string; compactBelowXl?: boolean; compact?: boolean }) {
   return <LanguageMenu {...props} />;
 }

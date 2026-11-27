@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
+import { CalendarDays, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
 import { LocaleMenu, LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
@@ -11,21 +11,18 @@ import { msg, useI18n, type TranslationKey } from '../../i18n';
  *
  * WHY ONE COMPONENT. There used to be two — `MarketingNav` inside LandingPage
  * and `PublicHeader` inside MarketingLayout — and they drifted, exactly as two
- * copies of the same thing do. When the CDC §6 pages were added, they were
- * appended to the homepage's existing anchor list instead of replacing it, which
- * left the header carrying BOTH `#solutions` (a section of the homepage) and
- * `/solution` (a page).
+ * copies of the same thing do.
  *
- * THREE LINKS, THEN A SECOND BAR (owner request, 2026-11-20). The bar carries
- * the three pages a visitor needs first — Solution, Modules, Offers — and a
- * "More" toggle. The toggle does not open a dropdown: it unfolds a second bar
- * under the header holding every other page, and folds it again. That keeps the
- * first row short enough to appear from `lg` (1024 px) with the credit, the
- * sign-in button and the demonstration button all still in it.
+ * THE DESIGN'S MENU (new_design, 2026-11-27 — owner request "make the landing page
+ * more similar to the design", which supersedes the 2026-11-20 "three links +
+ * More" bar): logo, the eight sections of the site inline with the active one
+ * underlined, then "Se connecter" (outlined) and the demonstration (filled — §6:
+ * it must be the most visible access). The design's menu points at anchors of a
+ * one-page mock-up; here each entry is the real page for that section.
  *
- * ACCUEIL IS THE LOGO. A separate "Accueil" link beside a logo that already goes
- * home is redundant. The mobile drawer keeps an explicit one, because there the
- * logo is less obviously a control.
+ * The full row needs ~1220 px in French, so it shows from `xl`; below that the
+ * burger opens a drawer with every page. The sign-in label shows from 1320 px
+ * (the design's own breakpoint), its icon alone below.
  */
 
 interface NavLeaf {
@@ -33,45 +30,39 @@ interface NavLeaf {
   label: TranslationKey;
 }
 
-/** The first row: the three pages that matter most. Keep it at three. */
-const PRIMARY: NavLeaf[] = [
+/** The design's menu, in its order. */
+const MENU: NavLeaf[] = [
+  { to: '/', label: msg('Home') },
   { to: '/solution', label: msg('Solution') },
   { to: '/modules', label: msg('Modules') },
+  { to: '/intelligence-qualite-competences', label: msg('AI & Quality') },
+  { to: '/migration', label: msg('Migration') },
   { to: '/offres', label: msg('Offers') },
+  { to: '/ressources', label: msg('Resources') },
+  { to: '/a-propos', label: msg('About') },
 ];
 
-/** The second bar, unfolded by "More": everything else, in reading order. */
-const SECONDARY: NavLeaf[] = [
+/** Pages outside the menu: in the drawer, the home page's site map and the footer. */
+const MORE: NavLeaf[] = [
   { to: '/explorer', label: msg('Explore the platform') },
-  { to: '/intelligence-qualite-competences', label: msg('Intelligence, quality & competencies') },
-  { to: '/migration', label: msg('Migration & integration') },
-  { to: '/ressources', label: msg('Resources') },
-  { to: '/blog', label: msg('Blog') },
-  { to: '/a-propos', label: msg('About Neivos') },
   { to: '/partenaires', label: msg('Partners & references') },
+  { to: '/blog', label: msg('Blog') },
   { to: '/contact', label: msg('Contact') },
 ];
 
-/** Every page, for the mobile drawer and the footer — both of which have room. */
-export const ALL_PUBLIC_PAGES: NavLeaf[] = [...PRIMARY, ...SECONDARY];
+/** Every page but the home page, for the mobile drawer. */
+export const ALL_PUBLIC_PAGES: NavLeaf[] = [...MENU.slice(1), ...MORE];
 
-const onSecondaryPage = (pathname: string) =>
-  SECONDARY.some((p) => pathname === p.to || pathname.startsWith(`${p.to}/`));
-
-const leafClass = ({ isActive }: { isActive: boolean }) =>
-  'whitespace-nowrap text-sm transition ' +
+const menuClass = ({ isActive }: { isActive: boolean }) =>
+  'relative flex items-center whitespace-nowrap px-[7px] py-2 text-[0.8125rem] transition min-[1320px]:px-[11px] ' +
   (isActive
-    ? 'font-semibold text-brand-600 dark:text-brand-300'
+    ? "font-semibold text-brand-600 after:absolute after:inset-x-[7px] after:-bottom-[14px] after:h-[2.5px] after:rounded-sm after:bg-brand-600 after:content-[''] min-[1320px]:after:inset-x-[11px] dark:text-brand-300"
     : 'font-medium text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white');
 
 export function SiteHeader() {
   const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pathname } = useLocation();
-  // The second bar. It starts unfolded on one of ITS pages, or a visitor landing
-  // there would see no trace of where they are; after that it is the visitor's
-  // toggle, and navigating does not fold it back under their cursor.
-  const [moreOpen, setMoreOpen] = useState(() => onSecondaryPage(pathname));
 
   // Navigating must close the drawer, or it hangs over the page just asked for.
   useEffect(() => {
@@ -89,7 +80,7 @@ export function SiteHeader() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileOpen(false);
     };
-    const desktop = window.matchMedia('(min-width: 1024px)');
+    const desktop = window.matchMedia('(min-width: 1280px)');
     const onWide = () => {
       if (desktop.matches) setMobileOpen(false);
     };
@@ -111,71 +102,45 @@ export function SiteHeader() {
       >
         {t('Skip to content')}
       </a>
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 lg:h-[4.5rem] lg:gap-3 lg:px-8 xl:gap-4">
-        {/* shrink-0: flex children shrink by default, and with `w-auto` the
-            wordmark was compressed to zero width at 1024 px — the header lost
-            its logo entirely before anything else gave way. */}
+      <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-4 px-5 lg:px-7">
         {/* shrink-0 (kept from the wrapper this replaced): with `w-auto` the wordmark
             was compressed to zero width at 1024 px. Compact lockup, no tagline: at
             this height the tagline would be 5px tall. The design's header carries the
             logo alone — Neivos is credited in the footer. */}
         <Logo priority className="h-9 w-auto shrink-0 lg:h-10" />
 
-        {/* Desktop navigation from `lg`: three links and the toggle, short
-            enough that the whole first row fits at 1024 px in French. */}
-        <nav className="hidden items-center gap-3.5 lg:flex xl:gap-5" aria-label={t('Main')}>
-          {PRIMARY.map((p) => (
-            <NavLink key={p.to} to={p.to} className={leafClass}>
+        <nav className="ms-auto hidden items-center xl:flex" aria-label={t('Main')}>
+          {MENU.map((p) => (
+            <NavLink key={p.to} to={p.to} end={p.to === '/'} className={menuClass}>
               {t(p.label)}
             </NavLink>
           ))}
-          {/* A BUTTON that folds/unfolds the second bar. It reads as active when
-              the current page lives there, so a folded bar still says where
-              you are. */}
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-expanded={moreOpen}
-            aria-controls="site-more"
-            className={
-              'inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium transition ' +
-              (moreOpen || onSecondaryPage(pathname)
-                ? 'text-brand-600 dark:text-brand-300'
-                : 'text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white')
-            }
-          >
-            {t('More')}
-            <ChevronDown size={14} className={'transition ' + (moreOpen ? 'rotate-180' : '')} />
-          </button>
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2.5 lg:gap-2 xl:gap-2.5">
+        <div className="ms-auto flex shrink-0 items-center gap-2.5 xl:ms-0">
           {/* The language menu is in the first row from 380 px (narrower
-              phones keep it in the drawer only). Below xl its
-              trigger is the flag alone, and every lg:/xl: spacing pair in this
-              row exists for the same reason: the French row measures 955 of
-              the 960 px available at 1024. Re-measure before adding to it. */}
-          <LocaleMenu className="hidden min-[380px]:block" compactBelowXl />
+              phones keep it in the drawer only); its trigger is the flag alone. The full French row at 1280 px leaves ~40 px to spare:
+              re-measure before adding to it. */}
+          <LocaleMenu className="hidden min-[380px]:block" compact />
           {/* The sign-in button is in the bar at EVERY width — it used to exist
               only from xl, so a laptop or a phone had to open the menu to find
-              it. Below lg it is its icon alone (the bar has ~50 px to spare on
-              a phone); it stays outlined so the demonstration button remains
+              it. Below 1320 px it is its icon alone, as in the design; it stays outlined so the demonstration button remains
               the only filled one (§6). */}
           <Link
             to="/acceder"
             aria-label={t('Sign in')}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] border-[1.5px] border-navy-900 px-2.5 font-display text-[0.8125rem] font-semibold text-navy-900 transition hover:bg-brand-50 lg:px-3 xl:px-3.5 dark:border-surface-600 dark:text-surface-100 dark:hover:bg-surface-800"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] border-[1.5px] border-navy-900 px-2.5 font-display text-[0.8125rem] font-semibold text-navy-900 transition hover:bg-brand-50 min-[1320px]:px-3.5 dark:border-surface-600 dark:text-surface-100 dark:hover:bg-surface-800"
           >
             <LogIn size={16} />
-            <span className="hidden lg:inline">{t('Sign in')}</span>
+            <span className="hidden min-[1320px]:inline">{t('Sign in')}</span>
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
               access. It is the only filled button in the bar. */}
           <Link
             to="/demo"
-            className="hidden h-10 items-center whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white shadow-[0_4px_12px_rgb(var(--brand-600)/0.28)] transition hover:bg-brand-700 sm:inline-flex lg:px-3 xl:px-4"
+            className="hidden h-10 items-center gap-2 whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white shadow-[0_4px_12px_rgb(var(--brand-600)/0.28)] transition hover:bg-brand-700 sm:inline-flex"
           >
-            {t('Request a demonstration')}
+            <CalendarDays size={15} aria-hidden="true" /> {t('Request a demonstration')}
           </Link>
 
           <button
@@ -184,33 +149,15 @@ export function SiteHeader() {
             aria-label={t('Menu')}
             aria-expanded={mobileOpen}
             aria-controls="site-menu"
-            className="-me-2 grid h-11 w-11 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 lg:hidden dark:text-surface-300 dark:hover:bg-surface-800"
+            className="-me-2 grid h-11 w-11 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 xl:hidden dark:text-surface-300 dark:hover:bg-surface-800"
           >
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
       </div>
 
-      {/* The second bar. Desktop only (the drawer already lists every page),
-          wraps onto a second line rather than scroll sideways. */}
-      {moreOpen && (
-        <nav
-          id="site-more"
-          aria-label={t('More')}
-          className="hidden border-t border-surface-200/80 lg:block dark:border-surface-800"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-6 gap-y-1 px-8 py-2.5">
-            {SECONDARY.map((p) => (
-              <NavLink key={p.to} to={p.to} className={leafClass}>
-                {t(p.label)}
-              </NavLink>
-            ))}
-          </div>
-        </nav>
-      )}
-
       {mobileOpen && (
-        <div id="site-menu" className="border-t border-surface-200 bg-white lg:hidden dark:border-surface-800 dark:bg-surface-900">
+        <div id="site-menu" className="border-t border-surface-200 bg-white xl:hidden dark:border-surface-800 dark:bg-surface-900">
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}

@@ -149,7 +149,16 @@ export function LanguageSwitcher({ surface = 'app', className = '' }: { surface?
  * however many languages the site offers, which is what lets it sit in the header's first row
  * at 1024 px. `compact` drops the code from the trigger (flag + chevron) where even that is tight.
  */
-export function LanguageMenu({ className = '', compactBelowXl = false }: { className?: string; compactBelowXl?: boolean }) {
+export function LanguageMenu({
+  className = '',
+  compactBelowXl = false,
+  compact = false,
+}: {
+  className?: string;
+  compactBelowXl?: boolean;
+  /** The flag alone at every width (the public header of the 2026-11-27 design has no room for the code). */
+  compact?: boolean;
+}) {
   const { lang, t } = useI18n();
   useSyncExternalStore(subscribe, getStatusVersion, getStatusVersion);
   const pending = getPendingLanguage();
@@ -199,7 +208,7 @@ export function LanguageMenu({ className = '', compactBelowXl = false }: { class
         ) : (
           <span className="text-base leading-none" aria-hidden="true">{LANGUAGES[shown].flag}</span>
         )}
-        <span className={compactBelowXl ? 'hidden xl:inline' : ''}>{shown}</span>
+        <span className={compact ? 'hidden' : compactBelowXl ? 'hidden xl:inline' : ''}>{shown}</span>
         <ChevronDown size={13} className={'text-surface-400 transition ' + (open ? 'rotate-180' : '')} aria-hidden="true" />
       </button>
 

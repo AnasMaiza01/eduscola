@@ -13,6 +13,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Newspaper,
+  PlayCircle,
   Settings,
   Target,
   Users,
@@ -26,19 +27,21 @@ import { SiteStructuredData } from '../components/StructuredData';
 import { apiGetBlogPosts, BlogPost } from '../api';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { HERO_CHECKS } from './landing/content';
-import { CARD, MORE_LINK, SectionHead, WRAP } from './landing/ui';
-import { Access, ClosingCall, Difference, Faq, Institutions, Migration, Modules, Offers, Partners, Versus } from './landing/sections';
+import { BTN_OUTLINE, BTN_PRIMARY, CARD, MORE_LINK, SECTION, SectionHead } from './landing/ui';
+import { ClosingCall, Difference, Faq, Institutions, Migration, Modules, Offers, Roles, Sidebar, Trust, Versus } from './landing/sections';
 
 /**
  * The public home page (route "/"), no sign-in required.
  *
- * IT FOLLOWS THE 2026-11-27 DESIGN (new_design/*.html), section for section: hero
- * with the device illustration → challenges and benefits → the 16 modules → the
- * EduScola difference → migration → institution types → trust → offers →
- * resources → the two accesses → closing band. The design is a dense mock-up
- * board; the page keeps its composition, palette and type pairing at a size a
- * visitor can read, and leaves out the board's annotations (site map, design
- * notes, colour chart). The FAQ is kept from the previous page (answer engines).
+ * IT FOLLOWS THE 2026-11-27 DESIGN (new_design/*.html), as closely as the truth
+ * allows: the same dense two-column page on a pale ground — a main column (hero
+ * with the device illustration, challenges and benefits, the 16 modules, the
+ * EduScola difference, migration, institution types, trust, offers, resources,
+ * closing band) and a right-hand sidebar (site map, platform accesses) — at the
+ * design's type sizes, Inter for copy and Poppins for headings.
+ * Where the mock-up shows proof that does not exist (figures, a testimonial,
+ * sample articles, a video), the same place carries something true instead; see
+ * each section. The FAQ, absent from the design, is kept for answer engines.
  *
  * Layout is in ./landing/sections.tsx, content in ./landing/content.ts (read the
  * honesty rules at its top before changing a claim), colour in the design tokens
@@ -52,7 +55,7 @@ export function LandingPage() {
   useHashScroll();
   const { t } = useI18n();
   return (
-    <div className="site-ui min-h-full bg-white text-navy-900">
+    <div className="site-ui min-h-full bg-navy-50 text-[0.875rem] leading-[1.45] text-navy-700">
       <Seo
         title={t('EduScola: Educational ERP for higher education and vocational training')}
         description={t('EduScola is a SaaS educational ERP that centralises student administration, teaching, online learning, quality, competencies and decision support. Each institution has a fully isolated environment, its own visual identity and its own dedicated subdomain.')}
@@ -60,20 +63,24 @@ export function LandingPage() {
       />
       <SiteStructuredData />
       <SiteHeader />
-      <main id="main">
-        <Hero />
-        <Versus />
-        <Modules />
-        <Difference />
-        <Migration />
-        <Institutions />
-        <Partners />
-        <Offers />
-        <LatestPosts />
-        <Faq />
-        <Access />
-        <ClosingCall />
-      </main>
+      {/* The design's layout: main column + 290 px sidebar, side by side from lg. */}
+      <div className="mx-auto grid max-w-[1320px] grid-cols-1 gap-6 px-4 pb-7 pt-[22px] sm:px-7 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_290px]">
+        <main id="main" className="min-w-0">
+          <Hero />
+          <Versus />
+          <Modules />
+          <Roles />
+          <Difference />
+          <Migration />
+          <Institutions />
+          <Trust />
+          <Offers />
+          <LatestPosts />
+          <Faq />
+          <ClosingCall />
+        </main>
+        <Sidebar />
+      </div>
       <SiteFooter />
     </div>
   );
@@ -109,46 +116,43 @@ function useHashScroll(): void {
 function Hero() {
   const { t, rich } = useI18n();
   return (
-    <section id="accueil" className="relative isolate overflow-hidden bg-navy-50">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60rem_26rem_at_85%_-4rem,rgb(var(--brand-200)/0.55),transparent_70%)]" />
-      <div className={`${WRAP} grid grid-cols-1 items-center gap-10 pb-10 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8 lg:pb-12 lg:pt-16`}>
-        <div>
-          <p className="inline-flex flex-wrap items-center gap-2 rounded-md bg-brand-50 px-3 py-1.5 text-[0.8125rem] font-medium text-brand-600 ring-1 ring-brand-100">
-            {t('SaaS educational ERP')}
-            <span className="h-3 w-px bg-brand-600/50" aria-hidden="true" />
-            {t('Higher education & vocational training')}
-          </p>
-          <h1 className="mt-5 text-balance text-[2rem] font-semibold leading-[1.14] tracking-[-0.03em] text-navy-900 sm:text-[2.6rem] lg:text-[2.75rem]">
-            {rich('Run your institution with a <accent>unified and intelligent</accent> educational platform', {
-              accent: (c) => <span className="text-brand-600">{c}</span>,
-            })}
-          </h1>
-          <p className="mt-5 max-w-xl text-pretty text-lg leading-relaxed text-navy-600">
-            {t('Student administration, teaching, online learning, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
-          </p>
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Link to="/demo" className="site-btn-primary">
-              {t('Request a demonstration')} <ArrowRight size={18} aria-hidden="true" />
-            </Link>
-            <Link to="/explorer" className="site-btn-secondary">
-              {t('See EduScola in action')}
-            </Link>
-          </div>
+    <section id="accueil" className="mb-[22px] grid scroll-mt-20 grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <div>
+        <p className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-md bg-brand-50 px-2.5 py-1 text-[0.68rem] font-medium text-brand-600">
+          {t('SaaS educational ERP')}
+          <span className="h-[11px] w-px bg-brand-600/50" aria-hidden="true" />
+          {t('Higher education & vocational training')}
+        </p>
+        <h1 className="text-balance font-display text-[1.75rem] font-semibold leading-[1.14] tracking-[-0.05em] text-navy-900 sm:text-[1.95rem]">
+          {rich('Run your institution with a <accent>unified and intelligent</accent> educational platform', {
+            accent: (c) => <span className="text-brand-600">{c}</span>,
+          })}
+        </h1>
+        <p className="mb-[18px] mt-3 max-w-[470px] text-[0.9rem] text-navy-700">
+          {t('Student administration, teaching, online learning, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
+        </p>
+        <div className="flex flex-wrap gap-2.5">
+          <Link to="/demo" className={BTN_PRIMARY}>
+            <CalendarDays size={15} aria-hidden="true" /> {t('Request a demonstration')}
+          </Link>
+          <Link to="/explorer" className={BTN_OUTLINE}>
+            <PlayCircle size={15} aria-hidden="true" /> {t('See EduScola in action')}
+          </Link>
         </div>
-
-        <Devices />
-
-        <ul className="flex flex-wrap gap-x-7 gap-y-3 text-sm font-medium text-navy-900 lg:col-span-2">
-          {HERO_CHECKS.map((c) => (
-            <li key={c} className="flex items-center gap-2">
-              <span className="grid h-[1.125rem] w-[1.125rem] shrink-0 place-items-center rounded-full bg-brand-600 text-white">
-                <Check size={11} strokeWidth={3.5} aria-hidden="true" />
-              </span>
-              {t(c)}
-            </li>
-          ))}
-        </ul>
       </div>
+
+      <Devices />
+
+      <ul className="flex flex-wrap gap-x-[22px] gap-y-2 text-xs text-navy-900 md:col-span-2">
+        {HERO_CHECKS.map((c) => (
+          <li key={c} className="flex items-center gap-[7px]">
+            <span className="grid h-[15px] w-[15px] shrink-0 place-items-center rounded-full bg-brand-600 text-white">
+              <Check size={9} strokeWidth={3.5} aria-hidden="true" />
+            </span>
+            {t(c)}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -194,7 +198,7 @@ const PHONE: { icon: LucideIcon; label: TranslationKey }[] = [
 function Devices() {
   const { t } = useI18n();
   return (
-    <div aria-hidden="true" className="relative mx-auto w-full max-w-xl select-none pb-[5%] pe-[9%] [container-type:inline-size] lg:max-w-none">
+    <div aria-hidden="true" className="relative mx-auto w-full max-w-xl select-none pb-[26px] pe-[46px] [container-type:inline-size] md:max-w-none">
       {/* 1em = 1.9 % of the illustration's width: every size below is in em. */}
       <div className="text-[1.9cqw] leading-tight">
         <div className="flex aspect-[16/10.2] overflow-hidden rounded-t-[1.4em] border-[0.8em] border-[#1b1e2e] bg-navy-950">
@@ -299,39 +303,37 @@ function LatestPosts() {
   if (posts.length === 0) return null;
 
   return (
-    <section id="ressources" className="scroll-mt-24 bg-navy-50 py-10 sm:py-14">
-      <div className={WRAP}>
-        <SectionHead
-          title={t('Resources and news')}
-          lead={t('Guides, articles and feedback to make a success of your digital transformation.')}
-          more={
-            <Link to="/blog" className={MORE_LINK}>
-              {t('See all articles')} <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          }
-        />
-        <div className="mt-7 grid gap-4 md:grid-cols-3">
-          {posts.map((post) => (
-            <Link key={post.id} to={`/blog/${post.slug}`} className={`group flex overflow-hidden transition hover:shadow-md ${CARD}`}>
-              {post.coverImage ? (
-                <img src={post.coverImage} alt="" loading="lazy" decoding="async" className="w-[36%] shrink-0 object-cover" />
-              ) : (
-                <span className="grid w-[36%] shrink-0 place-items-center bg-gradient-to-br from-brand-100 to-brand-200 text-brand-600">
-                  <Newspaper size={30} strokeWidth={1.6} aria-hidden="true" />
-                </span>
+    <section id="ressources" className={SECTION}>
+      <SectionHead
+        title={t('Resources and news')}
+        lead={t('Guides, articles and feedback to make a success of your digital transformation.')}
+        more={
+          <Link to="/blog" className={MORE_LINK}>
+            {t('See all articles')} <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        }
+      />
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+        {posts.map((post) => (
+          <Link key={post.id} to={`/blog/${post.slug}`} className={`group flex gap-2.5 overflow-hidden transition hover:shadow-[0_2px_10px_rgba(30,37,80,0.06)] ${CARD}`}>
+            {post.coverImage ? (
+              <img src={post.coverImage} alt="" loading="lazy" decoding="async" className="min-h-[78px] w-[36%] shrink-0 object-cover" />
+            ) : (
+              <span className="grid min-h-[78px] w-[36%] shrink-0 place-items-center bg-gradient-to-br from-brand-100 to-brand-200 text-brand-600">
+                <Newspaper size={26} strokeWidth={1.6} aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0 py-[7px] pe-2">
+              <h3 className="line-clamp-3 font-display text-[0.72rem] font-semibold leading-snug text-navy-900 group-hover:text-brand-600">{post.title}</h3>
+              {post.publishedAt && (
+                <p className="mt-1.5 flex items-center gap-1 text-[0.62rem] text-navy-500">
+                  <CalendarDays size={10} aria-hidden="true" />
+                  {formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
+                </p>
               )}
-              <div className="min-w-0 px-4 py-3.5">
-                <h3 className="line-clamp-3 text-[0.95rem] font-semibold leading-snug text-navy-900 group-hover:text-brand-600">{post.title}</h3>
-                {post.publishedAt && (
-                  <p className="mt-2 flex items-center gap-1.5 text-xs text-navy-500">
-                    <CalendarDays size={13} aria-hidden="true" />
-                    {formatDate(post.publishedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
-                  </p>
-                )}
-              </div>
-            </Link>
-          ))}
-        </div>
+            </div>
+          </Link>
+        ))}
       </div>
     </section>
   );

@@ -120,6 +120,107 @@ export const MODULES: { icon: LucideIcon; label: TranslationKey; tone: Tone }[] 
   { icon: Settings, label: msg('Administration'), tone: 'cyan' },
 ];
 
+// ── Who it is for, role by role (cahier des charges §5: the eight publics) ──
+// Not in the design's mock-up, but required: every public is named, with its
+// priority message. Rendered compactly in the design's card style.
+export interface Audience {
+  icon: LucideIcon;
+  title: TranslationKey;
+  expects: TranslationKey;
+  message: TranslationKey;
+  points: TranslationKey[];
+}
+export const AUDIENCES: Audience[] = [
+  {
+    icon: Building2,
+    title: msg('Executive management'),
+    expects: msg('Consolidated vision and steering'),
+    message: msg('Decide on reliable data'),
+    points: [
+      msg('One current picture of enrolment, results, attendance and revenue'),
+      msg('Indicators consolidated across programmes, sites and academic years'),
+      msg('Evidence ready for boards, ministries and accreditation bodies'),
+    ],
+  },
+  {
+    icon: Layers,
+    title: msg('Academic management'),
+    expects: msg('Pedagogical coordination'),
+    message: msg('Unify programmes, assessment and competencies'),
+    points: [
+      msg('Programmes, modules and credit structures held in one place'),
+      msg('Grading rules applied consistently, per programme and per class'),
+      msg('Competency frameworks mapped onto the teaching that develops them'),
+    ],
+  },
+  {
+    icon: ClipboardList,
+    title: msg('Registrar'),
+    expects: msg('Smooth day-to-day operations'),
+    message: msg('Cut duplicate entry and manual work'),
+    points: [
+      msg('One student record instead of a copy per service'),
+      msg('Weekly sessions planned with conflicts flagged as you go'),
+      msg('Certificates and attestations issued from a tracked request'),
+    ],
+  },
+  {
+    icon: BadgeCheck,
+    title: msg('Quality officer'),
+    expects: msg('Traceability and improvement'),
+    message: msg('Structure quality follow-up and action plans'),
+    points: [
+      msg('ISO 21001 requirements with their compliance state and evidence'),
+      msg('Internal audit preparation and non-conformity tracking'),
+    ],
+  },
+  {
+    icon: ShieldCheck,
+    title: msg('IT management'),
+    expects: msg('Security and integration'),
+    message: msg('Migrate and connect without disruption'),
+    points: [
+      msg('A staged migration validated by the institution before switch-over'),
+      msg('Single sign-on and Microsoft 365 account provisioning'),
+      msg('Per-institution data isolation, encryption at rest and a full audit trail'),
+    ],
+  },
+  {
+    icon: Wallet,
+    title: msg('Finance'),
+    expects: msg('Control of the flows'),
+    message: msg('Connect financial management to academic life'),
+    points: [
+      msg('Fees, instalments and outstanding balances per student and programme'),
+      msg('Receipts issued and recorded against the student file'),
+      msg('Teacher fees computed from the sessions actually delivered'),
+    ],
+  },
+  {
+    icon: GraduationCap,
+    title: msg('Teachers'),
+    expects: msg('Useful teaching tools'),
+    message: msg('Plan, assess and follow attainment'),
+    points: [
+      msg('Attendance and marks entered once, in the session'),
+      msg('Competency assessment alongside conventional grading'),
+      msg('Taught hours recorded automatically from the session clock'),
+    ],
+  },
+  {
+    icon: BookOpen,
+    title: msg('Students and parents'),
+    expects: msg('Centralised access'),
+    message: msg('Timetable, results, documents and fees in one place'),
+    points: [
+      msg('Timetable, marks and attendance from any device'),
+      msg('Documents requested and tracked without queuing at a counter'),
+      msg('Parents see their own children, and only their own children'),
+    ],
+  },
+];
+
+
 // ── The EduScola difference ──────────────────────────────────────────────────
 export const DIFFERENCE: { icon: LucideIcon; title: TranslationKey; points: TranslationKey[] }[] = [
   {

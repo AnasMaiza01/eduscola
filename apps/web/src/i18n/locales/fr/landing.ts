@@ -202,6 +202,18 @@ const landing = {
   '15 June': '15 juin',
   '22 June': '22 juin',
   '2 Sept.': '02 sept.',
+
+  // ── Design fidelity pass (new_design/, 2026-11-27): sidebar and trust facts ──
+  'Site map': 'Plan du site',
+  'Modules (16)': 'Modules (16)',
+  'Offers & business model': 'Offres & Modèle économique',
+  'Blog (articles)': 'Blog (Articles)',
+  'Legal information': 'Informations juridiques',
+  'Contact / Demonstration': 'Contact / Démonstration',
+  'No reference is published yet: the first institutions are joining through the pilot programme.': 'Aucune référence n’est encore publiée : les premiers établissements rejoignent EduScola par le programme pilote.',
+  'operational modules': 'modules opérationnels',
+  'interface languages': 'langues d’interface',
+  'isolated space per institution': 'espace isolé par établissement',
 } satisfies Record<string, string>;
 
 export default landing;

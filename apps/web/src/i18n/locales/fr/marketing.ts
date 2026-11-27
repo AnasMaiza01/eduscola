@@ -1429,6 +1429,12 @@ const marketing = {
   '{count} student': '{count} étudiant',
   '{count} students': '{count} étudiants',
   'Learn more': 'En savoir plus',
+
+  // The site header's menu, from the 2026-11-27 design (new_design/).
+  'AI & Quality': 'IA & Qualité',
+  // The footer bar of the 2026-11-27 design.
+  '© {year} EduScola — By <link>Neivos Groupe</link>': '© {year} EduScola — Par <link>Neivos Groupe</link>',
+  Partners: 'Partenaires',
 } satisfies Record<string, string>;
 
 export default marketing;
