@@ -176,6 +176,14 @@ async function main(): Promise<void> {
   check('arbitrary year string stored verbatim (no foreign-key validation)', sFake?.academic_year_id === fakeYear);
   check('list?academicYearId=2099-2100 → exactly the fake-year row', (await send('GET', `/students?academicYearId=${fakeYear}`, acme)).body.students.length === 1);
 
+  // Feedback #42: a student created before the school had any year has none, and every
+  // year-filtered list hides it; a PATCH of academicYearId brings it back.
+  await db.tenantQueryForTenant('acme', 'UPDATE students__student SET academic_year_id = NULL WHERE id = $1', [String(sDefault.id)]);
+  check('a year-less student is hidden from the year list', !inList((await send('GET', `/students?academicYearId=${y1.id}`, acme)).body.students, sDefault.id));
+  const adopted = await send('PATCH', `/students/${sDefault.id}`, acme, { academicYearId: y1.id });
+  check('PATCH academicYearId gives a year-less student its year', adopted.status === 200 && adopted.body.student?.academic_year_id === y1.id);
+  check('…and it shows in that year\'s list again', inList((await send('GET', `/students?academicYearId=${y1.id}`, acme)).body.students, sDefault.id));
+
   // ==========================================================================
   banner('2. Programs');
   const pExplicit = (await send('POST', '/programs', acme, { name: 'Mastère Data', code: 'MD-2027', durationYears: 1, academicYearId: y2.id })).body.program;
