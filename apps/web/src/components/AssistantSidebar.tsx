@@ -335,6 +335,9 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [actions, setActions] = useState<Record<string, AssistantAction>>({});
   const [conversations, setConversations] = useState<AssistantConversation[] | null>(null);
+  // The conversation whose deletion awaits the user's confirmation. Asked inline,
+  // inside the panel: a modal portals out of the data-assistant-ignore subtree.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -524,6 +527,7 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
 
   async function showHistory() {
     setView('history');
+    setConfirmDelete(null);
     try {
       setConversations((await apiAssistantConversations()).conversations);
     } catch {
@@ -532,6 +536,7 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
   }
 
   async function removeConversation(id: string) {
+    setConfirmDelete(null);
     try {
       await apiAssistantDeleteConversation(id);
     } catch {
@@ -573,13 +578,24 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
         <div className="min-h-0 flex-1 overflow-auto p-2">
           {conversations === null && <p className="flex items-center gap-2 p-3 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> {t('Loading…')}</p>}
           {conversations?.length === 0 && <p className="p-3 text-sm text-surface-500">{t('No conversation yet.')}</p>}
-          {conversations?.map((c) => (
+          {conversations?.map((c) => confirmDelete === c.id ? (
+            <div key={c.id} role="alertdialog" aria-label={t('Delete this conversation?')}
+              onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setConfirmDelete(null); } }}
+              className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-2.5 dark:border-red-500/30 dark:bg-red-500/10">
+              <div className="truncate text-sm font-medium text-surface-800 dark:text-surface-100">{c.title || t('New conversation')}</div>
+              <p className="text-xs text-surface-600 dark:text-surface-300">{t('Delete this conversation?')} {t('This action cannot be undone.')}</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn-secondary px-3 py-1 text-xs" onClick={() => setConfirmDelete(null)} autoFocus>{t('Cancel')}</button>
+                <button type="button" className="btn-danger px-3 py-1 text-xs" onClick={() => void removeConversation(c.id)}>{t('Delete')}</button>
+              </div>
+            </div>
+          ) : (
             <div key={c.id} className={'group flex items-center gap-1 rounded-lg px-2 ' + (c.id === conversationId ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-surface-50 dark:hover:bg-surface-800')}>
               <button type="button" className="min-w-0 flex-1 py-2 text-left" onClick={() => { setView('chat'); void loadConversation(c.id); }}>
                 <div className="truncate text-sm font-medium text-surface-800 dark:text-surface-100">{c.title || t('New conversation')}</div>
                 <div className="text-xs text-surface-500 dark:text-surface-400">{formatDateTime(c.updatedAt)}</div>
               </button>
-              <button type="button" className={iconButton + ' opacity-60 group-hover:opacity-100'} onClick={() => removeConversation(c.id)} title={t('Delete')} aria-label={t('Delete')}><Trash2 size={15} /></button>
+              <button type="button" className={iconButton + ' opacity-60 group-hover:opacity-100'} onClick={() => setConfirmDelete(c.id)} title={t('Delete')} aria-label={t('Delete')}><Trash2 size={15} /></button>
             </div>
           ))}
         </div>

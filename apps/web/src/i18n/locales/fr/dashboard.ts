@@ -158,6 +158,7 @@ const dashboard = {
   'Medium risk': 'Risque modéré',
   'New conversation': 'Nouvelle conversation',
   'No conversation yet.': 'Aucune conversation pour l’instant.',
+  'Delete this conversation?': 'Supprimer cette conversation ?',
   'Not run: the data changed in the meantime': 'Non exécutée : les données ont changé entre-temps',
   'Running…': 'Exécution…',
   "Show a student's absences this month": 'Afficher les absences d’un étudiant ce mois-ci',
