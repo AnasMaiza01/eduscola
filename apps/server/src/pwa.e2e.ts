@@ -42,6 +42,10 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const SVG =
   'data:image/svg+xml;base64,' +
   Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><rect width="300" height="120" fill="#13304E"/><circle cx="60" cy="60" r="40" fill="#A0414F"/></svg>').toString('base64');
+/** A square vector mark, the kind of favicon a home screen wants. */
+const SQUARE_SVG =
+  'data:image/svg+xml;base64,' +
+  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="12" fill="#1C64A8"/><path d="M32 10 L52 20 V36 C52 46 42 54 32 56 C22 54 12 46 12 36 V20 Z" fill="#FFFFFF"/></svg>').toString('base64');
 /** Passes the upload validation (an image data URI) but is not decodable. */
 const BROKEN = 'data:image/png;base64,' + Buffer.from('this is not a png at all').toString('base64');
 
@@ -140,11 +144,11 @@ async function main(): Promise<void> {
   const versionOf = (m: any): string => /\?v=([0-9a-f]+)$/.exec(String(m.icons?.[0]?.src ?? ''))?.[1] ?? '';
 
   // Remember what the shared dev tenants were wearing, and put it back afterwards.
-  const before: Record<string, { logoUrl: string | null; primaryColor: string | null }> = {};
+  const before: Record<string, { logoUrl: string | null; faviconUrl: string | null; primaryColor: string | null }> = {};
   for (const t of ['acme', 'globex']) {
     const row = await repo.getTenant(t);
-    before[t] = { logoUrl: row?.logo_url ?? null, primaryColor: row?.primary_color ?? null };
-    await put(t, { logoUrl: null, primaryColor: null });
+    before[t] = { logoUrl: row?.logo_url ?? null, faviconUrl: row?.favicon_url ?? null, primaryColor: row?.primary_color ?? null };
+    await put(t, { logoUrl: null, faviconUrl: null, primaryColor: null });
   }
 
   const hasSharp = loadSharp() !== null;
@@ -233,6 +237,18 @@ async function main(): Promise<void> {
       check('raster logo also yields an icon', (await put('acme', { logoUrl: PNG })) === 200 && (await raw('/tenants/app-icon/icon-192.png', asTenant('acme'))).status === 200);
       check('an undecodable logo still yields an icon (initials tile)', (await put('acme', { logoUrl: BROKEN })) === 200 && pngSize((await raw('/tenants/app-icon/icon-192.png', asTenant('acme'))).bytes)?.width === 192);
       await put('acme', { logoUrl: SVG });
+
+      // A wide logo shrinks to a sliver in a square tile: a large square favicon is used instead.
+      const wideLogoIcon = (await raw('/tenants/app-icon/icon-512.png', asTenant('acme'))).bytes;
+      check('a tiny favicon (1px) is NOT used: the logo still draws the icon', (await put('acme', { faviconUrl: PNG })) === 200 && (await raw('/tenants/app-icon/icon-512.png', asTenant('acme'))).bytes.equals(wideLogoIcon));
+      check('a wide favicon is NOT used either', (await put('acme', { faviconUrl: SVG })) === 200 && (await raw('/tenants/app-icon/icon-512.png', asTenant('acme'))).bytes.equals(wideLogoIcon));
+      const withSquare = await put('acme', { faviconUrl: SQUARE_SVG });
+      const vSquare = versionOf((await manifestOf(asTenant('acme'))).body);
+      const squareIcon = await raw(`/tenants/app-icon/icon-512.png?v=${vSquare}`, asTenant('acme'));
+      check('a square favicon changes the icon version', withSquare === 200 && !!vSquare && vSquare !== v2);
+      check('a square favicon draws the icon instead of the wide logo', squareIcon.status === 200 && pngSize(squareIcon.bytes)?.width === 512 && !squareIcon.bytes.equals(wideLogoIcon));
+      check('an undecodable favicon falls back to the logo', (await put('acme', { faviconUrl: BROKEN })) === 200 && (await raw('/tenants/app-icon/icon-512.png', asTenant('acme'))).bytes.equals(wideLogoIcon));
+      await put('acme', { faviconUrl: null });
     }
 
     // ========================================================================
@@ -414,7 +430,7 @@ async function main(): Promise<void> {
     }
   } finally {
     // ALWAYS leave the shared dev tenants wearing what they wore before.
-    for (const t of ['acme', 'globex']) await put(t, { logoUrl: before[t].logoUrl, primaryColor: before[t].primaryColor });
+    for (const t of ['acme', 'globex']) await put(t, { logoUrl: before[t].logoUrl, faviconUrl: before[t].faviconUrl, primaryColor: before[t].primaryColor });
   }
 
   banner('Installable app (PWA) — E2E');

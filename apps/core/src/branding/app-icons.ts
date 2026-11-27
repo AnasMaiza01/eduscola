@@ -1,7 +1,8 @@
 import { APP_ICON_FILES, APP_ICON_KINDS, AppIconKind, HEX_COLOR_RE, DEFAULT_PRIMARY_COLOR } from '@eduscola/contracts';
 
 /**
- * Home-screen icons for a school's installable app, generated from its logo.
+ * Home-screen icons for a school's installable app, generated from its logo
+ * (or from its favicon when that is a large square mark: `squareMark`).
  *
  * A browser installs a web app only if the manifest offers real PNG icons at
  * 192 and 512 px, and a phone's launcher crops them differently per platform —
@@ -19,6 +20,7 @@ import { APP_ICON_FILES, APP_ICON_KINDS, AppIconKind, HEX_COLOR_RE, DEFAULT_PRIM
 
 /** The slice of the `sharp` API used here (the package also ships its own types). */
 interface SharpPipeline {
+  metadata(): Promise<{ width?: number; height?: number; format?: string }>;
   resize(width: number, height: number, options?: Record<string, unknown>): SharpPipeline;
   composite(layers: Array<Record<string, unknown>>): SharpPipeline;
   flatten(options: Record<string, unknown>): SharpPipeline;
@@ -64,6 +66,13 @@ const LOGO_FILL: Record<'any' | 'maskable' | 'apple', number> = { any: 0.88, mas
 export interface AppIconSource {
   /** The school's logo as stored (a data: URI), or null when none was uploaded. */
   logoDataUri: string | null;
+  /**
+   * The school's favicon as stored, or null. Preferred over the logo when it is a
+   * real square mark (see `squareMark`): a logo is usually a wide lockup — emblem
+   * + name — that shrinks to a sliver in a square tile, while a school that
+   * uploads a large square icon has drawn exactly what a home screen wants.
+   */
+  iconDataUri?: string | null;
   /** Effective brand colour `#rrggbb` — the tile behind initials, and behind a very light logo. */
   color: string;
   /** One or two letters/digits for the no-logo tile (deriveAppInitials). */
@@ -104,6 +113,31 @@ async function isVeryLight(sharp: SharpFactory, logo: Buffer): Promise<boolean> 
     n += 1;
   }
   return n > 0 && sum / n > 0.9;
+}
+
+/** Smallest side, in px, of a raster favicon worth a 512 px home-screen icon. */
+const MIN_ICON_SIDE = 192;
+/** How far from square a favicon may be and still be used as the mark (width / height). */
+const SQUARE_RATIO: [number, number] = [0.75, 1 / 0.75];
+
+/**
+ * The favicon as a buffer when it can stand in for the logo on a home screen:
+ * decodable, about square, and either a vector or at least MIN_ICON_SIDE px.
+ * A classic 16/32 px favicon upscaled to 512 px would be a blur, so it is not used.
+ */
+async function squareMark(sharp: SharpFactory, dataUri: string | null | undefined): Promise<Buffer | null> {
+  const m = LOGO_DATA_URI_RE.exec(dataUri ?? '');
+  if (!m) return null;
+  const buffer = Buffer.from(m[2], 'base64');
+  try {
+    const { width, height, format } = await sharp(buffer, { limitInputPixels: MAX_LOGO_PIXELS }).metadata();
+    if (!width || !height) return null;
+    const ratio = width / height;
+    if (ratio < SQUARE_RATIO[0] || ratio > SQUARE_RATIO[1]) return null;
+    return format === 'svg' || Math.min(width, height) >= MIN_ICON_SIDE ? buffer : null;
+  } catch {
+    return null; // undecodable favicon → the logo decides, as before
+  }
 }
 
 async function drawLogoIcon(
@@ -160,7 +194,9 @@ export async function generateAppIcons(source: AppIconSource): Promise<Record<Ap
   const brand = hexToRgb(source.color);
 
   const m = LOGO_DATA_URI_RE.exec(source.logoDataUri ?? '');
-  let logo: Buffer | null = m ? Buffer.from(m[2], 'base64') : null;
+  const icon = await squareMark(sharp, source.iconDataUri);
+  let logo: Buffer | null = icon ?? (m ? Buffer.from(m[2], 'base64') : null);
+  const hadMark = logo !== null;
   let tile = WHITE;
   if (logo) {
     try {
@@ -185,7 +221,7 @@ export async function generateAppIcons(source: AppIconSource): Promise<Record<Ap
   }
   // A logo that failed part-way leaves earlier kinds drawn from it and later ones
   // as tiles; redraw so the set is consistent.
-  if (m && !logo) {
+  if (hadMark && !logo) {
     for (const kind of APP_ICON_KINDS) {
       const { size, purpose } = APP_ICON_FILES[kind];
       out[kind] = await drawInitialsIcon(sharp, source.initials, size, purpose, brand);

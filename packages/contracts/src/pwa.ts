@@ -35,7 +35,7 @@ export function isAppIconKind(v: unknown): v is AppIconKind {
  * it is part of the version the gateway stamps on icon URLs and core stores next
  * to the files, so every school's icons are regenerated on their next request.
  */
-export const APP_ICON_GENERATOR_VERSION = 1;
+export const APP_ICON_GENERATOR_VERSION = 2; // 2: a large square favicon is preferred over the logo
 
 /**
  * Static EduScola icons shipped in the web bundle (`apps/web/public/pwa/`). They

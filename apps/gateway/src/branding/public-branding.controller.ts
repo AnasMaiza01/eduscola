@@ -131,7 +131,7 @@ export class PublicBrandingController {
     const color = resolveTenantTheme(tenant).primaryColor ?? DEFAULT_PRIMARY_COLOR;
     const initials = deriveAppInitials(tenant.name);
     const version = createHash('sha256')
-      .update(`${APP_ICON_GENERATOR_VERSION}|${color}|${initials}|${tenant.logo_url ?? ''}`)
+      .update(`${APP_ICON_GENERATOR_VERSION}|${color}|${initials}|${tenant.logo_url ?? ''}|${tenant.favicon_url ?? ''}`)
       .digest('hex')
       .slice(0, 16);
     return { version, color, initials };

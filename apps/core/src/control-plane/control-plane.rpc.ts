@@ -709,6 +709,7 @@ export class ControlPlaneRpc implements OnModuleInit {
           pending = (async () => {
             const icons = await generateAppIcons({
               logoDataUri: tenant.logo_url,
+              iconDataUri: tenant.favicon_url,
               color: String(p.color ?? ''),
               initials: String(p.initials ?? ''),
             });
