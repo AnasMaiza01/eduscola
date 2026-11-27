@@ -2,20 +2,31 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  BadgeCheck,
-  BarChart3,
   Bell,
+  BookMarked,
   BookOpen,
+  Briefcase,
+  CalendarClock,
+  CalendarCog,
   CalendarDays,
+  CalendarRange,
   Check,
+  ChevronRight,
+  ClipboardCheck,
   ClipboardList,
-  FileText,
+  Clock,
   GraduationCap,
+  Layers,
   LayoutDashboard,
+  LogOut,
+  Mail,
+  Menu,
+  Moon,
   Newspaper,
   PlayCircle,
-  Settings,
-  Target,
+  TrendingUp,
+  UserPlus,
+  UserRound,
   Users,
   Wallet,
   type LucideIcon,
@@ -158,100 +169,199 @@ function Hero() {
 }
 
 /*
- * The design's device illustration: a laptop showing a dashboard and a phone
- * showing the student space, drawn in markup (no image to download, sharp at any
- * size). It is an ILLUSTRATION — hidden from assistive technology, its figures are
+ * The design's device illustration: a laptop showing the Admin dashboard and a
+ * phone showing a student's home, drawn in markup (no image to download, sharp at
+ * any size). It MIRRORS THE REAL SCREENS — keep it in step with them:
+ *   - the rail and its groups: shell/AppShell.tsx (light rail, collapsible
+ *     uppercase group headings, active pill with the accent bar);
+ *   - the header: school badge, academic-year selector, language, then icons;
+ *   - the Admin home: pages/DashboardPage.tsx (greeting + clock, the five stat
+ *     tiles, University Calendar, Enrolments by program);
+ *   - the student home on a phone: StudentHeader + Today's Classes.
+ * It is an ILLUSTRATION — hidden from assistive technology, its sample figures are
  * not claims — and everything in it scales with the laptop's width (`em` units on
  * a container-relative font size), so it shrinks as one piece.
  */
-const SIDE: { icon: LucideIcon; label: TranslationKey }[] = [
-  { icon: LayoutDashboard, label: msg('Dashboard') },
-  { icon: Users, label: msg('Students') },
-  { icon: BookOpen, label: msg('site::Teaching') },
-  { icon: CalendarDays, label: msg('Planning') },
-  { icon: ClipboardList, label: msg('Exams') },
-  { icon: Target, label: msg('Competencies') },
-  { icon: BadgeCheck, label: msg('Quality (ISO 21001)') },
-  { icon: BarChart3, label: msg('Statistics') },
-  { icon: Settings, label: msg('Administration') },
+type RailItem = { icon: LucideIcon; label: TranslationKey; active?: boolean };
+const RAIL: { group: { icon: LucideIcon; label: TranslationKey } | null; items: RailItem[] }[] = [
+  { group: null, items: [{ icon: LayoutDashboard, label: msg('Dashboard'), active: true }] },
+  {
+    group: { icon: GraduationCap, label: msg('Academics') },
+    items: [
+      { icon: Layers, label: msg('Academics') },
+      { icon: BookMarked, label: msg('Pédagogiques') },
+      { icon: GraduationCap, label: msg('Scolarité') },
+      { icon: UserPlus, label: msg('Admissions') },
+      { icon: Briefcase, label: msg('Internships') },
+      { icon: ClipboardList, label: msg('Grades') },
+      { icon: ClipboardCheck, label: msg('Evaluations') },
+    ],
+  },
+  {
+    group: { icon: CalendarDays, label: msg('Planning') },
+    items: [
+      { icon: CalendarCog, label: msg('Planning') },
+      { icon: CalendarClock, label: msg('Timetable') },
+    ],
+  },
+  { group: { icon: Wallet, label: msg('Finance') }, items: [{ icon: Wallet, label: msg('Finance') }] },
 ];
-const KPIS: { label: TranslationKey; value: string; trend: string }[] = [
-  { label: msg('Students'), value: '12 842', trend: '↗ +4,2 %' },
-  { label: msg('Teachers'), value: '684', trend: '↗ +2,1 %' },
-  { label: msg('Programmes'), value: '56', trend: ' ' },
-  { label: msg('Pass rate'), value: '87 %', trend: '↗ +1,8 %' },
+const TILES: { icon: LucideIcon; label: TranslationKey; value: string; tone: string }[] = [
+  { icon: Users, label: msg('Students'), value: '1 248', tone: 'bg-brand-50 text-brand-600' },
+  { icon: BookOpen, label: msg('Teachers'), value: '86', tone: 'bg-accent-50 text-accent-600' },
+  { icon: CalendarDays, label: msg('Classes'), value: '42', tone: 'bg-emerald-50 text-emerald-600' },
+  { icon: TrendingUp, label: msg('Success rate'), value: '78%', tone: 'bg-violet-50 text-violet-600' },
+  { icon: Mail, label: msg('Unread messages'), value: '5', tone: 'bg-amber-50 text-amber-600' },
 ];
-const EVENTS: { label: TranslationKey; when: TranslationKey }[] = [
-  { label: msg('Exams'), when: msg('15 June') },
-  { label: msg('Teaching council'), when: msg('22 June') },
-  { label: msg('Start of term'), when: msg('2 Sept.') },
+const EVENT_KIND = {
+  exam: { label: msg('Exam'), dot: 'bg-violet-500', chip: 'bg-violet-50 text-violet-700' },
+  event: { label: msg('Event'), dot: 'bg-navy-500', chip: 'bg-navy-50 text-navy-700' },
+  announcement: { label: msg('Announcement'), dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700' },
+} satisfies Record<string, { label: TranslationKey; dot: string; chip: string }>;
+const EVENTS: { kind: keyof typeof EVENT_KIND; title: TranslationKey; when: TranslationKey }[] = [
+  { kind: 'exam', title: msg('Mid-term exams'), when: msg('Dec 14 · 09:00') },
+  { kind: 'event', title: msg('Teaching council'), when: msg('Dec 17 · 14:30') },
+  { kind: 'announcement', title: msg('Re-enrolment opens'), when: msg('Jan 5') },
+  { kind: 'event', title: msg('Graduation ceremony'), when: msg('Jan 23 · 17:00') },
 ];
-const PHONE: { icon: LucideIcon; label: TranslationKey }[] = [
-  { icon: BookOpen, label: msg('Courses') },
-  { icon: GraduationCap, label: msg('Grades') },
-  { icon: CalendarDays, label: msg('Planning') },
-  { icon: ClipboardList, label: msg('Exams') },
-  { icon: Wallet, label: msg('Finance') },
-  { icon: FileText, label: msg('Documents') },
+const PROGRAMS: { name: TranslationKey; share: number }[] = [
+  { name: msg('Computer science'), share: 92 },
+  { name: msg('Management'), share: 74 },
+  { name: msg('Health'), share: 58 },
+  { name: msg('Law'), share: 37 },
+];
+const STUDENT_LINKS: { icon: LucideIcon; label: TranslationKey }[] = [
+  { icon: BookMarked, label: msg('My Courses') },
+  { icon: CalendarClock, label: msg('My Schedule') },
+  { icon: ClipboardList, label: msg('My Grades') },
+  { icon: Wallet, label: msg('My Payments') },
+  { icon: Mail, label: msg('Messages') },
+];
+const TODAY: { time: string; course: TranslationKey; room: string }[] = [
+  { time: '08:30', course: msg('Databases'), room: 'B12' },
+  { time: '10:30', course: msg('Algorithms'), room: 'A04' },
 ];
 
 function Devices() {
-  const { t } = useI18n();
+  const { t, rich, lang } = useI18n();
   return (
     <div aria-hidden="true" className="relative mx-auto w-full max-w-xl select-none pb-[26px] pe-[46px] [container-type:inline-size] md:max-w-none">
       {/* 1em = 1.9 % of the illustration's width: every size below is in em. */}
       <div className="text-[1.9cqw] leading-tight">
-        <div className="flex aspect-[16/10.2] overflow-hidden rounded-t-[1.4em] border-[0.8em] border-[#1b1e2e] bg-navy-950">
-          <div className="flex w-[23%] flex-col gap-[0.25em] bg-navy-900 px-[0.6em] py-[0.9em] text-[0.8em] text-navy-200">
-            <div className="mb-[0.7em] ms-[0.3em] flex items-center gap-[0.4em] font-display text-[1.2em] font-semibold text-white">
-              <img src="/brand/eduscola-mark-dark.webp" alt="" width={301} height={301} className="h-[1.3em] w-[1.3em]" />
+        <div className="flex aspect-[16/10.2] overflow-hidden rounded-t-[1.4em] border-[0.8em] border-[#1b1e2e] bg-surface-50">
+          {/* The rail: light, the tenant's colour as a soft wash (AppShell). */}
+          <div className="flex w-[23%] shrink-0 flex-col gap-[0.2em] overflow-hidden border-e border-navy-100 bg-gradient-to-b from-brand-50/70 via-white to-white px-[0.5em] py-[0.8em] text-[0.72em] text-navy-600">
+            <div className="mb-[0.8em] ms-[0.4em] flex items-center gap-[0.4em] font-display text-[1.25em] font-semibold text-navy-900">
+              <img src="/brand/eduscola-mark.webp" alt="" width={301} height={301} className="h-[1.3em] w-[1.3em]" />
               <span translate="no">
-                Edu<span className="text-brand-400">Scola</span>
+                Edu<span className="text-brand-600">Scola</span>
               </span>
             </div>
-            {SIDE.map((s, i) => (
-              <span key={s.label} className={'flex items-center gap-[0.5em] overflow-hidden whitespace-nowrap rounded-[0.35em] px-[0.5em] py-[0.42em] ' + (i === 0 ? 'bg-brand-600 text-white' : '')}>
-                <s.icon className="h-[1.05em] w-[1.05em] shrink-0" aria-hidden="true" />
-                {t(s.label)}
-              </span>
-            ))}
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-[0.6em] bg-navy-50 px-[1em] py-[0.75em]">
-            <div className="flex items-center justify-end gap-[0.6em] text-[0.75em] text-navy-500">
-              <Bell className="h-[1.2em] w-[1.2em]" aria-hidden="true" /> {t('Director')} ▾ <span className="h-[1.5em] w-[1.5em] rounded-full bg-brand-200" />
-            </div>
-            <p className="font-display text-[1.1em] font-semibold text-navy-900">{t('Dashboard')}</p>
-            <div className="grid grid-cols-4 gap-[0.5em]">
-              {KPIS.map((k) => (
-                <div key={k.label} className="rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.45em]">
-                  <span className="block truncate text-[0.68em] text-navy-500">{t(k.label)}</span>
-                  <span className="block font-display text-[1.3em] font-semibold leading-snug text-navy-900">{k.value}</span>
-                  <span className="block text-[0.62em] text-emerald-600">{k.trend}</span>
-                </div>
-              ))}
-            </div>
-            <div className="grid min-h-0 flex-1 grid-cols-[1.25fr_1fr] gap-[0.5em]">
-              <div className="flex min-h-0 flex-col rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.5em]">
-                <span className="mb-[0.3em] text-[0.75em] font-semibold text-navy-900">{t('Enrolment trend')}</span>
-                <svg viewBox="0 0 200 80" preserveAspectRatio="none" className="min-h-0 w-full flex-1">
-                  <defs>
-                    <linearGradient id="lp-area" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0" stopColor="rgb(var(--brand-600))" stopOpacity="0.28" />
-                      <stop offset="1" stopColor="rgb(var(--brand-600))" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M0 62 L28 55 L56 58 L84 44 L112 47 L140 31 L168 26 L200 12 L200 80 L0 80 Z" fill="url(#lp-area)" />
-                  <path d="M0 62 L28 55 L56 58 L84 44 L112 47 L140 31 L168 26 L200 12" fill="none" stroke="rgb(var(--brand-600))" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-                </svg>
-              </div>
-              <div className="flex min-h-0 flex-col rounded-[0.45em] border border-navy-100 bg-white px-[0.6em] py-[0.5em]">
-                <span className="mb-[0.2em] text-[0.75em] font-semibold text-navy-900">{t('Upcoming events')}</span>
-                {EVENTS.map((e, i) => (
-                  <span key={e.label} className={'flex justify-between gap-[0.5em] py-[0.38em] text-[0.68em] text-navy-600 ' + (i > 0 ? 'border-t border-navy-100' : '')}>
-                    <span className="truncate">{t(e.label)}</span>
-                    <span className="shrink-0 text-navy-500">{t(e.when)}</span>
+            {RAIL.map((sec, i) => (
+              <div key={i} className="flex flex-col gap-[0.15em]">
+                {sec.group && (
+                  <span className="mt-[0.5em] flex items-center gap-[0.45em] px-[0.6em] py-[0.2em] text-[0.78em] font-semibold uppercase tracking-wide text-navy-400">
+                    <sec.group.icon className="h-[1.1em] w-[1.1em] shrink-0" />
+                    <span className="flex-1 truncate">{t(sec.group.label)}</span>
+                    <ChevronRight className="h-[1.1em] w-[1.1em] shrink-0 rotate-90" />
+                  </span>
+                )}
+                {sec.items.map((it) => (
+                  <span
+                    key={it.label}
+                    className={
+                      'flex items-center gap-[0.6em] overflow-hidden whitespace-nowrap rounded-[0.6em] px-[0.6em] py-[0.42em] font-medium ' +
+                      (it.active ? 'bg-brand-50 text-brand-700 shadow-[inset_0.22em_0_0_0_rgb(var(--accent-500))] ring-1 ring-brand-100' : '')
+                    }
+                  >
+                    <it.icon className={'h-[1.2em] w-[1.2em] shrink-0 ' + (it.active ? 'text-accent-600' : 'text-navy-400')} />
+                    <span className="truncate">{t(it.label)}</span>
                   </span>
                 ))}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Header: school, academic year and language, then the icons. */}
+            <div className="flex items-center justify-between gap-[0.6em] border-b border-navy-100 bg-white px-[0.9em] py-[0.45em] text-[0.62em] text-navy-500">
+              <span className="flex min-w-0 items-center gap-[0.5em]">
+                {t('School')}
+                <span className="truncate rounded-[0.4em] bg-brand-50 px-[0.6em] py-[0.15em] font-semibold text-brand-700">{t('Your institution')}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-[0.8em]">
+                <span className="rounded-[0.4em] border border-navy-100 px-[0.5em] py-[0.15em]">2026–2027 ▾</span>
+                <span className="uppercase">{lang}</span>
+                <span className="h-[1.3em] w-px bg-brand-200" />
+                <Bell className="h-[1.3em] w-[1.3em]" />
+                <Moon className="h-[1.3em] w-[1.3em]" />
+                <UserRound className="h-[1.3em] w-[1.3em]" />
+                <LogOut className="h-[1.3em] w-[1.3em]" />
+              </span>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-[0.55em] px-[0.9em] py-[0.7em]">
+              <div className="flex items-center justify-between rounded-[0.6em] border border-navy-100 bg-white px-[0.8em] py-[0.55em]">
+                <div className="min-w-0">
+                  <p className="font-display text-[1.05em] font-bold text-navy-900">{t('Good morning')} 👋</p>
+                  <p className="truncate text-[0.62em] text-navy-500">
+                    {rich('You are signed in to <b>{school}</b>.', { b: (c) => <span className="font-medium text-navy-700">{c}</span>, school: t('Your institution') })}
+                  </p>
+                </div>
+                <div className="text-end">
+                  <p className="font-mono text-[1.15em] font-bold tabular-nums text-brand-700">09:41:27</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-[0.45em]">
+                {TILES.map((k) => (
+                  <div key={k.label} className="flex min-w-0 items-center gap-[0.45em] rounded-[0.55em] border border-navy-100 bg-white px-[0.45em] py-[0.45em]">
+                    <span className={'grid h-[1.9em] w-[1.9em] shrink-0 place-items-center rounded-[0.45em] ' + k.tone}>
+                      <k.icon className="h-[1.05em] w-[1.05em]" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[0.52em] leading-tight text-navy-500">{t(k.label)}</span>
+                      <span className="block font-display text-[1em] font-bold leading-tight tabular-nums text-navy-900">{k.value}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-[0.5em]">
+                <div className="flex min-h-0 flex-col overflow-hidden rounded-[0.55em] border border-navy-100 bg-white px-[0.7em] py-[0.5em]">
+                  <span className="mb-[0.3em] flex items-center justify-between text-[0.66em] font-medium text-navy-700">
+                    <span className="flex items-center gap-[0.4em]">
+                      <CalendarRange className="h-[1.2em] w-[1.2em]" /> {t('University Calendar')}
+                    </span>
+                    <span className="text-[0.9em] text-brand-600">{t('View all')}</span>
+                  </span>
+                  {EVENTS.map((e, i) => {
+                    const kind = EVENT_KIND[e.kind];
+                    return (
+                      <span key={e.title} className={'flex items-center gap-[0.5em] py-[0.38em] ' + (i > 0 ? 'border-t border-navy-100' : '')}>
+                        <span className={'h-[0.5em] w-[0.5em] shrink-0 rounded-full ' + kind.dot} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[0.6em] font-medium text-navy-700">{t(e.title)}</span>
+                          <span className="block truncate text-[0.52em] text-navy-400">{t(e.when)}</span>
+                        </span>
+                        <span className={'shrink-0 rounded-[0.35em] px-[0.5em] py-[0.15em] text-[0.45em] font-semibold uppercase tracking-wide ' + kind.chip}>{t(kind.label)}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="flex min-h-0 flex-col overflow-hidden rounded-[0.55em] border border-navy-100 bg-white px-[0.7em] py-[0.5em]">
+                  <span className="mb-[0.5em] flex items-center gap-[0.4em] text-[0.66em] font-medium text-navy-700">
+                    <BookMarked className="h-[1.2em] w-[1.2em]" /> {t('Enrolments by program')}
+                  </span>
+                  <div className="flex flex-col gap-[0.7em] border-s border-navy-100 py-[0.3em] ms-[33%]">
+                    {PROGRAMS.map((p) => (
+                      <span key={p.name} className="relative flex items-center">
+                        <span className="absolute end-full me-[0.6em] w-[9em] truncate text-end text-[0.52em] text-navy-500">{t(p.name)}</span>
+                        <span className="h-[1.1em] rounded-e-[0.25em] bg-brand-600" style={{ width: `${p.share}%` }} />
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -260,21 +370,41 @@ function Devices() {
           <span className="absolute start-1/2 top-0 h-[0.45em] w-[8em] -translate-x-1/2 rounded-b-[0.7em] bg-[#8f93a3] rtl:translate-x-1/2" />
         </div>
 
-        <div className="absolute bottom-0 end-0 flex aspect-[9/17] w-[23%] flex-col items-center rounded-[1.9em] border-[0.6em] border-[#1b1e2e] bg-white px-[0.8em] pb-[0.9em] pt-[1.5em] shadow-[0_12px_28px_rgb(11_31_68/0.25)]">
-          <span className="absolute start-1/2 top-[0.45em] h-[0.45em] w-[28%] -translate-x-1/2 rounded-full bg-[#1b1e2e] rtl:translate-x-1/2" />
-          <div className="mb-[0.9em] mt-[0.4em] flex flex-col items-center font-display text-[0.95em] font-bold tracking-tight">
-            <img src="/brand/eduscola-mark.webp" alt="" width={301} height={301} className="h-[2.2em] w-[2.2em]" />
-            <span className="text-navy-900" translate="no">
-              Edu<span className="text-brand-600">Scola</span>
-            </span>
+        {/* The phone: the same web app, a student's home (the installable app is this page). */}
+        <div className="absolute bottom-0 end-0 flex aspect-[9/17] w-[23%] flex-col overflow-hidden rounded-[1.9em] border-[0.6em] border-[#1b1e2e] bg-surface-50 shadow-[0_12px_28px_rgb(11_31_68/0.25)]">
+          <span className="absolute start-1/2 top-[0.45em] z-10 h-[0.45em] w-[28%] -translate-x-1/2 rounded-full bg-[#1b1e2e] rtl:translate-x-1/2" />
+          <div className="flex items-center gap-[0.5em] border-b border-navy-100 bg-white px-[0.7em] pb-[0.45em] pt-[1.4em] text-navy-500">
+            <Menu className="h-[1em] w-[1em] shrink-0" />
+            <img src="/brand/eduscola-mark.webp" alt="" width={301} height={301} className="h-[1.1em] w-[1.1em]" />
+            <span className="flex-1" />
+            <Bell className="h-[0.9em] w-[0.9em] shrink-0" />
+            <UserRound className="h-[0.9em] w-[0.9em] shrink-0" />
           </div>
-          <div className="grid w-full grid-cols-2 gap-[0.55em]">
-            {PHONE.map((p) => (
-              <span key={p.label} className="flex flex-col items-center gap-[0.25em] overflow-hidden rounded-[0.55em] bg-brand-50 px-[0.2em] pb-[0.4em] pt-[0.6em] text-[0.6em] text-navy-900">
-                <p.icon className="h-[2.1em] w-[2.1em] text-navy-900" strokeWidth={1.8} aria-hidden="true" />
-                <span className="max-w-full truncate">{t(p.label)}</span>
-              </span>
-            ))}
+          <div className="flex flex-col gap-[0.45em] px-[0.55em] py-[0.55em]">
+            <div className="rounded-[0.55em] border border-navy-100 bg-white px-[0.55em] py-[0.5em]">
+              <p className="font-display text-[0.72em] font-bold text-navy-900">{t('Good morning')} 👋</p>
+              <p className="font-mono text-[0.68em] font-bold tabular-nums text-brand-700">09:41</p>
+              <div className="mt-[0.4em] flex flex-wrap gap-[0.25em] border-t border-navy-100 pt-[0.4em]">
+                {STUDENT_LINKS.map((l) => (
+                  <span key={l.label} className="flex items-center gap-[0.3em] rounded-[0.35em] border border-navy-100 px-[0.4em] py-[0.25em] text-[0.42em] font-medium text-navy-700">
+                    <l.icon className="h-[1.2em] w-[1.2em] text-brand-600" />
+                    {t(l.label)}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-[0.55em] border border-navy-100 bg-white px-[0.55em] py-[0.45em]">
+              <p className="mb-[0.25em] flex items-center gap-[0.3em] text-[0.5em] font-medium text-navy-700">
+                <Clock className="h-[1.2em] w-[1.2em]" /> {t("Today's Classes")}
+              </p>
+              {TODAY.map((c, i) => (
+                <p key={c.time} className={'flex items-center gap-[0.5em] py-[0.3em] text-[0.45em] ' + (i > 0 ? 'border-t border-navy-100' : '')}>
+                  <span className="font-mono font-semibold text-brand-700">{c.time}</span>
+                  <span className="min-w-0 flex-1 truncate text-navy-700">{t(c.course)}</span>
+                  <span className="text-navy-400">{c.room}</span>
+                </p>
+              ))}
+            </div>
           </div>
         </div>
       </div>

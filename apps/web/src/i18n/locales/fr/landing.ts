@@ -167,15 +167,6 @@ const landing = {
   'Ready to transform the way your institution is run?': 'Prêt à transformer la gestion de votre établissement ?',
   'Talk to our experts and find out how EduScola can meet your academic, quality and performance challenges.':
     'Échangez avec nos experts et découvrez comment EduScola peut répondre à vos enjeux académiques, qualité et de performance.',
-  'Director': 'Directeur',
-  'Pass rate': 'Taux de réussite',
-  'Enrolment trend': 'Évolution des effectifs',
-  'Upcoming events': 'Événements à venir',
-  'Teaching council': 'Conseil pédagogique',
-  'Start of term': 'Rentrée',
-  '15 June': '15 juin',
-  '22 June': '22 juin',
-  '2 Sept.': '02 sept.',
 
   // ── Design fidelity pass (new_design/, 2026-11-27): sidebar and trust facts ──
   'Site map': 'Plan du site',
@@ -218,8 +209,38 @@ const landing = {
     'Oui. L’interface est responsive : emploi du temps, notes, assiduité et documents sont accessibles depuis le navigateur d’un téléphone ou d’une tablette, et elle peut être installée comme une application depuis le navigateur. Il n’existe pas, à ce jour, d’application dans les magasins d’applications.',
   'Yes. Single sign-on with a Microsoft or Google account, and the provisioning of Microsoft 365 accounts for Microsoft Teams, are built in. They are switched on during deployment, on request, whatever the offer.':
     'Oui. L’authentification unique avec un compte Microsoft ou Google et la création des comptes Microsoft 365 pour Microsoft Teams sont intégrées. Elles sont activées lors du déploiement, sur demande, quelle que soit l’offre.',
-  // The hero illustration's dashboard.
-  Programmes: 'Programmes',
+  // The hero illustration (LandingPage.tsx → Devices): the real Admin dashboard and student home,
+  // with sample content. Interface labels repeat the dashboard's wording (app bundle, not loaded here).
+  'Evaluations': 'Évaluations',
+  Messages: 'Messagerie',
+  'You are signed in to <b>{school}</b>.': 'Vous êtes connecté à <b>{school}</b>.',
+  'Good morning': 'Bonjour',
+  'Success rate': 'Taux de réussite',
+  'Unread messages': 'Messages non lus',
+  'University Calendar': 'Calendrier universitaire',
+  'Enrolments by program': 'Inscriptions par filière',
+  'Exam': 'Examen',
+  'Event': 'Événement',
+  'Announcement': 'Annonce',
+  'My Courses': 'Mes cours',
+  'My Schedule': 'Mon emploi du temps',
+  'My Grades': 'Mes notes',
+  'My Payments': 'Mes paiements',
+  "Today's Classes": 'Cours du jour',
+  'Mid-term exams': 'Examens de mi-semestre',
+  'Teaching council': 'Conseil pédagogique',
+  'Re-enrolment opens': 'Ouverture des réinscriptions',
+  'Dec 14 · 09:00': '14 déc. · 09:00',
+  'Dec 17 · 14:30': '17 déc. · 14:30',
+  'Jan 5': '5 janv.',
+  'Graduation ceremony': 'Cérémonie de remise des diplômes',
+  'Jan 23 · 17:00': '23 janv. · 17:00',
+  'Computer science': 'Informatique',
+  'Management': 'Gestion',
+  'Health': 'Santé',
+  'Law': 'Droit',
+  'Databases': 'Bases de données',
+  'Algorithms': 'Algorithmique',
 } satisfies Record<string, string>;
 
 export default landing;
