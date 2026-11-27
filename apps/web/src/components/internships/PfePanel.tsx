@@ -279,8 +279,8 @@ export function PfePanel({ internship, viewer, onChanged }: {
 
       {/* ----- 4. follow-up: progress, tasks, journal, authorization, follow-up defense ----- */}
       <Block title={t('Follow-up')} icon={<Target size={15} aria-hidden />}>
-        <ProgressPanel progress={pfe.progress} />
-        <h5 className="mt-4 text-xs font-semibold uppercase tracking-wide text-surface-500">{t('Tasks of the specifications')}</h5>
+        {/* No progress figure, chart or history here (feedback #675). */}
+        <h5 className="text-xs font-semibold uppercase tracking-wide text-surface-500">{t('Tasks of the specifications')}</h5>
         {pfe.progress.milestones.length === 0 ? <p className="mt-1 text-sm text-surface-500">{t('No task yet: the student enters the tasks of the specifications; the company supervisor validates them.')}</p> : (
           <ul className="mt-1 space-y-1 text-sm">
             {pfe.progress.milestones.map((m) => (
@@ -471,46 +471,6 @@ function UploadButton({ label, busy, confirmText, onFile }: { label: string; bus
  * history against the configured threshold (plain SVG — no chart library on this
  * screen) and the same history as a table for screen readers.
  */
-function ProgressPanel({ progress }: { progress: PfeProgress }) {
-  const { t, formatDate } = useI18n();
-  const pct = progress.pct ?? 0;
-  const pts = progress.series;
-  const W = 320;
-  const H = 80;
-  const y = (v: number) => H - (v / 100) * H;
-  const x = (i: number) => (pts.length <= 1 ? W : (i / (pts.length - 1)) * W);
-  const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i)},${y(p.pct)}`).join(' ');
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-4">
-        <div>
-          <div className="text-3xl font-bold tabular-nums">{Math.round(pct)} %</div>
-          <div className="text-xs text-surface-600 dark:text-surface-300">
-            {t('Tasks {tasks} % × {wt} % + journal {journal} % × {wj} %', { tasks: Math.round(progress.tasksPct), wt: progress.weights.tasksPct, journal: Math.round(progress.journalPct), wj: progress.weights.journalPct })}
-          </div>
-          <div className="text-xs text-surface-600 dark:text-surface-300">{t('{filled} of {expected} working days filled', { filled: progress.filledDays, expected: progress.expectedDays })}</div>
-        </div>
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-20 w-full max-w-xs text-brand-600" role="img" aria-labelledby="pfe-progress-title">
-          <title id="pfe-progress-title">{t('Progress {pct} %, threshold {threshold} %', { pct: Math.round(pct), threshold: progress.thresholdPct })}</title>
-          <line x1="0" y1={H} x2={W} y2={H} className="stroke-surface-300 dark:stroke-surface-600" />
-          <line x1="0" y1={y(progress.thresholdPct)} x2={W} y2={y(progress.thresholdPct)} strokeDasharray="4 3" className="stroke-amber-600" />
-          {path && <path d={pts.length === 1 ? `M0,${H} L${W},${y(pts[0].pct)}` : path} fill="none" stroke="currentColor" strokeWidth="2" />}
-        </svg>
-      </div>
-      <p className="mt-1 text-xs text-surface-600 dark:text-surface-300"><span className="mr-1 inline-block h-0 w-4 border-t-2 border-dashed border-amber-600 align-middle" aria-hidden />{t('Follow-up defense threshold: {pct} %', { pct: progress.thresholdPct })}</p>
-      {pts.length > 0 && (
-        <details className="mt-1 text-xs">
-          <summary className="cursor-pointer text-surface-600 dark:text-surface-300">{t('Progress history (table)')}</summary>
-          <table className="mt-1"><caption className="sr-only">{t('Progress history (table)')}</caption>
-            <thead><tr><th className="pr-4 text-left">{t('Date')}</th><th className="text-left">{t('Progress')}</th></tr></thead>
-            <tbody>{pts.map((p) => <tr key={p.date}><td className="pr-4">{formatDate(p.date)}</td><td>{p.pct} %</td></tr>)}</tbody>
-          </table>
-        </details>
-      )}
-    </div>
-  );
-}
-
 /** The daily journal: a calendar of filled / missing working days, the entries, lock state, comments. */
 function JournalPanel({ internship, pfe, viewer, isAdmin, mayReview, onWrite, onChanged }: {
   internship: Internship; pfe: PfeOverview; viewer: PfeViewer; isAdmin: boolean; mayReview: boolean; onWrite: () => void; onChanged: () => void;
