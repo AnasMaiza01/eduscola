@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CalendarDays, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
@@ -20,8 +20,9 @@ import { msg, useI18n, type TranslationKey } from '../../i18n';
  * it must be the most visible access). The design's menu points at anchors of a
  * one-page mock-up; here each entry is the real page for that section.
  *
- * The full row needs ~1220 px in French, so it shows from `xl`; below that the
- * burger opens a drawer with every page. The sign-in label shows from 1320 px
+ * The full row needs ~1220 px in French, so it shows from `xl`; from `md` to `xl`
+ * the same entries are a second row under the bar, and on a phone the burger
+ * opens a drawer with every page. The sign-in label shows from 1320 px
  * (the design's own breakpoint), its icon alone below.
  */
 
@@ -59,48 +60,44 @@ const menuClass = ({ isActive }: { isActive: boolean }) =>
     ? "font-semibold text-brand-600 after:absolute after:inset-x-[7px] after:-bottom-[14px] after:h-[2.5px] after:rounded-sm after:bg-brand-600 after:content-[''] min-[1320px]:after:inset-x-[11px] dark:text-brand-300"
     : 'font-medium text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white');
 
+/** The md–xl bar under the header: the desktop entry, underline on the bar's bottom edge. */
+const subnavClass = ({ isActive }: { isActive: boolean }) =>
+  'relative flex h-full shrink-0 items-center whitespace-nowrap px-[7px] text-[0.8125rem] transition lg:px-[9px] ' +
+  (isActive
+    ? "font-semibold text-brand-600 after:absolute after:inset-x-[7px] after:bottom-0 after:h-[2.5px] after:rounded-sm after:bg-brand-600 after:content-[''] lg:after:inset-x-[9px] dark:text-brand-300"
+    : 'font-medium text-navy-900 hover:text-brand-600 dark:text-surface-300 dark:hover:text-white');
+
 export function SiteHeader() {
   const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pathname } = useLocation();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
 
   // Navigating must close the drawer, or it hangs over the page just asked for.
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  // The phone drawer covers the page, so the page must not scroll behind it (a
-  // swipe moved the content under the menu); the dropdown (from `md`) leaves the
-  // page usable, so a click outside it closes it instead. Escape closes both, and
-  // neither survives a rotation into the desktop bar's width.
+  // The open drawer covers the page, so the page must not scroll behind it (a
+  // swipe moved the content under the menu), Escape must close it, and it must
+  // not survive a rotation into the width where the menu is a bar (md).
   useEffect(() => {
     if (!mobileOpen) return;
     const root = document.documentElement;
     const previous = root.style.overflow;
-    const dropdown = window.matchMedia('(min-width: 768px)').matches;
-    if (!dropdown) root.style.overflow = 'hidden';
+    root.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileOpen(false);
     };
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (panelRef.current?.contains(target) || toggleRef.current?.contains(target)) return;
-      setMobileOpen(false);
-    };
-    const desktop = window.matchMedia('(min-width: 1280px)');
+    const wide = window.matchMedia('(min-width: 768px)');
     const onWide = () => {
-      if (desktop.matches) setMobileOpen(false);
+      if (wide.matches) setMobileOpen(false);
     };
     document.addEventListener('keydown', onKey);
-    if (dropdown) document.addEventListener('pointerdown', onPointer);
-    desktop.addEventListener('change', onWide);
+    wide.addEventListener('change', onWide);
     return () => {
       root.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
-      desktop.removeEventListener('change', onWide);
+      wide.removeEventListener('change', onWide);
     };
   }, [mobileOpen]);
 
@@ -155,34 +152,45 @@ export function SiteHeader() {
           </Link>
 
           <button
-            ref={toggleRef}
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={t('Menu')}
             aria-expanded={mobileOpen}
             aria-controls="site-menu"
-            className="-me-2 grid h-11 w-11 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 xl:hidden dark:text-surface-300 dark:hover:bg-surface-800"
+            className="-me-2 grid h-11 w-11 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 md:hidden dark:text-surface-300 dark:hover:bg-surface-800"
           >
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
       </div>
 
+      {/* From `md` to `xl` the menu does not fit beside the logo, so it is a
+          second row under the bar, always visible: the same eight entries as
+          the desktop row, no burger and no panel over the page (a full-width
+          sheet, then a dropdown, both hid the page on a laptop). It scrolls
+          sideways if a longer translation ever overflows. The header is taller
+          here, so index.css adds scroll padding for anchors (#site-subnav). */}
+      <nav
+        id="site-subnav"
+        className="hidden border-t border-navy-100 md:block xl:hidden dark:border-surface-800"
+        aria-label={t('Main')}
+      >
+        <div className="mx-auto flex h-11 max-w-[1320px] items-center overflow-x-auto px-[13px] [scrollbar-width:none] lg:px-[19px]">
+          {MENU.map((p) => (
+            <NavLink key={p.to} to={p.to} end={p.to === '/'} className={subnavClass}>
+              {t(p.label)}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+
       {mobileOpen && (
-        // On a phone the menu is a full-width drawer under the bar. From `md`
-        // (a tablet, or a laptop below the inline menu's 1280 px) it is a
-        // dropdown under the burger: a full-width sheet there covered the whole
-        // screen with a 300 px list.
-        <div
-          id="site-menu"
-          ref={panelRef}
-          className="border-t border-surface-200 bg-white xl:hidden md:absolute md:end-5 md:top-full md:mt-2 md:w-[300px] md:overflow-hidden md:rounded-[14px] md:border md:border-navy-100 md:shadow-[0_12px_32px_rgba(30,37,80,0.16)] lg:end-7 dark:border-surface-800 dark:bg-surface-900"
-        >
+        <div id="site-menu" className="border-t border-surface-200 bg-white md:hidden dark:border-surface-800 dark:bg-surface-900">
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
           <nav
-            className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 md:max-h-[calc(100dvh-5.5rem)] md:px-2 md:pb-3 md:pt-2"
+            className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3"
             aria-label={t('Main')}>
             <NavLink to="/" end className={mobileLink}>
               {t('Home')}

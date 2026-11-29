@@ -354,6 +354,14 @@ body {
   contain-intrinsic-size: auto 640px;
   overflow-clip-margin: 24px;
 }
+/* From md to xl the public header carries the menu as a second row (SiteHeader,
+   #site-subnav), ~109 px instead of ~65: anchors (`scroll-mt-20`, 80 px) would
+   land under it. Scroll padding adds to their margin. */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  html:has(#site-subnav) {
+    scroll-padding-top: 2.75rem; /* the second row's height */
+  }
+}
 /* On the navy sections the 600 blue is too dark to see: use the light blue. */
 .site-dark :where(a, button, summary, [tabindex]):focus-visible {
   outline-color: rgb(var(--brand-400));
