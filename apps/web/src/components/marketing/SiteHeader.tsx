@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CalendarDays, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
@@ -63,32 +63,43 @@ export function SiteHeader() {
   const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pathname } = useLocation();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   // Navigating must close the drawer, or it hangs over the page just asked for.
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  // The open drawer covers the page, so the page must not scroll behind it (a
-  // swipe moved the content under the menu), Escape must close it, and it must
-  // not survive a rotation into the desktop bar's width.
+  // The phone drawer covers the page, so the page must not scroll behind it (a
+  // swipe moved the content under the menu); the dropdown (from `md`) leaves the
+  // page usable, so a click outside it closes it instead. Escape closes both, and
+  // neither survives a rotation into the desktop bar's width.
   useEffect(() => {
     if (!mobileOpen) return;
     const root = document.documentElement;
     const previous = root.style.overflow;
-    root.style.overflow = 'hidden';
+    const dropdown = window.matchMedia('(min-width: 768px)').matches;
+    if (!dropdown) root.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileOpen(false);
+    };
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (panelRef.current?.contains(target) || toggleRef.current?.contains(target)) return;
+      setMobileOpen(false);
     };
     const desktop = window.matchMedia('(min-width: 1280px)');
     const onWide = () => {
       if (desktop.matches) setMobileOpen(false);
     };
     document.addEventListener('keydown', onKey);
+    if (dropdown) document.addEventListener('pointerdown', onPointer);
     desktop.addEventListener('change', onWide);
     return () => {
       root.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
       desktop.removeEventListener('change', onWide);
     };
   }, [mobileOpen]);
@@ -144,6 +155,7 @@ export function SiteHeader() {
           </Link>
 
           <button
+            ref={toggleRef}
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={t('Menu')}
@@ -157,12 +169,20 @@ export function SiteHeader() {
       </div>
 
       {mobileOpen && (
-        <div id="site-menu" className="border-t border-surface-200 bg-white xl:hidden dark:border-surface-800 dark:bg-surface-900">
+        // On a phone the menu is a full-width drawer under the bar. From `md`
+        // (a tablet, or a laptop below the inline menu's 1280 px) it is a
+        // dropdown under the burger: a full-width sheet there covered the whole
+        // screen with a 300 px list.
+        <div
+          id="site-menu"
+          ref={panelRef}
+          className="border-t border-surface-200 bg-white xl:hidden md:absolute md:end-5 md:top-full md:mt-2 md:w-[300px] md:overflow-hidden md:rounded-[14px] md:border md:border-navy-100 md:shadow-[0_12px_32px_rgba(30,37,80,0.16)] lg:end-7 dark:border-surface-800 dark:bg-surface-900"
+        >
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
           <nav
-            className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3"
+            className="mx-auto max-h-[calc(100dvh-4rem)] max-w-7xl overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 md:max-h-[calc(100dvh-5.5rem)] md:px-2 md:pb-3 md:pt-2"
             aria-label={t('Main')}>
             <NavLink to="/" end className={mobileLink}>
               {t('Home')}
