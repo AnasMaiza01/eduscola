@@ -80,15 +80,24 @@ export function LandingPage() {
           <Hero />
           <Versus />
           <Modules />
-          <Roles />
-          <Difference />
-          <Migration />
-          <Institutions />
-          <Trust />
-          <Offers />
-          <LatestPosts />
-          <Faq />
-          <ClosingCall />
+          {/*
+           * WIDE_FROM_HERE: the sidebar ends beside the modules (~750 px tall
+           * against a ~4500 px main column), which left an empty 290 px column
+           * beside everything below. From here on the sections also take the
+           * sidebar's column (its width + the 24 px gap). The aside is
+           * `lg:self-start`, so nothing overlaps it here.
+           */}
+          <div className="lg:-me-[284px] xl:-me-[314px]">
+            <Roles />
+            <Difference />
+            <Migration />
+            <Institutions />
+            <Trust />
+            <Offers />
+            <LatestPosts />
+            <Faq />
+            <ClosingCall />
+          </div>
         </main>
         <Sidebar />
       </div>

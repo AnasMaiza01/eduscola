@@ -456,7 +456,9 @@ export function Sidebar() {
   const { t } = useI18n();
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
   return (
-    <aside className="cv-auto grid grid-cols-1 content-start gap-[18px] md:grid-cols-2 lg:flex lg:flex-col">
+    // `lg:self-start`: the aside is only as tall as its cards, so the main
+    // column's lower sections (LandingPage, WIDE_FROM_HERE) can run under it.
+    <aside className="cv-auto grid grid-cols-1 content-start gap-[18px] md:grid-cols-2 lg:flex lg:flex-col lg:self-start">
       <nav className={SIDE} aria-label={t('Site map')}>
         <h2 className={SIDE_H}>{t('Site map')}</h2>
         <ul>
