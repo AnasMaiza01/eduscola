@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
-  BookMarked, ChevronRight, ChevronDown, GraduationCap, Layers, Loader2, Pencil, Plus, Trash2, Boxes, Clock, ListOrdered, Search, X, CalendarDays, UserRound,
+  BookMarked, ChevronRight, ChevronDown, GraduationCap, Layers, Loader2, Pencil, Plus, Printer, Trash2, Boxes, Clock, ListOrdered, Search, X, CalendarDays, UserRound,
 } from 'lucide-react';
 import {
   apiListPrograms, apiListModules, apiListCourses, apiDeleteProgram, apiDeleteModule, apiDeleteCourse,
@@ -21,6 +21,7 @@ import { semesterLabel, semesterKey } from '../utils/studyYear';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { moduleRegimeLabel } from '../utils/moduleRegime';
+import { StudyPlanPrintSheet } from '../components/StudyPlanPrintSheet';
 
 /**
  * Academics — the merged Filières / Modules / Courses surface.
@@ -109,6 +110,8 @@ function StaffAcademicsPage() {
   // "Add Unit" action: an inline name field appears, then the module form opens pre-filled.
   const [unitPrompt, setUnitPrompt] = useState(false);
   const [unitDraft, setUnitDraft] = useState('');
+  // The printable study plan of the selected filière (feedback #683).
+  const [printing, setPrinting] = useState(false);
 
   const toggle =
     <K extends number | string>(setter: React.Dispatch<React.SetStateAction<Set<K>>>) =>
@@ -517,6 +520,11 @@ function StaffAcademicsPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {programModules.length > 0 && (
+                    <button className="btn-secondary" onClick={() => setPrinting(true)} title={t('Print the whole study plan of this program')}>
+                      <Printer size={14} className="mr-1.5" /> {t('Print study plan')}
+                    </button>
+                  )}
                   {canWritePrograms && (
                     <>
                       <button className="btn-secondary" onClick={() => setProgramModal({ program: selectedProgram })}>
@@ -789,6 +797,15 @@ function StaffAcademicsPage() {
             </div>
           )}
         </>
+      )}
+
+      {printing && selectedProgram && (
+        <StudyPlanPrintSheet
+          program={selectedProgram}
+          semesters={semesters}
+          yearName={selectedYear?.name ?? null}
+          onClose={() => setPrinting(false)}
+        />
       )}
 
       {programModal && (
