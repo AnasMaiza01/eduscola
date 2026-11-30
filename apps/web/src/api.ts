@@ -8017,7 +8017,7 @@ export interface DeliberationData {
   classId: string;
   className: string | null;
   results: DeliberationStudentResult[];
-  summary: { total: number; admis: number; rattrapage: number; ajourne: number; admisCredit?: number; redoublant?: number; ungraded: number; classAverage: number | null };
+  summary: { total: number; admis: number; rattrapage: number; ajourne: number; admisCredit?: number; redoublant?: number; admisPrincipale?: number; ungraded: number; classAverage: number | null };
   /** 'ingenieur' = the engineering jury rules were applied, for `session`. */
   rules?: 'ingenieur';
   session?: DeliberationSession;

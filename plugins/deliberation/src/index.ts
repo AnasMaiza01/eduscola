@@ -485,6 +485,9 @@ const deliberation: PluginModule = {
       // The resit session concerns only the students the main session did not admit (feedback #667):
       // whoever validated the year the first time is not on the resit PV, its counts or its ranking.
       // A student with no first-session result was not admitted either, so they stay listed.
+      // How many the main session admitted, so the resit PV's "admis" (resit admissions only, 0 until
+      // resit marks are in) is read next to them rather than as the class result (feedback #681).
+      let admisPrincipale: number | null = null;
       if (engineering && breakdown && session === 'rattrapage') {
         const first = await yearBreakdown(
           ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick,
@@ -500,6 +503,7 @@ const deliberation: PluginModule = {
             if (engineeringDecision(main.yearAverage, ues, main.creditsOwed ?? 0, 'principale') === 'admis') admittedFirst.add(r.studentId);
           }
           results = results.filter((r) => !admittedFirst.has(r.studentId));
+          admisPrincipale = admittedFirst.size;
         }
       }
       const ranked = results
@@ -532,6 +536,7 @@ const deliberation: PluginModule = {
                 redoublant: results.filter((r) => r.decision === 'redoublant').length,
               }
             : {}),
+          ...(admisPrincipale !== null ? { admisPrincipale } : {}),
           ungraded: results.length - graded.length,
           classAverage,
         },

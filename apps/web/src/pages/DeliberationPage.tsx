@@ -407,10 +407,17 @@ function JuryTab() {
 
       {data && (
         <>
-          <div className={`grid grid-cols-2 gap-3 ${data.rules === 'ingenieur' && data.session === 'rattrapage' ? 'sm:grid-cols-6' : 'sm:grid-cols-5'}`}>
+          <div className={`grid grid-cols-2 gap-3 ${data.rules === 'ingenieur' && data.session === 'rattrapage' ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-5'}`}>
             {[
               { label: msg('Students'), value: data.summary.total },
-              { label: msg('summary::Passed'), value: data.summary.admis },
+              // The resit PV lists only the main session's non-admitted students, so its "admis" are
+              // resit admissions; the main-session admis are shown beside them (feedback #681).
+              ...(data.summary.admisPrincipale !== undefined
+                ? [
+                    { label: msg('summary::Passed in the main session'), value: data.summary.admisPrincipale },
+                    { label: msg('summary::Passed at the resit'), value: data.summary.admis },
+                  ]
+                : [{ label: msg('summary::Passed'), value: data.summary.admis }]),
               // Engineering cycle: no 8–10 band — a first-session failure sits the resit, whose
               // outcomes are admission with credit or a repeated year.
               ...(data.rules !== 'ingenieur' ? [{ label: msg('Retake'), value: data.summary.rattrapage }] : []),

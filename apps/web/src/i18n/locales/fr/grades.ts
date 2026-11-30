@@ -227,6 +227,8 @@ const grades = {
   'Print Lauréat': 'Imprimer les lauréats',
   'Print Rattrapage': 'Imprimer le rattrapage',
   'summary::Passed': 'Admis',
+  'summary::Passed in the main session': 'Admis en session principale',
+  'summary::Passed at the resit': 'Admis au rattrapage',
   'summary::Failed': 'Ajournés',
   'No results for this class': 'Aucun résultat pour cette classe',
   'No student in this class has enough grades recorded for the jury to compute an average.': 'Aucun étudiant de cette classe n’a assez de notes enregistrées pour que le jury calcule une moyenne.',

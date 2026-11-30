@@ -598,6 +598,9 @@ async function main(): Promise<void> {
   check('rattrapage: a first-session failure is listed with the resit outcome', adaOf(eng7)?.decision === 'admis');
   const firstAdmitted = new Set(eng6.results.filter((r: any) => r.decision === 'admis').map((r: any) => String(r.studentId)));
   check('rattrapage: no listed student was admitted in the main session', eng7.results.every((r: any) => !firstAdmitted.has(String(r.studentId))));
+  // Feedback #681: the resit summary also carries the main-session admis, the principale summary does not.
+  check('rattrapage: summary counts the main-session admis taken off the list',
+    eng7.summary.admisPrincipale === firstAdmitted.size && firstAdmitted.size >= 1 && eng6.summary.admisPrincipale === undefined);
   // Feedback #680: the class average is the whole class's, not only the resit students'.
   const listedAvg = eng7.results.filter((r: any) => r.finalAverage !== null);
   const listedOnly = Math.round((listedAvg.reduce((s: number, r: any) => s + r.finalAverage, 0) / listedAvg.length) * 100) / 100;
