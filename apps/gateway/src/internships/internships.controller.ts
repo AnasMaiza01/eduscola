@@ -257,6 +257,22 @@ export class InternshipsController {
   @StagesCan('stages.config.manage')
   @Delete('types/:id')
   deleteType(@Param('id') id: string) { return this.call('types.delete', { id }); }
+  /** Create a ready-made set of types (e.g. the Tunisian university path); existing codes are left untouched. */
+  @StagesCan('stages.config.manage')
+  @Post('types/preset')
+  applyTypePreset(@Body() body: Record<string, unknown>) { return this.call('types.applyPreset', { preset: body.preset }); }
+
+  /**
+   * The signed-in student's place on the study path (cycle + year, read from their records), so
+   * the student space can show which internship is open to them now. A student only: the
+   * student id comes from the session, never from the request.
+   */
+  @Get('my-path')
+  async myPath() {
+    const scope = await this.scope.resolve();
+    if (scope.kind !== 'student' || !scope.studentId) throw new ForbiddenException('only a student has a study path');
+    return this.call('path.standing', { studentId: scope.studentId });
+  }
 
   @Get('student/:studentId')
   async byStudent(@Param('studentId') studentId: string) {
@@ -354,6 +370,8 @@ export class InternshipsController {
     if ((types as any[]).length > 0 && !body.typeId) throw new BadRequestException('an internship type is required');
     const payload: Record<string, unknown> = { studentId: scope.studentId, status: 'draft' };
     for (const k of [...STUDENT_CORE_FIELDS, ...STUDENT_SUPERVISOR_FIELDS]) if (body[k] !== undefined) payload[k] = body[k];
+    // A type on the study path opens in one year only; the office may still file any type for a student.
+    if (payload.typeId) await this.call('path.check', { studentId: scope.studentId, typeId: payload.typeId });
     await this.pfe.assertSupervisorNotStudentAccount(payload.professionalSupervisorEmail);
     const created = await this.call('create', payload);
     const id = String(created.internship.id);
@@ -577,6 +595,9 @@ export class InternshipsController {
     }
     if (Object.keys(patch).length === 0) throw new ForbiddenException('this request can no longer be edited');
     if (patch.professionalSupervisorEmail) await this.pfe.assertSupervisorNotStudentAccount(patch.professionalSupervisorEmail);
+    if (patch.typeId && String(patch.typeId) !== String(internship.typeId ?? '')) {
+      await this.call('path.check', { studentId: internship.studentId, typeId: patch.typeId });
+    }
     return this.call('update', { ...patch, id });
   }
 

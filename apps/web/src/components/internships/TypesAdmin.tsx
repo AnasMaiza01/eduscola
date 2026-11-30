@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Eye, Loader2, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import {
+  apiApplyInternshipTypePreset,
   apiCreateInternshipType,
   apiDeleteInternshipType,
   apiInternshipDocTypes,
@@ -8,6 +9,8 @@ import {
   apiListPrograms,
   apiUpdateInternshipType,
   INTERNSHIP_DOCUMENT_KINDS,
+  INTERNSHIP_PERIODS,
+  type InternshipPeriod,
   INTERNSHIP_UPLOAD_ONLY_KINDS,
   InternshipType,
   InternshipTypeInput,
@@ -19,6 +22,7 @@ import { EmptyState, LoadingState } from '../ui/States';
 import { useToast } from '../../toast';
 import { useI18n } from '../../i18n';
 import { documentKindText, explainInternshipError } from './labels';
+import { pathCycles, PERIOD_LABEL, StudyPathGrid, yearText } from './StudyPath';
 
 /**
  * Internship types — the school's own rules, one per kind of internship.
@@ -44,6 +48,8 @@ export function TypesAdmin() {
   const [editing, setEditing] = useState<InternshipType | 'new' | null>(null);
   const [deleting, setDeleting] = useState<InternshipType | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [presetAsked, setPresetAsked] = useState(false);
+  const [applying, setApplying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +82,20 @@ export function TypesAdmin() {
     }
   }
 
+  async function applyPreset() {
+    setApplying(true);
+    try {
+      const res = await apiApplyInternshipTypePreset('tn-university');
+      toast(t('{created} type(s) created, {skipped} already there (left unchanged).', { created: res.created.length, skipped: res.skipped.length }), 'success');
+      await load();
+    } catch (e) {
+      toast(explainInternshipError(t, (e as Error).message), 'error');
+    } finally {
+      setApplying(false);
+      setPresetAsked(false);
+    }
+  }
+
   if (types === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
   const programName = (id: string | null) => (id ? programs.find((p) => String(p.id) === id)?.name ?? id : null);
 
@@ -86,7 +106,12 @@ export function TypesAdmin() {
           <h2 className="text-lg font-bold tracking-tight">{t('Internship types')}</h2>
           <p className="max-w-2xl text-sm text-surface-500">{t('Each type sets the documents, supervisors and conditions an internship of that kind needs. These are your institution’s rules: the starting types are only a convenience — confirm or change every one against your own regulations.')}</p>
         </div>
-        <button type="button" onClick={() => setEditing('new')} className="btn-primary inline-flex items-center gap-2"><Plus size={16} /> {t('New type')}</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setPresetAsked(true)} disabled={applying} className="inline-flex items-center gap-2 rounded-lg border border-surface-300 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
+            {applying ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} {t('Tunisian university path')}
+          </button>
+          <button type="button" onClick={() => setEditing('new')} className="btn-primary inline-flex items-center gap-2"><Plus size={16} /> {t('New type')}</button>
+        </div>
       </div>
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
@@ -111,6 +136,11 @@ export function TypesAdmin() {
                   <td className="px-4 py-3">
                     <p className="font-medium">{ty.label}</p>
                     <p className="text-xs text-surface-500"><code>{ty.code}</code>{ty.isDiploma ? ` · ${t('Counts toward the diploma')}` : ''}{programName(ty.programId) ? ` · ${programName(ty.programId)}` : ''}</p>
+                    {ty.studyYear != null && (
+                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                        {[ty.cycle, yearText(t, ty.studyYear), ty.period ? t(PERIOD_LABEL[ty.period]) : null].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <span className="flex flex-wrap gap-1">
@@ -145,7 +175,18 @@ export function TypesAdmin() {
         )}
       </div>
 
-      {editing && <TypeForm type={editing === 'new' ? null : editing} programs={programs} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
+      <PathPreview types={types} />
+
+      {editing && <TypeForm type={editing === 'new' ? null : editing} cycles={pathCycles(types)} programs={programs} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
+      {presetAsked && (
+        <ConfirmModal
+          title={t('Add the Tunisian university path?')}
+          description={t('Creates six types: Licence and Ingénieur, years 1 to 3 (initiation and advanced internships in summer, PFE in semester 2 with an academic supervisor). Types that already exist are left unchanged, and every new type can be edited afterwards.')}
+          confirmLabel={t('Add the types')}
+          onConfirm={() => void applyPreset()}
+          onClose={() => setPresetAsked(false)}
+        />
+      )}
       {deleting && (
         <ConfirmModal
           title={t('Delete this internship type?')}
@@ -161,7 +202,10 @@ export function TypesAdmin() {
 
 // ---------------------------------------------------------------------------------------
 
-type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'minMonths' | 'maxMonths' | 'description' | 'legalReference' | 'programId'> & {
+type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'minMonths' | 'maxMonths' | 'description' | 'legalReference' | 'programId' | 'cycle' | 'studyYear' | 'period'> & {
+  cycle: string;
+  studyYear: string;
+  period: InternshipPeriod | '';
   minMonths: string;
   maxMonths: string;
   minWeeks: string;
@@ -171,7 +215,7 @@ type FormState = Omit<InternshipTypeInput, 'minWeeks' | 'minHours' | 'minMonths'
   programId: string;
 };
 
-function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType | null; programs: Program[]; onClose: () => void; onSaved: () => void }) {
+function TypeForm({ type, cycles, programs, onClose, onSaved }: { type: InternshipType | null; cycles: string[]; programs: Program[]; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const [f, setF] = useState<FormState>({
     code: type?.code ?? '',
@@ -192,6 +236,9 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
     completionDocuments: type?.completionDocuments ?? [],
     legalReference: type?.legalReference ?? '',
     programId: type?.programId ?? '',
+    cycle: type?.cycle ?? '',
+    studyYear: type?.studyYear != null ? String(type.studyYear) : '',
+    period: type?.period ?? '',
     isActive: type?.isActive ?? true,
     sortOrder: type?.sortOrder ?? 100,
   });
@@ -222,6 +269,9 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
       minHours: f.minHours === '' ? null : Number(f.minHours),
       legalReference: f.legalReference.trim() || null,
       programId: f.programId || null,
+      cycle: f.cycle.trim() || null,
+      studyYear: f.studyYear === '' ? null : Number(f.studyYear),
+      period: f.period || null,
     };
     try {
       if (type) await apiUpdateInternshipType(type.id, body);
@@ -298,6 +348,31 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
           <DocPicker k="completionDocuments" title={t('Documents required before completion')} />
         </div>
 
+        <fieldset className="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Study path')}</legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-sm font-medium">{t('Cycle')}
+              <input value={f.cycle} onChange={(e) => setF({ ...f, cycle: e.target.value })} list="internship-cycles" maxLength={60} className={input} placeholder={t('All cycles')} />
+              <datalist id="internship-cycles">
+                {[...new Set(['Licence', 'Ingénieur', 'Master', ...cycles])].map((c) => <option key={c} value={c} />)}
+              </datalist>
+            </label>
+            <label className="text-sm font-medium">{t('Year of study')}
+              <select value={f.studyYear} onChange={(e) => setF({ ...f, studyYear: e.target.value })} className={input}>
+                <option value="">{t('Not on the path')}</option>
+                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{yearText(t, n)}</option>)}
+              </select>
+            </label>
+            <label className="text-sm font-medium">{t('Usual period')}
+              <select value={f.period} onChange={(e) => setF({ ...f, period: e.target.value as InternshipPeriod | '' })} className={input}>
+                <option value="">{t('Not specified')}</option>
+                {INTERNSHIP_PERIODS.map((p) => <option key={p} value={p}>{t(PERIOD_LABEL[p])}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-surface-500">{t('With a year, students see this type on their internship path and may request it only in that year of study (read from their class level, e.g. L2 or 2A). The cycle is matched against the level of the student’s programme. Without a year, any student may request it. The office can always file any type for a student.')}</p>
+        </fieldset>
+
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">{t('Only for this programme (optional)')}
             <select value={f.programId} onChange={(e) => setF({ ...f, programId: e.target.value })} className={input}>
@@ -311,5 +386,52 @@ function TypeForm({ type, programs, onClose, onSaved }: { type: InternshipType |
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       </div>
     </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+/**
+ * What a student sees on their internship path, for a cycle and a year picked here — to check
+ * the configuration without signing in as a student. Staff only, never shown to students.
+ */
+function PathPreview({ types }: { types: InternshipType[] }) {
+  const { t } = useI18n();
+  const cycles = pathCycles(types);
+  const years = [...new Set(types.filter((ty) => ty.isActive && ty.studyYear != null).map((ty) => ty.studyYear!))].sort((a, b) => a - b);
+  const [cycle, setCycle] = useState('');
+  const [year, setYear] = useState('');
+  const shownCycle = cycle || cycles[0] || '';
+  const shownYear = year ? Number(year) : years[0] ?? 1;
+  const select = 'mt-1 rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
+
+  return (
+    <section aria-labelledby="path-preview-title" className="flex flex-col gap-3 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+      <div>
+        <h3 id="path-preview-title" className="flex items-center gap-2 text-base font-bold"><Eye size={16} aria-hidden /> {t('Student preview')}</h3>
+        <p className="text-sm text-surface-500">{t('Pick a cycle and a year to see the internship path exactly as such a student sees it.')}</p>
+      </div>
+      {years.length === 0 ? (
+        <p className="text-sm text-surface-500">{t('No type is on the study path yet: give a type a year of study, or add the Tunisian university path.')}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-3">
+            {cycles.length > 0 && (
+              <label className="text-sm font-medium">{t('Cycle')}
+                <select value={shownCycle} onChange={(e) => setCycle(e.target.value)} className={select + ' block'}>
+                  {cycles.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="text-sm font-medium">{t('Year of study')}
+              <select value={String(shownYear)} onChange={(e) => setYear(e.target.value)} className={select + ' block'}>
+                {[...new Set([...years, 1, 2, 3])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{yearText(t, n)}</option>)}
+              </select>
+            </label>
+          </div>
+          <StudyPathGrid types={types} standing={{ cycle: shownCycle || null, studyYear: shownYear }} preview />
+        </>
+      )}
+    </section>
   );
 }

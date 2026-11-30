@@ -716,7 +716,7 @@ function PfeFormModal({ internship, pfe, onClose, onSave }: { internship: Intern
   );
 }
 
-function useTeachers() {
+export function useTeachers() {
   const [teachers, setTeachers] = useState<TeacherCapacity[] | null>(null);
   useEffect(() => { apiSupervisionCapacity().then(setTeachers).catch(() => setTeachers([])); }, []);
   return teachers;

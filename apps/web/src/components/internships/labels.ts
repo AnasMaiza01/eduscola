@@ -368,6 +368,12 @@ export const NOTE_CATEGORY_LABEL: Record<string, TranslationKey> = {
  * can act on are mapped to proper wording here (matched by pattern, like an enum);
  * anything else is shown exactly as the server sent it.
  */
+const YEAR_LABEL: Record<number, TranslationKey> = {
+  1: msg('1st year'), 2: msg('2nd year'), 3: msg('3rd year'), 4: msg('4th year'), 5: msg('5th year'),
+};
+/** "2nd year" / « 2ème année » — a year of study on the internship path. */
+export const yearText = (t: T, n: number): string => (YEAR_LABEL[n] ? t(YEAR_LABEL[n]) : t('Year {n}', { n }));
+
 export function explainInternshipError(t: T, message: string): string {
   const m = String(message ?? '');
   let hit: RegExpMatchArray | null;
@@ -375,6 +381,9 @@ export function explainInternshipError(t: T, message: string): string {
     const list = hit[1].split(',').map((k) => requirementShort(t, k.trim())).join(', ');
     return t('Some requirements are not met yet: {list}.', { list });
   }
+  // Study path (2026-11-30): a type that the student's year or cycle has not opened.
+  if ((hit = m.match(/this internship opens in year (\d+) of your studies/))) return t('This internship opens in {year}.', { year: yearText(t, Number(hit[1])) });
+  if ((hit = m.match(/this internship belongs to the (.+) cycle/))) return t('This internship belongs to the {cycle} cycle.', { cycle: hit[1] });
   // QA report « Parcours Stages » 2026-11-25.
   if (/only a student can declare an internship/.test(m)) return t('Your account is not linked to a student record, so it cannot declare an internship. Sign in with your school account or contact the internship office.');
   if ((hit = m.match(/the internship cannot start before (\d{4}-\d{2}-\d{2}) \(at most (\d+) days ago\)/))) return t('The internship cannot start before {date} (at most {n} days ago).', { date: hit[1], n: hit[2] });

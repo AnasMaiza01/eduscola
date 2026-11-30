@@ -6748,7 +6748,14 @@ export interface InternshipType {
   minMonths?: number | null;
   maxMonths?: number | null;
   periodMonths?: { min: number; max: number } | null;
+  /** Study path (mirrors contracts): the cycle (programme level) and year of study the type opens to. */
+  cycle?: string | null;
+  studyYear?: number | null;
+  period?: InternshipPeriod | null;
 }
+/** Mirrors contracts INTERNSHIP_PERIODS: when a stage of the type usually takes place. */
+export const INTERNSHIP_PERIODS = ['summer', 's1', 's2', 'year'] as const;
+export type InternshipPeriod = (typeof INTERNSHIP_PERIODS)[number];
 export type InternshipTypeInput = Omit<InternshipType, 'id' | 'internshipCount' | 'createdAt' | 'updatedAt' | 'periodMonths'>;
 
 export async function apiListInternshipTypes(activeOnly = false): Promise<InternshipType[]> {
@@ -6769,6 +6776,25 @@ export async function apiUpdateInternshipType(id: string, patch: Partial<Interns
 export async function apiDeleteInternshipType(id: string): Promise<void> {
   const res = await fetch(`${BASE}/internships/types/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await internshipError(res, msg('Failed to delete the internship type'));
+}
+/** Create a ready-made set of types; codes that already exist are skipped, never changed. */
+export async function apiApplyInternshipTypePreset(preset: 'tn-university'): Promise<{ created: string[]; skipped: string[] }> {
+  const res = await fetch(`${BASE}/internships/types/preset`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ preset }) });
+  if (!res.ok) return internshipError(res, msg('Failed to apply the preset'));
+  return (await res.json()) as { created: string[]; skipped: string[] };
+}
+/** Where the signed-in student stands on the study path (mirrors contracts InternshipStanding). */
+export interface InternshipStanding {
+  cycle: string | null;
+  studyYear: number | null;
+  level: string | null;
+  programId: string | null;
+  programName: string | null;
+}
+export async function apiMyInternshipPath(): Promise<InternshipStanding> {
+  const res = await fetch(`${BASE}/internships/my-path`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, msg('Failed to load your study path'));
+  return (await res.json()).standing as InternshipStanding;
 }
 
 /** One line of the checklist; `key` is a stable code (never display text). */

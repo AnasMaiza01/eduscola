@@ -33,11 +33,15 @@ import {
   INTERNSHIP_REASON_REQUIRED_STATUSES,
   isReturnForCorrection,
   CreateInternshipTypeSchema,
+  CreateInternshipTypeDto,
   UpdateInternshipTypeSchema,
   TransitionInternshipSchema,
   UpdateLogbookEntrySchema,
   InternshipTypeResponse,
   InternshipNature,
+  InternshipPeriod,
+  InternshipStanding,
+  INTERNSHIP_PATH_PRESETS,
   InternshipActor,
   InternshipEventKind,
   InternshipEventResponse,
@@ -57,6 +61,7 @@ import {
 import { createHash, randomBytes } from 'crypto';
 import { buildConventionHtml, resolveConventionData } from './services/document-hydrator';
 import type { InternshipRow, TypeRow } from './rows';
+import { pathLock, PATH_PRESETS, studyYearOf } from './services/path';
 import { buildCompanyMatch, companyDisplayName, companyKey, exactCompany, readCompanyMatch, shortlistCompanies, type CompanyCandidate } from './services/company-match';
 import { evaluationSheetOpen, evaluationSheetOpensOn } from './services/progress';
 import { STAGES_PERMISSIONS_MIGRATION, STAGES_PERMISSION_RPC, registerStagesPermissions } from './permissions';
@@ -231,6 +236,25 @@ const ARCHIVE_MIGRATION = {
             DROP COLUMN IF EXISTS archived_by;`,
 };
 
+/**
+ * 0025 (2026-11-30): the study path on an internship type — which cycle and year of study it opens
+ * to, and when it usually takes place. Nullable: a type without a year is off the path and stays
+ * open to every student, exactly as before. Idempotent.
+ */
+const STUDY_PATH_MIGRATION = {
+  id: '0025_type_study_path',
+  up: `
+          ALTER TABLE internships__type
+            ADD COLUMN IF NOT EXISTS cycle      TEXT,
+            ADD COLUMN IF NOT EXISTS study_year INTEGER,
+            ADD COLUMN IF NOT EXISTS period     TEXT;`,
+  down: `
+          ALTER TABLE internships__type
+            DROP COLUMN IF EXISTS cycle,
+            DROP COLUMN IF EXISTS study_year,
+            DROP COLUMN IF EXISTS period;`,
+};
+
 function parseSkills(text: string | null): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -249,7 +273,7 @@ const TYPE_COLUMNS = `id::text AS id, code, label, description, is_diploma, requ
   requires_academic_supervisor, requires_company_supervisor, requires_logbook, requires_report, requires_defense,
   min_weeks, min_hours::float8 AS min_hours, required_documents, completion_documents,
   pfe_workflow, nature, min_months, max_months, legal_reference,
-  program_id, is_active, sort_order, created_at, updated_at`;
+  program_id, cycle, study_year, period, is_active, sort_order, created_at, updated_at`;
 const EVENT_COLUMNS = `id::text AS id, internship_id::text AS internship_id, kind, from_status, to_status,
   actor_id, actor_name, actor_role, reason, details, created_at`;
 
@@ -352,6 +376,9 @@ const internships: PluginModule = {
       { operation: 'types.create', version: 1 },
       { operation: 'types.update', version: 1 },
       { operation: 'types.delete', version: 1 },
+      { operation: 'types.applyPreset', version: 1 },
+      { operation: 'path.standing', version: 1 },
+      { operation: 'path.check', version: 1 },
       { operation: 'transition', version: 1 },
       { operation: 'getRequirements', version: 1 },
       { operation: 'getOverview', version: 1 },
@@ -745,6 +772,7 @@ const internships: PluginModule = {
       SUMMER_CERTIFICATE_MIGRATION,
       COMPANY_VERIFICATION_MIGRATION,
       JOURNAL_LOCK_MIGRATION,
+      STUDY_PATH_MIGRATION,
     ],
   },
 
@@ -1169,6 +1197,9 @@ const internships: PluginModule = {
       maxMonths: r.max_months,
       legalReference: r.legal_reference,
       programId: r.program_id,
+      cycle: r.cycle,
+      studyYear: r.study_year,
+      period: (r.period as InternshipPeriod | null) ?? null,
       isActive: r.is_active,
       sortOrder: r.sort_order,
       internshipCount,
@@ -1293,6 +1324,29 @@ const internships: PluginModule = {
       };
     });
 
+    /** One INSERT for a validated type (the form and the presets). Emits the change event. */
+    const insertType = async (t: PluginTransaction, p: CreateInternshipTypeDto): Promise<string> => {
+      const rows = await t.query<{ id: string }>(
+        `INSERT INTO internships__type
+           (code, label, description, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
+            requires_logbook, requires_report, requires_defense, min_weeks, min_hours, required_documents, completion_documents,
+            legal_reference, program_id, is_active, sort_order, pfe_workflow, min_months, max_months, nature,
+            cycle, study_year, period)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+         RETURNING id::text AS id`,
+        [
+          p.code, p.label, p.description ?? null, p.isDiploma, p.requiresConvention, p.requiresAcademicSupervisor,
+          p.requiresCompanySupervisor, p.requiresLogbook, p.requiresReport, p.requiresDefense, p.minWeeks ?? null, p.minHours ?? null,
+          JSON.stringify(p.requiredDocuments), JSON.stringify(p.completionDocuments), p.legalReference ?? null, p.programId ?? null,
+          p.isActive, p.sortOrder, p.pfeWorkflow, p.minMonths ?? null, p.maxMonths ?? null,
+          p.nature ?? (p.pfeWorkflow ? 'pfe' : 'mandatory'),
+          p.cycle || null, p.studyYear ?? null, p.period ?? null,
+        ],
+      );
+      t.emit('internships.type.changed', 1, { id: rows[0].id });
+      return rows[0].id;
+    };
+
     reg.onRequest('types.create', 1, async (payload, ctx) => {
       const parsed = CreateInternshipTypeSchema.safeParse(payload);
       if (!parsed.success) throw new Error(`invalid internship type: ${parsed.error.issues[0]?.message ?? 'check the fields'}`);
@@ -1301,30 +1355,45 @@ const internships: PluginModule = {
       if (p.minMonths != null && p.maxMonths != null && p.minMonths > p.maxMonths) throw new Error('minMonths must not exceed maxMonths');
       let id: string;
       try {
-        id = await ctx.tx(async (t) => {
-          const rows = await t.query<{ id: string }>(
-            `INSERT INTO internships__type
-               (code, label, description, is_diploma, requires_convention, requires_academic_supervisor, requires_company_supervisor,
-                requires_logbook, requires_report, requires_defense, min_weeks, min_hours, required_documents, completion_documents,
-                legal_reference, program_id, is_active, sort_order, pfe_workflow, min_months, max_months, nature)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
-             RETURNING id::text AS id`,
-            [
-              p.code, p.label, p.description ?? null, p.isDiploma, p.requiresConvention, p.requiresAcademicSupervisor,
-              p.requiresCompanySupervisor, p.requiresLogbook, p.requiresReport, p.requiresDefense, p.minWeeks ?? null, p.minHours ?? null,
-              JSON.stringify(p.requiredDocuments), JSON.stringify(p.completionDocuments), p.legalReference ?? null, p.programId ?? null,
-              p.isActive, p.sortOrder, p.pfeWorkflow, p.minMonths ?? null, p.maxMonths ?? null,
-              p.nature ?? (p.pfeWorkflow ? 'pfe' : 'mandatory'),
-            ],
-          );
-          t.emit('internships.type.changed', 1, { id: rows[0].id });
-          return rows[0].id;
-        });
+        id = await ctx.tx((t) => insertType(t, p));
       } catch (err) {
         if (isUniqueViolation(err)) throw new Error('an internship type with that code already exists');
         throw err;
       }
       return { type: mapType((await loadTypeRow(ctx.db, id))!, 0) };
+    });
+
+    /**
+     * Apply a ready-made set of types (INTERNSHIP_PATH_PRESETS). Creates the types whose code is
+     * missing and leaves every existing one exactly as the school left it, so applying twice — or
+     * after editing — changes nothing. A preset document the school switched off is left out.
+     */
+    reg.onRequest('types.applyPreset', 1, async (payload, ctx) => {
+      const preset = String((payload as { preset?: unknown } | null)?.preset ?? '');
+      if (!(INTERNSHIP_PATH_PRESETS as readonly string[]).includes(preset)) throw new Error('unknown preset');
+      const wanted = PATH_PRESETS[preset as keyof typeof PATH_PRESETS];
+      const active = new Set((await ctx.db.query<{ code: string }>(
+        `SELECT code FROM internships__document_type WHERE is_active`,
+      )).map((r) => r.code));
+      const created: string[] = [];
+      const skipped: string[] = [];
+      await ctx.tx(async (t) => {
+        const existing = new Set((await t.query<{ code: string }>(
+          `SELECT code FROM internships__type WHERE code = ANY($1::text[])`, [wanted.map((w) => w.code)],
+        )).map((r) => r.code));
+        for (const w of wanted) {
+          if (existing.has(w.code)) { skipped.push(w.code); continue; }
+          const parsed = CreateInternshipTypeSchema.parse({
+            ...w,
+            requiredDocuments: w.requiredDocuments.filter((c) => active.has(c)),
+            completionDocuments: w.completionDocuments.filter((c) => active.has(c)),
+          });
+          await insertType(t, parsed);
+          created.push(w.code);
+        }
+      });
+      ctx.logger.info('internship type preset applied', { preset, created: created.length, skipped: skipped.length });
+      return { created, skipped };
     });
 
     reg.onRequest('types.update', 1, async (payload, ctx) => {
@@ -1358,6 +1427,9 @@ const internships: PluginModule = {
       if (p.nature !== undefined) set('nature', p.nature);
       if (p.minMonths !== undefined) set('min_months', p.minMonths);
       if (p.maxMonths !== undefined) set('max_months', p.maxMonths);
+      if (p.cycle !== undefined) set('cycle', p.cycle || null);
+      if (p.studyYear !== undefined) set('study_year', p.studyYear);
+      if (p.period !== undefined) set('period', p.period);
       // Only a document ADDED to the type must be switched on. One the type already lists may have been
       // switched off since (before QA C2 refused that), and must not block every other edit of the
       // type, unticking it included (feedback #671).
@@ -1390,6 +1462,56 @@ const internships: PluginModule = {
         t.emit('internships.type.changed', 1, { id });
       });
       return { id, deleted: true };
+    });
+
+    // --- study path -------------------------------------------------------------------
+    /**
+     * Where a student stands, from their records only: the programme's level is the cycle, the
+     * class/cohort level gives the year. Best-effort over the bus: a plugin that does not answer
+     * leaves that part null, and a null part never locks a type (pathLock).
+     */
+    const readStanding = async (ctx: PluginExecutionContext, studentId: string): Promise<InternshipStanding> => {
+      const res = await ctx.request('students', 'get', 1, { id: studentId });
+      const st = res.ok ? ((res.payload as { student?: Record<string, unknown> }).student ?? {}) : {};
+      const text = (v: unknown): string | null => (v == null || String(v).trim() === '' ? null : String(v).trim());
+      let programId = text(st.program_id ?? st.programId);
+      const classId = text(st.class_id ?? st.classId);
+      let classLevel: string | null = null;
+      if (classId) {
+        const c = await ctx.request('classes', 'getById', 1, { id: classId });
+        const cls = c.ok ? (c.payload as { class?: { level?: unknown; program_id?: unknown } | null }).class : null;
+        classLevel = text(cls?.level);
+        programId ??= text(cls?.program_id);
+      }
+      let cycle: string | null = null;
+      let programName: string | null = null;
+      if (programId) {
+        const pr = await ctx.request('programs', 'getById', 1, { id: programId });
+        const prog = pr.ok ? (pr.payload as { program?: { level?: unknown; name?: unknown } | null }).program : null;
+        cycle = text(prog?.level);
+        programName = text(prog?.name);
+      }
+      const { level, year } = studyYearOf(classLevel, text(st.year));
+      return { cycle, studyYear: year, level, programId, programName };
+    };
+
+    reg.onRequest('path.standing', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown } | null)?.studentId ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      return { standing: await readStanding(ctx, studentId) };
+    });
+
+    /** Refuse a type the student's year or cycle has not opened. The gateway calls it on the STUDENT's own requests only. */
+    reg.onRequest('path.check', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown } | null)?.studentId ?? '').trim();
+      const typeId = parseId((payload as { typeId?: unknown } | null)?.typeId);
+      if (!studentId || !typeId) return { ok: true };
+      const tr = await loadTypeRow(ctx.db, typeId);
+      if (!tr || tr.study_year == null) return { ok: true };
+      const lock = pathLock({ cycle: tr.cycle, studyYear: tr.study_year, programId: tr.program_id }, await readStanding(ctx, studentId));
+      if (lock && 'opensInYear' in lock) throw new Error(`this internship opens in year ${lock.opensInYear} of your studies`);
+      if (lock) throw new Error(`this internship belongs to the ${lock.otherCycle} cycle`);
+      return { ok: true };
     });
 
     /** Archive or restore a file (staff only; the gateway checks the caller). The status is left as it is. */

@@ -64,6 +64,9 @@ export interface TypeRow {
   max_months: number | null;
   legal_reference: string | null;
   program_id: string | null;
+  cycle: string | null;
+  study_year: number | null;
+  period: string | null;
   is_active: boolean;
   sort_order: number;
   created_at: string;

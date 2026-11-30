@@ -753,6 +753,10 @@ model InternshipsType {
   max_months                   Int?
   legal_reference              String?
   program_id                   String?
+  /// Plugin migration 0025: the study path (cycle = programme level, year of study, usual period).
+  cycle                        String?
+  study_year                   Int?
+  period                       String?
   is_active                    Boolean                 @default(true)
   sort_order                   Int                     @default(100)
   created_at                   DateTime                @default(now()) @db.Timestamptz(6)

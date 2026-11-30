@@ -133,6 +133,10 @@ const TYPE_CODE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 export const INTERNSHIP_NATURES = ['mandatory', 'optional', 'pfe'] as const;
 export type InternshipNature = (typeof INTERNSHIP_NATURES)[number];
 
+/** When in the academic calendar a stage of the type usually takes place (informational, shown to students). */
+export const INTERNSHIP_PERIODS = ['summer', 's1', 's2', 'year'] as const;
+export type InternshipPeriod = (typeof INTERNSHIP_PERIODS)[number];
+
 export const InternshipTypeFieldsSchema = z.object({
   code: z.string().trim().toLowerCase().regex(TYPE_CODE, 'code must be 2-40 chars: a-z, 0-9, - or _'),
   label: z.string().trim().min(1).max(120),
@@ -163,6 +167,15 @@ export const InternshipTypeFieldsSchema = z.object({
   legalReference: z.string().trim().max(300).nullable().optional(),
   /** Restrict the type to one programme (plain id, resolved over the bus); null = institution-wide. */
   programId: z.string().min(1).nullable().optional(),
+  /**
+   * The study path (plugin migration 0025). `cycle` is matched against the student's programme
+   * LEVEL (Licence, Ingénieur, Master… compared without case or accents), `studyYear` against the
+   * year in their class/cohort level (L2, 2A, « 2ème année » → 2). A type with a year opens to a
+   * student of that year only; null = not part of the path (any student may request it).
+   */
+  cycle: z.string().trim().max(60).nullable().optional(),
+  studyYear: z.number().int().min(1).max(8).nullable().optional(),
+  period: z.enum(INTERNSHIP_PERIODS).nullable().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(10000).default(100),
 });
@@ -198,6 +211,9 @@ export interface InternshipTypeResponse {
   periodMonths?: { min: number; max: number } | null;
   legalReference: string | null;
   programId: string | null;
+  cycle: string | null;
+  studyYear: number | null;
+  period: InternshipPeriod | null;
   isActive: boolean;
   sortOrder: number;
   /** How many internships reference this type (a type in use is deactivated, not deleted). */
@@ -205,6 +221,26 @@ export interface InternshipTypeResponse {
   createdAt: string;
   updatedAt: string;
 }
+
+// --- study path ------------------------------------------------------------------
+
+/**
+ * Where a student stands on the study path, read from their records (never typed in):
+ * the cycle is their programme's level, the year the number in their class/cohort level.
+ * Each part is null when the records do not say; a null part never locks anything.
+ */
+export interface InternshipStanding {
+  cycle: string | null;
+  studyYear: number | null;
+  /** The raw class/cohort level the year was read from (e.g. "L2", "2A"). */
+  level: string | null;
+  programId: string | null;
+  programName: string | null;
+}
+
+/** The ready-made type sets a school may apply (then edit like any type). */
+export const INTERNSHIP_PATH_PRESETS = ['tn-university'] as const;
+export type InternshipPathPreset = (typeof INTERNSHIP_PATH_PRESETS)[number];
 
 // --- requirements --------------------------------------------------------------
 

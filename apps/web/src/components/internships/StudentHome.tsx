@@ -8,10 +8,14 @@ import {
   apiListApplications,
   apiListInternships,
   apiListOffers,
+  apiListInternshipTypes,
   apiListStudents,
+  apiMyInternshipPath,
   Application,
   Internship,
   InternshipOverview,
+  InternshipStanding,
+  InternshipType,
   Offer,
   ApplicationStatus,
 } from '../../api';
@@ -22,6 +26,8 @@ import { useToast } from '../../toast';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import { InternshipDetail } from './InternshipDetail';
 import { StudentRequestModal } from './StudentRequestModal';
+import { PathRequestModal } from './PathRequestModal';
+import { pathTypes, StudyPathGrid, yearText } from './StudyPath';
 import { readAsBase64 } from './Modals';
 import { STATUS_TONE, explainInternshipError, nextActionText, statusText, TERMINAL } from './labels';
 import { PageHeading, StagesFrame } from './stages-ui';
@@ -158,6 +164,18 @@ function MyInternships({ readOnly, section, pfeId }: { readOnly: boolean; sectio
   const [open, setModalOpen] = useState<string | null>(null);
   const setOpen = (id: string) => (section && !readOnly ? navigate(id === pfeId ? spacePath('student', 'overview') : spacePath('student', section, id)) : setModalOpen(id));
   const [declaring, setDeclaring] = useState(false);
+  // The study path (types the school placed on a cycle/year) and where the student stands on it.
+  const [path, setPath] = useState<{ types: InternshipType[]; standing: InternshipStanding } | null>(null);
+  const [starting, setStarting] = useState<InternshipType | null>(null);
+  useEffect(() => {
+    if (readOnly) return;
+    let gone = false;
+    // Best-effort: without a path (none configured, records missing) the screen is the list, as before.
+    Promise.all([apiListInternshipTypes(true), apiMyInternshipPath()])
+      .then(([types, standing]) => { if (!gone) setPath({ types, standing }); })
+      .catch(() => undefined);
+    return () => { gone = true; };
+  }, [readOnly]);
 
   const load = useCallback(async () => {
     try {
@@ -176,8 +194,26 @@ function MyInternships({ readOnly, section, pfeId }: { readOnly: boolean; sectio
 
   if (list === null) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />;
 
+  const onPath = path ? pathTypes(path.types, path.standing) : [];
+
   return (
     <>
+      {!readOnly && path && onPath.length > 0 && (
+        <section aria-labelledby="study-path-title" className="flex flex-col gap-2">
+          <div>
+            <h2 id="study-path-title" className="text-base font-bold">{t('My internship path')}</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              {path.standing.studyYear != null
+                ? t('You are in {year}{cycle}: the internship in green is the one to do now.', {
+                  year: yearText(t, path.standing.studyYear),
+                  cycle: path.standing.cycle ? ` (${path.standing.cycle})` : '',
+                })
+                : t('Your year of study is not on file: ask the internship office to check your class.')}
+            </p>
+          </div>
+          <StudyPathGrid types={path.types} standing={path.standing} files={list} onStart={setStarting} onOpen={setOpen} />
+        </section>
+      )}
       {!readOnly && (
         <div>
           <button type="button" onClick={() => setDeclaring(true)} className="btn-primary inline-flex items-center gap-2"><Plus size={16} /> {t('Declare an internship')}</button>
@@ -233,6 +269,10 @@ function MyInternships({ readOnly, section, pfeId }: { readOnly: boolean; sectio
       )}
 
       {open && <InternshipDetail internshipId={open} viewer={readOnly ? 'readonly' : 'student'} onClose={() => setModalOpen(null)} onChanged={() => void load()} />}
+      {starting && (
+        <PathRequestModal type={starting} onClose={() => setStarting(null)} onDone={() => void load()}
+          onOpenJournal={(id) => { setStarting(null); navigate(spacePath('student', 'journal', id)); }} />
+      )}
       {declaring && <StudentRequestModal onClose={() => setDeclaring(false)} onSaved={(created) => { setDeclaring(false); void load(); if (created) setOpen(created.id); }} />}
     </>
   );
