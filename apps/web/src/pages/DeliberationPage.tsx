@@ -407,7 +407,9 @@ function JuryTab() {
 
       {data && (
         <>
-          <div className={`grid grid-cols-2 gap-3 ${data.rules === 'ingenieur' && data.session === 'rattrapage' ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-5'}`}>
+          {/* Up to 7 cards (resit): fixed column counts squeezed them until labels and values overflowed
+              (feedback #687), so cards keep a minimum width and wrap; values line up at the bottom. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3">
             {[
               { label: msg('Students'), value: data.summary.total },
               // The resit PV lists only the main session's non-admitted students, so its "admis" are
@@ -430,9 +432,9 @@ function JuryTab() {
               { label: msg('summary::Failed'), value: data.summary.ajourne },
               { label: msg('Class average'), value: data.summary.classAverage !== null ? `${data.summary.classAverage}/20` : '—' },
             ].map((c) => (
-              <div key={c.label} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-                <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(c.label)}</p>
-                <p className="text-2xl font-bold">{c.value}</p>
+              <div key={c.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+                <p className="break-words text-xs font-medium uppercase leading-snug tracking-wide text-surface-400">{t(c.label)}</p>
+                <p className="whitespace-nowrap text-2xl font-bold">{c.value}</p>
               </div>
             ))}
           </div>
