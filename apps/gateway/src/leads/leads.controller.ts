@@ -4,6 +4,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { Public } from '../auth/public.decorator';
 import { CoreClient } from '../core-client.service';
 import { AntiSpamService } from './anti-spam.service';
+import { leadsNotifyAddress } from './notify-address';
 
 /**
  * PUBLIC lead capture for the PLATFORM's marketing site — the contact form and
@@ -30,11 +31,6 @@ export class LeadsController {
     private readonly core: CoreClient,
     private readonly antiSpam: AntiSpamService,
   ) {}
-
-  /** Where new-lead alerts go. Overridable so a test/staging box can't page sales. */
-  private notifyAddress(): string {
-    return (process.env.LEADS_NOTIFY_EMAIL ?? 'contact@neivos-group.com').trim();
-  }
 
   @Public()
   @Post()
@@ -106,7 +102,7 @@ export class LeadsController {
     return this.core.sendMail({ to: lead.email, subject, text, html });
   }
 
-  /** Alert the Neivos team. Reply-To is the prospect, so a reply just works. */
+  /** Alert the EduScola team (contact@eduscola.net). Reply-To is the prospect, so a reply just works. */
   private sendNotification(lead: LeadResponse): Promise<boolean> {
     const label = lead.kind === 'demo' ? 'Demande de démonstration' : 'Message de contact';
     const utm = Object.entries(lead.utm);
@@ -127,7 +123,7 @@ export class LeadsController {
       `Reçu le    : ${lead.createdAt}`,
     ];
     return this.core.sendMail({
-      to: this.notifyAddress(),
+      to: leadsNotifyAddress(),
       subject: `[Lead] ${label} — ${lead.organization ?? lead.name}`,
       text: lines.join('\n'),
       html: `<pre style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">${esc(lines.join('\n'))}</pre>`,

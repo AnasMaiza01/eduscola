@@ -120,7 +120,7 @@ fonctionnalités, bénéfices attendus.
 |---|---|---|---|---|
 | 4.1 | Confirmation de contact | Formulaire de contact | ☐ | |
 | 4.2 | Confirmation de démonstration | Formulaire `/demo` | ☐ | |
-| 4.3 | Notification interne | Reçue à contact@neivos-group.com | ☐ | |
+| 4.3 | Notification interne | Reçue à contact@eduscola.net | ☐ | |
 | 4.4 | Réinitialisation de mot de passe | « Mot de passe oublié » | ☐ | |
 
 Pour les relire sans envoyer : `npm run e2e:contact` et

@@ -46,7 +46,7 @@ critère §18 qu'elle démontre.
 |---|---|---|---|
 | 11 | `/contact`, remplir et envoyer | Confirmation à l'écran | 5 |
 | 12 | Consulter la boîte du prospect | Courriel de confirmation reçu | 5 |
-| 13 | Consulter contact@neivos-group.com | Notification reçue, **Répondre** écrit au prospect | 5 |
+| 13 | Consulter contact@eduscola.net | Notification reçue, **Répondre** écrit au prospect | 5 |
 | 14 | `/demo` | Les **dix** champs de qualification | 5 |
 | 15 | Envoyer, puis backoffice → prospects | La demande est enregistrée avec sa source | 5 |
 

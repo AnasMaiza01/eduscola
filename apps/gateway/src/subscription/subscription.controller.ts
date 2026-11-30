@@ -16,6 +16,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CoreClient } from '../core-client.service';
+import { leadsNotifyAddress } from '../leads/notify-address';
 
 /**
  * Whether a tenant Admin may change their own tier directly (PUT /subscription).
@@ -106,7 +107,7 @@ export class SubscriptionController {
       // arrangement as the lead forms, including the Reply-To.
       await this.core
         .sendMail({
-          to: (process.env.LEADS_NOTIFY_EMAIL ?? 'contact@neivos-group.com').trim(),
+          to: leadsNotifyAddress(),
           subject: `[Plan] ${request.tenantName ?? request.tenantId}: ${request.currentTier} → ${request.requestedTier}`,
           text: [
             `Organization : ${request.tenantName ?? request.tenantId} (${request.tenantId})`,
