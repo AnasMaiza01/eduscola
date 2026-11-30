@@ -255,11 +255,18 @@ function bySubject(grades: Transcript['data']['classes'][number]['grades']) {
   return [...groups.entries()].map(([subject, marks]) => ({ subject, marks, average: weightedMean(marks) }));
 }
 
+/** Whether the marks column tells the reader anything the average does not: a subject with a
+ *  single mark (a school recording only the jury PV mark) shows the same number twice
+ *  (feedback #690), so the column is kept only where some subject has a real breakdown. */
+function marksAddDetail(rows: ReturnType<typeof bySubject>): boolean {
+  return rows.some(({ marks, average }) => marks.length > 1 || (marks.length === 1 && fmt(marks[0].value) !== fmt(average)));
+}
+
 /**
  * The transcript, two ways from one component (feedback #538, #540).
  *
  * ON SCREEN it is a dialog meant for reading: a title bar with Print/Close that stays put while the
- * body scrolls, the student, three headline figures, then a card per class with a row per subject.
+ * body scrolls, the student, two headline figures, then a card per class with a row per subject.
  * PRINTED (the `print:` variants, and index.css hiding the app) it is the official document: the
  * school's letterhead, the student block, ruled tables, the general average and a stamp block.
  * The printed output is unchanged by the dialog redesign — only what is shown on screen differs.
@@ -361,7 +368,10 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           {d.classes.length === 0 ? (
             <p className="py-10 text-center text-sm text-surface-500">{t('No graded classes for this student.')}</p>
           ) : (
-            d.classes.map((c) => (
+            d.classes.map((c) => {
+              const rows = bySubject(c.grades);
+              const showMarks = marksAddDetail(rows);
+              return (
               <section key={c.classId} className="mt-5 break-inside-avoid rounded-xl border border-surface-200 print:rounded-none print:border-0">
                 <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:border-0 print:bg-transparent print:px-0">
                   <div className="min-w-0">
@@ -376,17 +386,17 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                   <thead>
                     <tr className="text-left text-xs uppercase tracking-wide text-surface-500 print:bg-surface-100 print:text-surface-600">
                       <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Course')}</th>
-                      <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Marks')}</th>
+                      {showMarks && <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Marks')}</th>}
                       <th className="w-24 px-4 py-2 text-right font-medium print:w-28 print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Average')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100 print:divide-y-0">
-                    {bySubject(c.grades).map(({ subject, marks, average }) => (
+                    {rows.map(({ subject, marks, average }) => (
                       <tr key={subject || '-'} className="break-inside-avoid align-top">
                         <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-2" translate="no">
                           {subject || c.courseName || <span className="font-normal text-surface-400">{t('All subjects')}</span>}
                         </td>
-                        <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-2">
+                        {showMarks && <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-2">
                           <div className="flex flex-wrap gap-1.5 print:block">
                             {marks.map((g, i) => (
                               <span key={i} className="inline-flex items-baseline gap-1 rounded-md bg-surface-100 px-2 py-0.5 text-xs print:mr-3 print:bg-transparent print:p-0 print:text-sm">
@@ -396,20 +406,21 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                               </span>
                             ))}
                           </div>
-                        </td>
+                        </td>}
                         <td className={`px-4 py-2.5 text-right font-bold tabular-nums print:border print:border-surface-300 print:px-3 print:py-2 print:text-surface-900 ${avgTone(average)}`}>{fmt(average)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="hidden print:table-footer-group">
                     <tr className="bg-surface-50">
-                      <td colSpan={2} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
+                      <td colSpan={showMarks ? 2 : 1} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
                       <td className="border border-surface-300 px-3 py-2 text-right font-bold tabular-nums">{fmt(c.average)}</td>
                     </tr>
                   </tfoot>
                 </table>
               </section>
-            ))
+              );
+            })
           )}
 
           {/* Result and stamp — the printed document only. */}
