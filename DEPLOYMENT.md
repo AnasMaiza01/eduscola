@@ -450,11 +450,12 @@ that canonical, hreflang and the sitemap give). The browser HYDRATES these pages
 instead of rebuilding them — see the header of `scripts/prerender.mjs` and
 `canHydrate` in `apps/web/src/main.tsx`.
 
-**Prerendered English pages — one nginx change, not applied yet.** nginx
-ignores the query string, so `?lang=en` is still answered with the French file;
-the app then renders English over it, which is fine for visitors and Google, but
-crawlers that do not run JavaScript (most AI/answer-engine crawlers) read French
-at the English address. To serve the English copies, add to the `www` vhost:
+**Prerendered English pages — nginx change APPLIED to prod 2026-11-30**
+(`/etc/nginx/sites-available/eduscola.net`, www server only; backup of the
+previous vhost at `/root/eduscola.net.nginx.bak-2026-11-30`). nginx ignores the
+query string on its own, so without it `?lang=en` is answered with the French
+file and crawlers that do not run JavaScript (most AI/answer-engine crawlers)
+read French at the English address. The change, for any new host:
 
 ```nginx
 # http {} level, once:
@@ -465,7 +466,8 @@ try_files $uri $uri/index$prerender_lang.html $uri/index.html $uri/ /index.html;
 ```
 
 then `nginx -t && systemctl reload nginx`. A route without an English copy falls
-through to the French file, exactly as today.
+through to the French file. `scripts/nginx-spa-shell.sh` accepts this form of
+the fallback as well as the plain one.
 
 ### Production configuration — where PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from
 

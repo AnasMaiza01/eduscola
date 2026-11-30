@@ -31,11 +31,12 @@ python3 - "$VHOST" "$TMP" <<'PY'
 import sys, re
 src, dst = sys.argv[1], sys.argv[2]
 s = open(src).read()
-old = "try_files $uri $uri/index.html $uri/ /index.html;"
-n = s.count(old)
+# The www server's fallback may also try the English prerender first
+# (`$uri/index$prerender_lang.html`, DEPLOYMENT.md "Prerendered public pages").
+fallback = re.compile(r"try_files \$uri (\$uri/index\$prerender_lang\.html )?\$uri/index\.html \$uri/ /index\.html;")
+s, n = fallback.subn(lambda m: m.group(0)[:-len("/index.html;")] + "@spa_shell;", s)
 if n != 2:
     sys.exit(f"expected 2 SPA fallbacks in {src}, found {n}: refusing to guess")
-s = s.replace(old, "try_files $uri $uri/index.html $uri/ @spa_shell;")
 named = """
     # Application routes get the plain SPA shell, not the prerendered landing
     # page (scripts/nginx-spa-shell.sh). Falls back to index.html until a deploy
@@ -57,18 +58,19 @@ root_app = """
 # Insert the named location before each `location / {` that holds a patched
 # fallback (the port-80 redirect servers have `location /` blocks too). The
 # second one is the *.eduscola.net (school subdomain) server: it also gets `= /`.
-marker = "try_files $uri $uri/index.html $uri/ @spa_shell;"
+marker = re.compile(r"try_files \$uri (\$uri/index\$prerender_lang\.html )?\$uri/index\.html \$uri/ @spa_shell;")
 out, pos, search, k = [], 0, 0, 0
 while True:
-    i = s.find(marker, search)
-    if i < 0:
+    m = marker.search(s, search)
+    if not m:
         break
+    i = m.start()
     start = s.rfind("    location / {", 0, i)
     if start < pos:
         sys.exit("could not find the location block of a fallback: refusing to guess")
     k += 1
     out.append(s[pos:start] + named + (root_app if k == 2 else "") + "\n")
-    pos, search = start, i + len(marker)
+    pos, search = start, m.end()
 if k != 2:
     sys.exit(f"patched {k} fallback blocks, expected 2: refusing to guess")
 out.append(s[pos:])
