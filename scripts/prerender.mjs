@@ -29,34 +29,55 @@
  * that risk: the app runs exactly as it does for a user, and the settled DOM is
  * captured. The cost is a slower build and the tradeoff below.
  *
- * THE TRADEOFF, STATED PLAINLY
- * ----------------------------
- * React does not HYDRATE this markup — `createRoot().render()` discards and
- * re-renders the container. So a visitor briefly sees the prerendered HTML and
- * then the identical client render replaces it. That is invisible in practice
- * (same markup, same styles, no layout shift) and it is not the same thing as
- * true SSR: this buys indexability and first paint, not a reduced JS payload.
- * Using `hydrateRoot` instead would risk mismatch warnings and subtle bugs
- * wherever the runtime output depends on host, locale or stored branding — which
- * is most of the shell. Indexability was the requirement; correctness of the
- * running app was not negotiable.
+ * HYDRATION (2026-11-30)
+ * ----------------------
+ * Until now React did not hydrate this markup: `createRoot().render()` discarded
+ * and rebuilt it. Measured on the home page (mobile, 4x CPU): one ~900 ms task of
+ * DOM building, then ~300 ms laying the identical page out again. main.tsx now
+ * HYDRATES a prerendered page, but only when the visitor's first render is the
+ * captured one — the same route, the same language, the apex (see
+ * `data-prerendered` below and `canHydrate` in main.tsx); every other case
+ * (an English visitor, a school's host serving this file for "/", an nginx
+ * fallback to the home page for another path) still uses createRoot, as before.
+ * If a page ever does differ, React 18 throws the markup away and client-renders
+ * — the previous behaviour, not a broken page.
  *
+ * Three things make the capture hydratable, done in the live page before it is
+ * serialised (capture() below):
+ *  - an empty comment between adjacent text nodes. React renders `{a} {b}` as
+ *    separate text nodes; serialised, they become one, and hydration would see a
+ *    mismatch. This is what React's own server renderer does (`<!-- -->`).
+ *  - `[data-prerender-omit]` elements are removed: per-visitor UI (the cookie
+ *    banner) that the first client render does not contain.
+ *  - React's Suspense markers (`<!--$-->` … `<!--/$-->`) around each
+ *    `[data-suspense-root]` element: hydration looks for them where a <Suspense>
+ *    boundary is, and a browser capture has no way to know where that is.
+ *  - #root is stamped with the route and language it was rendered for.
+ *
+
  * WHAT IS DELIBERATELY NOT PRERENDERED: anything under /dashboard (authenticated),
  * /login, /register, /acceder, /forgot-password, /reset-password (utility pages
  * that must not be indexed anyway — they are `Disallow`ed in robots.txt), and
  * the per-tenant subdomains, whose content is a tenant's own.
  */
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import { createServer } from 'http';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync } from 'fs';
-import { join, extname, dirname } from 'path';
+import { join, extname, dirname, isAbsolute } from 'path';
+import { chromium } from '@playwright/test';
 
 const execFileAsync = promisify(execFile);
 
 const DIST = process.argv[2] ?? 'apps/web/dist';
 const PORT = Number(process.env.PRERENDER_PORT ?? 4170);
 const CHROMIUM = process.env.E2E_CHROMIUM ?? 'chromium-browser';
+
+/** Playwright needs an absolute executable path; resolve a bare name through PATH. */
+function chromiumPath() {
+  if (isAbsolute(CHROMIUM)) return CHROMIUM;
+  return execFileSync('which', [CHROMIUM], { encoding: 'utf8' }).trim();
+}
 /**
  * The origin the prerendered pages are published under. The app computes
  * canonical/hreflang/og:url from `window.location.origin` — which, inside the
@@ -124,19 +145,77 @@ function serve(distDir) {
   });
 }
 
-async function renderDom(url, profileDir) {
-  const { stdout } = await execFileAsync(
-    CHROMIUM,
-    [
-      '--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-      `--user-data-dir=${profileDir}`,
-      '--virtual-time-budget=20000',
-      '--dump-dom',
-      url,
-    ],
-    { encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
-  );
-  return stdout;
+/**
+ * The same Chromium as before (E2E_CHROMIUM, else the system one), driven over
+ * Playwright instead of `--dump-dom` so the page can be prepared for hydration
+ * before it is serialised. A persistent profile under the repo, not /tmp: the
+ * snap build cannot write /tmp.
+ */
+function openBrowser(profileDir) {
+  return chromium.launchPersistentContext(profileDir, {
+    executablePath: chromiumPath(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+    viewport: { width: 1280, height: 900 },
+  });
+}
+
+async function renderDom(browser, url, route) {
+  const page = await browser.newPage();
+  // Every module the page loaded before it settled. Vite's preload helper already
+  // leaves a modulepreload for the page chunk and its imports in the captured
+  // <head>; what it cannot know about are the modules fetched by a dynamic import
+  // started from JS — the language catalogues (i18n/runtime.ts), which main.tsx
+  // awaits before rendering. Without a preload they are requested only after the
+  // ~110 kB entry module has downloaded and run.
+  const modules = new Set();
+  page.on('request', (req) => {
+    const u = new URL(req.url());
+    if (req.resourceType() === 'script' && u.pathname.startsWith('/assets/') && u.pathname.endsWith('.js')) modules.add(u.pathname);
+  });
+  try {
+    await page.goto(url, { waitUntil: 'networkidle', timeout: 120_000 });
+    await page.waitForSelector('#root h1', { timeout: 60_000 });
+    // Let effects that run after the first paint settle (the API is offline, so
+    // pages fall back to their static copy straight away).
+    await page.waitForTimeout(1500);
+    await page.evaluate((route) => {
+      const root = document.getElementById('root');
+      if (!root) return;
+      for (const el of root.querySelectorAll('[data-prerender-omit]')) el.remove();
+      // A <Suspense> boundary's content must sit between React's markers, as its
+      // server renderer writes them; each boundary on a public page wraps its
+      // content in one [data-suspense-root] element (App.tsx).
+      for (const el of root.querySelectorAll('[data-suspense-root]')) {
+        el.before(document.createComment('$'));
+        el.after(document.createComment('/$'));
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      while (walker.nextNode()) texts.push(walker.currentNode);
+      for (const text of texts) {
+        if (text.previousSibling?.nodeType === Node.TEXT_NODE) text.parentNode.insertBefore(document.createComment(''), text);
+      }
+      root.setAttribute('data-prerendered', route);
+      root.setAttribute('data-prerendered-lang', document.documentElement.lang);
+    }, route);
+    await page.evaluate((modules) => {
+      const known = new Set(
+        [...document.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')].map((el) => new URL(el.href || el.src).pathname),
+      );
+      for (const href of modules) {
+        if (known.has(href)) continue;
+        const link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.crossOrigin = '';
+        link.href = href;
+        document.head.appendChild(link);
+      }
+    }, [...modules]);
+    return await page.content();
+  } finally {
+    await page.close();
+  }
 }
 
 /**
@@ -302,37 +381,50 @@ async function main() {
   mkdirSync(profileDir, { recursive: true });
 
   let failures = 0;
+  const browser = await openBrowser(profileDir);
   try {
     for (const route of ROUTES) {
-      let html;
-      try {
-        html = await renderDom(`http://localhost:${PORT}${route}`, profileDir);
-      } catch (e) {
-        console.error(`   ✗ ${route}: render failed — ${e.message.slice(0, 120)}`);
-        failures++;
-        continue;
-      }
-      html = sanitize(html);
-      const problems = validate(route, html);
-      // `/` overwrites index.html; every other route gets <route>/index.html so
-      // nginx `try_files $uri $uri/index.html /index.html` picks it up with no
-      // rewrite rules and no change to the SPA fallback.
-      const out = route === '/' ? join(distDir, 'index.html') : join(distDir, route, 'index.html');
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, html, 'utf8');
-      const size = (html.length / 1024).toFixed(0);
-      if (problems.length) {
-        console.log(`   ! ${route.padEnd(36)} ${size.padStart(4)} kB  — ${problems.join(', ')}`);
-        failures++;
-      } else {
-        console.log(`   ✓ ${route.padEnd(36)} ${size.padStart(4)} kB`);
+      // French at the clean URL (the default language, §12), then English, which
+      // the site addresses as `?lang=en` (localizedPath, hreflang, sitemap). The
+      // English copy is written beside the French as index.en.html; nginx serves
+      // it for `?lang=en` once the vhost maps the query to it (DEPLOYMENT.md,
+      // "Prerendered English pages"). Until then a `?lang=en` request still gets
+      // the French file, and the app renders English over it as before.
+      for (const lang of ['fr', 'en']) {
+        const label = lang === 'fr' ? route : `${route}?lang=en`;
+        let html;
+        try {
+          html = await renderDom(browser, `http://localhost:${PORT}${lang === 'fr' ? route : label}`, route);
+        } catch (e) {
+          console.error(`   ✗ ${label}: render failed — ${e.message.slice(0, 120)}`);
+          failures++;
+          continue;
+        }
+        html = sanitize(html);
+        const problems = validate(route, html);
+        if (lang === 'en' && !/<html[^>]*\blang="en"/.test(html)) problems.push('not rendered in English');
+        // `/` overwrites index.html; every other route gets <route>/index.html so
+        // nginx `try_files $uri $uri/index.html /index.html` picks it up with no
+        // rewrite rules and no change to the SPA fallback.
+        const file = lang === 'fr' ? 'index.html' : 'index.en.html';
+        const out = route === '/' ? join(distDir, file) : join(distDir, route, file);
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, html, 'utf8');
+        const size = (html.length / 1024).toFixed(0);
+        if (problems.length) {
+          console.log(`   ! ${label.padEnd(44)} ${size.padStart(4)} kB  — ${problems.join(', ')}`);
+          failures++;
+        } else {
+          console.log(`   ✓ ${label.padEnd(44)} ${size.padStart(4)} kB`);
+        }
       }
     }
   } finally {
+    await browser.close();
     server.close();
   }
 
-  console.log(`\n   ${ROUTES.length} route(s) prerendered, ${failures} with problems`);
+  console.log(`\n   ${ROUTES.length} route(s) prerendered in French and English, ${failures} with problems`);
   await refreshSitemapDates(distDir);
   // Problems are reported but do NOT fail the build: a marketing page that
   // prerenders imperfectly must not block a deploy that also carries a security

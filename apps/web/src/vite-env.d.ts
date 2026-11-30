@@ -13,3 +13,5 @@ interface ImportMeta {
 declare const __APP_VERSION__: string;
 /** Short commit the bundle was built from; empty when git is unavailable. */
 declare const __APP_COMMIT__: string;
+/** The year the bundle was built (vite.config.ts): fixed for the build, so the prerendered HTML and the client agree. */
+declare const __BUILD_YEAR__: number;

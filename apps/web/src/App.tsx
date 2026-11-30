@@ -56,9 +56,17 @@ function appPage<T>(load: () => Promise<T>): () => Promise<T> {
  * Navigations inside the SPA still go through lazy() and the Suspense fallback as before.
  */
 const SITE_PAGES = new Map<string, () => Promise<unknown>>();
+/**
+ * Prerendered pages main.tsx may HYDRATE. A page whose first render is a loading
+ * state (it fetches its content on mount: the blog, the programmes, the resources'
+ * article list) can never match its capture, which shows the settled page, so it
+ * opts out with `hydrate: false` and is rendered from scratch, as before.
+ */
+const HYDRATABLE = new Set<string>();
 // Pages are rendered without props; a few declare optional ones, hence `any`.
 type AnyPage = ComponentType<any>;
-function sitePage(path: string, load: () => Promise<{ default: AnyPage }>) {
+function sitePage(path: string, load: () => Promise<{ default: AnyPage }>, { hydrate = true }: { hydrate?: boolean } = {}) {
+  if (hydrate) HYDRATABLE.add(path);
   let ready: AnyPage | null = null;
   let pending: Promise<{ default: AnyPage }> | null = null;
   const start = () =>
@@ -75,6 +83,11 @@ function sitePage(path: string, load: () => Promise<{ default: AnyPage }>) {
     const [Page] = useState(() => ready);
     return Page ? <Page /> : <Lazy />;
   };
+}
+
+/** Whether `path` (normalised, no trailing slash) is a prerendered page whose first render matches its capture. */
+export function isHydratableRoute(path: string): boolean {
+  return HYDRATABLE.has(path);
 }
 
 /** Load the page module for `pathname` when it is a prerendered public page (else a no-op). */
@@ -96,9 +109,9 @@ const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => 
 const HealthEvaluationExternalPage = lazy(publicPage(() => import('./pages/HealthEvaluationExternalPage').then((m) => ({ default: m.HealthEvaluationExternalPage }))));
 const ExternalSupervisorPage = lazy(publicPage(() => import('./pages/ExternalSupervisorPage').then((m) => ({ default: m.ExternalSupervisorPage }))));
 const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
-const ProgramsPublicPage = sitePage('/programs', () => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
+const ProgramsPublicPage = sitePage('/programs', () => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })), { hydrate: false });
 const ProgramDetailPage = lazy(publicPage(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage }))));
-const BlogListPage = sitePage('/blog', () => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })));
+const BlogListPage = sitePage('/blog', () => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })), { hydrate: false });
 const BlogPostPage = lazy(publicPage(() => import('./pages/public/BlogPostPage').then((m) => ({ default: m.BlogPostPage }))));
 const ContactPage = sitePage('/contact', () => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
 const DemoPage = sitePage('/demo', () => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage })));
@@ -115,7 +128,7 @@ const IntelligencePage = sitePage('/intelligence-qualite-competences', () => imp
 const MigrationPage = sitePage('/migration', () => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage })));
 const PartnersPage = sitePage('/partenaires', () => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage })));
 const OffersPage = sitePage('/offres', () => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage })));
-const ResourcesPage = sitePage('/ressources', () => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
+const ResourcesPage = sitePage('/ressources', () => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage })), { hydrate: false });
 const AboutNeivosPage = sitePage('/a-propos', () => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 
 // --- admin dashboard chunk --------------------------------------------------
@@ -359,6 +372,11 @@ export default function App() {
             can land on any route. */}
         <MarketingLocaleProvider>
         <Suspense fallback={<PageLoader />}>
+          {/* ONE element as the boundary's content, so scripts/prerender.mjs can put
+              React's Suspense markers (<!--$--> … <!--/$-->) around it: a
+              prerendered page is hydrated, and hydration needs them. `contents`
+              keeps the wrapper out of layout. */}
+          <div data-suspense-root className="contents">
           <Routes>
             {/* Public marketing site — no auth */}
             <Route path="/" element={<RootRoute />} />
@@ -637,6 +655,7 @@ export default function App() {
           {/* §16 page views. Inside the router (it reads the location) and a
               no-op until the visitor has accepted the cookie banner. */}
           <AnalyticsRouteTracker />
+          </div>
         </Suspense>
         </MarketingLocaleProvider>
         </BrandingProvider>

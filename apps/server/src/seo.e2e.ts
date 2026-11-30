@@ -239,6 +239,34 @@ async function main(): Promise<void> {
   check('and that group still disallows the app and the sign-in surfaces', /Disallow: \/dashboard/.test(starGroup) && /Disallow: \/reset-password/.test(starGroup));
   check('robots.txt has exactly one rule group', (robots.match(/^(Allow|Disallow):/gm) ?? []).length > 0 && !/^(Allow|Disallow):[^\n]*\n(#[^\n]*\n|\s*\n)*User-agent:/m.test(robots));
 
+  // ========================================================================
+  banner('13. Prerendered pages: real titles, English copies, hydration-ready markup');
+  const pageTitle = (html: string) => html.slice(0, html.indexOf('<body')).match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  // BrandingProvider used to write the bare name over the page's <Seo> title on the
+  // apex, so the captured (and Google-rendered) title of every page could be "EduScola".
+  check('no page ships the bare "EduScola" as its title', ROUTES.every((r) => pageTitle(read(r)) !== 'EduScola'));
+  check('the home page ships its own title', /ERP/.test(pageTitle(home)));
+  const readEn = (route: string) => {
+    const p = route === '/' ? join(DIST, 'index.en.html') : join(DIST, route, 'index.en.html');
+    return existsSync(p) ? readFileSync(p, 'utf8') : '';
+  };
+  check('every page also has an English copy (index.en.html) in English', ROUTES.every((r) => /<html[^>]*\blang="en"/.test(readEn(r))));
+  check('whose canonical is the ?lang=en address', /<link rel="canonical" href="https:\/\/www\.eduscola\.net\/\?lang=en"/.test(readEn('/')));
+  const stamped = (html: string, route: string, lang: string) =>
+    new RegExp(`<div id="root"[^>]*data-prerendered="${route.replace(/[/.]/g, '\\$&')}"[^>]*data-prerendered-lang="${lang}"`).test(html);
+  check('#root says which route and language it holds (main.tsx hydrates only on a match)', ROUTES.every((r) => stamped(read(r), r, 'fr') && stamped(readEn(r), r, 'en')));
+  check('the Suspense boundary carries React\'s markers', ROUTES.every((r) => /<!--\$--><div data-suspense-root="[^"]*"[^>]*>[\s\S]*<\/div><!--\/\$-->/.test(read(r))));
+  check('adjacent text nodes are kept apart (<!---->), as React\'s server renderer does', /<!---->/.test(home));
+  check('per-visitor UI (the cookie banner) is not in the captured HTML', ROUTES.every((r) => !/data-prerender-omit/.test(read(r))));
+  const preloads = (html: string) => [...html.matchAll(/<link rel="modulepreload"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+  check('the French page preloads its language catalogue (no request waterfall)', preloads(home).some((h) => /\/assets\/site-[^/]+\.js$/.test(h)));
+  check('the English page does not (English is the source language)', !preloads(readEn('/')).some((h) => /\/assets\/site-[^/]+\.js$/.test(h)));
+  // A regional-indicator emoji makes the browser fetch the 78 kB Twemoji flag font.
+  check('no flag emoji on the public pages (flags are inline SVG)', ROUTES.every((r) => !/[\u{1F1E6}-\u{1F1FF}]/u.test(read(r))));
+  const entry = home.match(/<script type="module"[^>]*src="(\/assets\/index-[^"]+\.js)"/)?.[1];
+  const entryJs = entry ? readFileSync(join(DIST, entry), 'utf8') : '';
+  check('the entry bundle does not ship the Sentry SDK when no DSN is configured', entryJs.length > 0 && !/sentry\.javascript|__SENTRY__/.test(entryJs));
+
   banner('SEO / prerender / languages E2E — summary');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

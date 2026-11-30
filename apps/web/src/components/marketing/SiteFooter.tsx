@@ -49,7 +49,9 @@ export function SiteFooter() {
         </nav>
         <p>
           {rich('© {year} EduScola — By <link>Neivos Groupe</link>', {
-            year: new Date().getFullYear(),
+            // The build's year, not the clock's: a prerendered page is hydrated only
+            // if its first client render matches the captured HTML (scripts/prerender.mjs).
+            year: __BUILD_YEAR__,
             link: (c) => (
               <a href={NEIVOS_URL} target="_blank" rel="noreferrer noopener" className="transition hover:text-white">
                 {c}

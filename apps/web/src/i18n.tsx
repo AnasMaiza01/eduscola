@@ -1,6 +1,7 @@
 import { Fragment, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { LANGUAGES, Lang, Surface, languagesFor } from './i18n/config';
+import { Flag } from './i18n/Flag';
 import {
   Params, PluralForms, changeLanguage, formatCurrency, formatDate, formatDateTime, formatNumber, getContentVersion,
   getLanguage, getLastError, getPendingLanguage, getStatusVersion, msg, plural, subscribe, translate,
@@ -135,7 +136,7 @@ export function LanguageSwitcher({ surface = 'app', className = '' }: { surface?
           }
         >
           {pending === l && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}
-          {surface === 'site' && <span className="text-sm leading-none" aria-hidden="true">{LANGUAGES[l].flag}</span>}
+          {surface === 'site' && <Flag lang={l} className="text-sm" />}
           {l}
         </button>
       ))}
@@ -206,7 +207,7 @@ export function LanguageMenu({
         {pending ? (
           <Loader2 size={14} className="animate-spin" aria-hidden="true" />
         ) : (
-          <span className="text-base leading-none" aria-hidden="true">{LANGUAGES[shown].flag}</span>
+          <Flag lang={shown} className="text-base" />
         )}
         <span className={compact ? 'hidden' : compactBelowXl ? 'hidden xl:inline' : ''}>{shown}</span>
         <ChevronDown size={13} className={'text-surface-400 transition ' + (open ? 'rotate-180' : '')} aria-hidden="true" />
@@ -232,7 +233,7 @@ export function LanguageMenu({
                   : 'text-surface-700 hover:bg-surface-50 dark:text-surface-200 dark:hover:bg-surface-800')
               }
             >
-              <span className="text-lg leading-none" aria-hidden="true">{LANGUAGES[l].flag}</span>
+              <Flag lang={l} className="text-lg" />
               <span className="flex-1">{LANGUAGES[l].nativeName}</span>
               <span className="text-xs font-bold uppercase text-surface-400">{l}</span>
               {lang === l && <Check size={14} aria-hidden="true" />}

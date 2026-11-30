@@ -441,6 +441,32 @@ each deploy that shipped a migration broke a page ("column … does not exist").
 `scripts/redeploy.sh` (called by the AI Fixer watcher) forwards to it, so there
 is exactly one deploy path.
 
+### Prerendered public pages (French and English)
+
+Step 4c (`scripts/prerender.mjs`) renders every public route in the system
+Chromium (driven through Playwright) and writes `<route>/index.html` (French,
+the clean URL) and `<route>/index.en.html` (English, the `?lang=en` address
+that canonical, hreflang and the sitemap give). The browser HYDRATES these pages
+instead of rebuilding them — see the header of `scripts/prerender.mjs` and
+`canHydrate` in `apps/web/src/main.tsx`.
+
+**Prerendered English pages — one nginx change, not applied yet.** nginx
+ignores the query string, so `?lang=en` is still answered with the French file;
+the app then renders English over it, which is fine for visitors and Google, but
+crawlers that do not run JavaScript (most AI/answer-engine crawlers) read French
+at the English address. To serve the English copies, add to the `www` vhost:
+
+```nginx
+# http {} level, once:
+map $arg_lang $prerender_lang { en .en; default ""; }
+
+# in the SPA location, instead of `try_files $uri $uri/index.html $uri/ /index.html;`
+try_files $uri $uri/index$prerender_lang.html $uri/index.html $uri/ /index.html;
+```
+
+then `nginx -t && systemctl reload nginx`. A route without an English copy falls
+through to the French file, exactly as today.
+
 ### Production configuration — where PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from
 
 **The PM2 ecosystem file `/root/eduscola2-prod.config.cjs` is the source of

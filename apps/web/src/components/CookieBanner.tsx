@@ -42,6 +42,10 @@ export function CookieBanner() {
   return (
     <div
       data-no-translate
+      // Not in the prerendered HTML (scripts/prerender.mjs): the first client
+      // render never contains it (see `ready`), and a page is only hydrated when
+      // it matches that render. It appears after mount, as it always has.
+      data-prerender-omit
       lang="fr"
       role="dialog"
       aria-live="polite"

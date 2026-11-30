@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { reportClientError } from './api';
 // The runtime's translate, not the hook: this renders when the app itself has crashed.
 import { translate } from './i18n/runtime';
@@ -139,6 +139,30 @@ export function installHmrCrashRecovery(): void {
 /** True when a hot update was applied to this tab just before the crash. */
 export function isHmrCrash(): boolean {
   return lastHmrUpdate > 0 && Date.now() - lastHmrUpdate < HMR_CRASH_WINDOW_MS;
+}
+
+/**
+ * The app's root error boundary (it replaced Sentry's, so the SDK is not in the
+ * entry bundle). Shows ErrorFallback, which reports to Admin → Audit & Errors;
+ * `onError` additionally forwards to Sentry when main.tsx configured it.
+ */
+export class AppErrorBoundary extends Component<
+  { children: ReactNode; onError?: (error: unknown, componentStack?: string) => void },
+  { error: unknown; failed: boolean }
+> {
+  state = { error: null as unknown, failed: false };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error, failed: true };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    this.props.onError?.(error, info.componentStack ?? undefined);
+  }
+
+  render() {
+    return this.state.failed ? <ErrorFallback error={this.state.error} /> : this.props.children;
+  }
 }
 
 /**

@@ -1,27 +1,27 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { HelmetProvider } from 'react-helmet-async';
-import * as Sentry from '@sentry/react';
-import App, { preloadPublicRoute } from './App';
-import { installErrorReporter } from './api';
-import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, ErrorFallback } from './chunk-recovery';
+import App, { isHydratableRoute, preloadPublicRoute } from './App';
+import { getTenantCode, installErrorReporter } from './api';
+import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, AppErrorBoundary } from './chunk-recovery';
 import { captureUtm } from './utm';
-import { initI18n } from './i18n/runtime';
+import { getLanguage, initI18n } from './i18n/runtime';
 import { installAnalytics } from './analytics';
 import { installPwa } from './pwa/runtime';
 import './index.css';
 
-// Sentry — OPT-IN, no-op without VITE_SENTRY_DSN. Captures React errors plus Web
-// Vitals (LCP/FID/CLS) and page/navigation performance via browser tracing.
+// Sentry — OPT-IN, no-op without VITE_SENTRY_DSN, and then not even downloaded:
+// the SDK lives in its own chunk (./sentry.ts), fetched only when a DSN is set.
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN;
-if (sentryDsn) {
-  Sentry.init({
-    dsn: sentryDsn,
-    environment: import.meta.env.VITE_SENTRY_ENVIRONMENT ?? import.meta.env.MODE,
-    integrations: [Sentry.browserTracingIntegration()],
-    tracesSampleRate: 0.1,
-  });
-}
+const sentry = sentryDsn
+  ? import('./sentry').then((m) => {
+      m.initSentry(sentryDsn);
+      return m;
+    })
+  : null;
+const reportToSentry = sentry
+  ? (error: unknown, componentStack?: string) => void sentry.then((m) => m.captureException(error, componentStack))
+  : undefined;
 
 // Installable app: capture the browser's install offer (it fires once, early)
 // and register the service worker (production builds only).
@@ -60,14 +60,41 @@ installHmrCrashRecovery();
 // rather than a spinner over the HTML the visitor is already reading (see sitePage in App.tsx).
 // Neither promise rejects; a page that fails to load simply renders through lazy() as before.
 const path = window.location.pathname;
+const container = document.getElementById('root')!;
+// What scripts/prerender.mjs captured into this document, if anything. Read before
+// the app renders anything.
+const prerendered = { route: container.dataset.prerendered, lang: container.dataset.prerenderedLang };
+
+/**
+ * Hydrate (adopt the prerendered DOM) instead of rebuilding it, when the first
+ * client render is the captured one: the same route (nginx falls back to the home
+ * page's file for unknown paths), the same language (an English visitor gets the
+ * French capture), and the apex (a school's host serves the same file for "/" but
+ * renders its sign-in). Rebuilding cost one ~0.9 s task plus a ~0.3 s re-layout
+ * of the whole page on a mid-range phone. Should a page still differ, React 18
+ * discards the markup and client-renders: the old behaviour, never a broken page.
+ */
+function canHydrate(): boolean {
+  const here = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  return (
+    container.firstElementChild !== null &&
+    prerendered.route === here &&
+    isHydratableRoute(here) &&
+    prerendered.lang === getLanguage() &&
+    !getTenantCode()
+  );
+}
+
 Promise.all([initI18n(path.startsWith('/dashboard') ? 'app' : 'site'), preloadPublicRoute(path)]).finally(() => {
-  createRoot(document.getElementById('root')!).render(
+  const app = (
     <StrictMode>
-      <Sentry.ErrorBoundary fallback={({ error }) => <ErrorFallback error={error} />}>
+      <AppErrorBoundary onError={reportToSentry}>
         <HelmetProvider>
           <App />
         </HelmetProvider>
-      </Sentry.ErrorBoundary>
-    </StrictMode>,
+      </AppErrorBoundary>
+    </StrictMode>
   );
+  if (canHydrate()) hydrateRoot(container, app);
+  else createRoot(container).render(app);
 });

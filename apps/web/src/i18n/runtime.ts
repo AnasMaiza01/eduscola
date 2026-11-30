@@ -47,6 +47,12 @@ let merged: Partial<Record<Lang, Record<Surface, Catalogue>>> = {};
 let current: Lang = DEFAULT_LANG;
 let surface: Surface = 'site';
 let pending: Lang | null = null;
+/**
+ * initI18n() while it runs. main.tsx starts it together with the page preload, whose
+ * requireBundles() would otherwise read `current` before initI18n has set it — the
+ * DEFAULT (French) — and fetch the French catalogues (~50 kB) for an English visitor.
+ */
+let initializing: Promise<void> | null = null;
 let lastError: Error | null = null;
 const listeners = new Set<() => void>();
 
@@ -121,6 +127,7 @@ const isLoaded = (lang: Lang, bundle: Bundle): boolean => !LOADERS[lang]?.[bundl
  */
 export async function requireBundles(bundles: Bundle[]): Promise<void> {
   bundles.forEach((b) => required.add(b));
+  if (initializing) await initializing;
   const lang = current;
   const missing = bundles.filter((b) => !isLoaded(lang, b));
   if (!missing.length) return;
@@ -186,19 +193,24 @@ export async function changeLanguage(requested: unknown, opts: { persist?: boole
  * render, so the first paint is already in the right language. A failed load starts the app in
  * the source language instead of blocking it.
  */
-export async function initI18n(startSurface: Surface): Promise<void> {
+export function initI18n(startSurface: Surface): Promise<void> {
   surface = startSurface;
   const lang = resolveFor(urlLang() ?? readStoredLang(), startSurface);
   BUNDLES_FOR[startSurface].forEach((b) => required.add(b));
-  try {
-    await Promise.all(BUNDLES_FOR[startSurface].map((b) => loadBundle(lang, b)));
-    current = lang;
-  } catch (e) {
-    lastError = e instanceof Error ? e : new Error(String(e));
-    current = SOURCE_LANG;
-  }
-  applyDocumentLanguage(current);
-  bump();
+  initializing = (async () => {
+    try {
+      await Promise.all(BUNDLES_FOR[startSurface].map((b) => loadBundle(lang, b)));
+      current = lang;
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      current = SOURCE_LANG;
+    }
+    applyDocumentLanguage(current);
+    bump();
+  })().finally(() => {
+    initializing = null;
+  });
+  return initializing;
 }
 
 /**

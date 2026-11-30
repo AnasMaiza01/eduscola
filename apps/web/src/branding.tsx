@@ -129,7 +129,9 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       // theme is a dashboard (post-login) look, never a sign-in one. Force light
       // here regardless of what the endpoint says (the server also forces it), so
       // no dark surface can ever reach the sign-in page.
-      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false, !!p?.theme && p.theme !== 'default');
+      // On the apex (no school) the page's own <Seo> title stands: see the platform
+      // branch of the effect below for the race this used to lose.
+      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false, !!p?.theme && p.theme !== 'default', getTenantCode() !== null || !!p?.tenantName);
     } catch {
       /* keep defaults — a missing/unreachable branding endpoint must not break the app.
          Signed out, remember it FAILED so the sign-in page offers a retry rather than
@@ -173,7 +175,12 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     if (tenantSurface) {
       applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark, !!branding.theme && branding.theme !== 'default');
     } else {
-      applyBrandingSideEffects(null, null, undefined, undefined, null, false, false);
+      // The platform's pages own their title (<Seo>, else index.html's). Writing
+      // "EduScola" here raced with it: branding arrives after the page mounted, so
+      // the public pages' titles — what a search engine shows — were overwritten
+      // with the bare name, in the prerendered HTML too. Only leaving a school's
+      // surface (its title is in the tab) resets it.
+      applyBrandingSideEffects(null, null, undefined, undefined, null, false, false, applied?.kind === 'tenant');
     }
   }, [branding, location.pathname]);
 
@@ -237,10 +244,12 @@ function applyBrandingSideEffects(
   dark: boolean,
   /** A theme other than 'default' is selected: its palette is final, never re-derived from the logo. */
   explicitTheme: boolean,
+  /** Write the tab title (always for a tenant; see the caller for the platform). */
+  setTitle = true,
 ): void {
   const title = name ? `${name} — EduScola` : DEFAULT_TITLE;
   const faviconHref = faviconUrl || DEFAULT_FAVICON;
-  document.title = title;
+  if (setTitle) document.title = title;
   applyFavicon(faviconHref);
   persistTabIdentity(title, faviconHref);
 

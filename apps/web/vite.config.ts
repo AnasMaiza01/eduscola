@@ -56,6 +56,7 @@ export default defineConfig(({ command }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion(command).version),
     __APP_COMMIT__: JSON.stringify(appVersion(command).commit),
+    __BUILD_YEAR__: JSON.stringify(new Date().getFullYear()),
   },
   // Port 5180 is ours (5173 is taken by the old eduscola app on this box).
   // strictPort: fail loudly instead of silently drifting to another port.
