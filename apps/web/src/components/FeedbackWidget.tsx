@@ -4,6 +4,7 @@ import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useDockedWidgetOpen, useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
+import { useModalOpen } from './ui/Modal';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
@@ -161,6 +162,14 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   // AssistantSidebar) covers the corner: sit just left of it instead of
   // hiding, so a problem can be reported while it stays open (feedback #678).
   const besideColumn = useDockedWidgetOpen() ? 'right-[424px] 2xl:right-[464px]' : null;
+  // Over an open dialog the bottom row lands on the dialog itself (or, beside
+  // a docked assistant, under its middle): take the free top-right corner of
+  // the backdrop instead (feedback #688). Phones keep the bottom row, where
+  // the corner would sit on the dialog's own close button.
+  const modalOpen = useModalOpen();
+  const launcherPlace = modalOpen
+    ? (assistantPresent ? 'right-24' : 'right-6') + ' bottom-6 sm:bottom-auto sm:top-4 sm:right-4'
+    : 'bottom-6 ' + (besideColumn ?? (assistantPresent ? 'right-24' : 'right-6'));
 
   // Fetch the capture library as the panel opens, not on Send (see utils/html2canvas.ts).
   useEffect(() => {
@@ -322,8 +331,8 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         // row one button tall, and keep AppShell's spacer in step with it.
         <button onClick={() => setOpen(true)} title={t('Report a problem')}
           className={
-            'fixed bottom-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
-            (besideColumn ?? (assistantPresent ? 'right-24' : 'right-6'))
+            'fixed z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
+            launcherPlace
           }>
           <MessageSquareWarning size={24} />
         </button>
