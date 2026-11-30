@@ -1749,7 +1749,7 @@ export class DocumentsController {
   private async deliberationFor(
     classId: string | undefined,
     pdfScope: Awaited<ReturnType<ScopeService['resolve']>>,
-    pick: { studyYear?: string; semester?: string; session?: string } = {},
+    pick: { studyYear?: string; semester?: string; session?: string; allStudents?: boolean } = {},
     nameOrder: StudentNameOrder = 'last',
   ) {
     if (!classId) throw new BadRequestException('classId is required');
@@ -1764,7 +1764,7 @@ export class DocumentsController {
       : {};
     // Sessions compute the annual result; only the engineering rules vary the selected marks.
     const session = { session: pick.session === 'rattrapage' ? 'rattrapage' : 'principale' };
-    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year, ...session });
+    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year, ...session, ...(pick.allStudents ? { allStudents: true } : {}) });
     // The school's name order (feedback #562): the PV, lauréats and résit lists read like Saisie des notes.
     const data = deliberation as any;
     const named = (r: any) => ({ name: r.studentName ?? null, first_name: r.firstName ?? null, last_name: r.lastName ?? null });
@@ -2438,9 +2438,11 @@ export class DocumentsController {
       case 'deliberation-pv':
       case 'deliberation-laureat':
       case 'deliberation-rattrapage': {
-        // The resit convocation is always drawn from the first session's outcome.
+        // The resit convocation is always drawn from the first session's outcome, over the whole class
+        // (the engineering main-session PV itself lists only the students it admitted — feedback #684).
         const pvNameOrder: StudentNameOrder = (tenant as { student_name_order?: string } | null)?.student_name_order === 'first' ? 'first' : 'last';
-        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
+        const resitList = kind === 'deliberation-rattrapage';
+        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: resitList ? 'principale' : session, allStudents: resitList }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
           // Engineering cycle: the resit computation already lists only the students the main session

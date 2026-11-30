@@ -578,21 +578,24 @@ async function main(): Promise<void> {
   const adaOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(ada.id));
   const eng1 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
   check('engineering class → rules flagged, session defaults to principale', eng1.rules === 'ingenieur' && eng1.session === 'principale');
-  check('principale: avg 11 but UE B = 6 < 8 → ajourné, UE B named', adaOf(eng1).finalAverage === 11 && adaOf(eng1).decision === 'ajourne' && adaOf(eng1).ueBelowFloor?.[0] === 'UE B');
-  check('an ajourné student gets no mention', adaOf(eng1).mention === null);
+  // Feedback #684: the main-session PV lists only the students it admitted; Ada is counted as ajournée.
+  check('principale: avg 11 but UE B = 6 < 8 → ajourné, so not on the main-session PV but counted',
+    adaOf(eng1) === undefined && eng1.summary.ajourne >= 1 && eng1.results.every((r: any) => r.decision === 'admis'));
   const eng2 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  check('rattrapage: Ada is listed at 11 with UE B named under the floor', adaOf(eng2).finalAverage === 11 && adaOf(eng2).ueBelowFloor?.[0] === 'UE B');
   check('rattrapage: UE B still < 8, 3 ECTS owed (≤ 4) → admis avec crédit', adaOf(eng2).decision === 'admis_credit' && adaOf(eng2).creditsOwed === 3 && adaOf(eng2).mention === 'Passable');
   check('engineering PV exposes the unvalidated subject credits', adaOf(eng2).creditsOwed === 3);
   check('summary counts admis avec crédit', eng2.summary.admisCredit >= 1 && eng2.summary.redoublant === 0);
   await send('PATCH', `/modules/${modB.id}`, acme, { credits: 5 });
   const eng3 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('rattrapage: 5 ECTS owed (> 4) → redoublant, even with avg ≥ 10', adaOf(eng3).decision === 'redoublant' && adaOf(eng3).creditsOwed === 5 && eng3.summary.redoublant >= 1);
+  check('a student who does not validate the year gets no mention', adaOf(eng3).mention === null);
   // A resit mark of 12 on Réseaux: CC kept (6), the better exam (12) counts ⇒ 9, so UE B clears the floor.
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: courseB.id, value: 12, category: 'rattrapage' });
   const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');
-  check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5).finalAverage === 11 && adaOf(eng5).decision === 'ajourne');
+  check('principale ignores the resit mark → still ajourné, so still off the main-session PV', adaOf(eng5) === undefined && eng5.summary.ajourne >= 1);
   // Feedback #667: the resit session lists only the students the main session did not admit.
   for (const c of [courseA, courseB]) {
     await send('POST', '/grades', acme, { classId: cls.id, studentId: alan.id, courseId: c.id, value: 14, category: 'cc' });
@@ -601,7 +604,14 @@ async function main(): Promise<void> {
   const eng6 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   const eng7 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const alanOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(alan.id));
-  check('principale: Alan validates the year and stays on the main-session PV', alanOf(eng6)?.decision === 'admis');
+  check('principale: Alan validates the year and stays on the main-session PV', alanOf(eng6)?.decision === 'admis' && alanOf(eng6)?.rank === 1);
+  // Feedback #684: …and the main session lists only those it admitted; the others are on the resit PV.
+  check('principale: only admitted students are listed, the main-session failures are counted',
+    adaOf(eng6) === undefined && eng6.results.length >= 1 && eng6.results.every((r: any) => r.decision === 'admis')
+      && eng6.summary.total === eng6.results.length && eng6.summary.ajourne >= 1);
+  const engMainPv = pdfText((await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=principale`, acme)).buf);
+  check('engineering main-session PV prints the admitted student and omits the resit students',
+    engMainPv.includes(nameOf(alanOf(eng6))) && !engMainPv.includes(nameOf(adaOf(eng7))));
   check('rattrapage: a student admitted in the main session is not listed', alanOf(eng7) === undefined && eng7.summary.total === eng7.results.length);
   check('rattrapage: a first-session failure is listed with the resit outcome', adaOf(eng7)?.decision === 'admis');
   const firstAdmitted = new Set(eng6.results.filter((r: any) => r.decision === 'admis').map((r: any) => String(r.studentId)));
@@ -626,12 +636,13 @@ async function main(): Promise<void> {
   check('engineering PV prints the live curriculum modules', engPv.includes('Systèmes') && engPv.includes('Réseaux'));
   check('engineering PV combines semesters in one dynamic template', engPv.includes('Semestres couverts'));
   const engResit = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
-  check('resit convocation (engineering) lists the first-session failures', engResit.status === 200 && pdfText(engResit.buf).includes('Total convoqu'));
+  const engResitText = pdfText(engResit.buf);
+  check('resit convocation (engineering) lists the first-session failures', engResit.status === 200 && engResitText.includes('Total convoqu') && engResitText.includes(nameOf(adaOf(eng7))));
   // The PV lists the class by last name then first name (feedback #562), not by enrolment order.
   const asNamed = (r: any) => ({ name: r.studentName, first_name: r.firstName, last_name: r.lastName });
-  const sortedIds = [...eng1.results].sort((x: any, y: any) => compareStudentNames(asNamed(x), asNamed(y), 'last')).map((r: any) => r.studentId);
+  const sortedIds = [...eng2.results].sort((x: any, y: any) => compareStudentNames(asNamed(x), asNamed(y), 'last')).map((r: any) => r.studentId);
   check('PV results are alphabetical (last name, then first name) and carry the name parts',
-    eng1.results.length > 1 && JSON.stringify(eng1.results.map((r: any) => r.studentId)) === JSON.stringify(sortedIds) && eng1.results.every((r: any) => 'firstName' in r && 'lastName' in r));
+    eng2.results.length > 1 && JSON.stringify(eng2.results.map((r: any) => r.studentId)) === JSON.stringify(sortedIds) && eng2.results.every((r: any) => 'firstName' in r && 'lastName' in r));
   // Back to the standard rule for the sections that follow / re-runs.
   await send('PATCH', `/classes/${cls.id}`, acme, { programId: program.id });
 
