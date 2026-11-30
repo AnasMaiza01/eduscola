@@ -482,6 +482,9 @@ const deliberation: PluginModule = {
       // the students sitting the resit is "the average of those N students", not the class (feedback #680).
       const classGraded = results.filter((r) => r.finalAverage !== null);
       const classAverage = round2(classGraded.length ? classGraded.reduce((s, r) => s + (r.finalAverage as number), 0) / classGraded.length : null);
+      // Likewise the head count ("Étudiants", the PDF's "Inscrits") is the class's, whichever session's
+      // list is shown below (feedback #685).
+      const classTotal = results.length;
       // The resit session concerns only the students the main session did not admit (feedback #667):
       // whoever validated the year the first time is not on the resit PV, its counts or its ranking.
       // A student with no first-session result was not admitted either, so they stay listed.
@@ -515,7 +518,8 @@ const deliberation: PluginModule = {
           ajourne: results.filter((r) => r.decision === 'ajourne').length,
           ungraded: results.filter((r) => r.finalAverage === null).length,
         };
-        results = results.filter((r) => r.decision === 'admis');
+        // The same test the resit applies to drop them, so every student is on exactly one list.
+        results = results.filter((r) => r.yearAverage !== null && r.yearAverage !== undefined && r.decision === 'admis');
       }
       const ranked = results
         .filter((r) => r.finalAverage !== null)
@@ -537,7 +541,7 @@ const deliberation: PluginModule = {
         className: cls.name ?? null,
         results,
         summary: {
-          total: results.length,
+          total: classTotal,
           admis: results.filter((r) => r.decision === 'admis').length,
           rattrapage: results.filter((r) => r.decision === 'rattrapage').length,
           ajourne: sentToResit ? sentToResit.ajourne : results.filter((r) => r.decision === 'ajourne').length,
