@@ -478,6 +478,10 @@ const deliberation: PluginModule = {
           }
         }
       }
+      // The class average is the whole class's, taken before the resit filter below: averaging only
+      // the students sitting the resit is "the average of those N students", not the class (feedback #680).
+      const classGraded = results.filter((r) => r.finalAverage !== null);
+      const classAverage = round2(classGraded.length ? classGraded.reduce((s, r) => s + (r.finalAverage as number), 0) / classGraded.length : null);
       // The resit session concerns only the students the main session did not admit (feedback #667):
       // whoever validated the year the first time is not on the resit PV, its counts or its ranking.
       // A student with no first-session result was not admitted either, so they stay listed.
@@ -529,7 +533,7 @@ const deliberation: PluginModule = {
               }
             : {}),
           ungraded: results.length - graded.length,
-          classAverage: round2(graded.length ? graded.reduce((s, r) => s + (r.finalAverage as number), 0) / graded.length : null),
+          classAverage,
         },
         ...rules,
         ...(breakdown ? { year: breakdown.year } : {}),
