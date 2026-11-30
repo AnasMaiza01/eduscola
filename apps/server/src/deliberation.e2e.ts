@@ -411,6 +411,14 @@ async function main(): Promise<void> {
   // An ajourné student is NOT summoned to the resit — including one would be an
   // administratively wrong document, not merely a cosmetic bug.
   check('Rattrapage excludes ajournés and admis alike', others(resitters).every((r: any) => !rattText.includes(nameOf(r))));
+  // Feedback #682: a class with no subject / teacher (a cohort) prints no empty "—" lines on its
+  // class-level documents; a class that has them (INF-A above) still prints them.
+  const bare = (await send('POST', '/classes', acme, { name: 'INF-B', capacity: 30 })).body.class;
+  const bareTexts = await Promise.all(['deliberation-rattrapage', 'deliberation-laureat', 'deliberation-pv']
+    .map(async (k) => pdfText((await getPdf(`/documents/pdf/${k}?classId=${bare.id}`, acme)).buf)));
+  check('class-level documents of a class without subject / teacher omit those lines',
+    bareTexts.every((txt) => txt.includes('INF-B') && !txt.includes('Module :') && !txt.includes('Enseignant(e)')));
+  check('a class with a subject / teacher still prints them on the resit list', rattText.includes('Analyse') && rattText.includes('Dr Grade'));
 
   // --- émargement: sourced from the exam SEATING plan ------------------------
   const exam = (await send('POST', '/exams', acme, {

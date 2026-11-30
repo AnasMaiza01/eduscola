@@ -663,12 +663,15 @@ export class PdfService {
   private classBlock(
     doc: PDFKit.PDFDocument,
     meta: { className?: string | null; courseName?: string | null; teacherName?: string | null; date?: string | null },
-    opts: { withDate?: boolean } = {},
+    opts: { withDate?: boolean; omitEmptyCourse?: boolean } = {},
   ): void {
     doc.fontSize(11).font('Helvetica');
     doc.text(`Classe / Groupe : ${meta.className ?? '—'}`);
-    doc.text(`Matière / Module : ${meta.courseName ?? '—'}`);
-    doc.text(`Enseignant(e) : ${meta.teacherName ?? '—'}`);
+    // A class-level document (PV, laureates, resit list) of a cohort covers the whole year, not one
+    // subject: "Matière / Module : —" / "Enseignant(e) : —" there is noise (feedback #682). A class
+    // that does carry a course and teacher still prints them.
+    if (!opts.omitEmptyCourse || meta.courseName) doc.text(`Matière / Module : ${meta.courseName ?? '—'}`);
+    if (!opts.omitEmptyCourse || meta.teacherName) doc.text(`Enseignant(e) : ${meta.teacherName ?? '—'}`);
     if (opts.withDate !== false) doc.text(`Date : ${meta.date ?? new Date().toISOString().slice(0, 10)}`);
     doc.moveDown(0.8);
   }
@@ -1208,7 +1211,7 @@ export class PdfService {
     const year = data.year && semesters.length ? data.year : null;
     const sessionTitle = data.rules === 'ingenieur' ? (data.session === 'rattrapage' ? ' — SESSION DE RATTRAPAGE' : ' — SESSION PRINCIPALE') : '';
     const { doc, done } = this.start(header, `PROCÈS-VERBAL DE DÉLIBÉRATION${sessionTitle}`, year ? { landscape: true, margin: 28 } : {});
-    this.classBlock(doc, meta);
+    this.classBlock(doc, meta, { omitEmptyCourse: true });
     const decisionOf = (r: (typeof data.results)[number]) => (r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—');
 
     if (year && data.rules === 'ingenieur' && data.year?.semester === undefined) {
@@ -1448,7 +1451,7 @@ export class PdfService {
     passed: Array<{ studentName: string | null; studentId: string; finalAverage: number | null; mention: string | null }>,
   ): Promise<Buffer> {
     const { doc, done } = this.start(header, 'LISTE DES LAURÉATS');
-    this.classBlock(doc, meta);
+    this.classBlock(doc, meta, { omitEmptyCourse: true });
     if (!passed.length) {
       doc.fontSize(11).text('Aucun étudiant admis pour cette session.');
     } else {
@@ -1477,7 +1480,7 @@ export class PdfService {
     resit: Array<{ studentName: string | null; studentId: string; finalAverage: number | null }>,
   ): Promise<Buffer> {
     const { doc, done } = this.start(header, 'LISTE DES ÉTUDIANTS EN RATTRAPAGE');
-    this.classBlock(doc, meta);
+    this.classBlock(doc, meta, { omitEmptyCourse: true });
     if (!resit.length) {
       doc.fontSize(11).text('Aucun étudiant en rattrapage pour cette session.');
     } else {
