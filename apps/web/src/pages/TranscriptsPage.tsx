@@ -271,7 +271,6 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
   const issued = formatDate(transcript.generatedAt, { day: 'numeric', month: 'long', year: 'numeric' });
   // Snapshots generated before marks carried their subject cannot be split by subject.
   const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
-  const classCount = d.classes.length;
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -342,7 +341,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           </section>
 
           {/* Headline figures — screen only (print carries them in the footer). */}
-          <div className="mt-4 grid grid-cols-3 gap-3 print:hidden">
+          <div className="mt-4 grid grid-cols-2 gap-3 print:hidden">
             <div className="rounded-xl border border-surface-200 px-4 py-3">
               <p className="text-xs text-surface-500">{t('Overall average')}</p>
               <p className={`text-2xl font-bold tabular-nums ${avgTone(d.overallAverage)}`}>{fmt(d.overallAverage)}<span className="text-sm font-medium text-surface-400"> / 20</span></p>
@@ -350,10 +349,6 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
             <div className="rounded-xl border border-surface-200 px-4 py-3">
               <p className="text-xs text-surface-500">{t('Total credits')}</p>
               <p className="text-2xl font-bold tabular-nums">{d.totalCredits ?? '—'}</p>
-            </div>
-            <div className="rounded-xl border border-surface-200 px-4 py-3">
-              <p className="text-xs text-surface-500">{t('Classes')}</p>
-              <p className="text-2xl font-bold tabular-nums">{classCount}</p>
             </div>
           </div>
 
