@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { TemplateRenderer } from '../../gateway/src/documents/template-renderer.service';
 import { fillBlankMarksGrid } from '../../gateway/src/documents/marks-grid';
+import { embedLogoInDocx } from '../../gateway/src/documents/docx-logo';
 
 /* eslint-disable no-console */
 /**
@@ -1464,6 +1465,51 @@ async function main(): Promise<void> {
       await subjectMarks.unsubscribe();
       await send('DELETE', '/documents/generated-templates/transcript', acme);
     }
+  }
+
+  // ---- the school's logo replaces a letterhead that spells its name as text (2026-12-01) ----
+  {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEElEQVR4nGP4z8AARwzIHABvqgf5gNwAKAAAAABJRU5ErkJggg==';
+    const para = (text: string) => `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+    const docx = (body: string, header?: string) => {
+      const zip = new PizZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="styles.xml"/></Relationships>');
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}</w:body></w:document>`);
+      if (header) zip.file('word/header1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W}>${header}</w:hdr>`);
+      return zip.generate({ type: 'nodebuffer' }) as Buffer;
+    };
+    const cellOf = (inner: string) => `<w:tbl><w:tr><w:tc><w:tcPr><w:tcW w:w="3600" w:type="dxa"/></w:tcPr>${inner}</w:tc><w:tc><w:p><w:r><w:t>RELEVÉ DE NOTES</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const zipOf = (buf: Buffer) => new PizZip(buf);
+
+    const letterhead = docx(cellOf(para('iTeam') + para('University') + para('École Supérieure Privée')) + para('Nom : {NOM_PRENOM}'));
+    const replaced = zipOf(embedLogoInDocx(letterhead, LOGO, 'iTeam University'));
+    const body = replaced.file('word/document.xml')!.asText();
+    check(
+      'letterhead logo: the lines spelling the school name become the logo, the lines around them stay',
+      !body.includes('>iTeam<') && !body.includes('>University<') && body.includes('École Supérieure Privée') && body.includes('RELEVÉ DE NOTES') && (body.match(/<w:drawing>/g) ?? []).length === 1,
+    );
+    check('letterhead logo: the picture takes the replaced line\'s place and alignment, inside its cell', /<w:tc><w:tcPr>.*?<\/w:tcPr><w:p><w:pPr><w:jc w:val="center"\/><\/w:pPr><w:r><w:drawing>/.test(body));
+    const extent = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(body);
+    check('letterhead logo: never wider than its table cell', !!extent && Number(extent[1]) <= (3600 - 216) * 635 && Number(extent[1]) === Number(extent[2]) * 2);
+    check(
+      'letterhead logo: media part, relationship and content type are wired',
+      !!replaced.file('word/media/logo-embed.png') && /Target="media\/logo-embed\.png"/.test(replaced.file('word/_rels/document.xml.rels')!.asText()) && /Extension="png"/.test(replaced.file('[Content_Types].xml')!.asText()),
+    );
+
+    const inHeader = zipOf(embedLogoInDocx(docx(para('Nom : {NOM_PRENOM}'), para('iTeam University') + para('Tunis')), LOGO, 'iTeam University'));
+    check(
+      'letterhead logo: a page header that spells the name gets the logo there, with its own relationships part',
+      /<w:drawing>/.test(inHeader.file('word/header1.xml')!.asText()) && !inHeader.file('word/header1.xml')!.asText().includes('iTeam University') && /media\/logo-embed\.png/.test(inHeader.file('word/_rels/header1.xml.rels')?.asText() ?? '') && !/<w:drawing>/.test(inHeader.file('word/document.xml')!.asText()),
+    );
+
+    const inSentence = docx(para('iTeam University — École Supérieure Privée') + para('Nom : {NOM_PRENOM}'));
+    check('letterhead logo: a name inside a longer line is left as written, and no second logo is added', embedLogoInDocx(inSentence, LOGO, 'iTeam University').equals(inSentence));
+    const splitAcrossCells = docx(`<w:tbl><w:tr><w:tc>${para('iTeam')}</w:tc><w:tc>${para('University')}</w:tc></w:tr></w:tbl>`);
+    check('letterhead logo: a name split across two table cells is never replaced', embedLogoInDocx(splitAcrossCells, LOGO, 'iTeam University').equals(splitAcrossCells));
+    const plain = zipOf(embedLogoInDocx(docx(para('Attestation') + para('Nom : {NOM_PRENOM}')), LOGO, 'iTeam University')).file('word/document.xml')!.asText();
+    check('letterhead logo: a template that does not name the school still gets the logo on top', /<w:body><w:p><w:pPr><w:spacing w:after="120"\/><\/w:pPr><w:r><w:drawing>/.test(plain));
   }
 
   // ==========================================================================
