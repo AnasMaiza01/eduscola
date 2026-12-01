@@ -1,4 +1,4 @@
-import { ReactNode, cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, cloneElement, isValidElement, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
@@ -27,34 +27,6 @@ export function modalHost(): HTMLElement {
     document.body.appendChild(el);
   }
   return el;
-}
-
-/**
- * Whether a dialog is open right now: a child of `modalHost()` that covers the
- * viewport (every dialog's backdrop is `fixed inset-0`). The host also holds
- * the pickers' and menus' small dropdowns, which are not dialogs, hence the
- * size test rather than "the host has children".
- */
-function dialogOpenInHost(host: HTMLElement): boolean {
-  return [...host.children].some((el) => {
-    const r = el.getBoundingClientRect();
-    return r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.9;
-  });
-}
-
-/** Re-renders when a dialog opens or closes (the problem-report button moves
- *  to the top-right corner over an open dialog, feedback #688). */
-export function useModalOpen(): boolean {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const host = modalHost();
-    const update = () => setOpen(dialogOpenInHost(host));
-    const observer = new MutationObserver(update);
-    observer.observe(host, { childList: true });
-    update();
-    return () => observer.disconnect();
-  }, []);
-  return open;
 }
 
 /**

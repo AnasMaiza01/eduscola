@@ -4,7 +4,6 @@ import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useDockedWidgetOpen, useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
-import { useModalOpen } from './ui/Modal';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 
 /**
@@ -162,14 +161,11 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   // AssistantSidebar) covers the corner: sit just left of it instead of
   // hiding, so a problem can be reported while it stays open (feedback #678).
   const besideColumn = useDockedWidgetOpen() ? 'right-[424px] 2xl:right-[464px]' : null;
-  // Over an open dialog the bottom row lands on the dialog itself (or, beside
-  // a docked assistant, under its middle): take the free top-right corner of
-  // the backdrop instead (feedback #688). Phones keep the bottom row, where
-  // the corner would sit on the dialog's own close button.
-  const modalOpen = useModalOpen();
-  const launcherPlace = modalOpen
-    ? (assistantPresent ? 'right-24' : 'right-6') + ' bottom-6 sm:bottom-auto sm:top-4 sm:right-4'
-    : 'bottom-6 ' + (besideColumn ?? (assistantPresent ? 'right-24' : 'right-6'));
+  // The launcher keeps this one place whether or not a dialog is open (z-[70]
+  // keeps it above the dialog's backdrop): moving it to the backdrop's
+  // top-right corner (feedback #688) was reverted at the owner's request
+  // (feedback #691).
+  const launcherPlace = 'bottom-6 ' + (besideColumn ?? (assistantPresent ? 'right-24' : 'right-6'));
 
   // Fetch the capture library as the panel opens, not on Send (see utils/html2canvas.ts).
   useEffect(() => {
