@@ -320,18 +320,18 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
         <div className="overflow-y-auto px-6 py-5 print:overflow-visible print:p-0">
           {/* Letterhead and title — the printed document only. */}
           <div className="hidden print:block">
-            <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-4">
+            <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-3">
               <div className="flex items-center gap-4">
                 {branding?.logoUrl && <img src={branding.logoUrl} alt="" className="h-14 w-auto object-contain" />}
                 <p className="text-lg font-bold uppercase tracking-wide" translate="no">{branding?.name ?? ''}</p>
               </div>
               <p className="text-right text-xs text-surface-500">{t('Issued on {date}', { date: issued })}</p>
             </header>
-            <h2 className="mt-6 text-center text-2xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
+            <h2 className="mt-4 text-center text-xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
           </div>
 
           {/* Student — a card on screen, a ruled block in print. */}
-          <section className="rounded-xl bg-surface-50 px-4 py-3 print:mt-6 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-1 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
+          <section className="rounded-xl bg-surface-50 px-4 py-3 print:mt-4 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-0.5 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
             <span className="hidden text-surface-500 print:inline">{t('Student')}</span>
             <span className="text-base font-semibold print:text-sm" translate="no">{d.student.name ?? `#${d.student.id}`}</span>
             <span className="hidden text-surface-500 print:inline">{t('Student code')}</span>
@@ -372,8 +372,8 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
               const rows = bySubject(c.grades);
               const showMarks = marksAddDetail(rows);
               return (
-              <section key={c.classId} className="mt-5 break-inside-avoid rounded-xl border border-surface-200 print:rounded-none print:border-0">
-                <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:border-0 print:bg-transparent print:px-0">
+              <section key={c.classId} className="mt-5 rounded-xl border border-surface-200 print:mt-3 print:rounded-none print:border-0">
+                <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:break-after-avoid print:border-0 print:bg-transparent print:px-0 print:py-1.5">
                   <div className="min-w-0">
                     <p className="truncate font-semibold" translate="no">{c.className ?? c.courseName ?? '—'}</p>
                     {c.teacherName && <p className="truncate text-xs text-surface-500" translate="no">{c.teacherName}</p>}
@@ -382,24 +382,24 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                     {t('Class average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
                   </p>
                 </div>
-                <table className="w-full border-collapse text-sm">
+                <table className="w-full border-collapse text-sm print:text-[12px] print:leading-tight">
                   <thead>
                     <tr className="text-left text-xs uppercase tracking-wide text-surface-500 print:bg-surface-100 print:text-surface-600">
-                      <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Course')}</th>
-                      {showMarks && <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Marks')}</th>}
-                      <th className="w-24 px-4 py-2 text-right font-medium print:w-28 print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Average')}</th>
+                      <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:py-1 print:font-semibold">{t('Course')}</th>
+                      {showMarks && <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:py-1 print:font-semibold">{t('Marks')}</th>}
+                      <th className="w-24 px-4 py-2 text-right font-medium print:w-28 print:border print:border-surface-300 print:px-3 print:py-1 print:font-semibold">{t('Average')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100 print:divide-y-0">
                     {rows.map(({ subject, marks, average }) => (
                       <tr key={subject || '-'} className="break-inside-avoid align-top">
-                        <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-2" translate="no">
+                        <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-1" translate="no">
                           {subject || c.courseName || <span className="font-normal text-surface-400">{t('All subjects')}</span>}
                         </td>
-                        {showMarks && <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-2">
+                        {showMarks && <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-1">
                           <div className="flex flex-wrap gap-1.5 print:block">
                             {marks.map((g, i) => (
-                              <span key={i} className="inline-flex items-baseline gap-1 rounded-md bg-surface-100 px-2 py-0.5 text-xs print:mr-3 print:bg-transparent print:p-0 print:text-sm">
+                              <span key={i} className="inline-flex items-baseline gap-1 rounded-md bg-surface-100 px-2 py-0.5 text-xs print:mr-3 print:bg-transparent print:p-0 print:text-[12px]">
                                 <span className="text-surface-500">{g.type ? (TYPE_LABEL[g.type.toLowerCase()] ? t(TYPE_LABEL[g.type.toLowerCase()]) : g.type) : '—'}</span>
                                 <span className="font-semibold tabular-nums text-surface-900">{fmt(g.value)}</span>
                                 {g.coefficient !== 1 && <span className="text-surface-400">×{g.coefficient}</span>}
@@ -407,14 +407,14 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                             ))}
                           </div>
                         </td>}
-                        <td className={`px-4 py-2.5 text-right font-bold tabular-nums print:border print:border-surface-300 print:px-3 print:py-2 print:text-surface-900 ${avgTone(average)}`}>{fmt(average)}</td>
+                        <td className={`px-4 py-2.5 text-right font-bold tabular-nums print:border print:border-surface-300 print:px-3 print:py-1 print:text-surface-900 ${avgTone(average)}`}>{fmt(average)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="hidden print:table-footer-group">
                     <tr className="bg-surface-50">
-                      <td colSpan={showMarks ? 2 : 1} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
-                      <td className="border border-surface-300 px-3 py-2 text-right font-bold tabular-nums">{fmt(c.average)}</td>
+                      <td colSpan={showMarks ? 2 : 1} className="border border-surface-300 px-3 py-1 text-right font-semibold">{t('Class average')}</td>
+                      <td className="border border-surface-300 px-3 py-1 text-right font-bold tabular-nums">{fmt(c.average)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -425,15 +425,15 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
 
           {/* Result and stamp — the printed document only. */}
           <div className="hidden print:block">
-            <section className="mt-8 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-4 text-sm break-inside-avoid">
+            <section className="mt-5 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-3 text-sm break-inside-avoid">
               {d.totalCredits !== undefined && (
                 <p>{rich('Total credits: <b>{value}</b>', { b: (c) => <span className="font-bold tabular-nums">{c}</span>, value: d.totalCredits })}</p>
               )}
               <p className="text-base">{rich('Overall average: <b>{value}</b> / 20', { b: (c) => <span className="font-bold tabular-nums">{c}</span>, value: fmt(d.overallAverage) })}</p>
             </section>
-            <section className="mt-14 flex justify-end break-inside-avoid">
+            <section className="mt-8 flex justify-end break-inside-avoid">
               <div className="w-64 text-center text-xs text-surface-500">
-                <div className="h-20 border-b border-surface-300" />
+                <div className="h-14 border-b border-surface-300" />
                 <p className="mt-1">{t('Stamp and signature')}</p>
               </div>
             </section>
