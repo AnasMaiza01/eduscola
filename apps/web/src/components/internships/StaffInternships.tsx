@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import {
   apiListStageTypes,
@@ -36,6 +37,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
   const [types, setTypes] = useState<StageType[]>([]);
   const [creating, setCreating] = useState(false);
   const [filing, setFiling] = useState<{ studentId: string; type: StageType } | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(() => {
     setStages(null);
@@ -71,6 +73,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
 
       {creating && (
         <NewForStudent types={types.filter((x) => x.active)} onClose={() => setCreating(false)}
+          onSetUpTypes={() => { setCreating(false); navigate('/dashboard/internships/types'); }}
           onNext={(studentId, type) => { setCreating(false); setFiling({ studentId, type }); }} />
       )}
       {filing && (
@@ -81,7 +84,12 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
   );
 }
 
-function NewForStudent({ types, onClose, onNext }: { types: StageType[]; onClose: () => void; onNext: (studentId: string, type: StageType) => void }) {
+function NewForStudent({ types, onClose, onNext, onSetUpTypes }: {
+  types: StageType[];
+  onClose: () => void;
+  onNext: (studentId: string, type: StageType) => void;
+  onSetUpTypes: () => void;
+}) {
   const { t } = useI18n();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [studentId, setStudentId] = useState('');
@@ -100,12 +108,23 @@ function NewForStudent({ types, onClose, onNext }: { types: StageType[]; onClose
         {students === null ? <LoadingState /> : (
           <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('stage::Student')} placeholder={t('Name, e-mail or code…')} required />
         )}
-        <label className="text-sm font-medium">{t('stage::Type')}
-          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className="mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
-            <option value="">—</option>
-            {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}{ty.cycle ? ` (${ty.cycle})` : ''}</option>)}
-          </select>
-        </label>
+        {types.length === 0 ? (
+          // Types are configured per school (none ship by default): an empty « — » list read as
+          // a bug (feedback #692), so say why and lead to where they are set up.
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <p>{t('stage::No internship type is set up yet: create one, or apply the Tunisian university preset, under Internship types.')}</p>
+            <button type="button" onClick={onSetUpTypes} className="mt-2 font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800 dark:text-brand-300">
+              {t('stage::Set up the internship types')}
+            </button>
+          </div>
+        ) : (
+          <label className="text-sm font-medium">{t('stage::Type')}
+            <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className="mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
+              <option value="">—</option>
+              {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}{ty.cycle ? ` (${ty.cycle})` : ''}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     </Modal>
   );
