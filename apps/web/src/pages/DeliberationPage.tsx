@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Eye, Gavel, Loader2, Printer, RotateCcw, Save, Settings2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Eye, FileText, Gavel, Loader2, Printer, RotateCcw, Save, Settings2, ShieldCheck } from 'lucide-react';
 import {
   apiComputeDeliberation,
+  apiGenerateTranscript,
   apiListGeneratedDocumentTemplates,
   GeneratedDocumentTemplateCatalogEntry,
   apiOpenDocumentPdf,
@@ -21,10 +22,14 @@ import {
   ModuleDebt,
   PV_STATUSES,
   PvStatus,
+  Transcript,
 } from '../api';
 import { useBranding } from '../branding';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
+import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useToast } from '../toast';
+import { TranscriptView } from './TranscriptsPage';
 import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { EmptyState } from '../components/ui/States';
 import { PageTabs } from '../components/ui/Tabs';
@@ -100,13 +105,42 @@ function Avg({ v, bold }: { v: number | null | undefined; bold?: boolean }) {
   return <span className={`${bold ? 'font-bold' : ''} ${v < 10 ? 'text-red-600' : ''}`}>{v.toFixed(2)}</span>;
 }
 
+/** A student's line of the PV → that student's transcript (feedback #702). */
+interface TranscriptShortcut {
+  /** The student whose transcript is being generated, if any. */
+  busy: string | null;
+  open: (studentId: string) => void;
+}
+
+/** The PV's student cell: the name, and for staff the shortcut to that student's transcript. */
+function StudentCell({ result, transcript }: { result: DeliberationStudentResult; transcript?: TranscriptShortcut }) {
+  const { t } = useI18n();
+  const name = result.studentName ?? result.studentId;
+  if (!transcript) return <>{name}</>;
+  return (
+    <span className="flex items-center justify-between gap-2">
+      <span>{name}</span>
+      <button
+        type="button"
+        onClick={() => transcript.open(String(result.studentId))}
+        disabled={transcript.busy !== null}
+        title={t('Transcript')}
+        aria-label={`${t('Transcript')} — ${name}`}
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-surface-400 hover:bg-surface-100 hover:text-brand-600 disabled:opacity-50 dark:hover:bg-surface-800"
+      >
+        {transcript.busy === String(result.studentId) ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
+      </button>
+    </span>
+  );
+}
+
 /**
  * The PV table broken down by semester → UE → module for one study year, both semesters side by
  * side as on the school's own PV (feedback #557): a UE header (coefficient · ECTS) over its modules
  * (coefficient · ECTS), each semester closed by its average, then the year's average — the one
  * the jury's decision is taken on. Averages are coefficient-weighted over the graded modules.
  */
-function YearTable({ data, year }: { data: DeliberationData; year: DeliberationYear }) {
+function YearTable({ data, year, transcript }: { data: DeliberationData; year: DeliberationYear; transcript?: TranscriptShortcut }) {
   const { t } = useI18n();
   // One semester: its average IS the PV's average, so it is shown once (as the closing column).
   const single = year.semester !== undefined;
@@ -167,7 +201,7 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
         <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
           {data.results.map((r) => (
             <tr key={r.studentId}>
-              <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-2 font-medium dark:bg-surface-900">{r.studentName ?? r.studentId}</td>
+              <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-2 font-medium dark:bg-surface-900"><StudentCell result={r} transcript={transcript} /></td>
               <td className={`${edge} px-2 py-2 text-center`}>{r.rank ?? '—'}</td>
               {semesters.flatMap((s) => {
                 const mine = r.semesters?.find((x) => x.semester === s.semester);
@@ -242,6 +276,25 @@ function JuryTab() {
   const { hasFeature } = useSubscription();
   const seesTemplates = (user?.role === 'Admin' || user?.role === 'Manager') && hasFeature('documents');
   const [templates, setTemplates] = useState<GeneratedDocumentTemplateCatalogEntry[]>([]);
+
+  // A student's transcript straight from their line of the PV (feedback #702): generated from the
+  // current marks, like Transcripts → Generate, then shown in the same dialog (Print uses the
+  // school's « Relevé de notes » template). Generating is staff work (POST /transcripts).
+  const mayIssueTranscripts = useStaffWrite('transcripts');
+  const toast = useToast();
+  const [issuing, setIssuing] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  async function openTranscript(studentId: string) {
+    setIssuing(studentId);
+    try {
+      setTranscript(await apiGenerateTranscript({ studentId }));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setIssuing(null);
+    }
+  }
+  const transcriptShortcut: TranscriptShortcut | undefined = mayIssueTranscripts ? { busy: issuing, open: (id) => void openTranscript(id) } : undefined;
 
   useEffect(() => {
     apiListClasses().then(setClasses).catch(() => undefined);
@@ -452,7 +505,7 @@ function JuryTab() {
             </div>
           ) : data.year && data.year.semesters.some((s) => s.units.some((u) => u.modules.length > 0)) ? (
             <>
-              <YearTable data={data} year={data.year} />
+              <YearTable data={data} year={data.year} transcript={transcriptShortcut} />
               {data.rules === 'ingenieur' && (
                 <p className="text-xs text-surface-400">
                   {t('Engineering cycle: the year is validated with an average of at least 10/20 and no UE below 8/20; otherwise the student is failed and sits the resit session. In the resit session CC and DS marks are kept and the better exam mark of the two sessions counts; an average of at least 10 with a UE below 8 is an admission with credit up to 4 ECTS of unvalidated modules, and a repeated year above that.')}
@@ -483,7 +536,7 @@ function JuryTab() {
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
                 {data.results.map((r) => (
                   <tr key={r.studentId}>
-                    <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
+                    <td className="px-4 py-3 font-medium"><StudentCell result={r} transcript={transcriptShortcut} /></td>
                     <td className="px-4 py-3 text-center">{r.rank ?? '—'}</td>
                     <td className="px-4 py-3 text-xs text-surface-400">{r.gradeFormula}</td>
                     <td className="px-4 py-3">{r.ccAverage ?? '—'}</td>
@@ -504,8 +557,14 @@ function JuryTab() {
             </table>
           </div>
           )}
+          {transcriptShortcut && data.results.length > 0 && (
+            <p className="flex items-center gap-1.5 text-xs text-surface-400">
+              <FileText size={13} className="shrink-0" /> {t('The icon next to a student opens their transcript, generated from the current marks and ready to print.')}
+            </p>
+          )}
         </>
       )}
+      {transcript && <TranscriptView transcript={transcript} onClose={() => setTranscript(null)} />}
 
       {saved.length > 0 && (
         <div className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">

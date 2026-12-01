@@ -226,6 +226,7 @@ const grades = {
   'Reset this PV to draft? Use this to correct a mistake before re-submitting it.': 'Remettre ce PV en brouillon ? Utilisez cette option pour corriger une erreur avant de le soumettre à nouveau.',
   'Save PV snapshot': 'Enregistrer le PV',
   'Documents to print': 'Documents à imprimer',
+  'The icon next to a student opens their transcript, generated from the current marks and ready to print.': 'L’icône à côté d’un étudiant ouvre son relevé de notes, généré à partir des notes actuelles et prêt à imprimer.',
   'Print Grade Sheet': 'Imprimer la fiche de notes',
   'Print PV': 'Imprimer le PV',
   'Print Émargement': 'Imprimer l’émargement',

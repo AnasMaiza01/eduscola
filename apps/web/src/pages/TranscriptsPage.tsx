@@ -276,8 +276,9 @@ function marksAddDetail(rows: ReturnType<typeof bySubject>): boolean {
  * PRINTED (the `print:` variants, and index.css hiding the app) it is the official document: the
  * school's letterhead, the student block, ruled tables, the general average and a stamp block.
  * The printed output is unchanged by the dialog redesign — only what is shown on screen differs.
+ * Also opened from the jury PV, one student at a time (DeliberationPage, feedback #702).
  */
-function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
+export function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
   const d = transcript.data;
   const { t, rich, formatDate, formatDateTime } = useI18n();
   const { branding } = useBranding();
