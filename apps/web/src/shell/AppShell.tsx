@@ -891,18 +891,19 @@ export function AppShell() {
                 a hidden drawer-only control. */}
             <div className={'h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 ' + headerScopeClass} aria-hidden="true" />
             {hasFeature('ai') && <div className="hidden 2xl:block"><GlobalSearch /></div>}
-            {/* In-app notifications bell (portal roles only) — distinct from the
-                internal-messages menu below, which every authenticated account has. */}
-            {portal && <div className="hidden md:block"><NotificationBell portal={portal} /></div>}
-            {/* Notification bell — unread internal messages. */}
-            <NotificationsMenu
-              unreadCount={unreadMessages}
-              overdue={overdue}
-              pendingTeacher={pendingTeacher}
-              countsReady={countsReady}
-              showPayments={hasFeature('student-payments')}
-              showTeacherPay={hasFeature('teacher-payments')}
-            />
+            {/* Portal roles (Student/Teacher/Parent) get ONE header icon, the in-app notifications
+                bell (feedback #707: "I just need the notifications bell"). Their unread messages
+                stay on the sidebar's Messages badge. Everyone else keeps the alerts/inbox menu. */}
+            {portal ? <NotificationBell portal={portal} /> : (
+              <NotificationsMenu
+                unreadCount={unreadMessages}
+                overdue={overdue}
+                pendingTeacher={pendingTeacher}
+                countsReady={countsReady}
+                showPayments={hasFeature('student-payments')}
+                showTeacherPay={hasFeature('teacher-payments')}
+              />
+            )}
             <button
               onClick={toggleTheme}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10"
