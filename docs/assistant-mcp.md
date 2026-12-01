@@ -80,7 +80,9 @@ A user may hold at most 10 pending actions.
 | `student_delete` | critical | `DELETE /students/:id` | Admin/Manager |
 | `classes_list`, `class_roster` | low | `GET /classes`, `/classes/:id/students` | `classes` view |
 | `programs_list`, `modules_list`, `courses_list` | low | `GET /programs`, `/modules`, `/courses` | matching view |
-| `grades_list` | low | `GET /grades` | `grades` view |
+| `grades_list` | low | `GET /grades` (one student or one class) | `grades` view |
+| `retake_marks` | low | `GET /grades?category=rattrapage` — the whole school in one call, grouped per student | `grades` view |
+| `jury_results` | low | with a class: `POST /deliberation/compute` (a preview, nothing stored); without: `GET /deliberation`, the latest saved PV of each class. Filters `decision` (admitted / not_admitted) and `retakeOnly` | Admin |
 | `grade_update` | high | `PATCH /grades/:id` | `grades` write |
 | `attendance_sessions`, `attendance_student` | low | `GET /attendance/sessions`, `/attendance/students/:id` | `attendance` view |
 | `attendance_update_record` | medium | `PATCH /attendance/sessions/:id/records/:studentId` | `attendance` write |
@@ -106,6 +108,29 @@ details, identity numbers, family, address, photo and money are not exposed.
 Adding an MCP server = one more entry in `AssistantService.servers()`; its tools
 are namespaced `<server>__<tool>`. An external server's write tools would not go
 through the approval rule above, so only add one that is read-only or trusted.
+
+## Lookup budget (searching the whole school)
+
+A question about the whole school ("find a student who sat a retake and did not
+pass") must not turn into one lookup per class: on 2026-12-01 such a question
+read the marks of ~60 classes one after the other, used up the user's minute of
+tool calls (`CALLS_PER_MINUTE` in `mcp.server.ts`) and found nothing. Three
+things prevent it:
+
+- **School-wide tools.** `retake_marks` and `jury_results` answer for every
+  class in one call. When a new kind of "who/which … in the school" question
+  comes up, add a tool over a route that already answers it school-wide rather
+  than letting the model loop over a per-record tool.
+- **A budget in the loop** (`assistant.service.ts`): at most
+  `MAX_CALLS_PER_ROUND` (10) tool calls are run per model step and
+  `MAX_TOOL_CALLS` (30) per user message. Calls beyond that are not run: they
+  come back as an error telling the model to use a school-wide tool or to
+  report what it covered and ask the user to narrow. They leave no indicator.
+- **The prompt**: reading needs no permission; look things up the cheap way;
+  more than five lookups of the same kind is the wrong approach; a refusal for
+  volume means stop and report.
+
+The panel groups identical indicators ("Consulter des notes ×12").
 
 ## Working on the screen
 
@@ -170,7 +195,7 @@ Needs `ANTHROPIC_API_KEY` in `.env` (`test-mock` = offline scripted mock) and a
 school on the Enterprise plan. Open the dashboard and press the bottom-right
 button. Optional: `ASSISTANT_MESSAGES_PER_HOUR` (default 60 per user).
 
-Gates: `npm run e2e:assistant-mcp` (offline, 124 checks), `npm run build`,
+Gates: `npm run e2e:assistant-mcp` (offline, 151 checks), `npm run build`,
 `npm run boundaries`, `web:typecheck`, `i18n:check`, `test:i18n`,
 `test:ui:typecheck`. Browser spec: `apps/web/tests/e2e/ai-analytics.spec.ts`.
 

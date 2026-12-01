@@ -24,6 +24,18 @@ import { ScreenStep } from './tools';
 
 /** Model round-trips per user message: enough for open → read → click → fill → save → answer, bounded against loops. */
 const MAX_STEPS = 12;
+/**
+ * Tool calls actually run per user message, and per model step. A request that
+ * asks for more is going through records one by one (2026-12-01: "find a
+ * student who…" read the marks of ~60 classes one after the other, spent the
+ * user's minute of tool calls and found nothing): the calls beyond the budget
+ * are answered with OVER_BUDGET instead of being run, so the model narrows the
+ * search or reports, and the user's own request budget is left alone.
+ */
+const MAX_TOOL_CALLS = 30;
+const MAX_CALLS_PER_ROUND = 10;
+const OVER_BUDGET =
+  'Not run: too many lookups for one request. Do not go through classes, students or records one by one. If a tool can answer for the whole school in one call, use it; otherwise stop looking, tell the user what you covered and found so far, and ask for a class, a programme or a name to narrow the search.';
 /** Steps on the user's screen per user message. */
 const MAX_SCREEN_STEPS = 20;
 /** How long a turn waits for the browser (an approval included) before it is dropped. */
@@ -48,6 +60,9 @@ Rules
 - Ground every fact about the school in a tool result of this conversation. If the tools return nothing, or a tool is refused, say so plainly. Never invent a student, a grade, a date or a number.
 - To act on a person or a record named in words, look it up first to get its id. If several records match, list them and ask which one; never guess.
 - Do what the latest message asks and no more: do not re-check or revisit earlier answers unless asked.
+- Reading is always allowed: when the user asks you to find or check something, do it straight away. Never ask for permission to look something up; ask a question only when the request itself is unclear.
+- Look things up the cheap way. For a question about the whole school (who sat a retake, who did not pass, how many students…), use a tool that answers for the whole school in one call when you have one: retake_marks, jury_results, statistics, students_search and the list tools with their filters. Never go through the classes or the students one by one to find something: needing more than five lookups of the same kind means the approach is wrong. If no tool can search the whole school for what is asked, say what you can check and ask for a class, a programme or a name.
+- When a lookup is refused for volume ("too many"), stop looking things up: say what you covered and found so far and what is left. Do not offer to run the same scan again.
 - Prepare a change only when the user asked for that change. Prepare exactly what was asked, one action per request, and do not prepare the same action twice.
 - A tool error is information: explain it in plain words (not allowed, not found, invalid value) and what the user can do. Do not retry the same call unchanged.
 - To take the user to a page ("open grades", "va sur la page académique", "show me the attendance"), call open_page with its key, then say in one short sentence which page you opened. Users name pages loosely, in French or English, by a partial name or by what is on them ("academics page", "les filières", "réinscriptions"): pick the closest page from open_page's list rather than saying you do not know it. If none fits, read the screen (ui_read) and click the matching entry of the side menu, as the user would. Never describe a URL.
@@ -91,6 +106,9 @@ interface Turn {
   actionIds: string[];
   answer: string;
   rounds: number;
+  /** Tool calls run so far for this message, and those refused by the budget. */
+  toolCalls: number;
+  skippedCalls: number;
   screenSteps: number;
   page: AssistantPage | undefined;
   screen: AssistantScreen | undefined;
@@ -203,6 +221,8 @@ export class AssistantService {
       actionIds: [],
       answer: '',
       rounds: 0,
+      toolCalls: 0,
+      skippedCalls: 0,
       screenSteps: 0,
       page: dto.page,
       screen: dto.screen,
@@ -291,7 +311,15 @@ export class AssistantService {
         turn.messages.push({ role: 'assistant', content: reply.content });
         const results: Array<Record<string, unknown> | null> = [];
         const waiting: Turn['waiting'] = [];
+        let ranThisRound = 0;
         for (const call of reply.toolCalls) {
+          if (ranThisRound >= MAX_CALLS_PER_ROUND || turn.toolCalls >= MAX_TOOL_CALLS) {
+            turn.skippedCalls += 1;
+            results.push(toolError(call.id, OVER_BUDGET));
+            continue;
+          }
+          ranThisRound += 1;
+          turn.toolCalls += 1;
           const result = await toolbox.call(call.name, call.input);
           const title = titles.get(call.name) ?? call.name;
           const actionId = result.meta[ACTION_META_KEY];
@@ -351,7 +379,7 @@ export class AssistantService {
       tools: turn.traces,
       actionIds: turn.actionIds,
     });
-    this.log.info('assistant answered', { conversationId: turn.conversation.id, tools: turn.traces.length, actions: turn.actionIds.length, screenSteps: turn.screenSteps, userId: caller.user.userId });
+    this.log.info('assistant answered', { conversationId: turn.conversation.id, tools: turn.traces.length, skipped: turn.skippedCalls, actions: turn.actionIds.length, screenSteps: turn.screenSteps, userId: caller.user.userId });
     return {
       conversation: turn.conversation,
       message: { id: stored.message.id, role: 'assistant', text: answer, tools: turn.traces, actionIds: turn.actionIds, createdAt: stored.message.createdAt },

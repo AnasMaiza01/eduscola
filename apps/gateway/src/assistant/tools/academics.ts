@@ -5,8 +5,18 @@ const STAFF = ['Admin', 'Manager'] as const;
 const CATEGORIES = ['cc', 'tp', 'ds', 'exam', 'rattrapage', 'project', 'final'] as const;
 const GRADE_FIELDS = ['id', 'student_id', 'student_name', 'class_id', 'class_name', 'course_id', 'course_name', 'value', 'category', 'type', 'coefficient', 'semester', 'date', 'validated', 'exam_absent', 'ds_absent'];
 const EVENT_TYPES = ['holiday', 'exam', 'break', 'event'] as const;
+const RESULT_FIELDS = ['studentId', 'studentName', 'finalAverage', 'examAverage', 'rattrapageAverage', 'decision', 'mention'];
+/** Jury decisions that mean the student passed (contracts `DeliberationDecision`). */
+const ADMITTED = new Set(['admis', 'admis_credit']);
 
 type Row = Record<string, unknown>;
+/** A jury sheet of one class, as `/deliberation` returns it (computed or saved). */
+interface JurySheet {
+  classId?: unknown;
+  className?: unknown;
+  results?: Row[];
+  summary?: Row;
+}
 
 export const ACADEMIC_TOOLS: AssistantTool[] = [
   readTool({
@@ -52,7 +62,8 @@ export const ACADEMIC_TOOLS: AssistantTool[] = [
   readTool({
     name: 'grades_list',
     title: { en: 'Look up grades', fr: 'Consulter des notes' },
-    description: 'Grades of one student or one class (one of the two ids is required), optionally for one course, category (cc, tp, ds, exam, rattrapage, project, final) or semester. Values are out of 20.',
+    description:
+      'Grades of ONE student or ONE class (one of the two ids is required), optionally for one course, category (cc, tp, ds, exam, rattrapage, project, final) or semester. Values are out of 20. Not for searching the school: for retakes use retake_marks, for averages and pass/fail use jury_results.',
     feature: 'grades',
     input: {
       studentId: id().optional(),
@@ -66,6 +77,72 @@ export const ACADEMIC_TOOLS: AssistantTool[] = [
       if (!a.studentId && !a.classId) throw new Error('Give a studentId or a classId.');
       const res = await api.get<{ grades: unknown[] }>('/grades', { studentId: a.studentId, classId: a.classId, courseId: a.courseId, category: a.category, semester: a.semester });
       return page(res.grades, GRADE_FIELDS, a.limit ?? 40);
+    },
+  }),
+  readTool({
+    name: 'retake_marks',
+    title: { en: 'Find retake marks', fr: 'Rechercher les notes de rattrapage' },
+    description:
+      'Who sat a retake (rattrapage): the retake marks of the WHOLE school in ONE call, or of one class or course. One line per student: id, name and each retaken course with its class and mark /20. No rows = no retake mark is recorded for the current academic year. Never look for retakes class by class.',
+    feature: 'grades',
+    input: { classId: id().optional(), courseId: id().optional(), semester: z.enum(['S1', 'S2']).optional(), limit: limit(80) },
+    run: async (api, a) => {
+      const { grades } = await api.get<{ grades: Row[] }>('/grades', { category: 'rattrapage', classId: a.classId, courseId: a.courseId, semester: a.semester });
+      const byStudent = new Map<string, { studentId: string; studentName: unknown; retakes: Row[] }>();
+      for (const g of grades ?? []) {
+        const key = String(g.student_id);
+        const entry = byStudent.get(key) ?? { studentId: key, studentName: g.student_name, retakes: [] };
+        entry.retakes.push(pick({ classId: g.class_id, className: g.class_name, course: g.course_name, mark: g.value, semester: g.semester }, ['classId', 'className', 'course', 'mark', 'semester']));
+        byStudent.set(key, entry);
+      }
+      const students = [...byStudent.values()];
+      const rows = students.slice(0, a.limit ?? 40).map((s) => ({ ...pick(s, ['studentId', 'studentName']), retakes: s.retakes.slice(0, 12) }));
+      return { students: students.length, shown: rows.length, marks: (grades ?? []).length, rows };
+    },
+  }),
+  readTool({
+    name: 'jury_results',
+    title: { en: 'Read jury results', fr: 'Consulter les résultats du jury' },
+    description:
+      'Averages and jury decision per student: final average /20, retake average (set only when the student sat a retake), decision (admis = admitted, admis_credit = admitted with debts, rattrapage = sent to the retake session, ajourne = failed, redoublant = repeats the year) and mention. With classId: computed now for that class. Without classId: the WHOLE school in ONE call, read from the latest jury report (PV) saved for each class; `classes` names the classes covered, and a class with no saved PV is not in it (classesCovered 0 = no PV saved yet: find the classes another way, e.g. retake_marks, then ask per class). Filter with decision (admitted / not_admitted) and retakeOnly — for example decision not_admitted + retakeOnly finds the students who sat a retake and still did not pass.',
+    feature: null,
+    roles: ['Admin'],
+    input: {
+      classId: id().optional(),
+      session: z.enum(['principale', 'rattrapage']).optional(),
+      decision: z.enum(['admitted', 'not_admitted']).optional(),
+      retakeOnly: z.boolean().optional(),
+      limit: limit(80),
+    },
+    run: async (api, a) => {
+      let sheets: JurySheet[];
+      if (a.classId) {
+        sheets = [(await api.post<{ deliberation: JurySheet }>('/deliberation/compute', { classId: a.classId, session: a.session })).deliberation];
+      } else {
+        // Saved PVs come newest first: the first one met for a class is its latest.
+        const latest = new Map<string, JurySheet>();
+        for (const pv of (await api.get<{ deliberations: Array<{ classId: unknown; data: JurySheet }> }>('/deliberation')).deliberations ?? []) {
+          if (!latest.has(String(pv.classId))) latest.set(String(pv.classId), { ...pv.data, classId: pv.classId });
+        }
+        sheets = [...latest.values()];
+      }
+      const matched = sheets.flatMap((sheet) =>
+        (sheet.results ?? [])
+          .filter((r) => !a.retakeOnly || (r.rattrapageAverage !== null && r.rattrapageAverage !== undefined))
+          .filter((r) => !a.decision || (typeof r.decision === 'string' && ADMITTED.has(r.decision) === (a.decision === 'admitted')))
+          .map((r) => ({ ...pick(r, RESULT_FIELDS), ...pick(sheet, ['classId', 'className']) })),
+      );
+      const rows = matched.slice(0, a.limit ?? 40);
+      return {
+        source: a.classId ? 'computed now' : 'latest saved PV of each class',
+        // One class: its counts. The whole school: only which classes are covered (names), to stay small.
+        ...(a.classId
+          ? { summary: pick(sheets[0]?.summary, ['total', 'admis', 'admisCredit', 'rattrapage', 'ajourne', 'redoublant', 'ungraded', 'classAverage']) }
+          : { classesCovered: sheets.length, classes: sheets.slice(0, 80).map((sheet) => show(sheet.className) ?? `#${show(sheet.classId)}`) }),
+        total: matched.length,
+        shown: rows.length,
+        rows,
+      };
     },
   }),
   writeTool({

@@ -86,7 +86,7 @@ export class AssistantMcpServerFactory {
       this.log.info('tool call', { tool: tool.name, kind: tool.kind, outcome, userId: caller.user.userId, tenantId: caller.user.tenantId, ms: Date.now() - started });
     if (this.overLimit(`${caller.user.tenantId}:${caller.user.userId}`)) {
       done('rate_limited');
-      return failed('Too many tool calls in a minute. Wait a moment before trying again.');
+      return failed('Too many tool calls in a minute. Stop looking things up for this request: tell the user what you found so far and that they can ask again in a minute.');
     }
     try {
       if (tool.kind === 'read' && tool.destination) {

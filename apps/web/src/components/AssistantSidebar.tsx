@@ -69,6 +69,20 @@ interface UiMessage {
   approval?: ScreenApproval;
 }
 
+/**
+ * One indicator per tool and outcome, with how many times it ran: a search that
+ * reads sixty classes shows "Look up grades ×60", not sixty identical chips.
+ */
+function groupTools(tools: AssistantToolTrace[]): Array<AssistantToolTrace & { count: number }> {
+  const groups: Array<AssistantToolTrace & { count: number }> = [];
+  for (const tool of tools) {
+    const same = groups.find((g) => g.tool === tool.tool && g.ok === tool.ok && g.title === tool.title);
+    if (same) same.count += 1;
+    else groups.push({ ...tool, count: 1 });
+  }
+  return groups;
+}
+
 /** The screen, or nothing when it cannot be read: a hint, never worth failing the message over. */
 function screenNow(): AssistantScreen | undefined {
   try {
@@ -651,9 +665,10 @@ export function AssistantSidebar({ bottomInset = false }: { bottomInset?: boolea
                 </div>
                 {m.tools.length > 0 && (
                   <ul className="flex flex-wrap gap-1" aria-label={t('What the assistant did')}>
-                    {m.tools.map((tool, i) => (
+                    {groupTools(m.tools).map((tool, i) => (
                       <li key={i} className={'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ' + (tool.ok ? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200')}>
                         {tool.ok ? <Wrench size={11} /> : <AlertTriangle size={11} />} {tool.title}
+                        {tool.count > 1 && <span className="font-semibold" translate="no">×{tool.count}</span>}
                       </li>
                     ))}
                   </ul>

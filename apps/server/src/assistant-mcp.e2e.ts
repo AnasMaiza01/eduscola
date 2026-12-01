@@ -8,6 +8,8 @@ import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
 import classesPlugin from '@eduscola/plugin-classes';
 import studentsPlugin from '@eduscola/plugin-students';
+import gradesPlugin from '@eduscola/plugin-grades';
+import deliberationPlugin from '@eduscola/plugin-deliberation';
 import auditPlugin from '@eduscola/plugin-audit';
 import aiPlugin from '@eduscola/plugin-ai-assistant';
 import feedbackPlugin from '@eduscola/plugin-feedback';
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
   for (const [id, name] of [['acme', 'Acme'], ['globex', 'Globex']] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, studentsPlugin, auditPlugin, aiPlugin, feedbackPlugin];
+  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, studentsPlugin, gradesPlugin, deliberationPlugin, auditPlugin, aiPlugin, feedbackPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) {
     for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
@@ -72,6 +74,7 @@ async function main(): Promise<void> {
     jwt.sign({ userId, email: `${userId}@e2e.test`, tenantId, role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const admin = token('acme', 'mcp-admin');
   const otherAdmin = token('acme', 'mcp-admin-2');
+  const auditor = token('acme', 'mcp-admin-3'); // an Admin with its own per-minute tool budget
   const teacher = token('acme', 'mcp-teacher', FIELD);
   const reader = token('acme', 'mcp-reader', READER);
   const demoted = token('acme', 'mcp-admin', READER); // same person, role since reduced
@@ -115,6 +118,7 @@ async function main(): Promise<void> {
   const grace = await student(admin, 'acme', 'ZZ-MCP-Grace', 'Hopper');
   const doomed = await student(admin, 'acme', 'ZZ-MCP-Doomed', 'Record');
   await student(globex, 'globex', 'ZZ-MCP-Gina', 'Globex');
+  let lookupClassId = '';
   const fileOf = async (id: string, tok = admin) => (await send('GET', `/students/${id}`, tok)).body.student ?? null;
 
   try {
@@ -239,6 +243,37 @@ async function main(): Promise<void> {
     check('a read-only role gets the read tools of its features', readerTools.includes('students_search') && readerTools.includes('grades_list'));
     check('…and no change tool, nor tools of features it lacks', !readerTools.includes('grade_update') && !readerTools.includes('attendance_sessions') && !readerTools.includes('internships_list'));
     check('a read-only role calling a change tool is refused', (await call(readerClient, 'grade_update', { gradeId: '1', value: 12 })).isError);
+    banner('9a. School-wide lookups (retake_marks, jury_results)');
+    // A class of this suite: Alan fails and sat a retake, Grace passes.
+    lookupClassId = String((await send('POST', '/classes', admin, { name: 'ZZ-MCP-Class', capacity: 30 })).body.class?.id ?? '');
+    for (const sid of [alan, grace]) await send('POST', `/classes/${lookupClassId}/students`, admin, { studentId: sid });
+    for (const g of [
+      { studentId: alan, value: 6, category: 'cc' }, { studentId: alan, value: 4, category: 'exam' }, { studentId: alan, value: 9, category: 'rattrapage' },
+      { studentId: grace, value: 16, category: 'cc' }, { studentId: grace, value: 12, category: 'exam' },
+    ]) await send('POST', '/grades', admin, { classId: lookupClassId, ...g });
+    const lookups = await mcp(auditor);
+    const retakes = await call(lookups, 'retake_marks', {});
+    const alanRetakes = retakes.json?.rows?.find((r: any) => String(r.studentId) === alan);
+    check('retake_marks answers for the whole school in one call, one line per student', !retakes.isError && lookupClassId !== '' && alanRetakes?.retakes?.length === 1 && Number(alanRetakes.retakes[0].mark) === 9 && String(alanRetakes.retakes[0].classId) === lookupClassId);
+    check('…only students who sat a retake are on it, and no contact detail', !retakes.json.rows.some((r: any) => String(r.studentId) === grace) && !/@mcp\.test|20000000|09999999/.test(retakes.text));
+    check('…and it narrows to one class', (await call(lookups, 'retake_marks', { classId: lookupClassId })).json?.students === 1);
+    const jury = await call(lookups, 'jury_results', { classId: lookupClassId });
+    const juryAlan = jury.json?.rows?.find((r: any) => String(r.studentId) === alan);
+    const juryGrace = jury.json?.rows?.find((r: any) => String(r.studentId) === grace);
+    check('jury_results computes one class: averages, retake average and decision per student', !jury.isError && jury.json.source === 'computed now' && jury.json.summary?.total === 2 && juryAlan?.rattrapageAverage === 9 && juryAlan.finalAverage < 10 && juryAlan.decision !== 'admis' && juryGrace?.decision === 'admis' && juryGrace.rattrapageAverage === undefined);
+    const failedRetake = await call(lookups, 'jury_results', { classId: lookupClassId, decision: 'not_admitted', retakeOnly: true });
+    check('…"sat a retake and still did not pass" is one filtered call', failedRetake.json?.total === 1 && String(failedRetake.json.rows[0].studentId) === alan);
+    check('…and the admitted filter is its complement', (await call(lookups, 'jury_results', { classId: lookupClassId, decision: 'admitted' })).json?.rows?.every((r: any) => String(r.studentId) === grace));
+    await send('POST', '/deliberation/save', admin, { classId: lookupClassId });
+    const schoolWide = await call(lookups, 'jury_results', { decision: 'not_admitted', retakeOnly: true });
+    check(
+      'jury_results without a class reads the saved PVs of the whole school in one call',
+      !schoolWide.isError && schoolWide.json.source === 'latest saved PV of each class' && schoolWide.json.classes.includes('ZZ-MCP-Class') && schoolWide.json.rows.some((r: any) => String(r.studentId) === alan && r.className === 'ZZ-MCP-Class') && !schoolWide.json.rows.some((r: any) => String(r.studentId) === grace),
+    );
+    check('a role with grades view gets retake_marks; jury results stay Admin-only', teacherTools.includes('retake_marks') && readerTools.includes('retake_marks') && !teacherTools.includes('jury_results') && !readerTools.includes('jury_results'));
+    check('…and calling jury_results anyway is refused', (await call(teacherClient, 'jury_results', { classId: lookupClassId })).isError);
+    await lookups.close();
+
     banner('9b. Navigation (open_page)');
     const NAV = 'eduscola/navigate';
     const adminClient = await mcp(admin);
@@ -450,11 +485,35 @@ async function main(): Promise<void> {
     const usage = await db.controlQuery<{ user_id: string | null }>(`SELECT user_id FROM ai_usage WHERE tenant_id = 'acme' AND feature = 'assistant' AND provider = 'mock' AND created_at >= $1`, [startedAt]);
     check('every model step is metered to the school and the user', usage.length >= 6 && usage.every((u) => u.user_id === 'mcp-admin'));
 
+    banner('13b. Lookup budget: a record-by-record scan is cut short (scripted)');
+    const refusedSeen: number[] = [];
+    let scanStep = 0;
+    MockAiProvider.setConverseHandler((req) => {
+      const last = req.messages[req.messages.length - 1];
+      if (Array.isArray(last.content)) {
+        refusedSeen.push((last.content as Array<Record<string, unknown>>).filter((b) => b.is_error === true && /Not run: too many lookups/.test(String(b.content))).length);
+      }
+      scanStep += 1;
+      const calls = (n: number) => Array.from({ length: n }, (_, i) => ({ name: 'students_search', input: { search: `ZZ-MCP-${scanStep}-${i}` } }));
+      if (scanStep <= 3) return { toolCalls: calls(14) };
+      if (scanStep === 4) return { toolCalls: calls(5) };
+      return { text: 'SCAN STOPPED' };
+    });
+    const scan = await send('POST', '/ai/assistant/chat', otherAdmin, { message: 'Scan everything, one record at a time', language: 'en' });
+    check('at most 10 lookups run per model step, the rest are answered "not run"', scan.status === 200 && refusedSeen[0] === 4 && refusedSeen[1] === 4 && refusedSeen[2] === 4);
+    check('at most 30 lookups run per message; past that nothing more is run', scan.body.message?.tools?.length === 30 && refusedSeen[3] === 5);
+    check('the turn still ends with an answer', scan.body.message?.text === 'SCAN STOPPED');
+    await send('DELETE', `/ai/assistant/conversations/${scan.body.conversation?.id}`, otherAdmin);
+
     banner('14. Deleting a conversation');
     check('delete → gone', (await send('DELETE', `/ai/assistant/conversations/${conversationId}`, admin)).status === 200 && (await send('GET', `/ai/assistant/conversations/${conversationId}`, admin)).status === 404);
     await client.close();
   } finally {
     MockAiProvider.setConverseHandler(null);
+    if (lookupClassId) {
+      for (const tbl of ['grades__grade', 'deliberation__deliberation']) await db.tenantQueryForTenant('acme', `DELETE FROM ${tbl} WHERE class_id = $1`, [lookupClassId]).catch(() => undefined);
+      await send('DELETE', `/classes/${lookupClassId}`, admin).catch(() => undefined);
+    }
     for (const s of made) await send('DELETE', `/students/${s.id}`, s.tenant === 'acme' ? admin : globex).catch(() => undefined);
     for (const t of ['acme', 'globex']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ai_assistant__message WHERE conversation_id IN (SELECT id FROM ai_assistant__conversation WHERE user_id LIKE 'mcp-%')`).catch(() => undefined);
