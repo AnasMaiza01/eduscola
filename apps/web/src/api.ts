@@ -6723,6 +6723,10 @@ export function apiListStages(filter: { status?: StageStatus | ''; typeId?: stri
 /** Teachers a student may name as academic supervisor (id + name only). */
 export const apiStageTeachers = () => stagesCall<{ teachers: Array<{ id: string; name: string }> }>('GET', '/teachers').then((r) => r.teachers);
 export const apiStageStats = () => stagesCall<StageStats>('GET', '/stats');
+/** The office notifies the chosen students: in-app now, an e-mail each sent right after (feedback #693). */
+export interface StageAnnounceResult { notified: number; emailing: number; withoutEmail: number; unknown: number }
+export const apiStageAnnounce = (input: { studentIds: string[]; title: string; message: string }) =>
+  stagesCall<StageAnnounceResult>('POST', '/announce', input);
 export const apiGetStage = (id: string) => stagesCall<{ stage: Stage }>('GET', `/${encodeURIComponent(id)}`).then((r) => r.stage);
 export const apiStageLog = (id: string) => stagesCall<{ log: StageLogEntry[] }>('GET', `/${encodeURIComponent(id)}/log`).then((r) => r.log);
 

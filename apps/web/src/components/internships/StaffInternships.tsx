@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Megaphone, Plus } from 'lucide-react';
 import {
   apiListStageTypes,
   apiListStages,
@@ -18,6 +18,7 @@ import { Modal } from '../ui/Modal';
 import { LoadingState } from '../ui/States';
 import { StudentPicker } from '../StudentPicker';
 import { STATUS_LABEL, explainStageError } from './labels';
+import { AnnounceModal } from './AnnounceModal';
 import { RequestModal } from './RequestModal';
 import { StageList } from './StageList';
 
@@ -36,6 +37,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
   const [stats, setStats] = useState<StageStats | null>(null);
   const [types, setTypes] = useState<StageType[]>([]);
   const [creating, setCreating] = useState(false);
+  const [announcing, setAnnouncing] = useState(false);
   const [filing, setFiling] = useState<{ studentId: string; type: StageType } | null>(null);
   const navigate = useNavigate();
 
@@ -64,6 +66,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
           <option value="">{t('stage::All types')}</option>
           {types.map((ty) => <option key={ty.id} value={ty.id}>{ty.label}{ty.cycle ? ` (${ty.cycle})` : ''}</option>)}
         </select>
+        <button type="button" onClick={() => setAnnouncing(true)} className="btn-secondary inline-flex items-center gap-2"><Megaphone size={15} aria-hidden /> {t('stage::Notify students')}</button>
         <button type="button" onClick={() => setCreating(true)} className="btn-primary inline-flex items-center gap-2"><Plus size={15} aria-hidden /> {t('stage::New internship')}</button>
       </div>
 
@@ -76,6 +79,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
           onSetUpTypes={() => { setCreating(false); navigate('/dashboard/internships/types'); }}
           onNext={(studentId, type) => { setCreating(false); setFiling({ studentId, type }); }} />
       )}
+      {announcing && <AnnounceModal onClose={() => setAnnouncing(false)} />}
       {filing && (
         <RequestModal type={filing.type} staffForStudentId={filing.studentId} onClose={() => setFiling(null)} onChanged={load}
           onOpenJournal={(s) => { setFiling(null); onOpen(s); }} />

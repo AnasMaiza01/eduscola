@@ -18,7 +18,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { STAGE_ACTION_ACTOR, StageActionSchema, type StageResponse } from '@eduscola/contracts';
+import { z } from 'zod';
+import { InternshipAnnounceSchema, STAGE_ACTION_ACTOR, StageActionSchema, type StageResponse } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -28,6 +29,8 @@ import { tenantAppUrl } from '../auth/tenant-app-url';
 import { InternshipsEnabledGuard } from './internships-enabled.guard';
 import { downloadHeaders, validateUpload } from './upload-safety';
 import { assertUploadAllowed, scanUpload } from './upload-guard';
+
+const EMAIL = z.string().email();
 
 /** Formats accepted for the internship agreement (a scan, a photo or the Word/PDF original). */
 const AGREEMENT_FORMATS = ['pdf', 'png', 'jpg', 'docx'] as const;
@@ -189,6 +192,56 @@ export class InternshipsController {
   async stats() {
     this.assertStaff(await this.scope.resolve());
     return this.call('stats', {});
+  }
+
+  /**
+   * The office notifies the students it picked (feedback #693): an in-app notification each,
+   * written before answering, and an e-mail each, sent after answering a few at a time (a
+   * selection can be a whole promotion; the request must not wait on SMTP for minutes).
+   * Students without an e-mail on their record are counted, not notified.
+   */
+  @Post('announce')
+  async announce(@Body() body: unknown) {
+    this.assertStaff(await this.scope.resolve());
+    const parsed = InternshipAnnounceSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid announcement');
+    const { studentIds, title, message } = parsed.data;
+    const { students } = await this.call('getBasics', { ids: [...new Set(studentIds)] }, 'students');
+    const byEmail = new Map<string, string>();
+    for (const s of (students ?? []) as Array<{ name?: unknown; email?: unknown }>) {
+      const email = String(s.email ?? '').trim().toLowerCase();
+      // The notifications contract's own e-mail check: one address it refuses would fail a whole batch.
+      if (EMAIL.safeParse(email).success && !byEmail.has(email)) byEmail.set(email, String(s.name ?? '').trim());
+    }
+    const found = (students ?? []).length;
+    const recipients = [...byEmail.entries()];
+    const link = '/dashboard/internships';
+    for (let i = 0; i < recipients.length; i += 500) {
+      await this.call('notifyMany', {
+        entries: recipients.slice(i, i + 500).map(([userEmail]) => ({ userEmail, kind: 'internship.update', title, message, link })),
+      }, 'notifications');
+    }
+    const tenantId = this.context.get().tenantId;
+    void this.mailAnnouncement(tenantId, recipients, title, message, `${tenantAppUrl(tenantId)}${link}`);
+    return { notified: recipients.length, emailing: recipients.length, withoutEmail: found - recipients.length, unknown: studentIds.length - found };
+  }
+
+  /** Best-effort, after the response: one e-mail per student, three at a time. */
+  private async mailAnnouncement(schoolCode: string, recipients: Array<[string, string]>, title: string, message: string, url: string): Promise<void> {
+    let next = 0;
+    const worker = async () => {
+      while (next < recipients.length) {
+        const [to, name] = recipients[next++];
+        await this.core.sendMail({
+          to,
+          subject: title,
+          text: [`Bonjour${name ? ` ${name}` : ''},`, '', message, '', `Retrouvez vos stages sur votre espace : ${url}`].join('\n'),
+          schoolCode,
+          lang: 'fr',
+        }).catch(() => false);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]).catch(() => undefined);
   }
 
   /** Staff: the browsed year's internships, filtered. Others: their own, every year. */

@@ -14,6 +14,7 @@ import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import internshipsPlugin from '@eduscola/plugin-internships';
 import programsPlugin from '@eduscola/plugin-programs';
+import notificationsPlugin from '@eduscola/plugin-notifications';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
 
   await migrations.runControlPlane();
   if (!(await repo.getTenant('acme'))) await provisioning.provisionTenant('acme', 'Acme Institute');
-  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, programsPlugin];
+  const plugins = [studentsPlugin, teachersPlugin, internshipsPlugin, programsPlugin, notificationsPlugin];
   for (const p of plugins) await runtime.register(p);
   await repo.updateSubscription('acme', 'enterprise');
   for (const p of plugins) {
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
   const createdTypes: string[] = [];
   const programIds: string[] = [];
   const cleanup = async () => {
-    const mine = (await q<{ id: string }>(`SELECT id::text AS id FROM students__student WHERE email LIKE '%@stages.e2e'`)).map((r) => r.id);
+    const mine = (await q<{ id: string }>(`SELECT id::text AS id FROM students__student WHERE email LIKE '%@stages.e2e' OR email LIKE '%@stages-e2e.test'`)).map((r) => r.id);
     if (mine.length) {
       const stages = `SELECT id FROM internships__stage WHERE student_id = ANY($1::text[])`;
       await q(`DELETE FROM internships__journal_entry WHERE stage_id IN (${stages})`, [mine]);
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
       await q(`DELETE FROM students__student WHERE id::text = ANY($1::text[])`, [mine]);
     }
     await q(`DELETE FROM teachers__teacher WHERE email LIKE '%@stages.e2e'`).catch(() => undefined);
+    await q(`DELETE FROM notifications__notification WHERE user_email LIKE '%@stages-e2e.test'`).catch(() => undefined);
     for (const code of [...createdTypes, 'e2e-stage-free']) {
       await q(`DELETE FROM internships__stage_type t WHERE code = $1 AND NOT EXISTS (SELECT 1 FROM internships__stage s WHERE s.type_id = t.id)`, [code]);
     }
@@ -307,6 +309,24 @@ async function main(): Promise<void> {
     check('an unused type can', (await send('DELETE', `/internships/types/${free.body.type.id}`, adminT)).ok);
     const office = await send('POST', '/internships', adminT, { studentId: salmaId, typeId: id('lic-initiation'), company: 'Office Co', subject: 'Rattrapage', ...span(3, 1) });
     check('the office may file any type for a student (no path lock for staff)', office.ok && office.body.stage?.status === 'draft');
+
+    banner('11. The office notifies chosen students (in-app + e-mail)');
+    await send('POST', '/students', plain, { name: 'Annonce Un', email: 'annonce.un@stages-e2e.test', year: 'L3' });
+    await send('POST', '/students', plain, { name: 'Annonce Deux', email: 'annonce.deux@stages-e2e.test', year: 'L3' });
+    await send('POST', '/students', plain, { name: 'Annonce Trois', email: 'annonce.trois@stages-e2e.test', year: 'L3' });
+    const annIds = await q<{ id: string; email: string }>(`SELECT id::text AS id, email FROM students__student WHERE email IN ('annonce.un@stages-e2e.test','annonce.deux@stages-e2e.test')`);
+    const ann = { studentIds: [...annIds.map((r) => r.id), salmaId, '999999999'], title: 'Réunion stages PFE', message: 'Réunion d’information jeudi à 10h, amphi A.' };
+    const sent = await send('POST', '/internships/announce', adminT, ann);
+    check('the office notifies the chosen students (unknown id and unusable e-mail counted, not notified)',
+      sent.ok && sent.body.notified === 2 && sent.body.emailing === 2 && sent.body.withoutEmail === 1 && sent.body.unknown === 1);
+    const inbox = await q<{ user_email: string; kind: string; link: string }>(
+      `SELECT user_email, kind, link FROM notifications__notification WHERE user_email LIKE '%@stages-e2e.test' AND title = $1`, [ann.title]);
+    check('each chosen student gets one in-app notification linking to Internships, the others none',
+      inbox.length === 2 && inbox.every((n) => n.kind === 'internship.update' && n.link === '/dashboard/internships') && !inbox.some((n) => n.user_email.startsWith('annonce.trois')));
+    check('a student cannot notify → 403', (await send('POST', '/internships/announce', salmaT, ann)).status === 403);
+    check('a teacher cannot notify → 403', (await send('POST', '/internships/announce', supT, ann)).status === 403);
+    check('no student chosen → 400', (await send('POST', '/internships/announce', adminT, { ...ann, studentIds: [] })).status === 400);
+    check('a multi-line title (e-mail subject) → 400', (await send('POST', '/internships/announce', adminT, { ...ann, title: 'a\nBcc: x@y.z' })).status === 400);
   } finally {
     await cleanup();
   }

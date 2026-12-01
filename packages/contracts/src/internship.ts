@@ -311,6 +311,18 @@ export const CompanyEvaluationSchema = z.object({
 });
 export type CompanyEvaluationDto = z.infer<typeof CompanyEvaluationSchema>;
 
+/**
+ * The office notifies a chosen set of students about internships: an in-app notification and an
+ * e-mail each (feedback #693). The title becomes the e-mail subject, so it is one line.
+ */
+export const INTERNSHIP_ANNOUNCE_MAX_STUDENTS = 3000;
+export const InternshipAnnounceSchema = z.object({
+  studentIds: z.array(z.string().trim().regex(/^\d+$/)).min(1).max(INTERNSHIP_ANNOUNCE_MAX_STUDENTS),
+  title: z.string().trim().min(1).max(200).refine((v) => !/[\u0000-\u001f\u007f]/.test(v), 'title must be a single line'),
+  message: z.string().trim().min(1).max(2000),
+});
+export type InternshipAnnounceDto = z.infer<typeof InternshipAnnounceSchema>;
+
 // --- rules shared by the plugin and (hand-mirrored) the web app ----------------------
 
 function addMonths(iso: string, n: number): string {
