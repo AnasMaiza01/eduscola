@@ -10,6 +10,7 @@ import {
   apiTranscriptsByStudent,
   apiGenerateTranscript,
   apiDeleteTranscript,
+  apiOpenTemplatedTranscriptPdf,
   Student,
   Transcript,
 } from '../api';
@@ -18,6 +19,7 @@ import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useBranding } from '../branding';
+import { useToast } from '../toast';
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(2));
 /** Mark types as the snapshot stores them; any other value shows as stored. */
@@ -279,6 +281,24 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
   // Snapshots generated before marks carried their subject cannot be split by subject.
   const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
 
+  const toast = useToast();
+  const [printing, setPrinting] = useState(false);
+  /**
+   * The school's own « Relevé de notes » template (Documents → generated PDFs) is the official
+   * document when there is one (feedback #696); without one, the layout below is printed by the
+   * browser as before. A template that fails says so — never a silent return to this layout.
+   */
+  async function print() {
+    setPrinting(true);
+    try {
+      if (!(await apiOpenTemplatedTranscriptPdf(String(transcript.id)))) window.print();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -306,10 +326,11 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
-              className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
-              onClick={() => window.print()}
+              className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+              disabled={printing}
+              onClick={print}
             >
-              <Printer size={15} className="mr-1.5" /> {t('Print')}
+              {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} {t('Print')}
             </button>
             <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label={t('Close')}>
               <X size={18} />

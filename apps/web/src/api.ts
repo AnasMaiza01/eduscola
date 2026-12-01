@@ -7224,6 +7224,29 @@ export async function apiOpenDocumentPdf(
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/**
+ * Show the server PDF of a transcript ONLY when the school's own template rendered it
+ * (`X-Document-Source: template`). `false` = no template in force: the caller keeps its own
+ * printable layout (feedback #696 — the Transcripts page printed its browser layout even when
+ * a « Relevé de notes » template was uploaded in Documents). A template that fails throws.
+ */
+export async function apiOpenTemplatedTranscriptPdf(transcriptId: string): Promise<boolean> {
+  const res = await fetch(`${BASE}/documents/pdf/transcript?${new URLSearchParams({ transcriptId })}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  if (res.headers.get('X-Document-Source') !== 'template') return false;
+  const url = URL.createObjectURL(await res.blob());
+  const filename = 'transcript.pdf';
+  if (showPdfPreview({ url, filename })) return true;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
+}
+
 /** GET /documents/pdf/:kind/fields — the placeholders of the template a student document prints from (staff). */
 export interface PdfTemplateFields {
   template: { source: string; name: string | null; filename: string | null };
