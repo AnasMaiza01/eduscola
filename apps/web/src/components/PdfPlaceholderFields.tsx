@@ -34,7 +34,16 @@ export function PdfPlaceholderFields({
 
   const templateName = fields.template.filename ?? fields.template.name ?? null;
   const unfilled = fields.fields.filter((f) => f.autoValue === null && !values[f.placeholder]?.trim());
-  const mayAskAi = Boolean(fields.ai?.enabled && fields.ai.available) && unfilled.length > 0;
+  // The button is always shown when there are placeholders (feedback #701: it used to vanish
+  // without a word whenever the platform filled every box, or the school's switch was off);
+  // when it cannot run, it is disabled and the reason is written next to it.
+  const aiBlocked = !fields.ai?.available
+    ? t('AI is not available for this school.')
+    : !fields.ai.enabled
+      ? t('AI suggestions are turned off for this school — an Admin can turn them on in Documents.')
+      : unfilled.length === 0
+        ? t('Every placeholder already has a value — type over a box to change it.')
+        : null;
 
   async function suggest() {
     setSuggesting(true);
@@ -71,12 +80,19 @@ export function PdfPlaceholderFields({
             ? ` — ${t("Type a value to replace the platform's for this print only; leave a box empty to keep it.")}`
             : ` — ${t('No placeholders to fill.')}`}
         </p>
-        {mayAskAi && (
-          <button type="button" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 text-xs" disabled={suggesting} onClick={suggest}>
+        {fields.fields.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary inline-flex shrink-0 items-center gap-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={suggesting || aiBlocked !== null}
+            title={aiBlocked ?? undefined}
+            onClick={suggest}
+          >
             {suggesting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {t('Suggest with AI')}
           </button>
         )}
       </div>
+      {fields.fields.length > 0 && aiBlocked && <p className="text-right text-[11px] text-surface-500">{aiBlocked}</p>}
       {fields.fields.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
           {fields.fields.map((f) => {
