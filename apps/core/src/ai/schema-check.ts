@@ -58,3 +58,29 @@ export function schemaViolation(value: unknown, schema: Schema, path = '$'): str
   }
   return null;
 }
+
+/**
+ * `extract` sends its tool with `strict: true`, and the provider rejects (HTTP
+ * 400) a strict schema in which an object does not close itself with
+ * `additionalProperties: false` (feedback #698: the document-fill tool left it
+ * out, so every call failed). Checked before the call, for every provider
+ * alike, so the mock used by the e2e suites fails exactly as the real API does.
+ * Returns the schema path of the first open object, or null.
+ */
+export function strictSchemaProblem(schema: Schema, path = '$'): string | null {
+  const isObject = schema.type === 'object' || (Array.isArray(schema.type) && (schema.type as unknown[]).includes('object')) || schema.properties !== undefined;
+  if (isObject && schema.additionalProperties !== false) return `${path}: an object must set additionalProperties: false`;
+  for (const [key, sub] of Object.entries((schema.properties ?? {}) as Record<string, Schema>)) {
+    const p = strictSchemaProblem(sub, `${path}.${key}`);
+    if (p) return p;
+  }
+  if (schema.items && typeof schema.items === 'object') {
+    const p = strictSchemaProblem(schema.items as Schema, `${path}[]`);
+    if (p) return p;
+  }
+  for (const option of Array.isArray(schema.anyOf) ? (schema.anyOf as Schema[]) : []) {
+    const p = strictSchemaProblem(option, path);
+    if (p) return p;
+  }
+  return null;
+}

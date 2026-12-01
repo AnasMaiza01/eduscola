@@ -14,7 +14,7 @@ import {
 import { LoggerService } from '@eduscola/bus';
 import { Database } from '../database/database.service';
 import { estimateCostMicroUsd } from './pricing';
-import { schemaViolation } from './schema-check';
+import { schemaViolation, strictSchemaProblem } from './schema-check';
 import { AiProvider, ProviderRequest } from './ai-provider';
 import { AnthropicProvider } from './anthropic.provider';
 import { MockAiProvider } from './mock.provider';
@@ -110,6 +110,11 @@ export class AiService {
 
   async extract(tenantId: string | null, req: AiExtractRequest): Promise<AiExtractResult> {
     return this.run(tenantId, req, async (provider) => {
+      const schemaProblem = strictSchemaProblem(req.tool.inputSchema);
+      if (schemaProblem) {
+        this.log.error('ai tool schema is not strict-compatible', { feature: req.feature, tool: req.tool.name, problem: schemaProblem });
+        throw new AiError('provider_error', 'The AI request was malformed.');
+      }
       const res = await provider.extract(providerRequest(req), req.tool);
       // Verified here, for every provider alike: `strict` is a vendor promise.
       const violation = schemaViolation(res.input, req.tool.inputSchema);

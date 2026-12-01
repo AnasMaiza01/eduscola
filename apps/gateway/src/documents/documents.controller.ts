@@ -1541,13 +1541,16 @@ export class DocumentsController {
     const tool = {
       name: 'suggest_placeholder_values',
       description: 'Return suggested values for the document placeholders the data supports.',
+      // Strict tool: every object must close itself (feedback #698).
       inputSchema: {
         type: 'object',
+        additionalProperties: false,
         properties: {
           suggestions: {
             type: 'array',
             items: {
               type: 'object',
+              additionalProperties: false,
               properties: {
                 placeholder: { type: 'string', enum: wanted },
                 value: { type: 'string' },
@@ -1565,7 +1568,9 @@ export class DocumentsController {
     if (res.status === 'cap_exceeded') throw new ForbiddenException("This school's monthly AI budget is used up.");
     if (res.status === 'rate_limited') throw new HttpException('The AI service is busy — try again in a minute.', HttpStatus.TOO_MANY_REQUESTS);
     if (res.status === 'not_configured') throw new HttpException('AI is not configured on this platform', HttpStatus.SERVICE_UNAVAILABLE);
-    if (res.status !== 'ok' || !res.input) throw new HttpException('The AI service did not return usable suggestions.', HttpStatus.BAD_GATEWAY);
+    // 424, not 502: Cloudflare replaces an origin 502 with its own page, which
+    // carries no CORS header, so the browser only saw "Failed to fetch" (feedback #698).
+    if (res.status !== 'ok' || !res.input) throw new HttpException('The AI service did not return usable suggestions. Try again in a moment.', HttpStatus.FAILED_DEPENDENCY);
 
     const allowed = new Set(wanted);
     const seen = new Set<string>();

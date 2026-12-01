@@ -107,10 +107,21 @@ async function main(): Promise<void> {
     check('another tenant has no rows (per-tenant log)', (await rows(T2)).length === 0);
 
     banner('3. Structured output goes through the tool, never free text');
-    check('extract with no tool answer → no_tool_call', (await codeOf(() => ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: { name: 'submit', description: 'd', inputSchema: { type: 'object' } } }))) === 'no_tool_call');
+    check('extract with no tool answer → no_tool_call', (await codeOf(() => ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: { name: 'submit', description: 'd', inputSchema: { type: 'object', additionalProperties: false } } }))) === 'no_tool_call');
     MockAiProvider.setExtractHandler((_req, tool) => ({ tool: tool.name, rows: 2 }));
-    const ex = await ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: { name: 'submit', description: 'd', inputSchema: { type: 'object' } } });
+    const ex = await ai.extract(T1, {
+      feature: 'data-import', system: 's', prompt: 'p',
+      tool: { name: 'submit', description: 'd', inputSchema: { type: 'object', additionalProperties: false, properties: { tool: { type: 'string' }, rows: { type: 'integer' } } } },
+    });
     check('extract returns the tool input as an object', ex.input.tool === 'submit' && ex.input.rows === 2);
+    // Feedback #698: the real API answers 400 to a strict tool with an open object; the mock must fail the same way.
+    let providerReached = false;
+    MockAiProvider.setExtractHandler(() => { providerReached = true; return { items: [] }; });
+    const openSchema = { type: 'object', additionalProperties: false, properties: { items: { type: 'array', items: { type: 'object', properties: { a: { type: 'string' } } } } } };
+    check(
+      'a tool schema with an open object (no additionalProperties: false) is refused before the provider is called',
+      (await codeOf(() => ai.extract(T1, { feature: 'data-import', system: 's', prompt: 'p', tool: { name: 'submit', description: 'd', inputSchema: openSchema } }))) === 'provider_error' && !providerReached,
+    );
     const strictTool = {
       name: 'submit',
       description: 'd',
