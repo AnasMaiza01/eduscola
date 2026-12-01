@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowLeft, BadgeCheck, Building2, CalendarDays, Clock, FilePen, GraduationCap, Hourglass, Info, MapPin, Quote, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Building2, CalendarDays, Clock, FilePen, GraduationCap, Hourglass, Info, MapPin, Quote, ShieldCheck, UserRound } from 'lucide-react';
 import { apiStageAction, type Stage, type StageType } from '../../../api';
 import { useI18n } from '../../../i18n';
 import { useToast } from '../../../toast';
@@ -42,46 +42,16 @@ export function ReviewPanel({ stage, type, onChanged, onEdit, onBack }: {
 
   const items = readiness(stage, type);
   const done = items.filter((x) => x.done).length;
-  const circuit: Array<{ state: 'done' | 'current' | 'todo' | 'failed'; title: string; text: string; foot: string }> = [
-    { state: 'done', title: t('stage::1. Request sent'), text: t('stage::Sent by you'), foot: stage.submittedAt ? formatDateTime(stage.submittedAt) : '' },
-    {
-      state: pending ? 'current' : closed || returned ? 'failed' : 'done',
-      title: t('stage::2. Internship office'),
-      text: t('stage::Checks the agreement, the dates and the supervisors'),
-      foot: returned ? t('stage::Sent back for correction') : stage.status === 'rejected' ? t('stage::Rejected') : stage.status === 'cancelled' ? t('stage::Cancelled') : t('stage::Being reviewed'),
-    },
-    { state: 'todo', title: t('stage::3. Follow-up & journal'), text: t('stage::Your journal opens once the internship is validated'), foot: t('stage::Next step') },
-  ];
 
   return (
     <div className="flex flex-col gap-6">
-      <Card className="p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{t('stage::Approval circuit')}</h2>
-          <span className="rounded-md bg-surface-100 px-2 py-1 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{t('stage::File no. {id}', { id: stage.id })}</span>
-        </div>
-        <ol className="mt-4 grid gap-3 md:grid-cols-3">
-          {circuit.map((c) => (
-            <li key={c.title} className={'rounded-lg p-4 ' + (c.state === 'current' ? 'bg-brand-50 ring-1 ring-inset ring-brand-200 dark:bg-brand-500/10 dark:ring-brand-500/30'
-              : c.state === 'failed' ? 'bg-red-50 dark:bg-red-500/10' : 'bg-surface-50 dark:bg-surface-800/50')}>
-              <p className={'flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider ' + (c.state === 'done' ? 'text-emerald-700 dark:text-emerald-300' : c.state === 'current' ? 'text-brand-700 dark:text-brand-300' : c.state === 'failed' ? 'text-red-700 dark:text-red-300' : 'text-surface-500')}>
-                {c.state === 'done' ? <BadgeCheck size={14} aria-hidden /> : c.state === 'current' ? <RefreshCw size={14} aria-hidden /> : c.state === 'failed' ? <AlertTriangle size={14} aria-hidden /> : <Clock size={14} aria-hidden />}
-                {c.state === 'done' ? t('stage::Done') : c.state === 'current' ? t('stage::In progress') : c.state === 'failed' ? t('stage::Stopped') : t('stage::Waiting')}
-              </p>
-              <p className="mt-2 font-semibold">{c.title}</p>
-              <p className="text-sm text-surface-600 dark:text-surface-300">{c.text}</p>
-              {c.foot && <p className={'mt-3 text-xs ' + (c.state === 'current' ? 'font-medium text-brand-700 dark:text-brand-300' : 'text-surface-500')}>{c.foot}</p>}
-            </li>
-          ))}
-        </ol>
-      </Card>
-
       <Card className={'overflow-hidden border-t-4 p-5 sm:p-6 ' + (pending ? 'border-t-brand-600' : closed || returned ? 'border-t-red-500' : 'border-t-emerald-500')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ' + (pending ? 'bg-brand-50 text-brand-800 dark:bg-brand-500/10 dark:text-brand-200' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300')}>
             <Hourglass size={13} aria-hidden />
             {pending ? t('stage::Awaiting validation') : returned ? t('stage::To correct') : stage.status === 'rejected' ? t('stage::Rejected') : t('stage::Cancelled')}
           </span>
+          <span className="rounded-md bg-surface-100 px-2 py-1 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{t('stage::File no. {id}', { id: stage.id })}</span>
         </div>
         <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
           {pending ? t('stage::Your file is being reviewed') : returned ? t('stage::Your file needs a correction') : stage.status === 'rejected' ? t('stage::Your request was not accepted') : t('stage::This request is closed')}
