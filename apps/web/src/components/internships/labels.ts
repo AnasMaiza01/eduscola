@@ -41,7 +41,7 @@ export const ACTION_LABEL: Record<StageAction, TranslationKey> = {
   return: msg('stage::Send back for correction'),
   reject: msg('stage::Reject'),
   cancel: msg('stage::Cancel the internship'),
-  complete: msg('stage::Mark as completed'),
+  complete: msg('stage::Close the internship file'),
   reopen: msg('stage::Reopen'),
 };
 
@@ -54,7 +54,7 @@ export const LOG_LABEL: Record<string, TranslationKey> = {
   return: msg('stage::Sent back for correction'),
   reject: msg('stage::Rejected by the office'),
   cancel: msg('stage::Cancelled by the office'),
-  complete: msg('stage::Marked as completed'),
+  complete: msg('stage::Internship file closed'),
   reopen: msg('stage::Reopened'),
   defence: msg('stage::Defence or grade updated'),
   company_link: msg('stage::Link sent to the company supervisor'),

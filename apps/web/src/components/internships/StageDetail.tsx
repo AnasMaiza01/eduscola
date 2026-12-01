@@ -213,6 +213,7 @@ function Overview({ stage, viewer, onChanged, onContinue }: { stage: Stage; view
           )}
           {moves.map((a) => (
             <button key={a} type="button" disabled={busy}
+              title={a === 'complete' ? t('stage::Closing the file ends the internship: the student can no longer hand in documents or write in the journal. You can reopen it.') : undefined}
               onClick={() => (STAGE_REASON_REQUIRED.includes(a) || a === 'withdraw' ? setPending(a) : void act(a))}
               className={a === 'validate' || a === 'complete' ? 'btn-primary' : ['reject', 'cancel', 'withdraw'].includes(a)
                 ? 'rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10'
