@@ -157,7 +157,71 @@ const AI_SUGGEST_MIN_INTERVAL_MS = 30_000;
 const COMMON_AUTO_TOKENS = ['printDate', 'schoolName', 'academicYear'];
 const IDENTITY_AUTO_TOKENS = [
   'studentName', 'firstName', 'lastName', 'studentCode', 'dateOfBirth', 'placeOfBirth', 'nationality', 'cin', 'passport', 'programLabel',
+  'programName', 'className', 'level',
 ];
+
+/**
+ * French placeholder names schools write in their own Word templates (feedback
+ * #699: iTeam's « Relevé de notes » uses {{NOM_PRENOM}}, {{NIVEAU}},
+ * {{ANNEE_UNIV}}, {{DATE_NAISSANCE}}…), mapped to the platform value they mean.
+ * Matched case-insensitively, and only when the data has no key of that exact
+ * name, so a platform token or a typed value always wins. Dates print the
+ * French way (dd/mm/yyyy) because the template asking for them is French.
+ */
+const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: 'date' | 'average' }> = {
+  NOM_PRENOM: { token: 'studentName' },
+  NOM_ET_PRENOM: { token: 'studentName' },
+  NOM_COMPLET: { token: 'studentName' },
+  ETUDIANT: { token: 'studentName' },
+  NOM: { token: 'lastName' },
+  PRENOM: { token: 'firstName' },
+  MATRICULE: { token: 'studentCode' },
+  DATE_NAISSANCE: { token: 'dateOfBirth', format: 'date' },
+  LIEU_NAISSANCE: { token: 'placeOfBirth' },
+  NATIONALITE: { token: 'nationality' },
+  CIN: { token: 'cin' },
+  PASSEPORT: { token: 'passport' },
+  DIPLOME: { token: 'programName' },
+  FILIERE: { token: 'programName' },
+  NIVEAU: { token: 'level' },
+  CLASSE: { token: 'className' },
+  ANNEE_UNIV: { token: 'academicYear' },
+  ANNEE_UNIVERSITAIRE: { token: 'academicYear' },
+  ANNEE_SCOLAIRE: { token: 'academicYear' },
+  DATE_EDITION: { token: 'printDate', format: 'date' },
+  DATE_IMPRESSION: { token: 'printDate', format: 'date' },
+  ETABLISSEMENT: { token: 'schoolName' },
+  MOY_ANN: { token: 'overallAverage', format: 'average' },
+  MOYENNE_ANNUELLE: { token: 'overallAverage', format: 'average' },
+  MOYENNE_GENERALE: { token: 'overallAverage', format: 'average' },
+  CREDITS: { token: 'totalCredits' },
+};
+
+function frenchAliasOf(placeholder: string): { token: string; format?: 'date' | 'average' } | undefined {
+  return FRENCH_TEMPLATE_ALIASES[placeholder.trim().toUpperCase()];
+}
+
+/** `data` plus a value for each of the template's French placeholders the data does not already name. */
+function withFrenchAliases(placeholders: string[], data: Record<string, unknown>): Record<string, unknown> {
+  let out: Record<string, unknown> | null = null;
+  for (const placeholder of placeholders) {
+    const alias = frenchAliasOf(placeholder);
+    if (!alias || Object.prototype.hasOwnProperty.call(data, placeholder)) continue;
+    const raw = data[alias.token];
+    if (raw === null || raw === undefined || raw === '') continue;
+    let text = autoText(raw);
+    if (alias.format === 'date') {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+      if (m) text = `${m[3]}/${m[2]}/${m[1]}`;
+    } else if (alias.format === 'average' && Number.isFinite(Number(raw))) {
+      text = Number(raw).toFixed(2);
+    }
+    if (!text) continue;
+    out ??= { ...data };
+    out[placeholder] = text;
+  }
+  return out ?? data;
+}
 const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceNumber', 'paymentDate', 'remainingTuition', 'remainingRegistration', 'status'];
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
@@ -348,6 +412,7 @@ export class DocumentsController {
     outcome?: TemplateOutcome,
   ): Promise<Buffer | null> {
     const choice = await this.chooseTemplate(pdfKind, outcome?.typeId, logoDataUri);
+    if (choice) data = withFrenchAliases(choice.placeholders, data);
 
     if (outcome?.collect) {
       outcome.collected = {
@@ -511,6 +576,11 @@ export class DocumentsController {
       nationality: student.nationality ?? '',
       cin: student.cin ?? '',
       programLabel,
+      // The diploma and the level a transcript header prints (feedback #699):
+      // the programme's full name, and the class's « 1ère année »-style level.
+      programName: String((program as any)?.name ?? ''),
+      className: String((cls as any)?.name ?? ''),
+      level: String((cls as any)?.level ?? ''),
       academicYear: (year as any)?.name ?? '',
       // The date the document is issued — the templates' "Tunis le, ……" line,
       // which their own placeholder text calls Date_Impression.
@@ -745,7 +815,7 @@ export class DocumentsController {
       .filter((token) => !/^[#^/]/.test(token))
       .map((token) => {
         if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
-        if (auto.has(token)) return { token, source: 'auto' as const };
+        if (auto.has(token) || auto.has(frenchAliasOf(token)?.token ?? '')) return { token, source: 'auto' as const };
         if (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(token)) return { token, source: 'custom' as const };
         if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.test(token)) return { token, source: 'auto' as const };
         return { token, source: 'unmapped' as const };

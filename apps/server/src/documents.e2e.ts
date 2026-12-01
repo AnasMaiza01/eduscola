@@ -613,6 +613,8 @@ async function main(): Promise<void> {
   const transcriptFormPage = transcriptFormPdf.addPage();
   transcriptFormPdf.getForm().createTextField('fullName').addToPage(transcriptFormPage, { x: 44, y: 720, width: 220, height: 24 });
   transcriptFormPdf.getForm().createTextField('studentName').addToPage(transcriptFormPage, { x: 44, y: 680, width: 220, height: 24 });
+  // A school's own French name for the same value (feedback #699).
+  transcriptFormPdf.getForm().createTextField('NOM_PRENOM').addToPage(transcriptFormPage, { x: 44, y: 640, width: 220, height: 24 });
   const transcriptTemplate = await send('POST', '/documents/generated-templates/transcript', acme, {
     originalName: 'transcript-form.pdf',
     mimeType: 'application/pdf',
@@ -646,6 +648,10 @@ async function main(): Promise<void> {
     transcriptFields.ok && transcriptFields.body.template?.source === 'generated-kind' &&
       ((transcriptFields.body.fields ?? []) as any[]).find((f) => f.placeholder === 'studentName')?.autoValue === 'Ada Lovelace' &&
       transcriptFields.body.ai?.enabled === false,
+  );
+  check(
+    'a French placeholder ({NOM_PRENOM}) gets the platform value (feedback #699)',
+    ((transcriptFields.body.fields ?? []) as any[]).find((f) => f.placeholder === 'NOM_PRENOM')?.autoValue === 'Ada Lovelace',
   );
   check(
     'transcript fields of an unknown transcript → 404',
