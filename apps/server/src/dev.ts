@@ -119,6 +119,9 @@ async function bootstrap(): Promise<void> {
   // Internship paperwork travels as base64 JSON and a school may allow files up to
   // 10 MB (settings.uploads.defaultMaxMb), i.e. ~13.4 MB of base64: these routes get a
   // larger ceiling; the per-document-type limit is then enforced by the plugin.
+  // The final report and the slides may reach 30 MB (STAGE_DELIVERABLE_MAX_MB), i.e. ~40 MB of
+  // base64: only that one route shape gets the big ceiling, before the general one below.
+  app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
   app.use('/internships', json({ limit: '15mb' }));
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ extended: true, limit: '5mb' }));

@@ -104,13 +104,13 @@ export function DeliverablesTab({ stage, type, onChanged }: { stage: Stage; type
 
         <ol className="mt-5 flex flex-col gap-4">
           <DocRow n={1} icon={<FileText size={20} aria-hidden />} title={t('stage::Final internship report (required)')}
-            hint={t('stage::PDF or Word, 10 MB max.')}
+            hint={t('stage::PDF or Word, 30 MB max.')}
             status={stage.report ? { tone: 'done', text: t('stage::Handed in') } : { tone: 'waiting', text: t('stage::To hand in') }}
             file={stage.report} onView={() => view('report')}
             onReplace={open && stage.report ? () => setReplacing(replacing === 'report' ? null : 'report') : undefined}>
             {open && (!stage.report || replacing === 'report') && (
               <FileDrop accept=".pdf,.docx,application/pdf" busy={busy === 'report'} onFile={(f) => void upload('report', f)}
-                title={t('stage::Drop your report here or')} hint={t('stage::PDF or Word, 10 MB max.')} />
+                title={t('stage::Drop your report here or')} hint={t('stage::PDF or Word, 30 MB max.')} />
             )}
           </DocRow>
 
@@ -132,7 +132,7 @@ export function DeliverablesTab({ stage, type, onChanged }: { stage: Stage; type
               onReplace={open && stage.slides ? () => setReplacing(replacing === 'slides' ? null : 'slides') : undefined}>
               {open && (!stage.slides || replacing === 'slides') && (
                 <FileDrop accept=".pdf,application/pdf" busy={busy === 'slides'} onFile={(f) => void upload('slides', f)}
-                  title={t('stage::Drop your slides here or')} hint={t('stage::PDF, 10 MB max.')} />
+                  title={t('stage::Drop your slides here or')} hint={t('stage::PDF, 30 MB max.')} />
               )}
             </DocRow>
           )}

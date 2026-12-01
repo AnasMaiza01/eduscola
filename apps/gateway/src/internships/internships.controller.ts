@@ -19,7 +19,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { z } from 'zod';
-import { InternshipAnnounceSchema, STAGE_ACTION_ACTOR, StageActionSchema, type StageResponse } from '@eduscola/contracts';
+import { InternshipAnnounceSchema, STAGE_ACTION_ACTOR, STAGE_AGREEMENT_MAX_MB, STAGE_DELIVERABLE_MAX_MB, StageActionSchema, type StageResponse } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -310,7 +310,7 @@ export class InternshipsController {
     const { byStudent } = await this.editable(id);
     const ctx = this.context.get();
     assertUploadAllowed(req, ctx.tenantId, ctx.userId ?? null);
-    const { buffer, filename, file } = validateUpload(body, AGREEMENT_FORMATS);
+    const { buffer, filename, file } = validateUpload(body, AGREEMENT_FORMATS, STAGE_AGREEMENT_MAX_MB);
     await scanUpload(buffer);
     return this.call('uploadAgreement', { id, filename, mime: file.mime, base64: buffer.toString('base64'), byStudent });
   }
@@ -335,7 +335,7 @@ export class InternshipsController {
     const { byStudent } = await this.editable(id);
     const ctx = this.context.get();
     assertUploadAllowed(req, ctx.tenantId, ctx.userId ?? null);
-    const { buffer, filename, file } = validateUpload(body, formats);
+    const { buffer, filename, file } = validateUpload(body, formats, STAGE_DELIVERABLE_MAX_MB);
     await scanUpload(buffer);
     return this.call('uploadAgreement', { id, kind, filename, mime: file.mime, base64: buffer.toString('base64'), byStudent });
   }

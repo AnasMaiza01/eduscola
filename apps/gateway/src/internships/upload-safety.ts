@@ -53,10 +53,13 @@ export interface ValidatedUpload {
 export function validateUpload(
   body: { filename?: unknown; base64?: unknown },
   allowed: ReadonlyArray<SniffedFile['ext']>,
+  maxMb: number,
 ): ValidatedUpload {
   const filename = safeFilename(String(body?.filename ?? ''));
   const data = String(body?.base64 ?? '').trim();
   if (!data) throw new BadRequestException('filename and a base64 payload are required');
+  // Checked on the text, before decoding: base64 is 4 characters per 3 bytes.
+  if (data.length > Math.ceil((maxMb * 1024 * 1024 * 4) / 3) + 8) throw new BadRequestException(`the file is larger than ${maxMb} MB`);
   const buffer = Buffer.from(data, 'base64');
   // Buffer.from silently drops invalid characters; a round trip catches a corrupt payload.
   if (!buffer.length || buffer.toString('base64').replace(/=+$/, '') !== data.replace(/\s+/g, '').replace(/=+$/, '')) {

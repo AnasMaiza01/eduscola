@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { json } from 'express';
 import {
   PlatformModule,
   loadDotenv,
@@ -63,7 +64,11 @@ async function main(): Promise<void> {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the internships e2e');
 
-  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  // The same body parsers as the gateway's main.ts (the deliverable route takes up to ~40 MB of base64).
+  const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
+  app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
+  app.use('/internships', json({ limit: '15mb' }));
+  app.use(json({ limit: '5mb' }));
   const migrations = app.get(MigrationRunner);
   const repo = app.get(ControlPlaneRepo);
   const provisioning = app.get(ProvisioningService);
@@ -259,6 +264,9 @@ async function main(): Promise<void> {
     check('an unknown file kind → 404', (await send('POST', `/internships/${sid}/files/agreement`, salmaT, { filename: 'c.pdf', base64: PDF })).status === 404);
     check('a report that is not a PDF/Word (by content) → 400',
       (await send('POST', `/internships/${sid}/files/report`, salmaT, { filename: 'rapport.pdf', base64: Buffer.from('<html></html>').toString('base64') })).status === 400);
+    const padded = (mb: number) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(mb * 1024 * 1024, 0x20), Buffer.from('\n%%EOF\n')]).toString('base64');
+    check('a 31 MB report is refused with a clear 400 (limit 30 MB)', (await send('POST', `/internships/${sid}/files/report`, salmaT, { filename: 'gros.pdf', base64: padded(31) })).status === 400);
+    check('a 12 MB report passes (more than the general body limit)', (await send('POST', `/internships/${sid}/files/report`, salmaT, { filename: 'rapport.pdf', base64: padded(12) })).ok);
     const rep = await send('POST', `/internships/${sid}/files/report`, salmaT, { filename: 'rapport.pdf', base64: PDF });
     check('the student hands in her report', rep.ok && rep.body.stage?.report?.filename === 'rapport.pdf' && rep.body.stage?.agreement?.filename === 'convention.pdf');
     const slides = await send('POST', `/internships/${sid}/files/slides`, salmaT, { filename: 'soutenance.pdf', base64: PDF });

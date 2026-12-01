@@ -96,6 +96,10 @@ export type StageAction = (typeof STAGE_ACTIONS)[number];
  * The whole status graph. Anything not listed is refused. The office may validate a draft
  * directly: that is how an internship it files for a student goes live.
  */
+/** Largest file a student or the office may attach, in MB: the signed agreement, then the final report and the defence slides (feedback #705: 30 MB). */
+export const STAGE_AGREEMENT_MAX_MB = 10;
+export const STAGE_DELIVERABLE_MAX_MB = 30;
+
 export const STAGE_TRANSITIONS: Record<StageStatus, Partial<Record<StageAction, StageStatus>>> = {
   draft: { submit: 'submitted', validate: 'validated', withdraw: 'cancelled', cancel: 'cancelled' },
   submitted: { validate: 'validated', return: 'returned', reject: 'rejected', withdraw: 'cancelled', cancel: 'cancelled' },
