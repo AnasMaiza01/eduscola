@@ -1,109 +1,128 @@
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { InternshipDetail, type Viewer } from '../components/internships/InternshipDetail';
-import { ArrowLeft } from 'lucide-react';
-import { StagesFrame } from '../components/internships/stages-ui';
-import { StudentJournal, usePfeDossier } from '../components/internships/StudentSpace';
-import { LoadingState } from '../components/ui/States';
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { apiListStages, apiListStageTypes, type Stage, type StageType } from '../api';
+import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
-import { StudentHome } from '../components/internships/StudentHome';
-import { SupervisorHome } from '../components/internships/SupervisorHome';
-import { CompanySupervisorHome } from '../components/internships/CompanySupervisorHome';
-import { JuryHome } from '../components/internships/JuryHome';
-import { useStagesAccess } from '../components/internships/stages-access';
-import { SECTION_LABEL, SpaceSwitcher, spacePath, type SpaceScreenProps } from '../components/internships/spaces';
-import { StagesPage } from './StagesPage';
+import { useToast } from '../toast';
+import { PageContainer, PageHeader } from '../components/ui/Page';
+import { LoadingState } from '../components/ui/States';
+import { RequestModal } from '../components/internships/RequestModal';
+import { StageDetail, type StageViewer } from '../components/internships/StageDetail';
+import { StageList } from '../components/internships/StageList';
+import { StaffInternships } from '../components/internships/StaffInternships';
+import { TypesAdmin } from '../components/internships/TypesAdmin';
+import { explainStageError } from '../components/internships/labels';
+import { StudentPortal } from '../components/internships/student/StudentPortal';
+import { StudentDossier } from '../components/internships/student/StudentDossier';
 
-/** Each role space is its own interface: its own screens, picked here by the space id. */
-const SCREENS: Record<string, (p: SpaceScreenProps) => JSX.Element | null> = {
-  validations: StagesPage,
-  supervision: SupervisorHome,
-  jury: JuryHome,
-  company: CompanySupervisorHome,
-  student: StudentHome,
-};
-
-/** How each space looks at one internship file opened as a page (/:space/:section/:id). The jury space uses `item` for its PV screen. */
-const FILE_VIEWER: Record<string, Viewer> = { validations: 'staff', supervision: 'supervisor', company: 'company', student: 'student' };
-
-// validations/supervision/:item is a professional supervisor's profile (feedback #522), not a file: StagesPage renders it.
-
-/** One internship file as a page of its own: its own address, so Back (button or browser) returns to the list. */
-function InternshipFilePage({ space, section, id }: { space: string; section: string; id: string }) {
-  const navigate = useNavigate();
-  const { has } = useStagesAccess();
-  if (space === 'student' && section === 'journal') return <JournalPage id={id} />;
-  return (
-    <StagesFrame>
-      <InternshipDetail asPage internshipId={id} viewer={FILE_VIEWER[space]} isAdmin={space === 'validations' && has('stages.documents.validate')}
-        onClose={() => navigate(spacePath(space, section))} onChanged={() => undefined} />
-    </StagesFrame>
-  );
+/** Who is looking — the same split the API makes (ScopeService): the three portal roles, else the office. */
+function viewerOf(role: string | null | undefined): StageViewer {
+  if (role === 'Student') return 'student';
+  if (role === 'Teacher') return 'teacher';
+  if (role === 'Parent') return 'parent';
+  return 'staff';
 }
-
-/** Addresses from before the spaces existed (bookmarks, links in e-mails). */
-const LEGACY_SPACE: Record<string, string> = { manage: 'validations' };
 
 /**
- * Internships — /dashboard/internships/:space/:section/:item. A SPACE is a kind
- * of user (administration, academic supervisor, juror, company supervisor,
- * student), declared in the plugin manifest and offered by the SERVER (GET
- * /internships/ui) to the viewers who hold its permissions — and, for the jury,
- * who actually sit on a jury. Each space has its own home (first entry of its
- * menu), its own menu (also server-filtered), routes and screens; they share
- * only the shell and the components. A viewer holding a single space sees only
- * that one; with several they switch between them, menus are never merged.
- * The school decides who gets which space in Configuration › Permissions.
+ * Internships — /dashboard/internships[/types | /new/:typeId | /:id[/journal|final|defence]].
  *
- * /dashboard/internships alone lands on the viewer's first space; a viewer with
- * no space (e.g. a parent) gets the read-only file list. What each screen may
- * read or change is still decided by the API, never here.
+ *  - student: the « Stages & PFE » portal — one card per internship of their study path (this
+ *    year's highlighted, later ones locked), then each internship as a four-step path: the request
+ *    form, the office's review, the weekly journal, the final report and the defence;
+ *  - office: the requests to decide, every internship of the year, and the types configuration
+ *    (with the Tunisian preset and the student preview);
+ *  - teacher: the internships they supervise or sit on the jury of;
+ *  - parent: their children's internships, read-only.
+ *
+ * What each viewer may read or change is decided by the API; this page only picks the screen.
  */
 export function InternshipsPage() {
-  const { space, section, item } = useParams<{ space?: string; section?: string; item?: string }>();
-  const [params] = useSearchParams();
-  const { loading, spaces, home } = useStagesAccess();
-  if (loading) return null;
-  if (!space) return home ? <Navigate to={home} replace /> : <StudentHome readOnly section="all" menu={[]} />;
-  if (LEGACY_SPACE[space]) return <Navigate to={spacePath(LEGACY_SPACE[space])} replace />;
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const viewer = viewerOf(user?.role);
+  const { id, tab } = useParams<{ id?: string; tab?: string }>();
+  const navigate = useNavigate();
+  const open = (s: Stage, journal = false) => navigate(`/dashboard/internships/${s.id}${journal ? '/journal' : ''}`);
+  const [resume, setResume] = useState<{ stage: Stage; type: StageType } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const current = spaces.find((s) => s.id === space);
-  const Screen = SCREENS[space];
-  if (!current || !Screen) return <Navigate to="/dashboard/internships" replace />;
-  // Server-filtered menu ∩ the screens this SPA implements.
-  const menu = current.menu.filter((e) => SECTION_LABEL[`${space}.${e.id}`]);
-  if (!menu.length) return <Navigate to="/dashboard" replace />;
-  if (!section) {
-    // `?tab=` was the student space's address before it had routes.
-    const target = menu.find((e) => e.id === params.get('tab')) ?? menu[0];
-    return <Navigate to={spacePath(space, target.id)} replace />;
+  const onContinue = async (s: Stage) => {
+    const types = await apiListStageTypes(viewer === 'staff').catch(() => [] as StageType[]);
+    const type = types.find((x) => x.id === s.typeId);
+    if (type) setResume({ stage: s, type });
+  };
+
+  // Addresses of the old module (/internships/validations/queue, /internships/student/all, …) land on the home.
+  if (id && id !== 'types' && !(id === 'new' && viewer === 'student' && tab) && !/^\d+$/.test(id)) return <Navigate to="/dashboard/internships" replace />;
+
+  // The student's own screens are full pages of their own (header included).
+  if (viewer === 'student' && id !== 'types') {
+    return (
+      <PageContainer width="2xl">
+        {id ? (
+          <StudentDossier key={`${id}:${tab ?? ''}`} stageId={id === 'new' ? undefined : id} typeId={id === 'new' ? tab : undefined}
+            initialTab={id === 'new' ? undefined : tab}
+            onBack={() => navigate('/dashboard/internships')}
+            onOpen={(stageId, t) => navigate(`/dashboard/internships/${stageId}${t ? `/${t}` : ''}`, { replace: id === 'new' })} />
+        ) : (
+          <StudentPortal onOpen={(s, t) => open(s, t === 'journal')} onStart={(ty) => navigate(`/dashboard/internships/new/${encodeURIComponent(ty.id)}`)} />
+        )}
+      </PageContainer>
+    );
   }
-  if (!menu.some((e) => e.id === section)) return <Navigate to={spacePath(space)} replace />;
+
+  let body: JSX.Element;
+  if (id && id !== 'types') {
+    body = (
+      <StageDetail key={`${id}:${reloadKey}`} stageId={id} viewer={viewer} initialTab={tab === 'journal' ? 'journal' : 'overview'}
+        onBack={() => navigate('/dashboard/internships')} onContinue={(s) => void onContinue(s)} />
+    );
+  } else if (viewer === 'staff') {
+    const onTypes = id === 'types';
+    body = (
+      <div className="flex flex-col gap-5">
+        <nav className="flex gap-1 border-b border-surface-200 dark:border-surface-800" aria-label={t('stage::Internship sections')}>
+          {[[false, t('stage::Internships')], [true, t('stage::Internship types')]].map(([isTypes, label]) => (
+            <button key={String(isTypes)} type="button" onClick={() => navigate(isTypes ? '/dashboard/internships/types' : '/dashboard/internships')}
+              aria-current={onTypes === isTypes ? 'page' : undefined}
+              className={'-mb-px border-b-2 px-3 py-2 text-sm font-semibold ' + (onTypes === isTypes ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
+              {label as string}
+            </button>
+          ))}
+        </nav>
+        {onTypes ? <TypesAdmin /> : <StaffInternships onOpen={(s) => open(s)} />}
+      </div>
+    );
+  } else {
+    body = <ReadOnlyHome viewer={viewer} onOpen={(s) => open(s)} />;
+  }
+
   return (
-    <>
-      <SpaceSwitcher spaces={spaces} current={space} />
-      {item && FILE_VIEWER[space] && !(space === 'validations' && section === 'supervision')
-        ? <InternshipFilePage key={item} space={space} section={section} id={item} />
-        : <Screen section={section} item={item} menu={menu} />}
-    </>
+    <PageContainer width="2xl">
+      <PageHeader title={t('stage::Internships')} />
+      {body}
+      {resume && (
+        <RequestModal type={resume.type} existing={resume.stage} staffForStudentId={viewer === 'staff' ? resume.stage.studentId : undefined}
+          onClose={() => { setResume(null); setReloadKey((k) => k + 1); }}
+          onChanged={() => undefined}
+          onOpenJournal={(s) => { setResume(null); setReloadKey((k) => k + 1); open(s, viewer === 'student'); }} />
+      )}
+    </PageContainer>
   );
 }
 
-/** The student's daily journal of ONE internship, on a page of its own (feedback #529): it opens on today. */
-function JournalPage({ id }: { id: string }) {
+/** Teacher (supervised / jury) and parent (children): a list, read-only apart from journal comments. */
+function ReadOnlyHome({ viewer, onOpen }: { viewer: StageViewer; onOpen: (s: Stage) => void }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
-  const { dossier, error, reload } = usePfeDossier(id);
+  const toast = useToast();
+  const [stages, setStages] = useState<Stage[] | null>(null);
+  useEffect(() => { apiListStages().then(setStages).catch((e) => { setStages([]); toast(explainStageError((e as Error).message), 'error'); }); }, [toast]);
+  if (!stages) return <LoadingState />;
   return (
-    <StagesFrame>
-      <div className="flex flex-col gap-6">
-        <div>
-          <button type="button" onClick={() => navigate(spacePath('student', 'all', id))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
-            <ArrowLeft size={15} aria-hidden /> {t('Back to the internship')}
-          </button>
-        </div>
-        {dossier ? <StudentJournal dossier={dossier} onChanged={() => void reload()} />
-          : error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <LoadingState />}
-      </div>
-    </StagesFrame>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-base font-bold">{viewer === 'teacher' ? t('stage::Internships I supervise') : t('stage::My children’s internships')}</h2>
+      <StageList stages={stages} showStudent onOpen={onOpen}
+        empty={viewer === 'teacher' ? t('stage::You supervise no internship yet.') : t('stage::No internship.')} />
+    </section>
   );
 }

@@ -39,7 +39,7 @@ import { api, login, Session, waitForGateway } from './api';
  *           flagged is_super_admin for the apps/admin backoffice suite.
  *   data    3 teachers, 5 students, 2 courses, 2 classes (+ enrollments),
  *           grades and payments for the current semester, plus one seed row
- *           each for Rooms/Programs/Applicants/Documents/Internships so the
+ *           each for Rooms/Programs/Applicants/Documents so the
  *           smoke specs for those modules have real content to assert on.
  */
 
@@ -76,7 +76,6 @@ export interface SeedResult {
   applicant: { id: string; firstName: string; lastName: string };
   documentType: { id: string; name: string };
   documentRequest: { id: string };
-  internship: { id: string };
 }
 
 const CONTROL = process.env.CONTROL_PLANE_SCHEMA ?? 'control_plane';
@@ -411,21 +410,6 @@ export async function seed(): Promise<SeedResult> {
     })
   ).request;
 
-  const internship = (
-    await api<{ internship: { id: string } }>('/internships', {
-      method: 'POST',
-      token: admin.token,
-      body: {
-        studentId: students[0].id,
-        supervisorTeacherId: teachers[0].id,
-        company: 'Acme Corp',
-        subject: 'Backend internship',
-        startDate: isoDay(-10),
-        endDate: isoDay(80),
-      },
-    })
-  ).internship;
-
   // 8. Teams states. The admin is already "active" (registration provisioned it
   //    through the mock); drive the teacher to "failed" with the mock's fail
   //    mode so the Retry button has a real subject. The student stays "pending"
@@ -453,7 +437,6 @@ export async function seed(): Promise<SeedResult> {
     applicant,
     documentType,
     documentRequest,
-    internship,
   };
 }
 

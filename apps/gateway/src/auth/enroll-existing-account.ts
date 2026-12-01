@@ -1,6 +1,6 @@
 import type { CoreClient } from '../core-client.service';
 
-export type PortalRole = 'Student' | 'Teacher' | 'Parent' | 'Company supervisor';
+export type PortalRole = 'Student' | 'Teacher' | 'Parent';
 
 /**
  * A person whose email already has an account at ANOTHER school is not an error when a school adds them: one

@@ -33,7 +33,6 @@ export interface SeedFixture {
   applicant: { id: string; firstName: string; lastName: string };
   documentType: { id: string; name: string };
   documentRequest: { id: string };
-  internship: { id: string };
 }
 
 export function readSeed(): SeedFixture {

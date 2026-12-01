@@ -62,7 +62,7 @@ export const RULES = [
     'pages/public/.*', 'components/(MarketingLayout|ContactSection|Seo|StructuredData|NeivosLogo|ProgramCard)\\.tsx',
     'components/marketing/.*', 'components/three/.*', 'marketing/.*', 'legal-entity\\.ts'),
   ...r('auth',
-    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|ExternalSupervisor|HealthEvaluationExternal)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
+    'pages/(Login|Register|Verify|ForgotPassword|ResetPassword|Apply|PreEnroll|CompanyLink|HealthEvaluationExternal)Page\\.tsx', 'components/(AuthShell|Logo)\\.tsx',
     'registration-options\\.ts'),
   ...r('landing', 'pages/LandingPage\\.tsx', 'pages/landing/.*'),
   // ---- shared by both surfaces (common bundle)

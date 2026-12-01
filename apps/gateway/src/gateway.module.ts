@@ -71,10 +71,7 @@ import { FeedbackController } from './feedback/feedback.controller';
 import { MessagesController } from './messages/messages.controller';
 import { AudienceService } from './messages/audience.service';
 import { InternshipsController } from './internships/internships.controller';
-import { InternshipsPfeController } from './internships/internships-pfe.controller';
-import { InternshipsAccess } from './internships/internships-access.service';
-import { StagesPermissionGuard, StagesPolicy } from './internships/stages-policy.service';
-import { InternshipsPfeService } from './internships/internships-pfe.service';
+import { InternshipsCompanyController } from './internships/internships-company.controller';
 import { DocumentsController } from './documents/documents.controller';
 import { PdfService } from './documents/pdf.service';
 import { TemplateRenderer } from './documents/template-renderer.service';
@@ -179,8 +176,8 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     IsoController,
     FeedbackController,
     MessagesController,
-    // Before InternshipsController: its static paths must be matched ahead of `:id`.
-    InternshipsPfeController,
+    // Before InternshipsController: `company/:token` must be matched ahead of `:id`.
+    InternshipsCompanyController,
     InternshipsController,
     DocumentsController,
     TeacherSessionsController,
@@ -237,10 +234,6 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     PdfService,
     TemplateRenderer,
     GeneratedDocumentTemplateService,
-    InternshipsAccess,
-    StagesPolicy,
-    StagesPermissionGuard,
-    InternshipsPfeService,
     AntiSpamService,
     AdminCapabilityGuard,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

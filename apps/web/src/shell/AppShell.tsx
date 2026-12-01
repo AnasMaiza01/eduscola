@@ -14,7 +14,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
-import { COMPANY_SUPERVISOR_ROLE, ModuleId, moduleLabel, roleLabel } from '../utils/moduleLabels';
+import { ModuleId, moduleLabel, roleLabel } from '../utils/moduleLabels';
 import { useVisibleModules } from '../hooks/useModuleLabel';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
@@ -23,7 +23,6 @@ import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { ImpersonationBanner } from '../components/ImpersonationBanner';
 import { PdfPreviewHost } from '../components/PdfPreviewHost';
-import { useStagesAccess } from '../components/internships/stages-access';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse, tenantSlugFromCode } from '../api';
 import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
@@ -32,7 +31,6 @@ import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cooki
  * in the middle via <Outlet/>. In Step 4 the sidebar is hardcoded; later it will
  * be built from the tenant's enabled plugins.
  */
-/** Icons / labels of the Stages menu entries the plugin manifest declares (labels are msg() keys, never raw API text). */
 export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
@@ -140,7 +138,6 @@ export function AppShell() {
   // system-level ones (users/roles, subscription, tenant settings) — mirrors the
   // gateway's @Roles('Admin', 'Manager') split, which is what actually enforces it.
   const isStaffAdmin = isAdmin || role === 'Manager';
-  const stages = useStagesAccess();
   const stagesOn = hasFeature('internships') && isPluginEnabled('internships');
   // Matrix modules the caller may see, resolved against the tenant's live
   // role permissions (not a hardcoded table) — see hooks/useModuleLabel.ts.
@@ -220,13 +217,7 @@ export function AppShell() {
   }
   type NavEntry = { flat: NavItem[] } | { group: NavGroup };
 
-  // A professional (company) supervisor holds the internships module only (feedback #523): one
-  // entry, their space — which the API scopes to the interns naming their e-mail. No dashboard,
-  // messages or year switch: the school's institution view is not theirs.
-  const companySupervisor = role === COMPANY_SUPERVISOR_ROLE;
-  const sections: NavEntry[] = companySupervisor ? [
-    { flat: [{ to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn }] },
-  ] : [
+  const sections: NavEntry[] = [
     { flat: [{ to: '/dashboard', icon: LayoutDashboard, label: msg('Dashboard'), end: true }] },
     {
       group: {
@@ -286,7 +277,7 @@ export function AppShell() {
           // several capacities (staff who also supervise, a teacher on a jury…) switches between
           // them inside the page (InternshipsPage), never through extra menu lines.
           // A Student account with no student record (a duplicate account, QA L1) gets no space: no entry.
-          { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn && !stages.loading && !(role === 'Student' && stages.spaces.length === 0) },
+          { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn },
           { to: '/dashboard/health-plugin/hospitals', icon: Building2, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the
@@ -732,7 +723,7 @@ export function AppShell() {
             while the AI assistant is docked beside the page on a screen under xl,
             the header is only 384–639 px wide, so they come here (feedback #679). */}
         <div className={'mb-4 flex flex-wrap items-center gap-2 ' + (assistantDocked ? 'xl:hidden' : 'md:hidden')}>
-          {!companySupervisor && <AcademicYearSelector />}
+          <AcademicYearSelector />
           <LanguageSwitcher />
         </div>
         <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
@@ -890,7 +881,7 @@ export function AppShell() {
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3 [@container_(max-width:60rem)]:!gap-1.5">
             {/* Below md (phones) these live in the nav drawer instead — and below xl
                 while the assistant is docked (see the drawer). */}
-            {!companySupervisor && <div className={headerScopeClass}><AcademicYearSelector /></div>}
+            <div className={headerScopeClass}><AcademicYearSelector /></div>
             <div className={headerScopeClass}><LanguageSwitcher /></div>
             {/* Groups the "what am I scoped to" controls (year, language) apart
                 from the action icons that follow — the two clusters were
@@ -904,14 +895,14 @@ export function AppShell() {
                 internal-messages menu below, which every authenticated account has. */}
             {portal && <div className="hidden md:block"><NotificationBell portal={portal} /></div>}
             {/* Notification bell — unread internal messages. */}
-            {!companySupervisor && <NotificationsMenu
+            <NotificationsMenu
               unreadCount={unreadMessages}
               overdue={overdue}
               pendingTeacher={pendingTeacher}
               countsReady={countsReady}
               showPayments={hasFeature('student-payments')}
               showTeacherPay={hasFeature('teacher-payments')}
-            />}
+            />
             <button
               onClick={toggleTheme}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10"

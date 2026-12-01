@@ -550,58 +550,31 @@ async function stepFinance() {
 }
 
 async function stepInternships() {
-  const companies = [];
-  for (const [name, sector] of [['Atlas Digital', 'Développement logiciel'], ['Carthage Data', 'Data & IA'], ['Medina Telecom', 'Réseaux']]) {
-    const c = await attempt('companies', () => call('POST', '/internships/companies', {
-      name: `${MARK} ${name}`, sector, address: 'Les Berges du Lac, Tunis', email: `rh@${name.toLowerCase().replace(/\s+/g, '-')}.${DOMAIN}`,
-      phone: '+216 71 000 000', contactPerson: 'Service RH (fictif)', website: `https://${name.toLowerCase().replace(/\s+/g, '-')}.example`,
-    }));
-    if (c) companies.push(String(c.company.id));
-  }
-  const offers = [];
-  for (const [i, [title, status]] of [['Stage développeur full-stack', 'published'], ['Stage data analyst', 'published'], ['Stage administration réseaux', 'published'], ['Stage cybersécurité', 'draft']].entries()) {
-    if (!companies.length) break;
-    const o = await attempt('offers', () => call('POST', '/internships/offers', {
-      companyId: companies[i % companies.length], title: `${MARK} ${title}`, status, duration: '2 mois', location: 'Tunis', positions: 2,
-      skills: 'JavaScript, SQL, Git', deadline: shiftDays(40), description: 'Offre fictive de démonstration.',
-    }));
-    if (o) offers.push(String(o.offer.id));
-  }
-  for (const [i, s] of world.students.slice(0, 5).entries()) {
-    if (!offers.length) break;
+  // Internships (rebuilt 2026-11-30): one validated-then-completed internship filed by the office,
+  // with its agreement and company supervisor, and one submitted request waiting for the office.
+  const types = (await attempt('internship types', () => call('GET', '/internships/types')))?.types ?? [];
+  const type = types.find((t) => !t.hasDefence) ?? types[0];
+  if (!type) return;
+  for (const [i, s] of world.students.slice(6, 8).entries()) {
     assertDemoStudent(s.id);
-    const a = await attempt('applications', () => call('POST', '/internships/applications', {
-      studentId: s.id, offerId: offers[i % Math.min(offers.length, 3)], motivation: `${MARK} Très motivé(e) par ce stage.`,
-      cvFilename: 'cv-demo.pdf', cvBase64: tinyPdf(`CV fictif - ${s.name}`),
-    }));
-    if (!a) continue;
-    const status = ['accepted', 'under_review', 'rejected', 'submitted', 'accepted'][i];
-    if (status !== 'submitted') await attempt(`applications ${status}`, () => call('PATCH', `/internships/applications/${a.application.id}/status`, {
-      status, ...(status === 'accepted' ? { startDate: shiftDays(60), endDate: shiftDays(120) } : {}),
-    }));
-  }
-  const s = world.students[6];
-  if (s) {
-    // An office-created file goes through validation and needs a type (QA L6); a stage that ended a
-    // month ago is outside the date window (QA L2), so each step is a recorded office override.
-    const types = (await attempt('internship types', () => call('GET', '/internships/types?activeOnly=true')))?.types ?? [];
-    const type = types.find((t) => !t.pfeWorkflow) ?? types[0];
-    const why = 'Données de démonstration : stage passé, saisi après coup';
+    const done = i === 0;
     const it = await attempt('internships', () => call('POST', '/internships', {
-      studentId: s.id, company: `${MARK} Atlas Digital`, ...(companies[0] ? { companyId: companies[0] } : {}),
-      subject: `${MARK} Refonte d’un portail étudiant`, startDate: shiftDays(-170), endDate: shiftDays(-35), compensation: 400,
-      ...(type ? { typeId: type.id } : {}), override: true, overrideReason: why,
-      ...(world.teachers[0] ? { supervisorTeacherId: world.teachers[0].id } : {}), professionalSupervisorName: 'Encadrant fictif',
-      professionalSupervisorEmail: `encadrant@atlas-digital.${DOMAIN}`, description: 'Stage fictif, terminé et évalué.',
+      studentId: s.id, typeId: type.id, company: `${MARK} Atlas Digital`, companyCity: 'Tunis',
+      subject: `${MARK} ${done ? 'Refonte d’un portail étudiant' : 'Tableau de bord qualité'}`,
+      startDate: done ? shiftDays(-90) : shiftDays(30), endDate: done ? shiftDays(-60) : shiftDays(60),
     }));
-    if (it) {
-      const id = it.internship.id;
-      for (const status of ['approved', 'in-progress', 'completed']) {
-        await attempt(`internship ${status}`, () => call('POST', `/internships/${id}/transition`, { status, override: true, reason: why }));
-      }
-      await attempt('internship reports', () => call('PUT', `/internships/${id}/report`, { filename: 'rapport-demo.pdf', base64: tinyPdf('Rapport de stage fictif') }));
-      await attempt('internship reports submitted', () => call('POST', `/internships/${id}/submit-report`, {}));
-      await attempt('internship evaluations', () => call('POST', `/internships/${id}/evaluate`, { evaluationGrade: 15.5, validated: true, override: true, reason: why }));
+    if (!it) continue;
+    const id = it.stage.id;
+    await attempt('internship supervisors', () => call('PUT', `/internships/${id}/supervisors`, {
+      companySupervisor: { name: 'Encadrant fictif', email: `encadrant@atlas-digital.${DOMAIN}`, jobTitle: 'Chef de projet' },
+      ...(type.requiresAcademic && world.teachers[0] ? { academicTeacherId: world.teachers[0].id } : {}),
+    }));
+    await attempt('internship agreements', () => call('POST', `/internships/${id}/agreement`, { filename: 'convention-demo.pdf', base64: tinyPdf('Convention de stage fictive') }));
+    // The office files these as drafts; it validates the finished one directly (the other stays a draft
+    // for the student to complete and submit).
+    if (done) {
+      await attempt('internships validated', () => call('POST', `/internships/${id}/actions`, { action: 'validate' }));
+      await attempt('internships completed', () => call('POST', `/internships/${id}/actions`, { action: 'complete' }));
     }
   }
 }
@@ -715,7 +688,7 @@ async function seed() {
       '  academics   ~48 notes + publication, 4 examens + plans de salle + 1 absence, 8 séances d’appel, délibération, 4 relevés',
       '  planning    ≤6 séances hebdomadaires + 1 annulation, 4 séances enseignant (pointage) + présence enseignants',
       '  finance     24 frais, ~16 encaissements, 2 bourses, 3 factures, paie (taux, 4 paiements, 1 barème), 5 dépenses, 1 échéancier',
-      '  internships 3 entreprises, 4 offres, 5 candidatures (2 acceptées), 1 stage terminé + rapport + évaluation',
+      '  internships 1 stage terminé (convention + encadrant), 1 brouillon à compléter par l’étudiant',
       '  quality     5 exigences ISO, 2 audits, 5 compétences + liens matières + 18 évaluations étudiants',
       '  content     supports de cours, demandes de documents, pièces étudiants, requêtes, 4 candidats, 3 brouillons blog, 3 contacts',
     ].filter((l) => !ONLY || ONLY.has(l.trim().split(/\s+/)[0])).join('\n'));
@@ -764,11 +737,10 @@ function rollbackSql() {
     ['cash__installment', `plan_id::text IN (SELECT id::text FROM ${S}.cash__installment_plan WHERE label LIKE ${M})`],
     ['cash__installment_plan', `label LIKE ${M}`],
     ['cash__expense', `description LIKE ${M}`],
-    ['internships__document', `internship_id::text IN (SELECT id::text FROM ${S}.internships__internship WHERE student_id::text IN ${DS})`],
-    ['internships__application', `student_id::text IN ${DS}`],
-    ['internships__internship', `student_id::text IN ${DS}`],
-    ['internships__offer', `company_id::text IN (SELECT id::text FROM ${S}.internships__company WHERE name LIKE ${M})`],
-    ['internships__company', `name LIKE ${M}`],
+    ['internships__stage_log', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
+    ['internships__stage_file', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
+    ['internships__journal_entry', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
+    ['internships__stage', `student_id::text IN ${DS}`],
     ['iso_competency__student_competency', `student_id::text IN ${DS}`],
     ['iso_competency__course_competency', `competency_id::text IN (SELECT id::text FROM ${S}.iso_competency__competency WHERE code LIKE :'code' || '%')`],
     ['iso_competency__competency', `code LIKE :'code' || '%'`],

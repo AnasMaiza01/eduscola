@@ -33,3 +33,21 @@ ALTER TABLE "health_internships__hospital" DROP COLUMN "unrecognized_column";
   assert.equal(result.preserved, 0);
   assert.equal(result.sql, diff);
 });
+
+test('defers the old internships module to its drop migration', () => {
+  const diff = `-- DropForeignKey
+ALTER TABLE "internships__application" DROP CONSTRAINT "internships__application_offer_id_fkey";
+
+-- DropTable
+DROP TABLE "internships__application";
+
+-- DropTable
+DROP TABLE "internships__type";
+
+-- DropForeignKey
+ALTER TABLE "internships__stage" DROP CONSTRAINT "internships__stage_type_id_fkey";
+`;
+  const result = preserveMigrationManagedDrops(diff);
+  assert.equal(result.preserved, 3);
+  assert.match(result.sql, /internships__stage_type_id_fkey/, 'a constraint of the NEW module is never silently dropped');
+});

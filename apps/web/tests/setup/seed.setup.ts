@@ -34,7 +34,6 @@ setup('wipe + seed the test tenant', async () => {
         applicant: result.applicant,
         documentType: result.documentType,
         documentRequest: result.documentRequest,
-        internship: result.internship,
       },
       null,
       2,

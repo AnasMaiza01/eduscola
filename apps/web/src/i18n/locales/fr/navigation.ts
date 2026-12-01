@@ -35,13 +35,11 @@ const navigation = {
   // api.ts — enum label tables (STUDENT_STATUS_LABELS, INTERNSHIP_DOCUMENT_LABELS; French source kept as the French)
   'Internship agreement': 'Convention de stage',
   'Internship request': 'Demande de stage',
-  'Insurance certificate': 'Attestation d\'assurance',
   'Internship logbook': 'Livret de stage',
   'Internship journal': 'Journal de stage',
   'Company evaluation form': 'Fiche d’évaluation entreprise',
   'PFE report submission authorization': 'Autorisation de dépôt PFE',
   'Internship charter': 'Charte de stage',
-  'Specifications': 'Cahier des charges',
   // Shell, header menus, school switcher, impersonation, feature gates (dashboard only)
   'You are viewing the app as <strong>{name}</strong>': 'Vous consultez l’application en tant que <strong>{name}</strong>',
   'role::Teacher': 'Enseignant',
@@ -86,7 +84,6 @@ const navigation = {
   'This feature is available on the Professional and Enterprise plans. Contact support to upgrade your subscription.': 'Cette fonctionnalité est disponible avec les offres Professional et Enterprise. Contactez le support pour faire évoluer votre abonnement.',
   'View subscription': 'Voir l’abonnement',
 // Platform role of the company (host organisation) internship supervisor
-  'role::Company supervisor': 'Encadrant entreprise',
 } satisfies Record<string, string>;
 
 export default navigation;

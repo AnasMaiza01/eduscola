@@ -1,12 +1,12 @@
-import { levelNumber, type CreateInternshipTypeDto, type InternshipPathPreset, type InternshipStanding } from '@eduscola/contracts';
+import { levelNumber, type CreateStageTypeDto, type StageStanding, type StageTypePreset } from '@eduscola/contracts';
 
 /**
  * The study path: which internship type opens to a student in which year of which cycle.
  *
- * The rules are the school's CONFIGURATION (cycle / studyYear on each internship type); this
- * file only decides how a type is matched against a student's records. The Tunisian set below
- * is a PRESET an administrator applies on purpose and then edits like any type — never a rule
- * the platform imposes.
+ * The rules are the school's CONFIGURATION (cycle / studyYear on each type); this file only
+ * decides how a type is matched against a student's records. The Tunisian set below is a
+ * PRESET an administrator applies on purpose and then edits like any type — never a rule the
+ * platform imposes.
  */
 
 /** "Ingénieur", "ingenieur", " INGÉNIEUR " → "ingenieur". */
@@ -26,85 +26,53 @@ export function studyYearOf(classLevel: string | null | undefined, studentYear: 
 export interface PathType {
   cycle: string | null;
   studyYear: number | null;
-  programId: string | null;
 }
 
-/** The type belongs to the student's path: same cycle (or none set on either side) and programme (when the type names one). */
-export function typeFitsStudent(type: PathType, s: Pick<InternshipStanding, 'cycle' | 'programId'>): boolean {
-  if (type.programId && s.programId && String(type.programId) !== String(s.programId)) return false;
-  if (type.cycle && s.cycle && normalizeCycle(type.cycle) !== normalizeCycle(s.cycle)) return false;
-  return true;
+/** The type belongs to the student's cycle (or either side does not say). */
+export function typeFitsCycle(type: PathType, s: Pick<StageStanding, 'cycle'>): boolean {
+  return !type.cycle || !s.cycle || normalizeCycle(type.cycle) === normalizeCycle(s.cycle);
 }
 
 /**
  * Why a student may not request this type now, or null. Only a type ON the path (with a year)
- * can be locked, and only when the student's year is known: missing records never block.
+ * can be locked by its year, and only when the student's year is known: missing records never
+ * block.
  */
-export function pathLock(type: PathType, s: Pick<InternshipStanding, 'cycle' | 'programId' | 'studyYear'>): { opensInYear: number } | { otherCycle: string } | null {
-  if (type.studyYear == null) return null;
-  if (type.cycle && s.cycle && normalizeCycle(type.cycle) !== normalizeCycle(s.cycle)) return { otherCycle: type.cycle };
-  if (s.studyYear == null) return null;
+export function pathLock(type: PathType, s: Pick<StageStanding, 'cycle' | 'studyYear'>): { opensInYear: number } | { otherCycle: string } | null {
+  if (!typeFitsCycle(type, s)) return { otherCycle: type.cycle! };
+  if (type.studyYear == null || s.studyYear == null) return null;
   return type.studyYear === s.studyYear ? null : { opensInYear: type.studyYear };
 }
 
 // --- presets ------------------------------------------------------------------------
 
-type PresetType = Omit<CreateInternshipTypeDto, 'requiredDocuments' | 'completionDocuments'> & {
-  requiredDocuments: string[];
-  completionDocuments: string[];
+type PresetType = Required<Pick<CreateStageTypeDto, 'code' | 'label' | 'period' | 'requiresAcademic' | 'hasDefence' | 'sortOrder'>> & {
+  cycle: string;
+  studyYear: number;
+  minMonths: number | null;
+  maxMonths: number | null;
 };
 
-const stage = (p: Partial<PresetType> & Pick<PresetType, 'code' | 'label' | 'cycle' | 'studyYear' | 'period' | 'sortOrder'>): PresetType => ({
-  description: null,
-  isDiploma: false,
-  requiresConvention: true,
-  requiresAcademicSupervisor: false,
-  requiresCompanySupervisor: true,
-  requiresLogbook: false,
-  requiresReport: false,
-  requiresDefense: false,
-  minWeeks: null,
-  minHours: null,
-  requiredDocuments: [],
-  completionDocuments: [],
-  pfeWorkflow: false,
-  nature: 'mandatory',
-  minMonths: null,
-  maxMonths: null,
-  legalReference: null,
-  isActive: true,
-  ...p,
+const summer = (code: string, label: string, cycle: string, studyYear: number, sortOrder: number, maxMonths: number | null): PresetType => ({
+  code, label, cycle, studyYear, period: 'summer', minMonths: 1, maxMonths, requiresAcademic: false, hasDefence: false, sortOrder,
 });
 
-const pfe = (p: Pick<PresetType, 'code' | 'label' | 'cycle' | 'minMonths' | 'maxMonths' | 'sortOrder'>): PresetType => stage({
-  ...p,
-  studyYear: 3,
-  period: 's2',
-  isDiploma: true,
-  requiresAcademicSupervisor: true,
-  requiresLogbook: true,
-  requiresReport: true,
-  requiresDefense: true,
-  pfeWorkflow: true,
-  nature: 'pfe',
-  // The same documents as the starter PFE type; any the school switched off are dropped on apply.
-  requiredDocuments: ['demande', 'convention', 'cahier-charges'],
-  completionDocuments: ['fiche-eval-scan'],
+const pfe = (code: string, label: string, cycle: string, minMonths: number, maxMonths: number, sortOrder: number): PresetType => ({
+  code, label, cycle, studyYear: 3, period: 's2', minMonths, maxMonths, requiresAcademic: true, hasDefence: true, sortOrder,
 });
 
 /**
  * Tunisian university path (Licence and Ingénieur cycles), as given by the school owner on
- * 2026-11-30. Codes are prefixed by cycle so the set sits beside a school's existing types.
- * Durations are whole months, day-exact (1 Jul → 31 Jul is one month): a school that wants
- * slack raises the maximum after applying.
+ * 2026-11-30. Codes are prefixed by cycle so the set sits beside a school's own types.
+ * "1 mois" is a one-month stage (min = max = 1); "1 mois min" has no maximum.
  */
 const TN_UNIVERSITY: PresetType[] = [
-  stage({ code: 'lic-initiation', label: 'Stage d’initiation', cycle: 'Licence', studyYear: 1, period: 'summer', minMonths: 1, maxMonths: 1, sortOrder: 11 }),
-  stage({ code: 'lic-perfectionnement', label: 'Stage de perfectionnement', cycle: 'Licence', studyYear: 2, period: 'summer', minMonths: 1, maxMonths: 1, sortOrder: 12 }),
-  pfe({ code: 'lic-pfe', label: 'Stage PFE (Licence)', cycle: 'Licence', minMonths: 4, maxMonths: 4, sortOrder: 13 }),
-  stage({ code: 'ing-initiation', label: 'Stage d’initiation / ouvrier', cycle: 'Ingénieur', studyYear: 1, period: 'summer', minMonths: 1, maxMonths: 1, sortOrder: 21 }),
-  stage({ code: 'ing-technicien', label: 'Stage ingénieur / technicien', cycle: 'Ingénieur', studyYear: 2, period: 'summer', minMonths: 1, sortOrder: 22 }),
-  pfe({ code: 'ing-pfe', label: 'Stage PFE (Ingénieur)', cycle: 'Ingénieur', minMonths: 4, maxMonths: 6, sortOrder: 23 }),
+  summer('lic-initiation', 'Stage d’initiation', 'Licence', 1, 11, 1),
+  summer('lic-perfectionnement', 'Stage de perfectionnement', 'Licence', 2, 12, 1),
+  pfe('lic-pfe', 'Stage PFE', 'Licence', 4, 4, 13),
+  summer('ing-initiation', 'Stage d’initiation / ouvrier', 'Ingénieur', 1, 21, 1),
+  summer('ing-technicien', 'Stage ingénieur / technicien', 'Ingénieur', 2, 22, null),
+  pfe('ing-pfe', 'Stage PFE', 'Ingénieur', 4, 6, 23),
 ];
 
-export const PATH_PRESETS: Record<InternshipPathPreset, PresetType[]> = { 'tn-university': TN_UNIVERSITY };
+export const PATH_PRESETS: Record<StageTypePreset, PresetType[]> = { 'tn-university': TN_UNIVERSITY };

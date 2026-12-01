@@ -1085,11 +1085,11 @@ const marketing = {
     'Des tendances révélées qu’un rapport mensuel manquerait',
   'Analysis grounded in the institution’s own records':
     'Des analyses ancrées dans les dossiers propres de l’établissement',
-  'Internship placements with supervisors, reports, evaluation and validation: the bridge between the programme and the employer.':
-    'Des stages avec tuteurs, rapports, évaluation et validation : le pont entre le programme et l’employeur.',
+  'Internships by year of study, with supervisors, a weekly journal, evaluation and validation: the bridge between the programme and the employer.':
+    'Des stages par année d’études, avec tuteurs, journal hebdomadaire, évaluation et validation : le pont entre le programme et l’employeur.',
   'Placement records with host company and supervisor':
     'Fiches de stage avec entreprise d’accueil et tuteur',
-  'Internship report submission': 'Dépôt du rapport de stage',
+  'A weekly internship journal, commented by the supervisor': 'Un journal de stage hebdomadaire, commenté par l’encadrant',
   'Evaluation out of 20 and formal validation': 'Évaluation sur 20 et validation formelle',
   'Follow-up per student and per cohort': 'Suivi par étudiant et par promotion',
   'Placements followed rather than merely recorded':

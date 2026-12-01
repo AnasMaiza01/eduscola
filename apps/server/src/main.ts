@@ -41,8 +41,6 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
-  InternshipReminderJob,
-  EventBus,
 } from '@eduscola/core';
 import { PluginModule } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
@@ -145,10 +143,6 @@ async function bootstrap(): Promise<void> {
   const provisioning = app.get(ProvisioningService);
   await provisioning.purgeExpiredTenants().catch(() => undefined);
   setInterval(() => void provisioning.purgeExpiredTenants().catch(() => undefined), 24 * 60 * 60 * 1000);
-
-  // Internships: the daily journal reminder (one bus request per tenant that has the
-  // module enabled; idempotent per stage per day). INTERNSHIP_REMINDER_INTERVAL_MS=0 turns it off.
-  new InternshipReminderJob(app.get(EventBus), repo).start();
 
   const transport = process.env.EVENT_TRANSPORT ?? 'memory';
   // eslint-disable-next-line no-console

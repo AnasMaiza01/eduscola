@@ -1,14 +1,12 @@
 import { z } from 'zod';
-import { AssistantTool, L, id, limit, line, page, pick, readTool, show, writeTool } from './types';
+import { AssistantTool, L, id, limit, page, pick, readTool, show, writeTool } from './types';
 
 const STAFF = ['Admin', 'Manager'] as const;
 const REQUEST_STATUSES = ['requested', 'ready', 'delivered', 'rejected'] as const;
 const REQUEST_FIELDS = ['id', 'studentId', 'studentName', 'typeId', 'typeName', 'status', 'notes', 'requiresSignature', 'signedAt', 'sentBySchool', 'createdAt', 'updatedAt'];
-const INTERNSHIP_STATUSES = [
-  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready', 'planned', 'in-progress',
-  'suspended', 'completed', 'evaluated', 'closed', 'rejected', 'cancelled', 'returned', 'withdrawn',
-] as const;
-const INTERNSHIP_FIELDS = ['id', 'studentId', 'studentName', 'className', 'programName', 'company', 'typeLabel', 'subject', 'startDate', 'endDate', 'status', 'supervisorTeacherName', 'reportSubmitted', 'validated', 'nextStatuses'];
+// Mirrors STAGE_STATUSES (contracts/internship.ts). No contact field (supervisor e-mail/phone) reaches the model.
+const INTERNSHIP_STATUSES = ['draft', 'submitted', 'returned', 'validated', 'completed', 'rejected', 'cancelled'] as const;
+const INTERNSHIP_FIELDS = ['id', 'studentId', 'studentName', 'typeLabel', 'company', 'subject', 'startDate', 'endDate', 'status', 'academicTeacherName', 'requiresAcademic', 'hasDefence', 'finalGrade'];
 const STAT_SECTIONS = ['overview', 'enrollment', 'teachers', 'grades', 'attendance'] as const;
 
 type Row = Record<string, unknown>;
@@ -58,56 +56,31 @@ export const OPERATION_TOOLS: AssistantTool[] = [
   readTool({
     name: 'internships_list',
     title: { en: 'List internships', fr: 'Lister les stages' },
-    description: 'Internship files the user can see, optionally by status: id, student, class, company, type, dates, status, academic supervisor and the statuses it may move to next.',
+    description: 'Internships the user can see, optionally by status (draft, submitted, returned, validated, completed, rejected, cancelled): id, student, type, company, subject, dates, status, academic supervisor, final grade.',
     feature: 'internships',
     input: { status: z.enum(INTERNSHIP_STATUSES).optional(), limit: limit(60) },
-    run: async (api, a) => page((await api.get<{ internships: unknown[] }>('/internships', { status: a.status })).internships, INTERNSHIP_FIELDS, a.limit ?? 30),
+    run: async (api, a) => page((await api.get<{ stages: unknown[] }>('/internships', { status: a.status })).stages, INTERNSHIP_FIELDS, a.limit ?? 30),
   }),
   readTool({
     name: 'internship_overview',
-    title: { en: 'Inspect an internship file', fr: 'Examiner un dossier de stage' },
+    title: { en: 'Inspect an internship', fr: 'Examiner un stage' },
     description:
-      'One internship file in depth: its status, which requirements are met or missing, what each possible next status still lacks, the recommended next action, the documents on file and logbook progress. Use it to answer "is this file complete / what is missing".',
+      'One internship in depth: its facts, whether the agreement, the company supervisor and the academic supervisor are in place, the office\'s last note, and its status history. Use it to answer "is this internship complete / what is missing".',
     feature: 'internships',
     input: { internshipId: id() },
     run: async (api, a) => {
-      const [overview, docs] = await Promise.all([
-        api.get<{ internship: Row; requirements?: { requirements?: Row[]; transitions?: Row[] }; nextAction?: Row; logbook?: Row }>(`/internships/${a.internshipId}/overview`),
-        api.get<{ documents: unknown[] }>(`/internships/${a.internshipId}/documents`).catch(() => ({ documents: [] })),
+      const [{ stage }, { log }] = await Promise.all([
+        api.get<{ stage: Row }>(`/internships/${a.internshipId}`),
+        api.get<{ log: unknown[] }>(`/internships/${a.internshipId}/log`).catch(() => ({ log: [] })),
       ]);
       return {
-        internship: pick(overview.internship, INTERNSHIP_FIELDS),
-        requirements: (overview.requirements?.requirements ?? []).map((r) => pick(r, ['key', 'met', 'requiredFor'])),
-        missingByNextStatus: (overview.requirements?.transitions ?? []).map((t) => pick(t, ['status', 'missing'])),
-        nextAction: pick(overview.nextAction, ['code']),
-        logbook: pick(overview.logbook, ['approved', 'pending', 'needsRevision', 'hoursApproved', 'hoursLogged']),
-        documents: page(docs.documents, ['id', 'kind', 'filename', 'reviewStatus', 'reviewReason', 'signedAt', 'locked', 'supersededAt'], 40).rows,
+        internship: pick(stage, [...INTERNSHIP_FIELDS, 'staffNote', 'defenceDate', 'companyConfirmedAt', 'companyEvaluatedAt']),
+        hasAgreement: !!stage.agreement,
+        hasCompanySupervisor: !!stage.companySupervisor,
+        hasAcademicSupervisor: !!stage.academicTeacherId,
+        history: page(log, ['action', 'fromStatus', 'toStatus', 'reason', 'createdAt'], 40).rows,
       };
     },
-  }),
-  writeTool({
-    name: 'internship_transition',
-    title: { en: 'Move an internship file forward', fr: 'Faire avancer un dossier de stage' },
-    description:
-      'Prepare moving one internship file to another status of its workflow (only a status listed in its nextStatuses), with an optional written reason. The school\'s requirements still apply and cannot be overridden here. Nothing changes until the user approves it.',
-    feature: 'internships',
-    risk: 'high',
-    input: { internshipId: id(), status: z.enum(INTERNSHIP_STATUSES), reason: line(500).optional() },
-    prepare: async (api, a) => {
-      const { internship } = await api.get<{ internship: Row }>(`/internships/${a.internshipId}`);
-      const next = Array.isArray(internship.nextStatuses) ? internship.nextStatuses.map(String) : [];
-      if (!next.includes(a.status)) throw new Error(`This file is "${show(internship.status)}" and cannot move to "${a.status}". Possible: ${next.join(', ') || 'none'}.`);
-      return {
-        subject: `${show(internship.studentName) ?? '#' + show(internship.studentId)}${internship.company ? ` — ${show(internship.company)}` : ''}`,
-        changes: [
-          { label: L('Status', 'Statut'), before: show(internship.status), after: a.status },
-          ...(a.reason ? [{ label: L('Reason', 'Motif'), before: null, after: a.reason }] : []),
-        ],
-        version: pick(internship, ['id', 'status', 'updatedAt']),
-      };
-    },
-    // `override` and `shiftDates` are never sent: the workflow's own rules decide.
-    execute: async (api, a) => pick((await api.post<{ internship: Row }>(`/internships/${a.internshipId}/transition`, { status: a.status, ...(a.reason ? { reason: a.reason } : {}) })).internship, INTERNSHIP_FIELDS),
   }),
 
   // ── Administration ───────────────────────────────────────────────────────

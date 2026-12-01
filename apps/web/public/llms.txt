@@ -32,7 +32,7 @@ The same sixteen modules the home page and https://www.eduscola.net/modules list
 12. Competency framework: competencies mapped onto courses and assessed per student, with gaps made visible.
 13. Quality and accreditation: ISO 21001 requirements, compliance indicators, internal audits and improvement plans, next to their evidence.
 14. Educational intelligence: an AI assistant and analysis over the institution's own data (performance patterns, students at risk, suggested actions); decision support that staff validate.
-15. Internships and company relations: placements, supervisors, reports, evaluation and validation.
+15. Internships and company relations: internships by year of study, supervisors, a weekly journal, evaluation and validation.
 16. Administration: users, roles, permissions, branding, subscription and audit.
 
 Also available: admissions, internal messaging, bulk data import, audit trail. On the roadmap, not built: alumni and employability.

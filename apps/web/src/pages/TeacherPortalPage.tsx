@@ -2,7 +2,7 @@ import { useEffect, useState, ReactNode } from 'react';
 import { Loader2, BookMarked, Briefcase, CalendarClock, Play, Square, Timer, Users, FileSpreadsheet, ClipboardList, CalendarCheck, Banknote, GraduationCap } from 'lucide-react';
 import {
   apiTeacherMe, apiTeacherClasses, apiTeacherStudents, apiTeacherSchedule, apiTeacherExams, apiTeacherGrades, apiTeacherAttendanceToday, apiTeacherHonoraires, apiMyInternships, apiMyTeacherSessions, apiMySessionClock,
-  Teacher, ClassItem, Student, TimetableSlot, Exam, Grade, AttendanceSession, TeacherPayment, TeacherPaymentSummary, Internship, TeacherSession,
+  Teacher, ClassItem, Student, TimetableSlot, Exam, Grade, AttendanceSession, TeacherPayment, TeacherPaymentSummary, Stage, TeacherSession,
   portalTabFeature,
 } from '../api';
 import { useSubscription } from '../subscription';
@@ -19,7 +19,7 @@ const SESSION_STATUS_LABEL: Record<string, TranslationKey> = {
 const SESSION_TYPE_LABEL: Record<string, TranslationKey> = {
   course: msg('sessionType::Course'), td: msg('TD'), tp: msg('TP'), exam: msg('Exam'), other: msg('Other'),
 };
-// The same names as the internships screens (all fourteen lifecycle statuses, not just the original four).
+// The same names as the internships screens.
 const INTERNSHIP_STATUS_LABEL: Record<string, TranslationKey> = STATUS_LABEL;
 const PAYMENT_STATUS_LABEL: Record<string, TranslationKey> = { unpaid: msg('Unpaid'), paid: msg('Paid') };
 
@@ -77,11 +77,11 @@ export function TeacherPortalPage() {
 
 function InternshipsTab() {
   const { t } = useI18n();
-  const [rows, setRows] = useState<Internship[] | null>(null);
+  const [rows, setRows] = useState<Stage[] | null>(null);
   useEffect(() => { apiMyInternships('teacher').then(setRows).catch(() => setRows([])); }, []);
   return (
     <Panel data={rows} empty={msg('No supervised internships.')}>
-      {(list: Internship[]) => (
+      {(list: Stage[]) => (
         <Table head={[msg('Student'), msg('Company'), msg('Subject'), msg('Period'), msg('Status'), msg('Evaluation')]}>
           {list.map((i) => (
             <Row key={i.id} cells={[
@@ -90,7 +90,7 @@ function InternshipsTab() {
               i.subject,
               `${i.startDate} → ${i.endDate}`,
               INTERNSHIP_STATUS_LABEL[i.status] ? t(INTERNSHIP_STATUS_LABEL[i.status]) : i.status,
-              i.evaluationGrade !== null ? `${i.evaluationGrade}/20${i.validated ? ' ✓' : ''}` : '—',
+              i.finalGrade !== null ? `${i.finalGrade}/20` : i.companyGrade !== null ? `${i.companyGrade}/20` : '—',
             ]} />
           ))}
         </Table>

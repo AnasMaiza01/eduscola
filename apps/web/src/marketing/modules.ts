@@ -337,11 +337,11 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'internships',
     title: msg('Internships and company relations'),
     summary:
-      msg('Internship placements with supervisors, reports, evaluation and validation: the bridge between the programme and the employer.'),
+      msg('Internships by year of study, with supervisors, a weekly journal, evaluation and validation: the bridge between the programme and the employer.'),
     users: [msg('Internship coordinators'), msg('Teachers'), msg('Students'), msg('Partner companies')],
     features: [
       msg('Placement records with host company and supervisor'),
-      msg('Internship report submission'),
+      msg('A weekly internship journal, commented by the supervisor'),
       msg('Evaluation out of 20 and formal validation'),
       msg('Follow-up per student and per cohort'),
     ],

@@ -72,7 +72,6 @@ const common = {
   'Are you sure?': 'Êtes-vous sûr ?',
   'This action cannot be undone.': 'Cette action est irréversible.',
   'None': 'Aucun',
-  'All': 'Tout',
   'Other': 'Autre',
 // Navigation
   'Home': 'Accueil',
@@ -164,7 +163,6 @@ const common = {
   // ---- Internships: the company supervisor's public page ----
   'This link is not valid or has expired.': 'Ce lien n’est pas valide ou a expiré.',
   'Your answer could not be sent.': 'Votre réponse n’a pas pu être envoyée.',
-  'The document could not be downloaded.': 'Le document n’a pas pu être téléchargé.',
   // ---- Health internships: evaluation form shared by the dashboard and the supervisor’s page ----
   "Evaluation booklet": "Carnet d’évaluation",
   "From {start} to {end}": "Du {start} au {end}",
@@ -190,6 +188,8 @@ const common = {
   "Total: {total} / {max}": "Total : {total} / {max}",
   "Your first and last name": "Vos nom et prénom",
   "“{label}”: enter a number from 0 to {max}, in steps of 0.25.": "« {label} » : saisissez un nombre de 0 à {max}, par pas de 0,25.",
+  'Failed to load file': 'Impossible d’ouvrir le fichier',
+  'Something went wrong. Please try again.': 'Une erreur est survenue. Veuillez réessayer.',
 } satisfies Record<string, string>;
 
 export default common;

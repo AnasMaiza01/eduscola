@@ -55,25 +55,9 @@ export const YEAR_TABLES: readonly string[] = [
   'documents__document_request',
   // Placeholder values hang off a per-year request (FK per-year → per-year), so they follow it.
   'documents__request_field',
-  'internships__internship',
-  'internships__application',
-  'internships__document',
-  // Hang off a per-year internship (FK per-year → per-year), so they follow it.
-  'internships__logbook_entry',
-  'internships__external_token',
-  'internships__event',
-  // PFE workflow: all hang off a per-year internship.
-  'internships__supervision_request',
-  'internships__milestone',
-  'internships__defense',
-  'internships__pv',
-  'internships__pv_jury',
-  // 0013: journal comments and the reminder ledger hang off a per-year internship too.
-  'internships__journal_comment',
-  'internships__reminder_log',
-  // 0015: academic authorizations and jury members hang off a per-year internship / defense.
-  'internships__authorization',
-  'internships__jury_member',
+  // Internships (rebuilt 2026-11-30): the internship itself is per year. Its file, journal, notes
+  // and history are SHARED, keyed by the internship id with no FK (read through allYears()).
+  'internships__stage',
   'iso_competency__student_competency',
   'complaints__complaint',
   'import__file',
@@ -121,20 +105,13 @@ export const SHARED_TABLES: readonly string[] = [
   'iso_competency__course_competency',
   'iso_competency__iso_requirement',
   'iso_competency__audit',
-  'internships__company',
-  'internships__offer',
-  // Configuration, shared by every year; per-year internships point AT it.
-  'internships__type',
-  'internships__settings',
-  'internships__document_type',
-  // A teacher's quota is per teacher, not per year (the COUNT it caps is per year).
-  'internships__teacher_quota',
-  // Role → permission mapping of the Stages module (configuration, every year).
-  'internships__role_grant',
-  // QA L12: verified supervisor e-mails hang off a company (shared); the fallback-access log names
-  // internships by plain id, so it stays shared and points at nothing per-year.
-  'internships__company_contact',
-  'internships__company_fallback_access',
+  // Internships: configuration, shared by every year; per-year internships point AT it.
+  'internships__stage_type',
+  // Keyed by a (per-year) internship's id with no FK, so a request in any year reaches them.
+  'internships__stage_file',
+  'internships__journal_entry',
+  'internships__journal_note',
+  'internships__stage_log',
   'cash__transaction',
   'cash__expense',
   'materials__material',

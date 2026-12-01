@@ -7,8 +7,6 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
-  InternshipReminderJob,
-  EventBus,
 } from '@eduscola/core';
 import { HttpAdapterHost } from '@nestjs/core';
 import { initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
@@ -160,10 +158,6 @@ async function bootstrap(): Promise<void> {
   const outbox = app.get(OutboxService);
   await outbox.relayPending();
   setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
-
-  // Internships: the daily journal reminder (one bus request per tenant that has the
-  // module enabled; idempotent per stage per day). INTERNSHIP_REMINDER_INTERVAL_MS=0 turns it off.
-  new InternshipReminderJob(app.get(EventBus), repo).start();
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
   await app.listen(port, process.env.GATEWAY_HOST ?? "127.0.0.1");

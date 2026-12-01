@@ -631,298 +631,6 @@ model GradesPublication {
   @@map("grades__publication")
 }
 
-model InternshipsInternship {
-  id                            BigInt                     @id @default(autoincrement())
-  student_id                    String
-  supervisor_teacher_id         String?
-  professional_supervisor_name  String?
-  professional_supervisor_email String?
-  professional_supervisor_phone String?
-  supervisors_validated         Boolean                    @default(false)
-  company                       String
-  company_id                    BigInt?
-  offer_id                      BigInt?
-  subject                       String
-  description                   String?
-  start_date                    DateTime                   @db.Date
-  end_date                      DateTime                   @db.Date
-  compensation                  Decimal?                   @db.Decimal
-  status                        String                     @default("planned")
-  report_submitted              Boolean                    @default(false)
-  evaluation_grade              Decimal?                   @db.Decimal
-  validated                     Boolean                    @default(false)
-  created_at                    DateTime                   @default(now()) @db.Timestamptz(6)
-  updated_at                    DateTime                   @default(now()) @db.Timestamptz(6)
-  // iteam parity (database-parity-report.md §D). iTeam's `title` maps onto
-  // this model's existing `subject` column — not re-added here.
-  company_contact_position      String?
-  duration_weeks                Int?
-  objectives                    String?
-  tasks                         String?
-  supervisor_comments           String?
-  company_evaluation            String?
-  skills                        String?
-  convention_document           String?
-  report_document               String?
-  evaluation_document           String?
-  attendance_sheet              String?
-  notes                         String?
-  is_remote                     Boolean                    @default(false)
-  is_paid                       Boolean                    @default(false)
-  salary                        Decimal?                   @db.Decimal(12, 2)
-  /// The uploaded report itself (plugin migration 0003_report_file). Stored in
-  /// the row like every other document in this module, not on disk.
-  report_filename               String?
-  report_file_size              Int?
-  report_payload                Bytes?
-  report_uploaded_at            DateTime?                  @db.Timestamptz(6)
-  /// Real FKs (plugin migration 0004: `REFERENCES … (id)` with no ON DELETE,
-  /// hence NoAction on both sides). Modelled for the same reason
-  /// InternshipsApplication.internship is — an unmodelled FK reads as an
-  /// object the template does not know about, and the tenant align refuses
-  /// the resulting DROP.
-  /// Named `company_entity`, not `company`: the free-text `company` column
-  /// above predates the Company table and is still the one most rows carry.
-  company_entity                InternshipsCompany?        @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  offer                         InternshipsOffer?          @relation(fields: [offer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  applications                  InternshipsApplication[]
-  logbook_entries               InternshipsLogbookEntry[]
-  external_tokens               InternshipsExternalToken[]
-  /// Plugin migration 0011: the configured internship type and the defense
-  /// (soutenance) logistics. `REFERENCES … ON DELETE SET NULL`, update NoAction.
-  type_id                       BigInt?
-  defense_date                  DateTime?                  @db.Timestamptz(6)
-  defense_location              String?
-  defense_jury                  String?
-  type                          InternshipsType?           @relation(fields: [type_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  events                        InternshipsEvent[]
-  /// Plugin migration 0012 (PFE workflow): speciality frozen from the academic
-  /// record at submission, the company supervisor's split name + provisioned
-  /// account, and the company's authorization.
-  speciality                    String?
-  company_supervisor_first_name String?
-  company_supervisor_last_name  String?
-  company_supervisor_user_id    String?
-  company_authorized            Boolean                    @default(false)
-  company_authorized_at         DateTime?                  @db.Timestamptz(6)
-  company_authorized_by         String?
-  supervision_requests          InternshipsSupervisionRequest[]
-  milestones                    InternshipsMilestone[]
-  defenses                      InternshipsDefense[]
-  pv                            InternshipsPv?
-  /// Plugin migration 0013: a validated document was replaced after the letter was issued.
-  letter_needs_regeneration     Boolean                    @default(false)
-  journal_comments              InternshipsJournalComment[]
-  reminder_logs                 InternshipsReminderLog[]
-  /// Plugin migration 0015: the company supervisor's evaluation (score; the form locks once submitted).
-  company_evaluation_score        Decimal?                 @db.Decimal(5, 2)
-  company_evaluation_submitted_at DateTime?                @db.Timestamptz(6)
-  company_evaluation_submitted_by String?
-  authorizations                InternshipsAuthorization[]
-  /// Plugin migration 0017: the office archived the file (any status; the status is untouched).
-  archived_at                   DateTime?                  @db.Timestamptz(6)
-  archived_by                   String?
-
-  @@map("internships__internship")
-}
-
-/// Configurable internship types (plugin migration 0011): which paperwork,
-/// supervisors and durations a kind of stage needs. Per institution, optionally
-/// per programme (`program_id` is a plain text id resolved over the bus).
-model InternshipsType {
-  id                           BigInt                  @id @default(autoincrement())
-  code                         String                  @unique
-  label                        String
-  description                  String?
-  is_diploma                   Boolean                 @default(false)
-  requires_convention          Boolean                 @default(true)
-  requires_academic_supervisor Boolean                 @default(true)
-  requires_company_supervisor  Boolean                 @default(true)
-  requires_logbook             Boolean                 @default(false)
-  requires_report              Boolean                 @default(false)
-  requires_defense             Boolean                 @default(false)
-  min_weeks                    Int?
-  min_hours                    Decimal?                @db.Decimal(8, 2)
-  required_documents           Json                    @default("[]")
-  completion_documents         Json                    @default("[]")
-  /// Plugin migration 0012: the type follows the five-phase PFE workflow.
-  pfe_workflow                 Boolean                 @default(false)
-  /// Plugin migration 0015: mandatory | optional | pfe (contracts INTERNSHIP_NATURES).
-  nature                       String?
-  min_months                   Int?
-  max_months                   Int?
-  legal_reference              String?
-  program_id                   String?
-  /// Plugin migration 0025: the study path (cycle = programme level, year of study, usual period).
-  cycle                        String?
-  study_year                   Int?
-  period                       String?
-  is_active                    Boolean                 @default(true)
-  sort_order                   Int                     @default(100)
-  created_at                   DateTime                @default(now()) @db.Timestamptz(6)
-  updated_at                   DateTime                @default(now()) @db.Timestamptz(6)
-  internships                  InternshipsInternship[]
-
-  @@map("internships__type")
-}
-
-/// Status history of an internship: who moved it, when, why (plugin migration 0011).
-model InternshipsEvent {
-  id            BigInt                @id @default(autoincrement())
-  internship_id BigInt
-  kind          String
-  from_status   String?
-  to_status     String?
-  actor_id      String?
-  actor_name    String?
-  actor_role    String?
-  reason        String?
-  details       Json?
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([internship_id, created_at], map: "idx_internships__event_internship")
-  @@map("internships__event")
-}
-
-/// Stage paperwork (convention, report, evaluation grid) as stored bytes, one
-/// row per document — plugin migration 0002_document.
-model InternshipsDocument {
-  id            BigInt    @id @default(autoincrement())
-  internship_id BigInt
-  kind          String
-  filename      String
-  file_size     Int
-  payload       Bytes
-  signed_by     String?
-  signed_at     DateTime? @db.Timestamptz(6)
-  created_at    DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
-  /// Plugin migration 0012: document review + immutability (generated letters/PVs are locked, sha256 kept).
-  review_status String    @default("validated")
-  review_reason String?
-  reviewed_by   String?
-  reviewed_at   DateTime? @db.Timestamptz(6)
-  locked        Boolean   @default(false)
-  sha256        String?
-  supersedes_id BigInt?
-  uploaded_by   String?
-  /// Plugin migration 0013: versions — a replaced version is kept, superseded.
-  superseded_at DateTime? @db.Timestamptz(6)
-  superseded_by BigInt?
-
-  @@index([internship_id, kind], map: "idx_internships__document_internship_kind")
-  @@map("internships__document")
-}
-
-/// Stages module: a real Company entity, distinct from the free-text
-/// `company` string internships have always carried (kept for back-compat).
-/// company_id/offer_id below are plain scalar columns, not Prisma
-/// `@relation`s (matching this schema's general convention of string/id
-/// references without formal relations). internship_id IS modelled (see
-/// InternshipsApplication) because migration 20260813050000 adds a real FK for
-/// it — the template must describe what the database has, or the tenant
-/// align in scripts/prisma-migrate-tenants.sh sees a DROP and refuses.
-model InternshipsCompany {
-  id             BigInt    @id @default(autoincrement())
-  name           String
-  address        String?
-  phone          String?
-  email          String?
-  website        String?
-  contact_person String?
-  sector         String?
-  deleted_at     DateTime? @db.Timestamptz(6)
-  created_at     DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
-  /// QA L12/L13 (plugin 0023): the office verified this company; its legal representative signs the convention.
-  legal_representative String?
-  verified_at          DateTime? @db.Timestamptz(6)
-  verified_by          String?
-  offers         InternshipsOffer[]
-  internships    InternshipsInternship[]
-  contacts       InternshipsCompanyContact[]
-
-  @@map("internships__company")
-}
-
-/// QA L12 (plugin 0023): e-mails the office verified as supervisors of a company. A company
-/// supervisor acts on a file only when its company is verified and their e-mail is listed here.
-model InternshipsCompanyContact {
-  id          BigInt   @id @default(autoincrement())
-  company_id  BigInt
-  email       String
-  verified_by String?
-  verified_at DateTime @default(now()) @db.Timestamptz(6)
-  company     InternshipsCompany @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([company_id, email], map: "internships__company_contact_company_id_email_key")
-  @@map("internships__company_contact")
-}
-
-/// QA L12 (plugin 0023): every read of a file by a company supervisor through the unverified
-/// fallback. internship_id is a plain id (no FK): the internship may live in a per-year schema.
-model InternshipsCompanyFallbackAccess {
-  id            BigInt   @id @default(autoincrement())
-  internship_id BigInt
-  email         String
-  action        String
-  accessed_at   DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([internship_id, accessed_at], map: "idx_internships__company_fallback_access_internship")
-  @@map("internships__company_fallback_access")
-}
-
-model InternshipsOffer {
-  id          BigInt    @id @default(autoincrement())
-  company_id  BigInt
-  title       String
-  description String?
-  duration    String?
-  location    String?
-  skills      String?
-  positions   Int       @default(1)
-  deadline    DateTime? @db.Date
-  status      String    @default("draft")
-  deleted_at  DateTime? @db.Timestamptz(6)
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
-  /// Real FK, created ON DELETE CASCADE by the plugin (an offer cannot outlive
-  /// its company) — declared with onUpdate: NoAction because that is what
-  /// Postgres gives a `REFERENCES … ON DELETE CASCADE` clause.
-  company     InternshipsCompany @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  internships InternshipsInternship[]
-  applications InternshipsApplication[]
-
-  @@index([company_id], map: "idx_internships__offer_company")
-  @@map("internships__offer")
-}
-
-/// Accepting an application places the student: internship_id is set once
-/// acceptance creates the InternshipsInternship row.
-model InternshipsApplication {
-  id            BigInt                 @id @default(autoincrement())
-  student_id    String
-  offer_id      BigInt
-  cv_filename   String?
-  cv_file_size  Int?
-  cv_payload    Bytes?
-  motivation    String?
-  status        String                 @default("submitted")
-  internship_id BigInt?
-  /// Real FK (migration 20260813050000: ON DELETE SET NULL) — modelled so the
-  /// template matches the database and `prisma:drift` stays clean.
-  internship    InternshipsInternship? @relation(fields: [internship_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  /// Real FK, ON DELETE CASCADE (withdrawing an offer takes its applications).
-  offer         InternshipsOffer       @relation(fields: [offer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  applied_at    DateTime               @default(now()) @db.Timestamptz(6)
-  created_at    DateTime               @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime               @default(now()) @db.Timestamptz(6)
-
-  @@unique([student_id, offer_id], map: "internships__application_student_id_offer_id_key")
-  @@map("internships__application")
-}
-
 model IsoCompetencyAudit {
   id                 BigInt   @id @default(autoincrement())
   title              String
@@ -2080,272 +1788,6 @@ model PlanningSeanceException {
   @@map("planning__seance_exception")
 }
 
-/// Weekly digital logbook (journal de stage) entries, owned by an internship.
-model InternshipsLogbookEntry {
-  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  internship_id       BigInt
-  week_number         Int
-  start_date          DateTime              @db.Date
-  end_date            DateTime              @db.Date
-  tasks_summary       String
-  skills_used         String
-  hours_logged        Decimal               @db.Decimal(10, 2)
-  status              String                @default("submitted")
-  supervisor_feedback String?
-  created_at          DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
-  internship          InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  /// Plugin migration 0012: daily journal fields. One entry per (internship, entry_date) is a
-  /// PARTIAL unique index (WHERE entry_date IS NOT NULL), deliberately not declared here.
-  entry_date          DateTime?             @db.Date
-  difficulties        String?
-  work_mode           String?
-  milestone_ids       Json                  @default("[]")
-  /// Plugin migration 0018 (`journal_ai` progress formula): tasks the AI found this validated entry covers; NULL = not compared.
-  ai_milestone_ids    Json?
-  reviewed_by         String?
-  /// Plugin migration 0013: an Admin's unlock of a locked entry. No longer read since 0024 (kept, never dropped).
-  unlocked_until      DateTime?             @db.Timestamptz(6)
-  unlocked_by         String?
-  /// Plugin migration 0024 (feedback #668): an Admin locked the entry; nothing else locks it.
-  locked_at           DateTime?             @db.Timestamptz(6)
-  locked_by           String?
-  comments            InternshipsJournalComment[]
-
-  @@index([internship_id, week_number], map: "idx_internships__logbook_entry_internship")
-  @@map("internships__logbook_entry")
-}
-
-/// Hashed magic-link tokens for external company supervisor actions.
-model InternshipsExternalToken {
-  id            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  internship_id BigInt
-  token         String                @unique
-  email         String
-  purpose       String
-  expires_at    DateTime              @db.Timestamptz(6)
-  used_at       DateTime?             @db.Timestamptz(6)
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([internship_id], map: "idx_internships__external_token_internship")
-  @@map("internships__external_token")
-}
-
-/// PFE workflow (plugin migration 0012) — tenant settings, one row keyed 'default'.
-model InternshipsSettings {
-  key        String   @id
-  value      Json     @default("{}")
-  updated_by String?
-  updated_at DateTime @default(now()) @db.Timestamptz(6)
-
-  @@map("internships__settings")
-}
-
-/// Stages module: role → stages.* permissions per school (installation default persisted once per role).
-model InternshipsRoleGrant {
-  role_id     String   @id
-  permissions String[] @default([])
-  is_default  Boolean  @default(true)
-  updated_by  String?
-  updated_at  DateTime @default(now()) @db.Timestamptz(6)
-
-  @@map("internships__role_grant")
-}
-
-/// Configurable document types (built-ins seeded, schools add their own).
-model InternshipsDocumentType {
-  code       String   @id
-  label      String
-  label_en   String?
-  formats    Json     @default("[\"pdf\",\"png\",\"jpg\",\"docx\"]")
-  max_mb     Int?
-  phase      Int?
-  built_in   Boolean  @default(false)
-  generated  Boolean  @default(false)
-  is_active  Boolean  @default(true)
-  sort_order Int      @default(100)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @db.Timestamptz(6)
-
-  @@map("internships__document_type")
-}
-
-/// Per-teacher override of the supervision quota (tenant-shared; the count it caps is per year).
-model InternshipsTeacherQuota {
-  teacher_id   String   @id
-  max_students Int
-  updated_by   String?
-  updated_at   DateTime @default(now()) @db.Timestamptz(6)
-
-  @@map("internships__teacher_quota")
-}
-
-/// Student↔teacher supervision proposals (either side initiates; staff decide).
-model InternshipsSupervisionRequest {
-  id            BigInt                @id @default(autoincrement())
-  internship_id BigInt
-  teacher_id    String
-  initiator     String
-  status        String                @default("pending")
-  reason        String?
-  requested_by  String?
-  decided_by    String?
-  decided_at    DateTime?             @db.Timestamptz(6)
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([internship_id], map: "idx_internships__supervision_request_internship")
-  @@index([teacher_id, status], map: "idx_internships__supervision_request_teacher")
-  @@map("internships__supervision_request")
-}
-
-/// Milestones taken from the specifications (cahier des charges); progress is computed from them.
-model InternshipsMilestone {
-  id            BigInt                @id @default(autoincrement())
-  internship_id BigInt
-  title         String
-  weight        Int                   @default(1)
-  due_date      DateTime?             @db.Date
-  sort_order    Int                   @default(0)
-  created_by    String?
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
-  /// Plugin migration 0013: validated by the company supervisor (or staff) — what the tasks rate counts.
-  validated_at  DateTime?             @db.Timestamptz(6)
-  validated_by  String?
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([internship_id], map: "idx_internships__milestone_internship")
-  @@map("internships__milestone")
-}
-
-/// Mid-term (requested by the student) and final (scheduled by staff) defenses.
-model InternshipsDefense {
-  id            BigInt                @id @default(autoincrement())
-  internship_id BigInt
-  kind          String
-  status        String                @default("requested")
-  scheduled_at  DateTime?             @db.Timestamptz(6)
-  location      String?
-  reason        String?
-  requested_by  String?
-  decided_by    String?
-  decided_at    DateTime?             @db.Timestamptz(6)
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
-  /// Plugin migration 0013: who sits ([{ teacherId, role }]).
-  jury          Json                  @default("[]")
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  jury_members  InternshipsJuryMember[]
-
-  @@index([internship_id], map: "idx_internships__defense_internship")
-  @@map("internships__defense")
-}
-
-/// Plugin migration 0015: who sits on which defense (kept equal to `InternshipsDefense.jury` by the plugin).
-model InternshipsJuryMember {
-  id         BigInt             @id @default(autoincrement())
-  defense_id BigInt
-  teacher_id String
-  jury_role  String
-  created_at DateTime           @default(now()) @db.Timestamptz(6)
-  defense    InternshipsDefense @relation(fields: [defense_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([defense_id, teacher_id])
-  @@index([teacher_id], map: "idx_internships__jury_member_teacher")
-  @@map("internships__jury_member")
-}
-
-/// Plugin migration 0015: the academic supervisor's authorizations (mid_term_defense | final_report).
-/// One ACTIVE row per kind — a partial unique index (uq_internships__authorization_active), not declared here.
-model InternshipsAuthorization {
-  id              BigInt                @id @default(autoincrement())
-  internship_id   BigInt
-  kind            String
-  granted_by      String
-  granted_by_name String?
-  granted_at      DateTime              @default(now()) @db.Timestamptz(6)
-  revoked_at      DateTime?             @db.Timestamptz(6)
-  revoked_by      String?
-  revoke_reason   String?
-  created_at      DateTime              @default(now()) @db.Timestamptz(6)
-  internship      InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([internship_id, kind], map: "idx_internships__authorization_internship")
-  @@map("internships__authorization")
-}
-
-/// The jury PV of one internship; `document_id` is the stored locked PDF (plain id, no FK).
-model InternshipsPv {
-  id            BigInt                @id @default(autoincrement())
-  internship_id BigInt                @unique
-  status        String                @default("open")
-  final_grade   Decimal?              @db.Decimal(5, 2)
-  locked_by     String?
-  locked_at     DateTime?             @db.Timestamptz(6)
-  document_id   BigInt?
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime              @default(now()) @db.Timestamptz(6)
-  /// Plugin migration 0013: mean technical grade, and how many times the PV was reopened (audited).
-  technical_grade Decimal?            @db.Decimal(5, 2)
-  reopen_count  Int                   @default(0)
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  jury          InternshipsPvJury[]
-
-  @@map("internships__pv")
-}
-
-/// One jury member's line of a PV (own row only; frozen once the PV is locked).
-model InternshipsPvJury {
-  id           BigInt        @id @default(autoincrement())
-  pv_id        BigInt
-  teacher_id   String
-  jury_role    String
-  grade        Decimal?      @db.Decimal(5, 2)
-  comment      String?
-  submitted_at DateTime?     @db.Timestamptz(6)
-  created_at   DateTime      @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime      @default(now()) @db.Timestamptz(6)
-  /// Plugin migration 0013: the member's grid scores and technical grade on 20.
-  scores          Json?
-  technical_grade Decimal?   @db.Decimal(5, 2)
-  pv           InternshipsPv @relation(fields: [pv_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([pv_id, teacher_id])
-  @@map("internships__pv_jury")
-}
-
-/// Plugin migration 0013: a supervisor's (academic / company) or staff comment on one journal entry.
-model InternshipsJournalComment {
-  id            BigInt                  @id @default(autoincrement())
-  internship_id BigInt
-  entry_id      String                  @db.Uuid
-  author_id     String?
-  author_name   String?
-  author_role   String
-  body          String
-  created_at    DateTime                @default(now()) @db.Timestamptz(6)
-  internship    InternshipsInternship   @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  entry         InternshipsLogbookEntry @relation(fields: [entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([entry_id, created_at], map: "idx_internships__journal_comment_entry")
-  @@map("internships__journal_comment")
-}
-
-/// Plugin migration 0013: the daily reminder ledger — one row per stage, kind and day (idempotent job).
-model InternshipsReminderLog {
-  internship_id BigInt
-  kind          String
-  day           DateTime              @db.Date
-  created_at    DateTime              @default(now()) @db.Timestamptz(6)
-  internship    InternshipsInternship @relation(fields: [internship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@id([internship_id, kind, day])
-  @@map("internships__reminder_log")
-}
-
 /// ai-assistant 0001: one conversation of one user with the assistant (title encrypted at rest).
 model AiAssistantConversation {
   id         BigInt   @id @default(autoincrement())
@@ -2396,4 +1838,135 @@ model AiAssistantAction {
   @@index([user_id, status, created_at(sort: Desc)], map: "ai_assistant__action_user_idx")
   @@index([conversation_id], map: "ai_assistant__action_conversation_idx")
   @@map("ai_assistant__action")
+}
+
+/// Internships (rebuilt 2026-11-30): a school-configured internship type — which cycle and year of
+/// study it opens to, its period and duration, whether it needs an academic supervisor and a defence.
+model InternshipsStageType {
+  id                BigInt   @id @default(autoincrement())
+  code              String   @unique(map: "internships__stage_type_code_key")
+  label             String
+  cycle             String?
+  study_year        Int?
+  period            String?
+  min_months        Int?
+  max_months        Int?
+  requires_academic Boolean  @default(false)
+  has_defence       Boolean  @default(false)
+  active            Boolean  @default(true)
+  sort_order        Int      @default(0)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  stages InternshipsStage[]
+
+  @@map("internships__stage_type")
+}
+
+/// One student's internship (per academic year). Supervisors are columns: the company supervisor
+/// has no account, only a hashed single-purpose link (`company_token_hash`).
+model InternshipsStage {
+  id                       BigInt    @id @default(autoincrement())
+  student_id               String
+  type_id                  BigInt
+  status                   String    @default("draft")
+  company                  String
+  company_city             String?
+  subject                  String
+  start_date               DateTime  @db.Date
+  end_date                 DateTime  @db.Date
+  supervisor_name          String?
+  supervisor_email         String?
+  supervisor_phone         String?
+  supervisor_job_title     String?
+  academic_teacher_id      String?
+  staff_note               String?
+  defence_at               DateTime? @db.Timestamp(6)
+  defence_room             String?
+  jury_teacher_ids         String[]  @default([])
+  final_grade              Decimal?  @db.Decimal(4, 2)
+  grade_comment            String?
+  company_token_hash       String?   @unique(map: "internships__stage_company_token_hash_key")
+  company_token_expires_at DateTime? @db.Timestamptz(6)
+  company_link_sent_at     DateTime? @db.Timestamptz(6)
+  company_confirmed_at     DateTime? @db.Timestamptz(6)
+  company_grade            Decimal?  @db.Decimal(4, 2)
+  company_comment          String?
+  company_evaluated_at     DateTime? @db.Timestamptz(6)
+  submitted_at             DateTime? @db.Timestamptz(6)
+  decided_at               DateTime? @db.Timestamptz(6)
+  created_by               String?
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime  @default(now()) @db.Timestamptz(6)
+
+  type InternshipsStageType @relation(fields: [type_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "internships__stage_type_id_fkey")
+
+  @@index([student_id], map: "internships__stage_student_id_idx")
+  @@index([type_id], map: "internships__stage_type_id_idx")
+  @@index([academic_teacher_id], map: "internships__stage_academic_teacher_id_idx")
+  @@map("internships__stage")
+}
+
+/// An internship's file (the agreement). Shared table keyed by the internship id, no FK, so it is
+/// reachable whichever year schema holds the internship.
+model InternshipsStageFile {
+  id          BigInt   @id @default(autoincrement())
+  stage_id    BigInt
+  kind        String   @default("agreement")
+  filename    String
+  mime        String
+  size        Int      @default(0)
+  data        Bytes
+  uploaded_by String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([stage_id], map: "internships__stage_file_stage_id_idx")
+  @@map("internships__stage_file")
+}
+
+/// The student's internship journal: one entry per week.
+model InternshipsJournalEntry {
+  id         BigInt   @id @default(autoincrement())
+  stage_id   BigInt
+  week_start DateTime @db.Date
+  body       String
+  author_id  String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  notes InternshipsJournalNote[]
+
+  @@unique([stage_id, week_start], map: "internships__journal_entry_stage_id_week_start_key")
+  @@map("internships__journal_entry")
+}
+
+/// A supervisor's (or the office's) comment on a journal entry.
+model InternshipsJournalNote {
+  id          BigInt   @id @default(autoincrement())
+  entry_id    BigInt
+  author_id   String?
+  author_name String?
+  body        String
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  entry InternshipsJournalEntry @relation(fields: [entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "internships__journal_note_entry_id_fkey")
+
+  @@index([entry_id], map: "internships__journal_note_entry_id_idx")
+  @@map("internships__journal_note")
+}
+
+/// Status history of an internship: who did what, when, why.
+model InternshipsStageLog {
+  id          BigInt   @id @default(autoincrement())
+  stage_id    BigInt
+  action      String
+  from_status String?
+  to_status   String?
+  actor_id    String?
+  actor_name  String?
+  reason      String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([stage_id], map: "internships__stage_log_stage_id_idx")
+  @@map("internships__stage_log")
 }

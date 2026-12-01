@@ -8,7 +8,6 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { I18nProvider, msg } from './i18n';
 import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
-import { StagesAccessProvider, useStagesAccess } from './components/internships/stages-access';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
 import { CookieBanner } from './components/CookieBanner';
@@ -107,7 +106,7 @@ const ForgotPasswordPage = lazy(publicPage(() => import('./pages/ForgotPasswordP
 const ResetPasswordPage = lazy(publicPage(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))));
 const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage }))));
 const HealthEvaluationExternalPage = lazy(publicPage(() => import('./pages/HealthEvaluationExternalPage').then((m) => ({ default: m.HealthEvaluationExternalPage }))));
-const ExternalSupervisorPage = lazy(publicPage(() => import('./pages/ExternalSupervisorPage').then((m) => ({ default: m.ExternalSupervisorPage }))));
+const CompanyLinkPage = lazy(publicPage(() => import('./pages/CompanyLinkPage').then((m) => ({ default: m.CompanyLinkPage }))));
 const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
 const ProgramsPublicPage = sitePage('/programs', () => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })), { hydrate: false });
 const ProgramDetailPage = lazy(publicPage(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage }))));
@@ -267,23 +266,6 @@ function EvaluationsAccess({ children }: { children: ReactNode }) {
 }
 
 /**
- * The dashboard home has nothing for someone whose only capacity is following an
- * intern (company supervisor): their whole space is the internships module.
- * Decided by stages permissions, not by the role's name.
- */
-function DashboardIndex() {
-  const { loading, has, management } = useStagesAccess();
-  if (loading) return null;
-  const onlyIntern = has('stages.stagiaire.view') && !management && !has(['stages.dossier.own', 'stages.encadrement.manage', 'stages.pv.note']);
-  return onlyIntern ? <Navigate to="/dashboard/internships/company" replace /> : <DashboardPage />;
-}
-
-function InternshipsRoute() {
-  // Which screen opens is decided by the viewer's stages permissions (InternshipsPage), not by a role name.
-  return <InternshipsPage />;
-}
-
-/**
  * /dashboard/exams content, branched by role: Admin now manages exams from
  * Pédagogiques → "Examens/DS" (same StaffExams component, just embedded as a
  * tab there), so an Admin visiting the old URL lands there instead. Manager
@@ -390,7 +372,8 @@ export default function App() {
             <Route path="/apply" element={<ApplyPage />} />
             {/* A company supervisor's one-purpose link (sign / review the logbook / evaluate). No sign-in:
                 the link is the credential; the tenant comes from the subdomain like /apply. */}
-            <Route path="/stage/external/:token" element={<ExternalSupervisorPage />} />
+            {/* The company supervisor's personal link (no account). Old /stage/external links died with the old module. */}
+            <Route path="/stage/entreprise/:token" element={<CompanyLinkPage />} />
             <Route path="/stage-sante/evaluation/:token" element={<HealthEvaluationExternalPage />} />
             {/* Scolarité pre-enrollment — served ON the school's own subdomain
                 (like /login), tenant resolved server-side from it. */}
@@ -439,8 +422,8 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/admin/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/student/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
-              <Route path="/dashboard" element={<SubscriptionProvider><StagesAccessProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></StagesAccessProvider></SubscriptionProvider>}>
-                <Route index element={<DashboardIndex />} />
+              <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
+                <Route index element={<DashboardPage />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
                 {/* Dossier sanitaire, carnet d'évaluation and suivi were removed (feedback #38, #39): old links land on the hospitals. */}
                 <Route path="health-plugin/health-file" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
@@ -580,26 +563,11 @@ export default function App() {
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="announcements" element={<AnnouncementsPage />} />
-                {/* One route for everyone, branched INTERNALLY by role (same
-                    pattern as the other merged modules — see moduleLabels.ts:
-                    "Pages that differ by role branch internally... before
-                    staff-only effects run"): Admin/Manager get StagesPage
-                    (Overview/Documents/Encadrement/Offers/Dashboard tabs —
-                    Overview renders the exact same InternshipsList as
-                    everyone else, via InternshipsRoute below); Teacher/
-                    Student/Parent get their own scoped InternshipsPage, same
-                    as always. This used to be two routes (/dashboard/stages
-                    for staff, /dashboard/internships for everyone else) with
-                    two sidebar entries for staff — now there's one URL, one
-                    sidebar entry per audience (AppShell.tsx). */}
-                <Route path="internships" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
-                {/* One interface per role space: /internships/:space/:section/:item (InternshipsPage). */}
-                <Route path="internships/:space" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
-                <Route path="internships/:space/:section" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
-                <Route path="internships/:space/:section/:item" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsRoute /></FeatureGate></InternshipsPluginAccess>} />
-                {/* /dashboard/stages existed briefly under the old two-route
-                    split and may already be bookmarked/linked — redirect
-                    rather than 404. */}
+                {/* Internships (rebuilt 2026-11-30): one page; it picks the screen by viewer
+                    (student path grid, office list + types, teacher, parent). */}
+                <Route path="internships" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsPage /></FeatureGate></InternshipsPluginAccess>} />
+                <Route path="internships/:id" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsPage /></FeatureGate></InternshipsPluginAccess>} />
+                <Route path="internships/:id/:tab" element={<InternshipsPluginAccess><FeatureGate feature="internships" title={msg('Internships')}><InternshipsPage /></FeatureGate></InternshipsPluginAccess>} />
                 <Route path="stages" element={<Navigate to="/dashboard/internships" replace />} />
                 <Route path="documents" element={<FeatureGate feature="documents" title={msg('Documents')}><DocumentsPage /></FeatureGate>} />
                 {/* "Mon enfant" (Parent) — read-only child profile, built on the

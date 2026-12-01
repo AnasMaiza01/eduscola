@@ -6554,690 +6554,254 @@ async function downloadHealthApprovalDocument(res: Response, filename: string): 
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-// --- Internships ----------------------------------------------------------------
+// --- Internships (rebuilt 2026-11-30) ---------------------------------------------
+// Hand-mirror of packages/contracts/src/internship.ts (apps/web never imports contracts).
 
-/**
- * Lifecycle, hand-mirrored from contracts. The BACKEND is the source of truth for what may follow what:
- * every internship carries `nextStatuses`, so the SPA never re-implements the graph. `planned` is the
- * original "scheduled" state of pre-workflow rows.
- */
-export const INTERNSHIP_STATUSES = [
-  'draft', 'submitted', 'under_review', 'approved', 'agreement_pending', 'ready',
-  'planned', 'in-progress', 'suspended', 'completed', 'evaluated', 'closed', 'rejected', 'cancelled',
-  // QA L16/L17: sent back for changes (« À corriger ») / withdrawn by the student (« Retiré »).
-  'returned', 'withdrawn',
-] as const;
-export type InternshipStatus = (typeof INTERNSHIP_STATUSES)[number];
-export interface Internship {
-  id: string;
-  studentId: string;
-  studentName: string | null;
-  /** The student's filière and class / cohort, named by the server (null when unknown). */
-  programId: string | null;
-  programName: string | null;
-  classId: string | null;
-  className: string | null;
-  supervisorTeacherId: string | null;
-  supervisorTeacherName: string | null;
-  professionalSupervisorName: string | null;
-  professionalSupervisorEmail: string | null;
-  professionalSupervisorPhone: string | null;
-  supervisorsValidated: boolean;
-  company: string;
-  companyId: string | null;
-  offerId: string | null;
-  typeId: string | null;
-  typeCode: string | null;
-  typeLabel: string | null;
-  subject: string;
-  description: string | null;
-  /** The skills the internship covers (feedback #513). */
-  skills: string[];
-  startDate: string;
-  endDate: string;
-  compensation: number | null;
-  status: InternshipStatus;
-  reportSubmitted: boolean;
-  reportFilename: string | null;
-  reportFileSize: number | null;
-  reportUploadedAt: string | null;
-  evaluationGrade: number | null;
-  validated: boolean;
-  defenseDate: string | null;
-  defenseLocation: string | null;
-  defenseJury: string | null;
-  /** What the lifecycle graph allows next (requirements are checked separately). */
-  nextStatuses: InternshipStatus[];
-  /** Set when the office archived the file (any status); null otherwise. Mirrors contracts InternshipResponse. */
-  archivedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  /** PFE workflow: copied from the academic record, never editable. */
-  speciality?: string | null;
-  companySupervisorFirstName?: string | null;
-  companySupervisorLastName?: string | null;
-  companySupervisorPosition?: string | null;
-  companyAuthorized?: boolean;
-  /** QA L12: the office verified the company and this supervisor's e-mail; until then the supervisor only reads. */
-  companySupervisorVerified?: boolean;
-}
-export interface InternshipInput {
-  studentId: string;
-  typeId?: string;
-  supervisorTeacherId?: string;
-  professionalSupervisorName?: string | null;
-  professionalSupervisorFirstName?: string | null;
-  professionalSupervisorLastName?: string | null;
-  professionalSupervisorEmail?: string | null;
-  professionalSupervisorPhone?: string | null;
-  company: string;
-  companyId?: string;
-  subject: string;
-  description?: string;
-  skills?: string[] | null;
-  startDate: string;
-  endDate: string;
-  compensation?: number;
-  status?: InternshipStatus;
-  /** Staff only (QA L2/L3/L22): keep dates a date rule refuses, with a written reason (recorded). */
-  override?: boolean;
-  overrideReason?: string;
-}
-export interface InternshipStats {
-  total: number;
-  byStatus: { planned: number; inProgress: number; completed: number; cancelled: number };
-  byStatusAll: Record<InternshipStatus, number>;
-  /** draft + submitted + under_review. */
-  pipeline: number;
-  validated: number;
-}
+export type StagePeriod = 'summer' | 's1' | 's2' | 'year';
+export type StageStatus = 'draft' | 'submitted' | 'returned' | 'validated' | 'completed' | 'rejected' | 'cancelled';
+export type StageAction = 'submit' | 'withdraw' | 'validate' | 'return' | 'reject' | 'cancel' | 'complete' | 'reopen';
 
-async function internshipError(res: Response, fallback: TranslationKey): Promise<never> {
-  handleUnauthorized(res);
-  const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? translate(fallback));
-}
-
-export async function apiListInternships(status?: InternshipStatus): Promise<Internship[]> {
-  const res = await fetch(`${BASE}/internships${status ? `?status=${status}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
-  return (await res.json()).internships as Internship[];
-}
-export async function apiInternshipStats(): Promise<InternshipStats> {
-  const res = await fetch(`${BASE}/internships/stats`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internship stats'));
-  return (await res.json()).stats as InternshipStats;
-}
-export async function apiCreateInternship(input: InternshipInput): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to create internship'));
-  return (await res.json()).internship as Internship;
-}
-export type InternshipPatch = Omit<Partial<InternshipInput>, 'supervisorTeacherId' | 'typeId'> & {
-  supervisorTeacherId?: string | null;
-  typeId?: string | null;
-  defenseDate?: string | null;
-  defenseLocation?: string | null;
-  defenseJury?: string | null;
-  /** Why dates / supervisor changed — recorded in the history (required once a stage has started). */
-  reason?: string;
+/** Mirrors STAGE_TRANSITIONS. */
+export const STAGE_TRANSITIONS: Record<StageStatus, Partial<Record<StageAction, StageStatus>>> = {
+  draft: { submit: 'submitted', validate: 'validated', withdraw: 'cancelled', cancel: 'cancelled' },
+  submitted: { validate: 'validated', return: 'returned', reject: 'rejected', withdraw: 'cancelled', cancel: 'cancelled' },
+  returned: { submit: 'submitted', withdraw: 'cancelled', cancel: 'cancelled' },
+  validated: { complete: 'completed', cancel: 'cancelled' },
+  completed: { reopen: 'validated' },
+  rejected: {},
+  cancelled: {},
 };
-export async function apiUpdateInternship(id: string, patch: InternshipPatch): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, msg('Failed to update internship'));
-  return (await res.json()).internship as Internship;
-}
-export async function apiDeleteInternship(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to delete internship'));
-}
-export async function apiSubmitInternshipReport(id: string): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/submit-report`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to submit report'));
-  return (await res.json()).internship as Internship;
-}
-export async function apiEvaluateInternship(id: string, evaluationGrade: number, validated: boolean, override?: { reason: string }): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/evaluate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ evaluationGrade, validated, ...(override ? { override: true, reason: override.reason } : {}) }),
-  });
-  if (!res.ok) return internshipError(res, msg('Failed to evaluate internship'));
-  return (await res.json()).internship as Internship;
-}
-export async function apiMyInternships(portal: 'teacher' | 'student'): Promise<Internship[]> {
-  const res = await fetch(`${BASE}/portal/${portal}/internships`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
-  return (await res.json()).internships as Internship[];
-}
-/** Admin sign-off that both supervisor assignments (academic + professional) are correct. */
-export async function apiValidateSupervisors(id: string): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/validate-supervisors`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to validate supervisors'));
-  return (await res.json()).internship as Internship;
-}
+/** Mirrors STAGE_ACTION_ACTOR. */
+export const STAGE_ACTION_ACTOR: Record<StageAction, 'student' | 'staff'> = {
+  submit: 'student', withdraw: 'student', validate: 'staff', return: 'staff', reject: 'staff', cancel: 'staff', complete: 'staff', reopen: 'staff',
+};
+export const STAGE_REASON_REQUIRED: StageAction[] = ['return', 'reject', 'cancel'];
+export const STAGE_STUDENT_EDITABLE: StageStatus[] = ['draft', 'returned'];
+/** A stage that holds the student's place on the path (mirrors STAGE_LIVE). */
+export const STAGE_LIVE: StageStatus[] = ['draft', 'submitted', 'returned', 'validated', 'completed'];
 
-// --- Internship workflow: types, lifecycle, requirements, history ------------
-
-export interface InternshipType {
+export interface StageType {
   id: string;
   code: string;
   label: string;
-  description: string | null;
-  isDiploma: boolean;
-  requiresConvention: boolean;
-  requiresAcademicSupervisor: boolean;
-  requiresCompanySupervisor: boolean;
-  requiresLogbook: boolean;
-  requiresReport: boolean;
-  requiresDefense: boolean;
-  minWeeks: number | null;
-  minHours: number | null;
-  requiredDocuments: string[];
-  completionDocuments: string[];
-  legalReference: string | null;
-  programId: string | null;
-  isActive: boolean;
+  cycle: string | null;
+  studyYear: number | null;
+  period: StagePeriod | null;
+  minMonths: number | null;
+  maxMonths: number | null;
+  requiresAcademic: boolean;
+  hasDefence: boolean;
+  active: boolean;
   sortOrder: number;
-  internshipCount: number;
-  createdAt: string;
-  updatedAt: string;
-  pfeWorkflow?: boolean;
-  /** Mirrors contracts INTERNSHIP_NATURES. */
-  nature?: 'mandatory' | 'optional' | 'pfe';
-  minMonths?: number | null;
-  maxMonths?: number | null;
-  periodMonths?: { min: number; max: number } | null;
-  /** Study path (mirrors contracts): the cycle (programme level) and year of study the type opens to. */
-  cycle?: string | null;
-  studyYear?: number | null;
-  period?: InternshipPeriod | null;
+  usage: number;
 }
-/** Mirrors contracts INTERNSHIP_PERIODS: when a stage of the type usually takes place. */
-export const INTERNSHIP_PERIODS = ['summer', 's1', 's2', 'year'] as const;
-export type InternshipPeriod = (typeof INTERNSHIP_PERIODS)[number];
-export type InternshipTypeInput = Omit<InternshipType, 'id' | 'internshipCount' | 'createdAt' | 'updatedAt' | 'periodMonths'>;
+export type StageTypeInput = Omit<StageType, 'id' | 'usage'>;
 
-export async function apiListInternshipTypes(activeOnly = false): Promise<InternshipType[]> {
-  const res = await fetch(`${BASE}/internships/types${activeOnly ? '?activeOnly=true' : ''}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internship types'));
-  return (await res.json()).types as InternshipType[];
-}
-export async function apiCreateInternshipType(input: InternshipTypeInput): Promise<InternshipType> {
-  const res = await fetch(`${BASE}/internships/types`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to save the internship type'));
-  return (await res.json()).type as InternshipType;
-}
-export async function apiUpdateInternshipType(id: string, patch: Partial<InternshipTypeInput>): Promise<InternshipType> {
-  const res = await fetch(`${BASE}/internships/types/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, msg('Failed to save the internship type'));
-  return (await res.json()).type as InternshipType;
-}
-export async function apiDeleteInternshipType(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/types/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to delete the internship type'));
-}
-/** Create a ready-made set of types; codes that already exist are skipped, never changed. */
-export async function apiApplyInternshipTypePreset(preset: 'tn-university'): Promise<{ created: string[]; skipped: string[] }> {
-  const res = await fetch(`${BASE}/internships/types/preset`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ preset }) });
-  if (!res.ok) return internshipError(res, msg('Failed to apply the preset'));
-  return (await res.json()) as { created: string[]; skipped: string[] };
-}
-/** Where the signed-in student stands on the study path (mirrors contracts InternshipStanding). */
-export interface InternshipStanding {
+export interface StageStanding {
   cycle: string | null;
   studyYear: number | null;
   level: string | null;
   programId: string | null;
   programName: string | null;
 }
-export async function apiMyInternshipPath(): Promise<InternshipStanding> {
-  const res = await fetch(`${BASE}/internships/my-path`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load your study path'));
-  return (await res.json()).standing as InternshipStanding;
-}
 
-/** One line of the checklist; `key` is a stable code (never display text). */
-export interface InternshipRequirement {
-  key: string;
-  met: boolean;
-  requiredFor: InternshipStatus[];
-  params?: Record<string, string | number | null>;
-}
-export interface InternshipTransitionOption { status: InternshipStatus; missing: string[] }
-export interface InternshipRequirements {
-  internshipId: string;
-  status: InternshipStatus;
-  type: { id: string; code: string; label: string } | null;
-  requirements: InternshipRequirement[];
-  transitions: InternshipTransitionOption[];
-}
-export type InternshipEventKind =
-  | 'created' | 'status_changed' | 'override' | 'dates_changed' | 'supervisor_changed' | 'type_changed'
-  | 'document_added' | 'document_removed' | 'report_submitted' | 'evaluated' | 'supervisors_validated'
-  | 'defense_scheduled' | 'reminder' | 'note'
-  // PFE workflow
-  | 'document_reviewed' | 'letter_issued' | 'pfe_form_saved' | 'company_account' | 'supervision_requested'
-  | 'supervision_decided' | 'quota_refused' | 'company_authorization' | 'milestone_changed' | 'journal_entry'
-  | 'task_validated' | 'journal_locked' | 'journal_unlocked' | 'defense_requested' | 'defense_decided' | 'pv_jury_set' | 'pv_row_saved' | 'pv_locked'
-  // Archive flag (feedback #509)
-  | 'archived' | 'unarchived'
-  // The office told the student about a problem on the file
-  | 'problem_reported';
-export interface InternshipEvent {
+export interface Stage {
   id: string;
-  internshipId: string;
-  kind: InternshipEventKind;
-  fromStatus: InternshipStatus | null;
-  toStatus: InternshipStatus | null;
-  actorId: string | null;
-  actorName: string | null;
-  actorRole: string | null;
-  reason: string | null;
-  details: Record<string, any> | null;
-  createdAt: string;
-}
-export type InternshipNextActionCode =
-  | 'submit_request' | 'await_review' | 'fix_request' | 'upload_convention' | 'upload_documents' | 'assign_supervisor'
-  | 'await_start' | 'fill_logbook' | 'fix_logbook' | 'upload_report' | 'await_defense' | 'await_evaluation' | 'view_result' | 'none';
-export interface InternshipNextAction { code: InternshipNextActionCode; params?: Record<string, string | number | null> }
-export interface InternshipOverview {
-  internship: Internship;
-  requirements: InternshipRequirements;
-  nextAction: InternshipNextAction;
-  events: InternshipEvent[];
-  logbook: { entries: number; approved: number; pending: number; needsRevision: number; hoursApproved: number; hoursLogged: number };
-  /** PFE daily journal file: no weekly logbook beside it. */
-  dailyJournal?: boolean;
-  /** False while the company has not authorized the final report (PFE). */
-  reportAllowed?: boolean;
-}
-export type InternshipAttentionFlag =
-  | 'pending_review' | 'missing_requirements' | 'start_overdue' | 'starting_soon' | 'ending_soon'
-  | 'end_overdue' | 'report_missing' | 'logbook_to_review' | 'supervisor_missing';
-export interface InternshipAttentionItem {
-  internshipId: string;
   studentId: string;
   studentName: string | null;
-  company: string;
-  status: InternshipStatus;
+  typeId: string;
+  typeCode: string | null;
   typeLabel: string | null;
+  requiresAcademic: boolean;
+  hasDefence: boolean;
+  status: StageStatus;
+  company: string;
+  companyCity: string | null;
+  subject: string;
   startDate: string;
   endDate: string;
-  flags: InternshipAttentionFlag[];
-  missing: string[];
+  companySupervisor: { name: string; email: string; phone: string | null; jobTitle: string | null } | null;
+  academicTeacherId: string | null;
+  academicTeacherName: string | null;
+  staffNote: string | null;
+  agreement: { filename: string; size: number; uploadedAt: string } | null;
+  /** The final report, handed in while the internship is validated. */
+  report: { filename: string; size: number; uploadedAt: string } | null;
+  /** The defence slides (types with a defence), optional. */
+  slides: { filename: string; size: number; uploadedAt: string } | null;
+  defenceDate: string | null;
+  defenceRoom: string | null;
+  juryTeacherIds: string[];
+  juryNames: string[];
+  finalGrade: number | null;
+  gradeComment: string | null;
+  companyLinkSentAt: string | null;
+  companyConfirmedAt: string | null;
+  companyGrade: number | null;
+  companyComment: string | null;
+  companyEvaluatedAt: string | null;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
-export interface InternshipAttention { counts: Record<InternshipAttentionFlag, number>; items: InternshipAttentionItem[] }
 
-export async function apiInternshipOverview(id: string): Promise<InternshipOverview> {
-  const res = await fetch(`${BASE}/internships/${id}/overview`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load the internship'));
-  return (await res.json()) as InternshipOverview;
+export interface StageLogEntry {
+  id: string;
+  action: string;
+  fromStatus: StageStatus | null;
+  toStatus: StageStatus | null;
+  actorName: string | null;
+  reason: string | null;
+  createdAt: string;
 }
-export async function apiTransitionInternship(id: string, input: { status: InternshipStatus; reason?: string; override?: boolean; shiftDates?: boolean }): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/transition`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to change the internship status'));
-  return (await res.json()).internship as Internship;
+
+export interface JournalEntry {
+  id: string;
+  stageId: string;
+  weekStart: string;
+  body: string;
+  notes: Array<{ id: string; authorName: string | null; body: string; createdAt: string }>;
+  createdAt: string;
+  updatedAt: string;
 }
-/** Staff: file a dossier away or bring it back (feedback #509). The status is not touched. */
-export async function apiSetInternshipArchived(id: string, archived: boolean): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/archive`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ archived }) });
-  if (!res.ok) return internshipError(res, archived ? msg('Failed to archive the internship') : msg('Failed to restore the internship'));
-  return (await res.json()).internship as Internship;
+
+export interface StageStats {
+  total: number;
+  byStatus: Record<StageStatus, number>;
 }
-/** A student's own request: starts as a draft; `submit` sends it to staff straight away. */
-export interface InternshipDeclareInput {
-  typeId?: string;
+
+/** The public page of the company supervisor's link. */
+export interface StageCompanyView {
+  studentName: string | null;
+  schoolName: string | null;
+  typeLabel: string | null;
   company: string;
   subject: string;
-  description?: string;
-  skills?: string[];
   startDate: string;
   endDate: string;
-  compensation?: number;
-  professionalSupervisorName?: string;
-  /** QA T3: the two parts, stored apart (the server joins them for display). */
-  professionalSupervisorFirstName?: string;
-  professionalSupervisorLastName?: string;
-  professionalSupervisorEmail?: string;
-  professionalSupervisorPhone?: string;
-  submit?: boolean;
-}
-export async function apiDeclareInternship(input: InternshipDeclareInput): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/declare`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to create internship'));
-  return (await res.json()).internship as Internship;
-}
-export async function apiInternshipAttention(): Promise<InternshipAttention> {
-  const res = await fetch(`${BASE}/internships/attention`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
-  return (await res.json()).attention as InternshipAttention;
-}
-/** Idempotent housekeeping (promote ready stages, start those due, remind). Staff screens call it on open. */
-export async function apiSweepInternships(): Promise<{ promoted: number; started: number; reminded: number }> {
-  const res = await fetch(`${BASE}/internships/sweep`, { method: 'POST', headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load internships'));
-  return (await res.json()) as { promoted: number; started: number; reminded: number };
-}
-export type InternshipNoteCategory = 'meeting' | 'difficulty' | 'feedback';
-export async function apiAddInternshipNote(id: string, text: string, category: InternshipNoteCategory): Promise<void> {
-  const res = await fetch(`${BASE}/internships/${id}/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ text, category }) });
-  if (!res.ok) await internshipError(res, msg('Failed to save the note'));
-}
-/**
- * Staff tell the student there is a problem on the file (notification + e-mail). A request under
- * validation is sent back to the student for changes at the same time (`sentBack`).
- */
-/** QA L12: the office verifies the file's company and its supervisor's e-mail as one of its contacts. */
-export async function apiVerifyInternshipCompany(id: string, body: { legalRepresentative?: string; address?: string } = {}): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/company/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(body) });
-  if (!res.ok) return internshipError(res, msg('Failed to verify the company'));
-  return (await res.json()).internship as Internship;
-}
-export async function apiReportInternshipProblem(id: string, message: string): Promise<{ sentBack: boolean }> {
-  const res = await fetch(`${BASE}/internships/${id}/problem`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ message }) });
-  if (!res.ok) await internshipError(res, msg('Failed to send the message'));
-  const body = await res.json().catch(() => ({}));
-  return { sentBack: body?.sentBack === true };
-}
-export async function apiUpdateInternshipLogbookEntry(
-  internshipId: string,
-  entryId: string,
-  patch: { weekNumber?: number; startDate?: string; endDate?: string; tasksSummary?: string; skillsUsed?: string; hoursLogged?: number },
-): Promise<InternshipLogbookEntry> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/logbook/${entryId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) await internshipError(res, msg('Failed to update the logbook entry'));
-  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
-}
-/** The signed / issued paperwork that exists only as an upload (no generated PDF). Hand-mirror of contracts. */
-export const INTERNSHIP_UPLOAD_ONLY_KINDS = [
-  'feuille-presence', 'avenant', 'pv-soutenance', 'attestation-stage', 'accord-confidentialite', 'declaration-accident', 'autre',
-  'fiche-eval-scan', 'autorisation-entreprise',
-] as const;
-export type InternshipUploadOnlyKind = (typeof INTERNSHIP_UPLOAD_ONLY_KINDS)[number];
-
-// --- Stages: companies / offers / applications / dashboard ------------------
-
-export interface Company {
-  id: string;
-  name: string;
-  address: string | null;
-  phone: string | null;
-  email: string | null;
-  website: string | null;
-  contactPerson: string | null;
-  sector: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface CompanyInput {
-  name: string;
-  address?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  website?: string | null;
-  contactPerson?: string | null;
-  sector?: string | null;
+  supervisorName: string;
+  confirmedAt: string | null;
+  evaluatedAt: string | null;
+  canEvaluate: boolean;
 }
 
-export const OFFER_STATUSES = ['draft', 'published', 'closed'] as const;
-export type OfferStatus = (typeof OFFER_STATUSES)[number];
-export interface Offer {
-  id: string;
-  companyId: string;
-  companyName: string | null;
-  title: string;
-  description: string | null;
-  duration: string | null;
-  location: string | null;
-  skills: string | null;
-  positions: number;
-  deadline: string | null;
-  status: OfferStatus;
-  applicationCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface OfferInput {
-  companyId: string;
-  title: string;
-  description?: string;
-  duration?: string;
-  location?: string;
-  skills?: string;
-  positions?: number;
-  deadline?: string;
-  status?: OfferStatus;
+/** The server's English message is kept as is; the screens turn known ones into words (explainStageError). */
+async function stagesCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/internships${path}`, {
+      method,
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeader() },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new Error(translate('Cannot reach the server. Please try again.'));
+  }
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const b = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+    throw new Error((Array.isArray(b.message) ? b.message[0] : b.message) ?? translate('Something went wrong. Please try again.'));
+  }
+  return (await res.json()) as T;
 }
 
-export const APPLICATION_STATUSES = ['submitted', 'under_review', 'accepted', 'rejected', 'withdrawn'] as const;
-export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
-export interface Application {
-  id: string;
-  studentId: string;
-  studentName: string | null;
-  offerId: string;
-  offerTitle: string | null;
-  companyName: string | null;
-  cvFilename: string | null;
-  cvFileSize: number | null;
-  motivation: string | null;
-  status: ApplicationStatus;
-  internshipId: string | null;
-  appliedAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export const apiListStageTypes = (all = false) => stagesCall<{ types: StageType[] }>('GET', `/types${all ? '?all=1' : ''}`).then((r) => r.types);
+export const apiCreateStageType = (input: Partial<StageTypeInput>) => stagesCall<{ type: StageType }>('POST', '/types', input).then((r) => r.type);
+export const apiUpdateStageType = (id: string, input: Partial<StageTypeInput>) => stagesCall<{ type: StageType }>('PATCH', `/types/${encodeURIComponent(id)}`, input).then((r) => r.type);
+export const apiDeleteStageType = (id: string) => stagesCall<{ ok: true }>('DELETE', `/types/${encodeURIComponent(id)}`);
+export const apiApplyStagePreset = (preset: 'tn-university') => stagesCall<{ created: string[]; skipped: string[] }>('POST', '/types/preset', { preset });
 
-export interface InternshipDashboard {
-  internships: { total: number; byStatus: { planned: number; inProgress: number; completed: number; cancelled: number }; byStatusAll: Record<InternshipStatus, number>; pipeline: number; validated: number };
-  companies: number;
-  offers: { total: number; published: number };
-  applications: { total: number; submitted: number; underReview: number; accepted: number; rejected: number };
-  topCompanies: Array<{ companyId: string | null; companyName: string; internshipCount: number }>;
-}
-
-export async function apiInternshipDashboard(): Promise<InternshipDashboard> {
-  const res = await fetch(`${BASE}/internships/dashboard`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load the internships dashboard'));
-  return (await res.json()).dashboard as InternshipDashboard;
-}
-
-export async function apiListCompanies(): Promise<Company[]> {
-  const res = await fetch(`${BASE}/internships/companies`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load companies'));
-  return (await res.json()).companies as Company[];
-}
-export async function apiCreateCompany(input: CompanyInput): Promise<Company> {
-  const res = await fetch(`${BASE}/internships/companies`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to create company'));
-  return (await res.json()).company as Company;
-}
-export async function apiUpdateCompany(id: string, patch: Partial<CompanyInput>): Promise<Company> {
-  const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, msg('Failed to update company'));
-  return (await res.json()).company as Company;
-}
-export async function apiDeleteCompany(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to delete company'));
-}
-
-/** GET /internships/offers — students/parents/teachers only ever see published offers (server-enforced). */
-export async function apiListOffers(status?: OfferStatus): Promise<Offer[]> {
-  const res = await fetch(`${BASE}/internships/offers${status ? `?status=${status}` : ''}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load offers'));
-  return (await res.json()).offers as Offer[];
-}
-export async function apiCreateOffer(input: OfferInput): Promise<Offer> {
-  const res = await fetch(`${BASE}/internships/offers`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to create offer'));
-  return (await res.json()).offer as Offer;
-}
-export async function apiUpdateOffer(id: string, patch: Partial<OfferInput>): Promise<Offer> {
-  const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
-  if (!res.ok) return internshipError(res, msg('Failed to update offer'));
-  return (await res.json()).offer as Offer;
-}
-export async function apiDeleteOffer(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to delete offer'));
-}
-
-export async function apiListApplications(filters?: { studentId?: string; offerId?: string; status?: ApplicationStatus }): Promise<Application[]> {
+/** The student's own space: where they stand, the open types, their internships (every year). */
+export const apiMyStages = () => stagesCall<{ standing: StageStanding; types: StageType[]; stages: Stage[] }>('GET', '/me');
+/** Staff: the browsed year, filtered. A teacher / student / parent: their own. */
+export function apiListStages(filter: { status?: StageStatus | ''; typeId?: string; studentId?: string } = {}): Promise<Stage[]> {
   const qs = new URLSearchParams();
-  if (filters?.studentId) qs.set('studentId', filters.studentId);
-  if (filters?.offerId) qs.set('offerId', filters.offerId);
-  if (filters?.status) qs.set('status', filters.status);
-  const suffix = qs.toString() ? `?${qs}` : '';
-  const res = await fetch(`${BASE}/internships/applications${suffix}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, msg('Failed to load applications'));
-  return (await res.json()).applications as Application[];
+  for (const [k, v] of Object.entries(filter)) if (v) qs.set(k, String(v));
+  return stagesCall<{ stages: Stage[] }>('GET', qs.size ? `?${qs}` : '').then((r) => r.stages);
 }
-/** A student applies to a published offer. cvBase64/cvFilename are optional. */
-export async function apiCreateApplication(input: { studentId: string; offerId: string; motivation?: string; cvFilename?: string; cvBase64?: string }): Promise<Application> {
-  const res = await fetch(`${BASE}/internships/applications`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
-  if (!res.ok) return internshipError(res, msg('Failed to submit application'));
-  return (await res.json()).application as Application;
-}
-/** Accepting PLACES the student — startDate/endDate are required exactly when status is 'accepted'. */
-export async function apiUpdateApplicationStatus(id: string, status: ApplicationStatus, dates?: { startDate?: string; endDate?: string }): Promise<Application> {
-  const res = await fetch(`${BASE}/internships/applications/${id}/status`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ status, ...dates }),
-  });
-  if (!res.ok) return internshipError(res, msg('Failed to update the application'));
-  return (await res.json()).application as Application;
-}
+/** Teachers a student may name as academic supervisor (id + name only). */
+export const apiStageTeachers = () => stagesCall<{ teachers: Array<{ id: string; name: string }> }>('GET', '/teachers').then((r) => r.teachers);
+export const apiStageStats = () => stagesCall<StageStats>('GET', '/stats');
+export const apiGetStage = (id: string) => stagesCall<{ stage: Stage }>('GET', `/${encodeURIComponent(id)}`).then((r) => r.stage);
+export const apiStageLog = (id: string) => stagesCall<{ log: StageLogEntry[] }>('GET', `/${encodeURIComponent(id)}/log`).then((r) => r.log);
 
-/** The nine internship paperwork templates (hand-mirror of contracts, by design). */
-export const INTERNSHIP_DOCUMENT_KINDS = [
-  'convention',
-  'demande',
-  'attestation-assurance',
-  'livret',
-  'journal',
-  'fiche-evaluation',
-  'autorisation-pfe',
-  'charte',
-  'cahier-charges',
-] as const;
-export type InternshipDocumentKind = (typeof INTERNSHIP_DOCUMENT_KINDS)[number];
-/** Human-readable label used by the documents menu — translate where rendered: `t(INTERNSHIP_DOCUMENT_LABELS[kind])`. */
-export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, TranslationKey> = {
-  convention: msg('Internship agreement'),
-  demande: msg('Internship request'),
-  'attestation-assurance': msg('Insurance certificate'),
-  livret: msg('Internship logbook'),
-  journal: msg('Internship journal'),
-  'fiche-evaluation': msg('Company evaluation form'),
-  'autorisation-pfe': msg('PFE report submission authorization'),
-  charte: msg('Internship charter'),
-  'cahier-charges': msg('Specifications'),
-};
+export interface StageInput {
+  typeId: string;
+  studentId?: string;
+  company: string;
+  companyCity?: string | null;
+  subject: string;
+  startDate: string;
+  endDate: string;
+}
+export const apiCreateStage = (input: StageInput) => stagesCall<{ stage: Stage }>('POST', '', input).then((r) => r.stage);
+export const apiUpdateStage = (id: string, input: Partial<StageInput>) => stagesCall<{ stage: Stage }>('PATCH', `/${encodeURIComponent(id)}`, input).then((r) => r.stage);
+export const apiSetStageSupervisors = (id: string, input: { companySupervisor: { name: string; email: string; phone?: string; jobTitle?: string }; academicTeacherId?: string | null }) =>
+  stagesCall<{ stage: Stage }>('PUT', `/${encodeURIComponent(id)}/supervisors`, input).then((r) => r.stage);
+export const apiUploadStageAgreement = (id: string, filename: string, base64: string) =>
+  stagesCall<{ stage: Stage }>('POST', `/${encodeURIComponent(id)}/agreement`, { filename, base64 }).then((r) => r.stage);
+export const apiStageAction = (id: string, action: StageAction, reason?: string) =>
+  stagesCall<{ stage: Stage }>('POST', `/${encodeURIComponent(id)}/actions`, { action, ...(reason ? { reason } : {}) }).then((r) => r.stage);
+export const apiSetStageDefence = (id: string, input: { defenceDate?: string | null; defenceRoom?: string | null; juryTeacherIds?: string[]; finalGrade?: number | null; gradeComment?: string | null }) =>
+  stagesCall<{ stage: Stage }>('PUT', `/${encodeURIComponent(id)}/defence`, input).then((r) => r.stage);
+/** E-mails the company supervisor their link; when no mail could be sent the URL comes back to copy. */
+export const apiSendStageCompanyLink = (id: string) => stagesCall<{ sent: boolean; url?: string }>('POST', `/${encodeURIComponent(id)}/company-link`);
 
-/** Open an internship paperwork PDF in a new tab (auth-fetch then object-URL). */
-export async function apiOpenInternshipDocument(id: string, kind: InternshipDocumentKind): Promise<void> {
-  const res = await fetch(`${BASE}/internships/${id}/documents/${kind}`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to generate the PDF'));
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  window.open(url, '_blank');
+/** The agreement, opened in a new tab (fetched with the session, never a bare link). */
+export async function apiOpenStageAgreement(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/${encodeURIComponent(id)}/agreement`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(translate('Failed to load file'));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Upload the written internship report (mémoire de stage). */
-export async function apiUploadInternshipReport(id: string, filename: string, base64: string): Promise<Internship> {
-  const res = await fetch(`${BASE}/internships/${id}/report`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ filename, base64 }),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to upload the report'));
-  return (await res.json()) as Internship;
-}
-
-/** Download the internship report file (auth-fetch → object-URL). */
-export async function apiDownloadInternshipReport(id: string, filename: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/${id}/report/file`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to download the report'));
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+/** The final deliverables (mirrors the gateway's `:id/files/:kind`): the report, the defence slides. */
+export type StageDeliverable = 'report' | 'slides';
+export const apiUploadStageFile = (id: string, kind: StageDeliverable, filename: string, base64: string) =>
+  stagesCall<{ stage: Stage }>('POST', `/${encodeURIComponent(id)}/files/${kind}`, { filename, base64 }).then((r) => r.stage);
+export async function apiOpenStageFile(id: string, kind: StageDeliverable): Promise<void> {
+  const res = await fetch(`${BASE}/internships/${encodeURIComponent(id)}/files/${kind}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(translate('Failed to load file'));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Uploaded internship paperwork (signed convention, insurance, ...). */
-export interface InternshipDocument {
-  id: string;
-  internshipId: string;
-  kind: InternshipDocumentKind | InternshipUploadOnlyKind;
-  filename: string;
-  fileSize: number;
-  signedBy: string | null;
-  signedAt: string | null;
-  reviewStatus?: 'pending' | 'validated' | 'rejected';
-  reviewReason?: string | null;
-  reviewedAt?: string | null;
-  locked?: boolean;
-  supersedesId?: string | null;
-  /** A newer version replaced this one: kept, no longer counts. */
-  supersededAt?: string | null;
-  createdAt: string;
-}
+export const apiStageJournal = (id: string) => stagesCall<{ entries: JournalEntry[] }>('GET', `/${encodeURIComponent(id)}/journal`).then((r) => r.entries);
+export const apiAddJournalEntry = (id: string, input: { weekStart: string; body: string }) =>
+  stagesCall<{ entries: JournalEntry[] }>('POST', `/${encodeURIComponent(id)}/journal`, input).then((r) => r.entries);
+export const apiUpdateJournalEntry = (id: string, entryId: string, input: { weekStart?: string; body?: string }) =>
+  stagesCall<{ entries: JournalEntry[] }>('PATCH', `/${encodeURIComponent(id)}/journal/${encodeURIComponent(entryId)}`, input).then((r) => r.entries);
+export const apiDeleteJournalEntry = (id: string, entryId: string) =>
+  stagesCall<{ entries: JournalEntry[] }>('DELETE', `/${encodeURIComponent(id)}/journal/${encodeURIComponent(entryId)}`).then((r) => r.entries);
+export const apiAddJournalNote = (id: string, entryId: string, body: string) =>
+  stagesCall<{ entries: JournalEntry[] }>('POST', `/${encodeURIComponent(id)}/journal/${encodeURIComponent(entryId)}/notes`, { body }).then((r) => r.entries);
 
-export async function apiListInternshipDocuments(id: string): Promise<InternshipDocument[]> {
-  const res = await fetch(`${BASE}/internships/${id}/documents`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to load internship documents'));
-  const body = (await res.json()) as { documents: InternshipDocument[] };
-  return body.documents;
-}
-
-export async function apiUploadInternshipDocument(id: string, kind: string, filename: string, base64: string): Promise<InternshipDocument> {
-  const res = await fetch(`${BASE}/internships/${id}/documents`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ kind, filename, base64 }),
+// The company supervisor's page: no session on purpose — the link IS the credential.
+async function companyLinkCall<T>(method: string, token: string, suffix = '', body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}/internships/company/${encodeURIComponent(token)}${suffix}`, {
+    method,
+    credentials: 'omit',
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...tenantHeader() },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  if (!res.ok) await internshipError(res, msg('Failed to upload the document'));
-  return (await res.json()) as InternshipDocument;
+  if (!res.ok) return publicError(res, msg('This link is not valid or has expired.'));
+  return (await res.json()) as T;
 }
+export const apiStageCompanyView = (token: string) => companyLinkCall<{ view: StageCompanyView }>('GET', token).then((r) => r.view);
+export const apiStageCompanyConfirm = (token: string) => companyLinkCall<{ ok: true }>('POST', token, '/confirm', {});
+export const apiStageCompanyEvaluate = (token: string, input: { grade: number; comment: string }) => companyLinkCall<{ ok: true }>('POST', token, '/evaluate', input);
 
-export async function apiSignInternshipDocument(internshipId: string, docId: string, signedBy?: string): Promise<InternshipDocument> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/documents/${docId}/sign`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(signedBy ? { signedBy } : {}),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to sign the document'));
-  return (await res.json()) as InternshipDocument;
-}
-
-/** Download an uploaded internship document file (auth-fetch → object-URL). */
-export async function apiDownloadInternshipDocument(doc: InternshipDocument): Promise<void> {
-  const res = await fetch(`${BASE}/internships/documents/${doc.id}/file`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to download the document'));
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = doc.filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-export async function apiDeleteInternshipDocument(internshipId: string, docId: string): Promise<void> {
-  const res = await fetch(`${BASE}/internships/documents/${docId}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to delete the document'));
-}
+/** Portal: a teacher's supervised internships (`/portal/teacher/internships`). */
+export const apiMyInternships = (scope: 'teacher' | 'student') => portalGet<{ internships: Stage[] }>(`/portal/${scope}/internships`).then((r) => r.internships);
 
 // --- Documents ------------------------------------------------------------------
 
@@ -8776,477 +8340,6 @@ export async function apiRestoreSeanceOccurrence(id: string, date: string): Prom
   if (!res.ok) await planningError(res, msg('Restore failed'));
 }
 
-// --- Internship logbook & magic links ---------------------------------------
-
-export type InternshipLogbookStatus = 'submitted' | 'approved' | 'needs_revision';
-export interface InternshipLogbookEntry {
-  id: string;
-  internshipId: string;
-  weekNumber: number;
-  startDate: string;
-  endDate: string;
-  tasksSummary: string;
-  skillsUsed: string;
-  hoursLogged: number;
-  status: InternshipLogbookStatus;
-  supervisorFeedback: string | null;
-  /** Daily journal (PFE workflow); null on a weekly entry. */
-  entryDate?: string | null;
-  difficulties?: string | null;
-  workMode?: 'on_site' | 'remote' | null;
-  milestoneIds?: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export async function apiListInternshipLogbook(internshipId: string): Promise<InternshipLogbookEntry[]> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/logbook`, { headers: authHeader() });
-  if (!res.ok) await internshipError(res, msg('Failed to load logbook entries'));
-  return ((await res.json()) as { entries: InternshipLogbookEntry[] }).entries;
-}
-
-export async function apiCreateInternshipLogbookEntry(
-  internshipId: string,
-  input: { studentId: string; weekNumber: number; startDate: string; endDate: string; tasksSummary: string; skillsUsed: string; hoursLogged: number },
-): Promise<InternshipLogbookEntry> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/logbook`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to create logbook entry'));
-  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
-}
-
-export async function apiReviewInternshipLogbookEntry(
-  internshipId: string,
-  entryId: string,
-  input: { status: 'approved' | 'needs_revision'; supervisorFeedback?: string | null },
-): Promise<InternshipLogbookEntry> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/logbook/${entryId}/review`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to review logbook entry'));
-  return ((await res.json()) as { entry: InternshipLogbookEntry }).entry;
-}
-
-export type ExternalTokenPurpose = 'convention_sign' | 'logbook_review' | 'final_evaluation';
-export interface MagicLinkResult {
-  token: string;
-  expiresAt: string;
-  purpose: ExternalTokenPurpose;
-  internshipId: string;
-}
-
-export async function apiGenerateInternshipMagicLink(internshipId: string, input: { email: string; purpose: ExternalTokenPurpose }): Promise<MagicLinkResult> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/magic-link`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to generate magic link'));
-  return (await res.json()) as MagicLinkResult;
-}
-
-// --- External supervisor (public magic link) --------------------------------
-
-export interface ExternalPreview {
-  valid: boolean;
-  purpose: ExternalTokenPurpose;
-  internshipId: string;
-  internship: { id: string; studentName: string | null; company: string; subject: string; startDate: string; endDate: string; status: InternshipStatus; evaluationGrade: number | null; validated: boolean } | null;
-  /** logbook_review links only. */
-  entries?: Array<Pick<InternshipLogbookEntry, 'id' | 'weekNumber' | 'startDate' | 'endDate' | 'tasksSummary' | 'skillsUsed' | 'hoursLogged' | 'status' | 'supervisorFeedback'>>;
-  /** convention_sign links only. */
-  documents?: Array<Pick<InternshipDocument, 'id' | 'filename' | 'signedBy' | 'signedAt'>>;
-}
-
-// No session on purpose: the link IS the credential, and a stored session for another school would only get in the way.
-const externalInit = (extra: RequestInit = {}): RequestInit => ({ credentials: 'omit', ...extra, headers: { ...tenantHeader(), ...(extra.headers as Record<string, string> | undefined) } });
-
-export async function apiExternalPreview(token: string): Promise<ExternalPreview> {
-  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}`, externalInit());
-  if (!res.ok) return publicError(res, msg('This link is not valid or has expired.'));
-  return (await res.json()) as ExternalPreview;
-}
-export async function apiExternalExecute(
-  token: string,
-  body: { action: 'sign_convention'; documentId: string; signedBy: string } | { action: 'review_logbook'; entryId: string; status: 'approved' | 'needs_revision'; supervisorFeedback?: string },
-): Promise<void> {
-  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}/execute`, externalInit({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
-  if (!res.ok) await publicError(res, msg('Your answer could not be sent.'));
-}
-export async function apiExternalEvaluate(token: string, input: { evaluationGrade: number; validated: boolean }): Promise<void> {
-  const res = await fetch(`${BASE}/internships/external/evaluate/${encodeURIComponent(token)}`, externalInit({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }));
-  if (!res.ok) await publicError(res, msg('Your answer could not be sent.'));
-}
-export async function apiExternalDownload(token: string, doc: { id: string; filename: string }): Promise<void> {
-  const res = await fetch(`${BASE}/internships/external/access/${encodeURIComponent(token)}/documents/${encodeURIComponent(doc.id)}`, externalInit());
-  if (!res.ok) await publicError(res, msg('The document could not be downloaded.'));
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = doc.filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-export async function apiHydrateInternshipConvention(internshipId: string): Promise<{ document: InternshipDocument; hydrated: Record<string, string> }> {
-  const res = await fetch(`${BASE}/internships/${internshipId}/convention/hydrate`, {
-    method: 'POST',
-    headers: authHeader(),
-  });
-  if (!res.ok) await internshipError(res, msg('Failed to generate convention'));
-  return (await res.json()) as { document: InternshipDocument; hydrated: Record<string, string> };
-}
-
-// --- Internships: PFE workflow (hand-mirror of contracts/internship-pfe.ts) ---
-
-export const PFE_PHASES = [1, 2, 3, 4, 5] as const;
-export type PfeBlocker =
-  | 'documents_pending' | 'letter_missing' | 'pfe_form_incomplete' | 'supervisor_missing'
-  | 'progress_below_threshold' | 'company_authorization' | 'pv_incomplete' | 'not_in_progress' | 'already_requested';
-export type PvJuryRole = 'president' | 'rapporteur' | 'member';
-export const PV_JURY_ROLES: readonly PvJuryRole[] = ['president', 'rapporteur', 'member'];
-
-/** Mirrors contracts INTERNSHIP_PROGRESS_FORMULAS: the school's admin picks how progress is computed. */
-export type PfeProgressFormula = 'weighted' | 'milestones_by_journal' | 'journal_ai';
-export interface InternshipPfeSettings {
-  durationMonths: { min: number; max: number };
-  midTermThresholdPct: number;
-  defaultTeacherQuota: number;
-  phases: { documentReview: boolean; assignmentLetter: boolean; companyAccounts: boolean; matching: boolean; journal: boolean; midTermDefense: boolean; pv: boolean };
-  matching: { studentToTeacher: boolean; teacherToStudent: boolean };
-  progress: { formula: PfeProgressFormula; tasksPct: number; journalPct: number };
-  journal: { defaultDailyHours: number; companyMayValidate: boolean; dailyReminder: boolean; workingDays: number[] };
-  tasks: { academicMayValidate: boolean };
-  companyAuthorization: { requiredForMidTerm: boolean; requiredForReport: boolean };
-  evaluationSheet: { documentCode: string; windowDays: number };
-  pv: { requiredRoles: PvJuryRole[]; minJurors: number; gradeMode: 'mean' | 'median'; grid: PvGridCriterion[] };
-  uploads: { defaultMaxMb: number; allowedFormats: Array<'pdf' | 'png' | 'jpg' | 'docx' | 'xlsx'> };
-  letter: { signatoryName: string; signatoryTitle: string };
-  accountSetupLinkHours: number;
-  mail: { defaultLang: 'fr' | 'en'; timeZone: string; templates: Record<string, Record<string, { subject: string; body: string }>> };
-}
-export interface PvGridCriterion { code: string; label: string; labelEn?: string | null; max: number; weight: number; technical: boolean }
-export interface InternshipDocType {
-  code: string; label: string; labelEn: string | null; formats: string[]; maxMb: number | null; phase: number | null;
-  builtIn: boolean; generated: boolean; isActive: boolean; sortOrder: number;
-}
-export interface SupervisionRequest {
-  id: string; internshipId: string; teacherId: string; teacherName: string | null; studentId: string; studentName: string | null;
-  initiator: 'student' | 'teacher' | 'staff'; status: 'pending' | 'validated' | 'rejected' | 'withdrawn' | 'replaced'; reason: string | null; createdAt: string;
-}
-export interface TeacherCapacity { teacherId: string; teacherName: string | null; quota?: number; overridden?: boolean; active?: number; remaining: number }
-export interface UnassignedInternship {
-  internshipId: string; studentName: string | null; speciality: string | null; company: string; subject: string;
-  startDate: string; endDate: string; typeLabel: string | null; requestedByMe: boolean;
-}
-/** A task of the specifications: entered by the student, validated by the company supervisor. */
-export interface PfeMilestone {
-  id: string; title: string; weight: number; dueDate: string | null; sortOrder: number;
-  reached: boolean; reachedOn: string | null; validatedBy: string | null; reportedOn: string | null;
-}
-export type JournalDayStatus = 'filled' | 'missing' | 'upcoming';
-export interface PfeProgress {
-  pct: number | null; tasksPct: number; journalPct: number; weights: { tasksPct: number; journalPct: number }; formula: PfeProgressFormula; thresholdPct: number;
-  /** `journal_ai` only: validated journal entries the AI has not compared with the tasks yet. */
-  aiPendingEntries?: number | null;
-  totalWeight: number; reachedWeight: number; filledDays: number; expectedDays: number;
-  series: Array<{ date: string; pct: number }>; calendar: Array<{ date: string; status: JournalDayStatus }>; milestones: PfeMilestone[];
-}
-export interface PfeDefense {
-  id: string; kind: 'mid_term' | 'final'; status: 'requested' | 'accepted' | 'rejected' | 'withdrawn' | 'held' | 'cancelled';
-  scheduledAt: string | null; location: string | null; reason: string | null; jury: Array<{ teacherId: string; role: PvJuryRole }>;
-}
-export interface PfePvRow {
-  teacherId: string; teacherName: string | null; role: PvJuryRole; grade: number | null; technicalGrade: number | null;
-  scores: Record<string, number> | null; comment: string | null; submittedAt: string | null; submitted: boolean; hidden: boolean;
-}
-export interface PfePv {
-  id: string; status: 'open' | 'locked'; rows: PfePvRow[]; allGraded: boolean; missingRoles: PvJuryRole[];
-  minJurors: number; grid: PvGridCriterion[]; gradeMode: 'mean' | 'median'; technicalGrade: number | null; reopenCount: number;
-  finalGrade: number | null; lockedAt: string | null; documentId: string | null;
-}
-export interface PfeJournalComment { id: string; entryId: string; authorRole: 'academic' | 'company' | 'staff'; authorName: string | null; body: string; createdAt: string }
-export interface PfeJournalEntry {
-  id: string; entryDate: string; status: string; createdAt: string; tasks: string; skills: string; difficulties: string | null;
-  workMode: 'on_site' | 'remote' | null; hours: number; milestoneIds: string[]; feedback: string | null;
-  /** Set when an Admin locked the entry: nothing else locks it (feedback #668). */
-  lockedAt: string | null;
-  editable: boolean; comments: PfeJournalComment[];
-}
-export interface PfeOverview {
-  internshipId: string;
-  enabled: boolean;
-  phase: 1 | 2 | 3 | 4 | 5;
-  speciality: string | null;
-  companySupervisor: { firstName: string | null; lastName: string | null; email: string | null; phone: string | null; position: string | null; hasAccount: boolean };
-  durationMonths: { min: number; max: number };
-  companyAuthorized: boolean;
-  companyAuthorizedAt: string | null;
-  progress: PfeProgress;
-  midTerm: { enabled: boolean; eligible: boolean; missing: PfeBlocker[]; thresholdPct: number };
-  finalReportAllowed: boolean;
-  letterDocumentId: string | null;
-  letterNeedsRegeneration: boolean;
-  letterVersions: number;
-  journal: {
-    workingDays: number[]; dailyReminder: boolean; companyMayValidate: boolean;
-    /** From the real dates and status (QA T8): never « closed » for a journal not open yet. */
-    state?: 'not_yet_open' | 'open' | 'closed';
-    opensOn?: string | null;
-  };
-  /** QA L5/C8: the academic supervisor may validate tasks too when the school allows it. */
-  tasks?: { academicMayValidate: boolean };
-  evaluationSheet: { documentCode: string; opensOn: string | null; open: boolean };
-  documents: { required: string[]; validated: string[]; pending: string[]; rejected: string[]; missing: string[] };
-  supervisionRequests: SupervisionRequest[];
-  defenses: PfeDefense[];
-  pv: PfePv | null;
-  phases: InternshipPfeSettings['phases'];
-  matching: InternshipPfeSettings['matching'];
-  /** The caller's teacher id (their own PV line); null for everyone else. */
-  viewerTeacherId: string | null;
-}
-export interface PfeFormInput {
-  company: string; subject: string; startDate: string; endDate: string;
-  companySupervisor: { firstName: string; lastName: string; email: string; phone: string; position: string };
-}
-
-async function pfeJson<T>(path: string, fallback: TranslationKey, init?: { method?: string; body?: unknown }): Promise<T> {
-  const res = await fetch(`${BASE}/internships${path}`, {
-    method: init?.method ?? 'GET',
-    headers: { ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeader() },
-    ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-  });
-  if (!res.ok) return internshipError(res, fallback);
-  return (await res.json()) as T;
-}
-/** Download an authenticated internship file and open it (PDFs inline in a new tab). */
-export async function apiOpenInternshipFile(path: string, fallback: TranslationKey = msg('Failed to download the document')): Promise<void> {
-  const res = await fetch(`${BASE}/internships${path}`, { headers: authHeader() });
-  if (!res.ok) return internshipError(res, fallback);
-  const url = URL.createObjectURL(await res.blob());
-  const filename = `${path.split('/').filter(Boolean).pop() ?? 'document'}.pdf`.replace(/\.pdf\.pdf$/, '.pdf');
-  if (showPdfPreview({ url, filename })) return;
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-export const apiPfeOverview = async (id: string) => (await pfeJson<{ pfe: PfeOverview }>(`/${id}/pfe`, msg('Failed to load the internship'))).pfe;
-export const apiSavePfeForm = (id: string, input: PfeFormInput) =>
-  pfeJson<{ internship: Internship }>(`/${id}/pfe-form`, msg('Failed to save the PFE form'), { method: 'PUT', body: input });
-export const apiReviewInternshipDocument = (id: string, docId: string, decision: 'validated' | 'rejected', reason?: string) =>
-  pfeJson<{ ok: true; letterDocumentId: string | null }>(`/${id}/documents/${docId}/review`, msg('Failed to review the document'), { method: 'POST', body: { decision, reason } });
-export const apiOpenAssignmentLetter = (id: string) => apiOpenSignedLink(`/${id}/assignment-letter/link`, { pdf: true, filename: `lettre-affectation-${id}.pdf` });
-/**
- * Open an internship file through a short-lived signed link (minted by the
- * gateway after the same access checks): the session token never goes in a URL.
- */
-/** Links being opened right now: a second click while the first loads opens nothing more (QA T5). */
-const openingLinks = new Set<string>();
-export async function apiOpenSignedLink(linkPath: string, opts: { pdf?: boolean; filename?: string } = { pdf: true }): Promise<void> {
-  if (openingLinks.has(linkPath)) return;
-  openingLinks.add(linkPath);
-  // Opened NOW, inside the click, so the browser lets it through; filled once the file is here (QA T5:
-  // the first click opened nothing for seconds, a second one opened two tabs).
-  const tab = opts.pdf ? null : window.open('', '_blank');
-  try {
-    const { url } = await pfeJson<{ url: string; expiresAt: string }>(linkPath, msg('Failed to download the document'), { method: 'POST', body: {} });
-    // The file is read here and shown from a same-origin object URL: the gateway's own origin may not
-    // be framed by the school's host, which left the preview blank (QA M9).
-    const res = await fetch(`${BASE}${url}`);
-    if (!res.ok) await internshipError(res, msg('Failed to download the document'));
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const filename = opts.filename || (opts.pdf ? 'document.pdf' : 'document');
-    if (opts.pdf && showPdfPreview({ url: objectUrl, filename })) return;
-    if (tab && !tab.closed) {
-      // A named page around the file: the tab shows the document's name, not a signed token.
-      const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-      const body = blob.type.startsWith('image/')
-        ? `<img src="${objectUrl}" alt="${esc(filename)}" style="max-width:100%;height:auto">`
-        : `<iframe src="${objectUrl}" title="${esc(filename)}" style="border:0;width:100%;height:100vh"></iframe>`;
-      tab.document.write(`<!doctype html><title>${esc(filename)}</title><body style="margin:0;background:#f4f4f5">${body}<p style="font:14px sans-serif;padding:8px"><a href="${objectUrl}" download="${esc(filename)}">${esc(filename)}</a></p></body>`);
-      tab.document.close();
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-  } catch (e) {
-    tab?.close();
-    throw e;
-  } finally {
-    openingLinks.delete(linkPath);
-  }
-}
-export const apiOpenInternshipDocumentLink = (doc: Pick<InternshipDocument, 'id' | 'filename'>) =>
-  apiOpenSignedLink(`/documents/${doc.id}/link`, { pdf: /\.pdf$/i.test(doc.filename), filename: doc.filename });
-export const apiOpenReportLink = (id: string, filename?: string | null) =>
-  apiOpenSignedLink(`/${id}/report/link`, { pdf: !filename || /\.pdf$/i.test(filename), filename: filename ?? `rapport-${id}.pdf` });
-export const apiRegenerateAssignmentLetter = (id: string, reason: string) =>
-  pfeJson<{ documentId: string | null }>(`/${id}/assignment-letter/regenerate`, msg('Failed to regenerate the letter'), { method: 'POST', body: { reason } });
-export const apiSuggestCompanies = async (q: string) =>
-  (await pfeJson<{ companies: string[] }>(`/companies/suggest?q=${encodeURIComponent(q)}`, msg('Failed to load companies'))).companies;
-export const apiOpenPvPdf = (id: string) => apiOpenInternshipFile(`/${id}/pv.pdf`);
-
-export const apiSupervisionCapacity = async () => (await pfeJson<{ teachers: TeacherCapacity[] }>('/supervision/teachers', msg('Failed to load teachers'))).teachers;
-/** A professional supervisor named on the school's files (hand-mirror of pfe.companySupervisors.list, feedback #520). */
-export interface CompanySupervisorLine {
-  key: string;
-  email: string | null;
-  name: string | null;
-  phone: string | null;
-  position: string | null;
-  companies: string[];
-  internships: number;
-  /** Every file naming them (cancelled excluded), newest first — the profile page lists them (feedback #522). */
-  internshipIds: string[];
-  /** The account linked to their files, if any. */
-  userId: string | null;
-  linkedInternships: number;
-  /** Approved files whose supervisor has no account yet. */
-  missingInternshipIds: string[];
-  /** Files not approved yet: the account is created on approval. */
-  awaitingApproval: number;
-}
-export const apiCompanySupervisors = () =>
-  pfeJson<{ supervisors: CompanySupervisorLine[]; accountsEnabled: boolean }>('/company-supervisors', msg('Failed to load the professional supervisors'));
-export const apiProvisionCompanySupervisors = (email?: string) =>
-  pfeJson<{ created: number; linked: number; emailed: number; failed: number }>('/company-supervisors/accounts', msg('Failed to create the accounts'), { method: 'POST', body: email ? { email } : {} });
-export const apiUnassignedInternships = async () => (await pfeJson<{ internships: UnassignedInternship[] }>('/supervision/unassigned', msg('Failed to load internships'))).internships;
-export const apiJuryInternships = async () => (await pfeJson<{ internships: Internship[] }>('/jury', msg('Failed to load internships'))).internships;
-export const apiListSupervisionRequests = async (q: { status?: string; internshipId?: string } = {}) => {
-  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as Array<[string, string]>).toString();
-  return (await pfeJson<{ requests: SupervisionRequest[] }>(`/supervision-requests${qs ? `?${qs}` : ''}`, msg('Failed to load supervision requests'))).requests;
-};
-/** A teacher's requests: the proposals that name them and the ones they filed (read-only; the administration decides). */
-export const apiMySupervisionRequests = async (q: { status?: string } = {}) => {
-  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as Array<[string, string]>).toString();
-  return (await pfeJson<{ requests: SupervisionRequest[] }>(`/supervision-requests${qs ? `?${qs}` : ''}`, msg('Failed to load supervision requests'))).requests;
-};
-export const apiRequestSupervision = (id: string, teacherId?: string) =>
-  pfeJson<{ request: SupervisionRequest }>(`/${id}/supervision-requests`, msg('Failed to send the supervision request'), { method: 'POST', body: teacherId ? { teacherId } : {} });
-export const apiDecideSupervision = (rid: string, decision: 'validated' | 'rejected', reason?: string) =>
-  pfeJson<{ request: SupervisionRequest }>(`/supervision-requests/${rid}/decide`, msg('Failed to decide the supervision request'), { method: 'POST', body: { decision, reason } });
-export const apiWithdrawSupervision = (rid: string) =>
-  pfeJson<{ ok: true }>(`/supervision-requests/${rid}/withdraw`, msg('Failed to withdraw the request'), { method: 'POST', body: {} });
-/** Staff validations desk (hand-mirror of the plugin's pfe.validations.queue). */
-export interface ValidationsQueue {
-  documents: Array<{ documentId: string; internshipId: string; studentName: string | null; kind: string; filename: string; createdAt: string; resubmitted: boolean; replacedStatus?: string | null; typeLabel: string | null }>;
-  midTermRequests: Array<{ defenseId: string; internshipId: string; studentName: string | null; company: string; createdAt: string }>;
-  pvsReady: Array<{ internshipId: string; studentName: string | null; members: number; submittedAt: string | null }>;
-  /** Final reports filed, final defense not scheduled yet. Optional: an older backend omits it. */
-  reportsFiled?: Array<{ internshipId: string; studentName: string | null; filename: string | null; uploadedAt: string | null; typeLabel: string | null }>;
-}
-export const apiValidationsQueue = () => pfeJson<ValidationsQueue>('/validations', msg('Failed to load the validation queues'));
-export const apiSetTeacherQuota = (teacherId: string, maxStudents: number | null) =>
-  pfeJson<{ teacher: TeacherCapacity }>(`/teachers/${teacherId}/quota`, msg('Failed to save the quota'), { method: 'PUT', body: { maxStudents } });
-
-export const apiCreateMilestone = (id: string, input: { title: string; weight: number; dueDate?: string | null }) =>
-  pfeJson<{ milestone: PfeMilestone }>(`/${id}/milestones`, msg('Failed to save the milestone'), { method: 'POST', body: input });
-export const apiUpdateMilestone = (id: string, mid: string, input: { title?: string; weight?: number; dueDate?: string | null }) =>
-  pfeJson<{ milestone: PfeMilestone }>(`/${id}/milestones/${mid}`, msg('Failed to save the milestone'), { method: 'PATCH', body: input });
-export const apiDeleteMilestone = (id: string, mid: string) =>
-  pfeJson<{ ok: true }>(`/${id}/milestones/${mid}`, msg('Failed to delete the milestone'), { method: 'DELETE' });
-export const apiCreateJournalEntry = (id: string, input: { entryDate: string; tasks: string; difficulties?: string; skills: string; workMode: 'on_site' | 'remote'; hours?: number; milestoneIds: string[] }) =>
-  pfeJson<{ entryId: string }>(`/${id}/journal`, msg('Failed to save the journal entry'), { method: 'POST', body: input });
-export const apiUpdateJournalEntry = (id: string, entryId: string, input: { tasks?: string; difficulties?: string; skills?: string; workMode?: 'on_site' | 'remote'; hours?: number; milestoneIds?: string[] }) =>
-  pfeJson<{ entryId: string }>(`/${id}/journal/${entryId}`, msg('Failed to save the journal entry'), { method: 'PATCH', body: input });
-export const apiListJournal = async (id: string) =>
-  pfeJson<{ entries: PfeJournalEntry[] }>(`/${id}/journal`, msg('Failed to load the journal'));
-export const apiCommentJournal = (id: string, entryId: string, body: string) =>
-  pfeJson<{ commentId: string }>(`/${id}/journal/${entryId}/comments`, msg('Failed to save the comment'), { method: 'POST', body: { body } });
-export const apiUnlockJournal = (id: string, entryId: string, reason: string) =>
-  pfeJson<{ lockedAt: null }>(`/${id}/journal/${entryId}/unlock`, msg('Failed to unlock the entry'), { method: 'POST', body: { reason } });
-/** An Admin locks one entry (with a reason): the only thing that stops the student correcting it. */
-export const apiLockJournal = (id: string, entryId: string, reason: string) =>
-  pfeJson<{ lockedAt: string }>(`/${id}/journal/${entryId}/lock`, msg('Failed to lock the entry'), { method: 'POST', body: { reason } });
-/** Validate every daily entry still awaiting review (a supervisor or the office). */
-export const apiValidateAllJournal = (id: string) =>
-  pfeJson<{ validated: number }>(`/${id}/journal/validate-all`, msg('Failed to validate the journal'), { method: 'POST' });
-export const apiValidateMilestone = (id: string, mid: string, validated: boolean, reason?: string) =>
-  pfeJson<{ milestone: PfeMilestone }>(`/${id}/milestones/${mid}/validate`, msg('Failed to validate the task'), { method: 'POST', body: { validated, reason } });
-export const apiSetCompanyAuthorization = (id: string, authorized: boolean, reason?: string) =>
-  pfeJson<{ pfe: PfeOverview }>(`/${id}/company-authorization`, msg('Failed to save the company authorization'), { method: 'POST', body: { authorized, reason } });
-export const apiRequestMidTermDefense = (id: string) =>
-  pfeJson<{ defense: PfeDefense }>(`/${id}/defenses`, msg('Failed to request the defense'), { method: 'POST', body: {} });
-export type JuryMember = { teacherId: string; role: PvJuryRole };
-export const apiScheduleFinalDefense = (id: string, scheduledAt: string, location: string | undefined, jury: JuryMember[]) =>
-  pfeJson<{ defense: PfeDefense }>(`/${id}/defenses/final`, msg('Failed to schedule the defense'), { method: 'POST', body: { scheduledAt, location, jury } });
-export const apiDecideDefense = (did: string, decision: 'validated' | 'rejected', extra: { reason?: string; scheduledAt?: string; location?: string; jury?: JuryMember[] } = {}) =>
-  pfeJson<{ defense: PfeDefense }>(`/defenses/${did}/decide`, msg('Failed to decide the defense request'), { method: 'POST', body: { decision, ...extra } });
-export const apiSetPvJury = (id: string, members: Array<{ teacherId: string; role: PvJuryRole }>) =>
-  pfeJson<{ pv: PfePv }>(`/${id}/pv/jury`, msg('Failed to save the jury'), { method: 'PUT', body: { members } });
-export const apiSavePvRow = (id: string, scores: Record<string, number>, comment: string | undefined, submit: boolean) =>
-  pfeJson<{ pv: PfePv }>(`/${id}/pv/my-row`, msg('Failed to save the grade'), { method: 'PUT', body: { scores, comment, submit } });
-export const apiReopenPv = (id: string, reason: string) =>
-  pfeJson<{ pv: PfePv }>(`/${id}/pv/reopen`, msg('Failed to reopen the PV'), { method: 'POST', body: { reason } });
-export const apiLockPv = (id: string, input: { override?: boolean; reason?: string } = {}) =>
-  pfeJson<{ pv: PfePv }>(`/${id}/pv/lock`, msg('Failed to lock the PV'), { method: 'POST', body: input });
-
-// --- Stages permissions (mirror of contracts/internship-permissions.ts) -------------------
-export const STAGES_PERMISSION_KEYS = [
-  'stages.dossier.own', 'stages.journal.write', 'stages.encadrement.propose', 'stages.encadrement.manage',
-  'stages.autorisation.give', 'stages.journal.validate', 'stages.documents.validate', 'stages.encadrement.validate',
-  'stages.soutenance.plan', 'stages.pv.note', 'stages.pv.validate', 'stages.config.manage', 'stages.stagiaire.view',
-] as const;
-export type StagesPermission = (typeof STAGES_PERMISSION_KEYS)[number];
-export const STAGES_MANAGEMENT_PERMISSIONS: StagesPermission[] = [
-  'stages.documents.validate', 'stages.encadrement.validate', 'stages.soutenance.plan', 'stages.pv.validate', 'stages.config.manage',
-];
-/** What an unrestricted role (Admin) always keeps — the server re-adds it (STAGES_ALWAYS_UNRESTRICTED). */
-export const STAGES_ALWAYS_UNRESTRICTED: StagesPermission[] = ['stages.config.manage'];
-/** A server verdict on one action (`resource.can[permission]`); a refusal carries a reason code. */
-export interface StagesVerdict { ok: boolean; reason?: 'no_permission' | 'not_related' | 'locked' | 'status' }
-export type StagesCan = Partial<Record<StagesPermission, StagesVerdict>>;
-/** A role space of the module (its own home, menu and screens), as the gateway filtered it for the viewer. */
-export interface StagesSpace {
-  id: string;
-  label: string;
-  icon?: string;
-  /** The viewer's menu in this space, already filtered server-side; the first entry is its home. */
-  menu: Array<{ id: string; label: string; icon?: string }>;
-}
-export interface StagesUi {
-  permissions: StagesPermission[];
-  /** Spaces the viewer holds, in landing order. */
-  spaces: StagesSpace[];
-  widgets: Array<{ id: string; title: string; can?: StagesPermission }>;
-}
-export interface StagesRoleGrant { roleId: string; roleName: string; unrestricted: boolean; permissions: StagesPermission[]; stored: boolean }
-export const apiStagesUi = () => pfeJson<StagesUi>('/ui', msg('Failed to load your internship permissions'));
-export const apiStagesPermissions = async () => (await pfeJson<{ roles: StagesRoleGrant[] }>('/permissions', msg('Failed to load the permissions'))).roles;
-export const apiSetStagesPermissions = async (roleId: string, permissions: StagesPermission[]) =>
-  (await pfeJson<{ role: StagesRoleGrant }>(`/permissions/${encodeURIComponent(roleId)}`, msg('Failed to save the permissions'), { method: 'PUT', body: { permissions } })).role;
-
-export const apiInternshipSettings = async () => (await pfeJson<{ settings: InternshipPfeSettings }>('/settings', msg('Failed to load the settings'))).settings;
-export const apiUpdateInternshipSettings = async (patch: Partial<Record<keyof InternshipPfeSettings, unknown>>) =>
-  (await pfeJson<{ settings: InternshipPfeSettings }>('/settings', msg('Failed to save the settings'), { method: 'PUT', body: patch })).settings;
-export const apiInternshipDocTypes = async () => (await pfeJson<{ documentTypes: InternshipDocType[] }>('/document-types', msg('Failed to load document types'))).documentTypes;
-export const apiCreateInternshipDocType = (input: { code: string; label: string; labelEn?: string | null; formats: string[]; maxMb?: number | null; phase?: number | null }) =>
-  pfeJson<{ documentType: InternshipDocType }>('/document-types', msg('Failed to save the document type'), { method: 'POST', body: input });
-export const apiUpdateInternshipDocType = (code: string, patch: Partial<Omit<InternshipDocType, 'code' | 'builtIn' | 'generated'>>) =>
-  pfeJson<{ documentType: InternshipDocType }>(`/document-types/${encodeURIComponent(code)}`, msg('Failed to save the document type'), { method: 'PATCH', body: patch });
-/** Only a school's own, unused type: the server refuses a built-in or one already in use (deactivate those). */
-export const apiDeleteInternshipDocType = (code: string) =>
-  pfeJson<{ ok: true }>(`/document-types/${encodeURIComponent(code)}`, msg('Failed to delete the document type'), { method: 'DELETE' });
-
 // ---------------------------------------------------------------------------
 // Web push (installable app). The caller's OWN devices in the current school:
 // the server reads who and which school from the session, never from a body.
@@ -9482,6 +8575,9 @@ export async function apiDeleteHealthFollowUp(placementId: string, id: string): 
 }
 
 // The hospital supervisor's link: no session, the token is the credential.
+// No session on purpose: the link IS the credential, and a stored session for another school would only get in the way.
+const externalInit = (extra: RequestInit = {}): RequestInit => ({ credentials: 'omit', ...extra, headers: { ...tenantHeader(), ...(extra.headers as Record<string, string> | undefined) } });
+
 export async function apiHealthEvaluationLinkPreview(token: string): Promise<HealthEvaluationLinkPreview> {
   const res = await fetch(`${BASE}/health-plugin/external/evaluation/${seg(token)}`, externalInit());
   if (!res.ok) return publicError(res, msg('This link is not valid or has expired.'));

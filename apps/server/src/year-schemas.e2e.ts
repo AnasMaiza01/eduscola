@@ -210,15 +210,15 @@ async function main(): Promise<void> {
     try { await runtime.enableForTenant(TENANT, 'internships'); } catch (e) { enableErr = (e as Error).message; }
     check(`enabling a plugin on a split tenant succeeds${enableErr ? ` (${enableErr})` : ''}`, enableErr === '');
     const baseAfter = await tablesIn(BASE);
-    check('its tables are created in the base schema', ['internships__internship', 'internships__settings', 'internships__logbook_entry'].every((t) => baseAfter.includes(t)));
-    const inYears = await q(`SELECT table_schema AS s FROM information_schema.tables WHERE table_name = 'internships__internship' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
+    check('its tables are created in the base schema', ['internships__stage', 'internships__stage_type', 'internships__journal_entry'].every((t) => baseAfter.includes(t)));
+    const inYears = await q(`SELECT table_schema AS s FROM information_schema.tables WHERE table_name = 'internships__stage' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
     check('its per-year tables reach every year schema (synced)', inYears.length === 3);
-    const sharedInYear = await q(`SELECT 1 FROM information_schema.tables WHERE table_name = 'internships__settings' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
+    const sharedInYear = await q(`SELECT 1 FROM information_schema.tables WHERE table_name = 'internships__stage_type' AND table_schema = ANY($1)`, [[Y1, Y2, Y3]]);
     check('its shared tables stay in the base only', sharedInYear.length === 0);
     const yearParent = await q(
       `SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
         JOIN pg_class p ON p.oid = i.inhparent JOIN pg_namespace pn ON pn.oid = p.relnamespace
-       WHERE n.nspname = $1 AND c.relname = 'internships__internship' AND pn.nspname = $2`, [Y2, BASE]);
+       WHERE n.nspname = $1 AND c.relname = 'internships__stage' AND pn.nspname = $2`, [Y2, BASE]);
     check('the active year’s copy is a child of the base table, not a stray table', yearParent.length === 1);
 
     banner('Erasure');

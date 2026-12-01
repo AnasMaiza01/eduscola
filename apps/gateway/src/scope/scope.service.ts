@@ -1,6 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { COMPANY_SUPERVISOR_ROLE } from '@eduscola/contracts';
 
 /**
  * Identity-scoped data access (row-level RBAC).
@@ -28,7 +27,7 @@ import { COMPANY_SUPERVISOR_ROLE } from '@eduscola/contracts';
  * or parent has only STUDENT authority (their own / their child's records — never
  * a classmate's), even for a class they belong to.
  */
-export type ScopeKind = 'unscoped' | 'teacher' | 'student' | 'parent' | 'company' | 'none';
+export type ScopeKind = 'unscoped' | 'teacher' | 'student' | 'parent' | 'none';
 
 export interface CallerScope {
   kind: ScopeKind;
@@ -54,22 +53,10 @@ export interface CallerScope {
   parentId: string | null;
   /** The caller's JWT email — the identity every resolution is keyed on. */
   email: string | null;
-  /**
-   * Company supervisor only: the internships naming the caller's e-mail as their
-   * company supervisor. Deliberately NOT mirrored into `studentIds` — a company
-   * supervisor has authority over a stage, never over the student's other records.
-   */
-  internshipIds: Set<string>;
-  /**
-   * Company supervisor only: the subset of `internshipIds` whose company (and this e-mail as one of
-   * its contacts) the office has NOT verified yet (QA L12). The supervisor may read those files —
-   * every access is logged — but never act on them.
-   */
-  companyReadOnlyIds?: Set<string>;
 }
 
 /** Roles whose access is narrowed to their own identity-linked data. */
-const SCOPED_ROLES = new Set(['Teacher', 'Student', 'Parent', COMPANY_SUPERVISOR_ROLE]);
+const SCOPED_ROLES = new Set(['Teacher', 'Student', 'Parent']);
 
 @Injectable()
 export class ScopeService {
@@ -127,8 +114,6 @@ export class ScopeService {
       kind, scoped, email,
       classIds: new Set(), studentIds: new Set(), courseIds: new Set(),
       teacherId: null, teacherType: null, studentId: null, parentId: null,
-      internshipIds: new Set(),
-      companyReadOnlyIds: new Set(),
     };
   }
   private static unscoped(): CallerScope {
@@ -157,25 +142,12 @@ export class ScopeService {
 
     const email = (ctx.email ?? '').toLowerCase();
     const kind: ScopeKind =
-      role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : role === COMPANY_SUPERVISOR_ROLE ? 'company' : 'parent';
+      role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : 'parent';
     if (!email) return ScopeService.empty(kind, null);
-    if (kind === 'company') return this.resolveCompany(email);
 
     if (role === 'Teacher') return this.resolveTeacher(email);
     if (role === 'Student') return this.resolveStudent(email);
     return this.resolveParent(email);
-  }
-
-  /** A company supervisor reaches the internships that name their e-mail — and nothing else in the platform. */
-  private async resolveCompany(email: string): Promise<CallerScope> {
-    const scope = ScopeService.empty('company', email);
-    const { internships } = await this.ask('internships', 'pfe.company.scope', { email });
-    for (const i of (internships as Array<{ id: string; verified?: boolean }> | undefined) ?? []) {
-      scope.internshipIds.add(String(i.id));
-      // Only an explicit `verified: true` lets the supervisor act: an answer without the flag fails closed.
-      if (i.verified !== true) scope.companyReadOnlyIds!.add(String(i.id));
-    }
-    return scope;
   }
 
   private async resolveTeacher(email: string): Promise<CallerScope> {
@@ -345,7 +317,7 @@ export class ScopeService {
    * which don't call this.) A teacher passes and is then narrowed per-row.
    */
   assertMayWrite(scope: CallerScope): void {
-    if (scope.kind === 'student' || scope.kind === 'parent' || scope.kind === 'company') {
+    if (scope.kind === 'student' || scope.kind === 'parent') {
       throw new ForbiddenException('Your role has read-only access');
     }
   }
@@ -426,23 +398,6 @@ export class ScopeService {
     // A teacher keeps authority semantics for free: classIds holds exactly the
     // classes they teach, so membership and authority coincide for them.
     return rows.filter((r) => this.isEnrolledClass(scope, r[classField]));
-  }
-
-  /**
-   * An internship is visible to the SUPERVISING teacher (not every teacher of
-   * that student's classes) and to the student / their parent.
-   */
-  ownsInternship(scope: CallerScope, row: any): boolean {
-    if (!scope.scoped || !row) return !scope.scoped;
-    if (scope.kind === 'teacher') {
-      const sup = row.supervisorTeacherId ?? row.supervisor_teacher_id;
-      return sup != null && String(sup) === String(scope.teacherId);
-    }
-    if (scope.kind === 'company') return row.id != null && scope.internshipIds.has(String(row.id));
-    return this.ownsStudent(scope, row.studentId ?? row.student_id);
-  }
-  filterInternships<T extends Record<string, any>>(scope: CallerScope, rows: T[]): T[] {
-    return scope.scoped ? rows.filter((r) => this.ownsInternship(scope, r)) : rows;
   }
 
   /**

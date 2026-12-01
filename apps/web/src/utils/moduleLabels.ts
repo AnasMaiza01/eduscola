@@ -47,15 +47,8 @@ const ROLE_LABELS: Record<RoleName, TranslationKey> = {
   Parent: msg('role::Parent'),
 };
 
-/**
- * The company (host organisation) internship supervisor's role. A platform role, not a school's:
- * its NAME is fixed because the API scopes on it (hand-mirror of COMPANY_SUPERVISOR_ROLE in contracts).
- */
-export const COMPANY_SUPERVISOR_ROLE = 'Company supervisor';
-
 /** The catalogue key of a built-in role's name, or null for a school's own role (render it raw). */
 export function roleLabel(role: string | null | undefined): TranslationKey | null {
-  if (role === COMPANY_SUPERVISOR_ROLE) return msg('role::Company supervisor');
   return role && KNOWN_ROLES.includes(role) ? ROLE_LABELS[role as RoleName] : null;
 }
 
