@@ -315,7 +315,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     // layout, whether or not that template already carries a picture of its
     // own. Best-effort: a malformed logo must never fail an otherwise-good
     // render (embedLogoInDocx never throws).
-    if (logoDataUri) filledDocx = embedLogoInDocx(filledDocx, logoDataUri);
+    if (logoDataUri) filledDocx = embedLogoInDocx(filledDocx, logoDataUri, typeof data.schoolName === 'string' ? data.schoolName : null);
 
     const dir = join(this.tmpRoot, randomUUID());
     try {
@@ -898,15 +898,21 @@ function nextRelId(relsXml: string): string {
  * already carries a letterhead must not get it doubled up. Only an EMPTY
  * template gets one injected.
  *
+ * Also SKIPS when the template's opening text already names the school: iTeam's
+ * « Relevé de notes » sets its letterhead as text (« iTeam / University /
+ * École Supérieure… ») with no picture, so the injected logo printed the
+ * school's name twice, one above the other.
+ *
  * Never throws — a malformed logo or an unexpectedly-shaped template must
  * never turn a cosmetic enrichment into a failed document.
  */
-function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string): Buffer {
+function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string, schoolName: string | null): Buffer {
   const logo = decodeLogoDataUri(logoDataUri);
   if (!logo) return zipBuf;
   try {
     const zip = new PizZip(zipBuf);
     if (zip.file(/^word\/media\//).length > 0) return zipBuf;
+    if (letterheadNamesSchool(zip, schoolName)) return zipBuf;
     const documentEntry = zip.file('word/document.xml');
     const relsEntry = zip.file('word/_rels/document.xml.rels');
     const typesEntry = zip.file('[Content_Types].xml');
@@ -954,6 +960,49 @@ function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string): Buffer {
   } catch {
     return zipBuf;
   }
+}
+
+/** Lower-case, accent-free words of `text`, one space apart. */
+function foldWords(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** How far into a document its letterhead can reach (folded characters). */
+const LETTERHEAD_CHARS = 400;
+
+/** A WordprocessingML part's visible text, one space between paragraphs. */
+function wordPartText(xml: string): string {
+  return xml
+    .split(/<\/w:p>/)
+    .map((p) => (p.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join(''))
+    .join(' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * Whether a page header, or the opening lines of the body, already spell the
+ * school's name: the template carries a text letterhead. Paragraphs are joined
+ * with a space, so a name set on two lines (« iTeam » / « University ») still
+ * matches. Only the opening of the body is read: a certificate that names the
+ * school further down ("… iTeam University certifie que …") still gets its logo.
+ */
+function letterheadNamesSchool(zip: PizZip, schoolName: string | null): boolean {
+  const name = foldWords(schoolName ?? '');
+  if (name.length < 3) return false;
+  for (const header of zip.file(/^word\/header\d*\.xml$/)) {
+    if (foldWords(wordPartText(header.asText())).includes(name)) return true;
+  }
+  const body = zip.file('word/document.xml');
+  return !!body && foldWords(wordPartText(body.asText())).slice(0, LETTERHEAD_CHARS).includes(name);
 }
 
 /** Whether any page already embeds an Image XObject — same "don't double up" rule as embedLogoInDocx's word/media/ check. */
