@@ -340,6 +340,37 @@ export interface SubjectSheetRow {
   final: number | null;
 }
 
+/** One student's marks, subject by subject (feedback #700: the printed « Relevé de notes » grid). */
+export const GetStudentSubjectMarksSchema = z.object({
+  studentId: z.string().min(1),
+  /** Only the marks of these classes; omitted = every class. */
+  classIds: z.array(z.string().min(1)).optional(),
+});
+
+/**
+ * What one student's marks of ONE subject come to — the same six figures as their row of the
+ * subject sheet (same formula, same weights), plus where the subject sits in the programme.
+ */
+export interface StudentSubjectMarks {
+  classId: string;
+  courseId: string | null;
+  courseName: string | null;
+  /** The subject's weight: its module's coefficient, else the course's own (null = not set). */
+  coefficient: number | null;
+  /** Semester within the study year (the module's, else the course's or the marks' own label). */
+  semester: string | null;
+  /** The teaching unit (UE) the subject's module belongs to (null = none). */
+  unit: string | null;
+  /** The module's code — the programme's own order (U1.1.1, U1.1.2, …). */
+  moduleCode: string | null;
+  cc: number | null;
+  ds: number | null;
+  exam: number | null;
+  principale: number | null;
+  rattrapage: number | null;
+  final: number | null;
+}
+
 /** The complete grade sheet of one class, for one subject (or every subject when none is given). */
 export interface SubjectSheetResponse {
   classId: string;

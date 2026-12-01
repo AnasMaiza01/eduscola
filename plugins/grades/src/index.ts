@@ -16,6 +16,8 @@ import {
   CalculateClassAverageSchema,
   GetSubjectSheetSchema,
   SubjectSheetResponse,
+  GetStudentSubjectMarksSchema,
+  StudentSubjectMarks,
   GradeFormulaWeights,
   computeGradeAverages,
   PublishResultsSchema,
@@ -312,6 +314,7 @@ const grades: PluginModule = {
       { operation: 'calculateAverages', version: 1 },
       { operation: 'calculateClassAverage', version: 1 },
       { operation: 'getSubjectSheet', version: 1 },
+      { operation: 'getStudentSubjectMarks', version: 1 },
       { operation: 'publishResults', version: 1 },
       { operation: 'getPublication', version: 1 },
       { operation: 'statsCcCoverage', version: 1 },
@@ -897,6 +900,79 @@ const grades: PluginModule = {
         classAverage: finals.length ? round2(finals.reduce((s, x) => s + x, 0) / finals.length) : null,
       };
       return { sheet };
+    });
+
+    /**
+     * One student's marks subject by subject (feedback #700 — the printed relevé's grid). Each
+     * subject is computed exactly like the student's row of its subject sheet (class weights,
+     * then the subject's own régime / formula), so the document cannot disagree with Saisie des notes.
+     */
+    reg.onRequest('getStudentSubjectMarks', 1, async (payload, ctx) => {
+      const parsed = GetStudentSubjectMarksSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('studentId is required');
+      const { studentId, classIds } = parsed.data;
+      const rows = await ctx.db.query<GradeRow & { category: string }>(
+        `SELECT ${COLUMNS} FROM grades__grade
+          WHERE student_id = $1 AND deleted_at IS NULL
+            ${classIds?.length ? 'AND class_id = ANY($2::text[])' : ''}
+          ORDER BY id`,
+        classIds?.length ? [studentId, classIds] : [studentId],
+      );
+      if (!rows.length) return { subjects: [] as StudentSubjectMarks[] };
+
+      const classes = [...new Set(rows.map((r) => String(r.class_id)))];
+      // A mark entered before subjects existed has no course of its own: it is the class's.
+      const classCourse = new Map<string, string | null>();
+      for (const cid of classes) {
+        const res = await ctx.request('classes', 'getById', 1, { id: cid });
+        classCourse.set(cid, res.ok ? ((res.payload as { class?: { course_id?: string | null } }).class?.course_id ?? null) : null);
+      }
+      const formulas = await formulaByClassMap(ctx, classes);
+      const classWeights = new Map<string, GradeFormulaWeights & { formula: string }>();
+      for (const cid of classes) classWeights.set(cid, await weightsForClass(ctx, cid, formulas));
+
+      const bySubject = new Map<string, { classId: string; courseId: string | null; rows: Array<GradeRow & { category: string }> }>();
+      for (const r of rows) {
+        const classId = String(r.class_id);
+        const courseId = r.course_id ? String(r.course_id) : classCourse.get(classId) ?? null;
+        const key = `${classId}|${courseId ?? ''}`;
+        const hit = bySubject.get(key) ?? { classId, courseId, rows: [] };
+        hit.rows.push(r);
+        bySubject.set(key, hit);
+      }
+
+      const r2 = (n: number | null) => (n === null ? null : round2(n));
+      const subjects: StudentSubjectMarks[] = [];
+      for (const subject of bySubject.values()) {
+        const weights = classWeights.get(subject.classId)!;
+        type CourseInfo = { name?: string | null; coefficient?: number | string | null; semester?: string | null; module_id?: string | null };
+        type ModuleInfo = { code?: string | null; unit?: string | null; coefficient?: number | null; semester?: number | null };
+        const cr = subject.courseId ? await ctx.request('courses', 'getById', 1, { id: subject.courseId }) : null;
+        const course: CourseInfo | null = cr?.ok ? ((cr.payload as { course?: CourseInfo | null }).course ?? null) : null;
+        const mr = course?.module_id ? await ctx.request('modules', 'getById', 1, { id: course.module_id }) : null;
+        const mod: ModuleInfo | null = mr?.ok ? ((mr.payload as { module?: ModuleInfo | null }).module ?? null) : null;
+        const a = computeFinal(
+          subject.rows.map((g) => ({ value: g.value, coefficient: g.coefficient, category: g.category })),
+          subject.courseId ? await weightsForSubject(ctx, subject.courseId, weights) : weights,
+        );
+        const coefficient = mod?.coefficient ?? (course?.coefficient != null && course.coefficient !== '' ? Number(course.coefficient) : null);
+        subjects.push({
+          classId: subject.classId,
+          courseId: subject.courseId,
+          courseName: course?.name ?? null,
+          coefficient: coefficient !== null && Number.isFinite(coefficient) ? coefficient : null,
+          semester: mod?.semester ? `S${mod.semester}` : course?.semester ?? subject.rows.find((g) => g.semester)?.semester ?? null,
+          unit: mod?.unit ?? null,
+          moduleCode: mod?.code ?? null,
+          cc: r2(a.cc),
+          ds: r2(a.ds),
+          exam: r2(a.exam),
+          principale: r2(a.principale),
+          rattrapage: r2(a.rattrapage),
+          final: r2(a.final),
+        });
+      }
+      return { subjects };
     });
 
     // ------------------------------------------------------------- publication --

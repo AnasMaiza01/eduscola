@@ -39,6 +39,7 @@ import {
   SetAiFillSettingSchema,
   studentDisplayName,
   StudentNameOrder,
+  StudentSubjectMarks,
 } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -49,6 +50,7 @@ import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from './pdf.service';
 import { TemplateRenderer } from './template-renderer.service';
+import type { MarksGridModule } from './marks-grid';
 import { GeneratedDocumentTemplateService } from './generated-document-template.service';
 
 /**
@@ -410,9 +412,12 @@ export class DocumentsController {
     data: Record<string, unknown>,
     logoDataUri: string | null | undefined,
     outcome?: TemplateOutcome,
+    // Data only a template can print, fetched only when one is in force (and not for a field listing).
+    templateOnly?: () => Promise<Record<string, unknown>>,
   ): Promise<Buffer | null> {
     const choice = await this.chooseTemplate(pdfKind, outcome?.typeId, logoDataUri);
     if (choice) data = withFrenchAliases(choice.placeholders, data);
+    if (choice && templateOnly && !outcome?.collect) data = { ...(await templateOnly()), ...data };
 
     if (outcome?.collect) {
       outcome.collected = {
@@ -775,6 +780,64 @@ export class DocumentsController {
   }
 
   /** Full student record (CIN / date of birth / place of birth), or the narrow list row if `get` is unavailable. */
+  /**
+   * The marks grid of a transcript template (feedback #700: iTeam's « Relevé de
+   * notes » printed an empty table): the student's subjects of the transcript's
+   * classes, grouped by module — the school's « Module » is the programme's
+   * teaching unit (UE), its « Matières » the UE's subjects. Figures are the
+   * grades plugin's own (the student's row of each subject sheet); a module's
+   * average is the coefficient-weighted mean of its subjects' session-principale
+   * averages, a subject with no coefficient weighing 1 as on the PV. Subjects
+   * outside any unit form one last group with no module name and no average.
+   * Values are ready-to-print text. Best-effort: with no marks, or if the lookup
+   * fails, the grid is empty and the template prints as uploaded.
+   *
+   * Also the data of a `{#marksGrid}…{#subjects}…{/subjects}{/marksGrid}` loop.
+   */
+  private async transcriptMarksGrid(studentId: string, classIds: string[]): Promise<MarksGridModule[]> {
+    // Only the classes the transcript itself covers — never a wider read of the student's marks.
+    if (!classIds.length) return [];
+    let subjects: StudentSubjectMarks[] = [];
+    try {
+      ({ subjects } = await this.call('grades', 'getStudentSubjectMarks', { studentId, classIds }));
+    } catch (err) {
+      this.logger.warn(`transcript marks grid: marks lookup failed for student ${studentId}: ${(err as Error).message}`);
+      return [];
+    }
+    const mark = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : '');
+    const coef = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? String(Math.round(n * 100) / 100) : '');
+    const order = (a: StudentSubjectMarks, b: StudentSubjectMarks) =>
+      (a.unit ? 0 : 1) - (b.unit ? 0 : 1) ||
+      (a.semester ?? '').localeCompare(b.semester ?? '', undefined, { numeric: true }) ||
+      (a.moduleCode ?? '').localeCompare(b.moduleCode ?? '', undefined, { numeric: true }) ||
+      (a.courseName ?? '').localeCompare(b.courseName ?? '');
+    const groups = new Map<string, StudentSubjectMarks[]>();
+    for (const subject of [...(subjects ?? [])].sort(order)) {
+      const key = subject.unit ? `${subject.semester ?? ''}|${subject.unit}` : '';
+      groups.set(key, [...(groups.get(key) ?? []), subject]);
+    }
+    return [...groups.entries()].map(([key, list]) => {
+      const weights = list.map((x) => x.coefficient ?? 1);
+      const graded = list.map((x, i) => ({ v: x.principale, w: weights[i] })).filter((p): p is { v: number; w: number } => p.v !== null && p.w > 0);
+      const den = graded.reduce((a, p) => a + p.w, 0);
+      return {
+        moduleName: key ? String(list[0].unit) : '',
+        moduleCoefficient: key ? coef(weights.reduce((a, w) => a + w, 0)) : '',
+        moduleAverage: key && den > 0 ? mark(graded.reduce((a, p) => a + p.v * p.w, 0) / den) : '',
+        subjects: list.map((x) => ({
+          subjectName: x.courseName ?? '',
+          semester: x.semester ?? '',
+          coefficient: coef(x.coefficient),
+          cc: mark(x.cc),
+          exam: mark(x.exam),
+          average: mark(x.principale),
+          rattrapage: mark(x.rattrapage),
+          final: mark(x.final),
+        })),
+      };
+    });
+  }
+
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
     const { student } = await this.call('students', 'get', { id }).catch(() => ({ student: null }));
     return student ?? (await fallback());
@@ -2185,7 +2248,12 @@ export class DocumentsController {
           identity,
         );
         buffer =
-          (await this.tryTemplateOverride('transcript', transcriptData as Record<string, unknown>, header.logoDataUri, outcome)) ??
+          (await this.tryTemplateOverride('transcript', transcriptData as Record<string, unknown>, header.logoDataUri, outcome, async () => ({
+            marksGrid: await this.transcriptMarksGrid(
+              String(s.id),
+              ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')).filter(Boolean),
+            ),
+          }))) ??
           (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id}.pdf`;
         break;

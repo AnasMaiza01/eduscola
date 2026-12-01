@@ -378,6 +378,23 @@ async function main(): Promise<void> {
     const row4 = (pv?.students ?? []).find((r: any) => String(r.studentId) === String(stu[4].id));
     check('PV mark 13.47 → Moyenne SP = Moyenne finale = 13.47 under a Mixte formula', row3?.principale === 13.47 && row3?.final === 13.47);
     check('no PV mark → null (ungraded)', row4 && row4.final === null);
+    // The printed relevé's grid (feedback #700): one student's marks subject by subject, the same
+    // figures as their row of the subject sheet, with where the subject sits in the programme.
+    const marksRes = await bus.request({
+      targetPlugin: 'grades', operation: 'getStudentSubjectMarks', version: 1, tenantId: 'acme', source: 'gateway', correlationId: `e2e-marks-${Date.now()}`,
+      payload: { studentId: String(stu[3].id), classIds: [String(pvClass.id)] },
+    });
+    const marks = ((marksRes.payload as any)?.subjects ?? []) as any[];
+    check(
+      'student subject marks: one line for the class\'s subject, the subject sheet\'s own figures',
+      marksRes.ok && marks.length === 1 && marks[0].courseName === 'Analyse PV' && marks[0].principale === 13.47 && marks[0].final === 13.47 && marks[0].exam === 2,
+    );
+    check('student subject marks: semester and module code come from the subject\'s module', marks[0]?.semester === 'S1' && marks[0]?.moduleCode === `PV-M-${tag}`);
+    const noMarks = await bus.request({
+      targetPlugin: 'grades', operation: 'getStudentSubjectMarks', version: 1, tenantId: 'acme', source: 'gateway', correlationId: `e2e-marks-${Date.now()}`,
+      payload: { studentId: String(stu[4].id), classIds: [String(pvClass.id)] },
+    });
+    check('student subject marks: a student with no mark in those classes → no line', noMarks.ok && ((noMarks.payload as any)?.subjects ?? []).length === 0);
     await send('DELETE', `/modules/${mod.id}`, acme);
     await send('DELETE', `/programs/${program.id}`, acme);
   }

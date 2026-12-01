@@ -10,6 +10,7 @@ import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { PDFDocument, PDFName, PDFDict, PDFStream } from 'pdf-lib';
 import PDFKitDocument from 'pdfkit';
+import { fillBlankMarksGrid } from './marks-grid';
 import {
   detectPlaceholderSyntax,
   extractTemplatePlaceholders,
@@ -305,6 +306,9 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
   async renderDocxTemplate(buf: Buffer, data: Record<string, unknown>, logoDataUri?: string | null): Promise<Buffer> {
     // 1. Merge the data INTO the Word file (layout untouched).
     let filledDocx = fillDocx(buf, data);
+    // 1a. A marks table drawn as a blank grid (no placeholder, no loop row) is
+    // rebuilt from the student's marks — see marks-grid.ts (feedback #700).
+    filledDocx = fillBlankMarksGrid(filledDocx, data.marksGrid);
     // 1b. The Admin's "show logo on documents" toggle (default true — see
     // pdf.service.ts's logoDataUriFor) applies HERE, at render time, so it
     // governs a school's own uploaded template exactly like the built-in

@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { TemplateRenderer } from '../../gateway/src/documents/template-renderer.service';
+import { fillBlankMarksGrid } from '../../gateway/src/documents/marks-grid';
 
 /* eslint-disable no-console */
 /**
@@ -1385,6 +1386,83 @@ async function main(): Promise<void> {
       await db.controlQuery(`DELETE FROM users WHERE id = $1`, [staffId]);
       if (savedRate === undefined) delete process.env.RATE_LIMIT_AUTH;
       else process.env.RATE_LIMIT_AUTH = savedRate;
+    }
+  }
+
+  // ---- a template's BLANK marks grid is rebuilt from the student's marks (feedback #700) ----
+  {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const cell = (text: string, props = '') => `<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p></w:tc>`;
+    const merged = '<w:tc><w:tcPr><w:vMerge w:val="continue"/></w:tcPr><w:p/></w:tc>';
+    const header = `<w:tr>${['Modules', 'Coef. Module', 'Matières', 'Moyenne', 'Note finale'].map((t) => cell(t)).join('')}</w:tr>`;
+    const firstLine = `<w:tr>${cell('', '<w:vMerge w:val="restart"/>')}${cell('', '<w:vMerge w:val="restart"/>')}${cell('')}${cell('')}${cell('')}</w:tr>`;
+    const nextLine = `<w:tr>${merged}${merged}${cell('')}${cell('')}${cell('')}</w:tr>`;
+    const averageLine = `<w:tr>${cell('Moyenne Module :', '<w:gridSpan w:val="3"/>')}${cell('')}${cell('')}</w:tr>`;
+    const gridDocx = (body: string) => {
+      const zip = new PizZip();
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:tbl><w:tblPr/>${header}${body}</w:tbl></w:body></w:document>`);
+      return zip.generate({ type: 'nodebuffer' }) as Buffer;
+    };
+    const xmlOf = (buf: Buffer) => new PizZip(buf).file('word/document.xml')!.asText();
+    const grid = [
+      { moduleName: 'UE Maths & Co', moduleCoefficient: '5', moduleAverage: '12.40', subjects: [
+        { subjectName: 'Analyse <1>', semester: 'S1', coefficient: '3', cc: '', exam: '', average: '11.00', rattrapage: '', final: '11.00' },
+        { subjectName: 'Algèbre', semester: 'S1', coefficient: '2', cc: '', exam: '', average: '14.50', rattrapage: '', final: '14.50' },
+      ] },
+    ];
+    const blank = gridDocx(firstLine + nextLine + averageLine + firstLine + averageLine);
+    const filled = xmlOf(fillBlankMarksGrid(blank, grid));
+    check(
+      'blank marks grid: one line per subject under its module, values XML-escaped',
+      filled.includes('UE Maths &amp; Co') && filled.includes('Analyse &lt;1&gt;') && filled.includes('Algèbre') && filled.includes('14.50'),
+    );
+    check('blank marks grid: the module average lands on the « Moyenne Module : » line, spare template lines are dropped', filled.includes('12.40') && (filled.match(/<w:tr>/g) ?? []).length === 4);
+    check('blank marks grid: the module name is written once (the merged cell below stays a continuation)', filled.split('UE Maths').length === 2 && filled.includes('<w:vMerge w:val="continue"/>'));
+    const typed = gridDocx(firstLine.replace('<w:t xml:space="preserve"></w:t>', '<w:t xml:space="preserve">Saisi à la main</w:t>') + averageLine);
+    check('a grid that already holds text is left exactly as it is', fillBlankMarksGrid(typed, grid).equals(typed));
+    check('no marks → the template prints as uploaded', fillBlankMarksGrid(blank, []).equals(blank) && fillBlankMarksGrid(blank, undefined).equals(blank));
+
+    // End to end: a transcript whose template draws a blank grid prints the student's marks in it.
+    const reply = (req: { correlationId: string }, payload: Record<string, unknown>) => ({ id: `e2e-${Date.now()}`, correlationId: req.correlationId, ok: true, payload } as any);
+    const gradesOfStudent = await bus.respond('grades', 'getByStudent', 1, async (req) =>
+      reply(req, { grades: [{ class_id: 'c-700', class_name: 'Classe 700', course_name: 'Analyse 700', teacher_name: null, student_name: 'Ada Lovelace', value: 13.5, coefficient: 1, type: 'PV' }] }));
+    const askedClasses: unknown[] = [];
+    const subjectMarks = await bus.respond('grades', 'getStudentSubjectMarks', 1, async (req) => {
+      askedClasses.push((req.payload as { classIds?: unknown }).classIds);
+      return reply(req, { subjects: [
+        { classId: 'c-700', courseId: '1', courseName: 'Analyse 700', coefficient: 3, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.1', cc: null, ds: null, exam: null, principale: 13.5, rattrapage: null, final: 13.5 },
+        { classId: 'c-700', courseId: '2', courseName: 'Algebre 700', coefficient: 1, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.2', cc: null, ds: null, exam: null, principale: 9.5, rattrapage: null, final: 9.5 },
+      ] });
+    });
+    try {
+      const gen = await send('POST', '/transcripts', acme, { studentId: ada.id });
+      const zip = new PizZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
+      const upload = await send('POST', '/documents/generated-templates/transcript', acme, {
+        originalName: 'releve-grille-e2e.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        dataBase64: (zip.generate({ type: 'nodebuffer' }) as Buffer).toString('base64'),
+      });
+      const res = await fetch(`${B}/documents/pdf/transcript?transcriptId=${gen.body.transcript?.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+      const bytes = Buffer.from(await res.arrayBuffer());
+      let pdfText: string | null = null;
+      if (existsSync('/usr/bin/pdftotext')) {
+        const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-grid-${process.pid}.pdf`);
+        writeFileSync(pdfPath, bytes);
+        try { pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }); } finally { rmSync(pdfPath, { force: true }); }
+      }
+      check('grid template uploads and the transcript renders from it', gen.ok && upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
+      check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 1 && JSON.stringify(askedClasses[0]) === '["c-700"]');
+      check(
+        'the printed grid carries the module, its subjects, their marks and the weighted module average (12.50)',
+        pdfText === null || (pdfText.includes('UE-700') && pdfText.includes('Analyse 700') && pdfText.includes('Algebre 700') && pdfText.includes('13.50') && pdfText.includes('9.50') && pdfText.includes('12.50') && pdfText.includes('Ada Lovelace')),
+      );
+    } finally {
+      await gradesOfStudent.unsubscribe();
+      await subjectMarks.unsubscribe();
+      await send('DELETE', '/documents/generated-templates/transcript', acme);
     }
   }
 
