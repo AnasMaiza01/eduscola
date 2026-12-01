@@ -97,6 +97,7 @@ export const SHARED_TABLES: readonly string[] = [
   'planning__slot',
   'documents__document_type',
   'documents__generated_template',
+  'documents__generated_template_year',
   'documents__student_document',
   'documents__setting',
   // The school's file archive (Import → Library): kept across years, not split by them.

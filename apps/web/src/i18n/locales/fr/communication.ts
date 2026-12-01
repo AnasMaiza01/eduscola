@@ -775,6 +775,22 @@ const communication = {
   'stage::{count} students notified. The e-mails are being sent.': '{count} étudiants notifiés. Les e-mails sont en cours d’envoi.',
   'stage::{count} chosen student has no usable e-mail and was not notified.': '{count} étudiant choisi n’a pas d’e-mail utilisable et n’a pas été notifié.',
   'stage::{count} chosen students have no usable e-mail and were not notified.': '{count} étudiants choisis n’ont pas d’e-mail utilisable et n’ont pas été notifiés.',
+  'Templates for': 'Modèles de',
+  'All years': 'Toutes les années',
+  'Year {name}': 'Année {name}',
+  'This year': 'Cette année',
+  'Copy from another year…': 'Copier depuis une autre année…',
+  'A template uploaded here is used for this year only. A year without its own template uses the « All years » one.': 'Un modèle déposé ici ne sert que pour cette année. Une année sans modèle propre utilise celui de « Toutes les années ».',
+  'These templates apply to every year that has no template of its own.': 'Ces modèles s’appliquent à toutes les années qui n’ont pas de modèle propre.',
+  'Upload for this year': 'Déposer pour cette année',
+  'This year will use the « All years » template again, or, without one, the document-type template or the built-in layout.': 'Cette année utilisera de nouveau le modèle de « Toutes les années » ou, à défaut, le modèle du type de document ou la mise en page intégrée.',
+  '{count} template copied.': '{count} modèle copié.',
+  '{count} templates copied.': '{count} modèles copiés.',
+  'No template copied: that year has none of its own, or this year already has them.': 'Aucun modèle copié : cette année-là n’a pas de modèle propre, ou cette année les a déjà.',
+  'Copy templates into {name}': 'Copier des modèles dans {name}',
+  'Copies the templates uploaded for the chosen year only; the « All years » templates already apply everywhere.': 'Copie uniquement les modèles déposés pour l’année choisie ; ceux de « Toutes les années » s’appliquent déjà partout.',
+  'From the year': 'Depuis l’année',
+  'Replace the templates this year already has': 'Remplacer les modèles que cette année possède déjà',
 } satisfies Record<string, string>;
 
 export default communication;

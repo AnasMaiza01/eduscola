@@ -144,6 +144,36 @@ const TRANSITIONS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
   rejected: [],
 };
 
+interface TemplateMetaRow {
+  kind: string;
+  original_name: string;
+  mime_type: string | null;
+  size_bytes: number;
+  placeholders: string[];
+  uploaded_at: string;
+}
+
+function templateMeta(row: TemplateMetaRow, scope: 'year' | 'school') {
+  return {
+    kind: row.kind,
+    filename: row.original_name,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    placeholders: row.placeholders ?? [],
+    uploadedAt: row.uploaded_at,
+    fileType: row.original_name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
+    scope,
+  };
+}
+
+/** The academic year a template call is about (a numeric id), or null = school-wide. */
+function templateYearOf(payload: unknown): string | null {
+  const raw = String((payload as { yearId?: unknown } | null)?.yearId ?? '').trim();
+  if (!raw) return null;
+  if (!/^\d+$/.test(raw)) throw new Error('yearId must be an academic year id');
+  return raw;
+}
+
 const documents: PluginModule = {
   manifest: {
     id: 'documents',
@@ -173,6 +203,7 @@ const documents: PluginModule = {
       { operation: 'getGeneratedTemplate', version: 1 },
       { operation: 'uploadGeneratedTemplate', version: 1 },
       { operation: 'deleteGeneratedTemplate', version: 1 },
+      { operation: 'copyGeneratedTemplates', version: 1 },
       { operation: 'deleteTypeTemplate', version: 1 },
       { operation: 'getTypeByPdfKind', version: 1 },
       { operation: 'setDefaultForFinance', version: 1 },
@@ -475,6 +506,26 @@ const documents: PluginModule = {
         `,
         down: 'ALTER TABLE documents__archive_file DROP COLUMN IF EXISTS deleted_at, DROP COLUMN IF EXISTS deleted_by;',
       },
+      {
+        // Feedback #694: a generated-PDF template may belong to ONE academic year; a year
+        // without its own falls back to the school-wide row in documents__generated_template.
+        // Shared by every year (table-placement.ts), keyed by the year id (no FK: the year
+        // table is per-tenant scheduling data). Twin: prisma 20261201120000_documents_template_year.
+        id: '0016_generated_template_year',
+        up: `
+          CREATE TABLE IF NOT EXISTS documents__generated_template_year (
+            kind              TEXT NOT NULL,
+            academic_year_id  TEXT NOT NULL,
+            original_name     TEXT NOT NULL,
+            mime_type         TEXT,
+            size_bytes        INTEGER NOT NULL,
+            data              BYTEA NOT NULL,
+            placeholders      JSONB NOT NULL DEFAULT '[]'::jsonb,
+            uploaded_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (kind, academic_year_id)
+          );`,
+        down: 'DROP TABLE IF EXISTS documents__generated_template_year;',
+      },
     ],
   },
 
@@ -655,60 +706,50 @@ const documents: PluginModule = {
       return { template: { filename: row.template, mimeType: row.template_mime_type, dataBase64: row.template_data.toString('base64') } };
     });
 
-    reg.onRequest('listGeneratedTemplates', 1, async (_payload, ctx) => {
-      const rows = await ctx.db.query<{
-        kind: string;
-        original_name: string;
-        mime_type: string | null;
-        size_bytes: number;
-        placeholders: string[];
-        uploaded_at: string;
-      }>(
+    /**
+     * Templates: the school-wide row per kind (documents__generated_template) and, since feedback
+     * #694, a year's own row (documents__generated_template_year). With `yearId`, each kind's
+     * template IN FORCE for that year: its own, else the school-wide one (`scope` says which).
+     * Without, the school-wide rows only (the behaviour before #694).
+     */
+    reg.onRequest('listGeneratedTemplates', 1, async (payload, ctx) => {
+      const yearId = templateYearOf(payload);
+      const school = await ctx.db.query<TemplateMetaRow>(
         `SELECT kind, original_name, mime_type, size_bytes, placeholders, uploaded_at
            FROM documents__generated_template ORDER BY kind`,
       );
-      return {
-        templates: rows.map((row) => ({
-          kind: row.kind,
-          filename: row.original_name,
-          mimeType: row.mime_type,
-          sizeBytes: row.size_bytes,
-          placeholders: row.placeholders ?? [],
-          uploadedAt: row.uploaded_at,
-          fileType: row.original_name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
-        })),
-      };
+      const own = yearId
+        ? await ctx.db.query<TemplateMetaRow>(
+            `SELECT kind, original_name, mime_type, size_bytes, placeholders, uploaded_at
+               FROM documents__generated_template_year WHERE academic_year_id = $1 ORDER BY kind`,
+            [yearId],
+          )
+        : [];
+      const ownKinds = new Set(own.map((r) => r.kind));
+      const rows = [
+        ...own.map((row) => templateMeta(row, 'year')),
+        ...school.filter((row) => !ownKinds.has(row.kind)).map((row) => templateMeta(row, 'school')),
+      ].sort((a, b) => a.kind.localeCompare(b.kind));
+      return { templates: rows };
     });
 
     reg.onRequest('getGeneratedTemplate', 1, async (payload, ctx) => {
       const kind = String((payload as { kind?: unknown }).kind ?? '').trim();
       if (!(DOCUMENT_TEMPLATE_KINDS as readonly string[]).includes(kind)) throw new Error('unknown generated document kind');
-      const row = (await ctx.db.query<{
-        kind: string;
-        original_name: string;
-        mime_type: string | null;
-        size_bytes: number;
-        data: Buffer;
-        placeholders: string[];
-        uploaded_at: string;
-      }>(
-        `SELECT kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at
-           FROM documents__generated_template WHERE kind = $1`,
+      const yearId = templateYearOf(payload);
+      const columns = 'kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at';
+      const own = yearId
+        ? (await ctx.db.query<TemplateMetaRow & { data: Buffer }>(
+            `SELECT ${columns} FROM documents__generated_template_year WHERE kind = $1 AND academic_year_id = $2`,
+            [kind, yearId],
+          ))[0]
+        : undefined;
+      const row = own ?? (await ctx.db.query<TemplateMetaRow & { data: Buffer }>(
+        `SELECT ${columns} FROM documents__generated_template WHERE kind = $1`,
         [kind],
       ))[0];
       if (!row) return { template: null };
-      return {
-        template: {
-          kind: row.kind,
-          filename: row.original_name,
-          mimeType: row.mime_type,
-          sizeBytes: row.size_bytes,
-          placeholders: row.placeholders ?? [],
-          uploadedAt: row.uploaded_at,
-          fileType: row.original_name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
-          dataBase64: row.data.toString('base64'),
-        },
-      };
+      return { template: { ...templateMeta(row, own ? 'year' : 'school'), dataBase64: row.data.toString('base64') } };
     });
 
     reg.onRequest('uploadGeneratedTemplate', 1, async (payload, ctx) => {
@@ -722,33 +763,79 @@ const documents: PluginModule = {
       const ext = p.originalName.toLowerCase().split('.').pop();
       if (ext !== 'docx' && ext !== 'pdf') throw new Error('template must be a .docx or .pdf file');
       if (!p.placeholders?.length) throw new Error('template must contain at least one fillable placeholder or form field');
+      const yearId = templateYearOf(payload);
+      const values = [p.kind, p.originalName.slice(0, 200), p.mimeType ?? null, buf.length, buf, JSON.stringify(p.placeholders)];
+      const update = `original_name = EXCLUDED.original_name, mime_type = EXCLUDED.mime_type, size_bytes = EXCLUDED.size_bytes,
+             data = EXCLUDED.data, placeholders = EXCLUDED.placeholders, uploaded_at = now()`;
       await ctx.tx(async (t) => {
-        await t.query(
-          `INSERT INTO documents__generated_template
-             (kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
-           ON CONFLICT (kind) DO UPDATE SET
-             original_name = EXCLUDED.original_name,
-             mime_type = EXCLUDED.mime_type,
-             size_bytes = EXCLUDED.size_bytes,
-             data = EXCLUDED.data,
-             placeholders = EXCLUDED.placeholders,
-             uploaded_at = now()`,
-          [p.kind, p.originalName.slice(0, 200), p.mimeType ?? null, buf.length, buf, JSON.stringify(p.placeholders)],
-        );
+        if (yearId) {
+          await t.query(
+            `INSERT INTO documents__generated_template_year
+               (kind, original_name, mime_type, size_bytes, data, placeholders, academic_year_id, uploaded_at)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, now())
+             ON CONFLICT (kind, academic_year_id) DO UPDATE SET ${update}`,
+            [...values, yearId],
+          );
+        } else {
+          await t.query(
+            `INSERT INTO documents__generated_template
+               (kind, original_name, mime_type, size_bytes, data, placeholders, uploaded_at)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
+             ON CONFLICT (kind) DO UPDATE SET ${update}`,
+            values,
+          );
+        }
       });
-      ctx.logger.info('generated document template uploaded', { kind: p.kind, bytes: buf.length, placeholders: p.placeholders.length });
-      return { kind: p.kind, uploaded: true };
+      ctx.logger.info('generated document template uploaded', { kind: p.kind, yearId, bytes: buf.length, placeholders: p.placeholders.length });
+      return { kind: p.kind, uploaded: true, scope: yearId ? 'year' : 'school' };
     });
 
     reg.onRequest('deleteGeneratedTemplate', 1, async (payload, ctx) => {
       const kind = String((payload as { kind?: unknown }).kind ?? '').trim();
       if (!(DOCUMENT_TEMPLATE_KINDS as readonly string[]).includes(kind)) throw new Error('unknown generated document kind');
+      const yearId = templateYearOf(payload);
       const rows = await ctx.tx((t) =>
-        t.query<{ kind: string }>('DELETE FROM documents__generated_template WHERE kind = $1 RETURNING kind', [kind]),
+        yearId
+          ? t.query<{ kind: string }>('DELETE FROM documents__generated_template_year WHERE kind = $1 AND academic_year_id = $2 RETURNING kind', [kind, yearId])
+          : t.query<{ kind: string }>('DELETE FROM documents__generated_template WHERE kind = $1 RETURNING kind', [kind]),
       );
       if (!rows[0]) throw new Error('generated document template not found');
       return { kind, deleted: true };
+    });
+
+    /**
+     * Feedback #694: copy one year's OWN templates into another year. A kind the target year
+     * already has is kept unless `overwrite`. School-wide templates are not copied: every year
+     * falls back to them anyway.
+     */
+    reg.onRequest('copyGeneratedTemplates', 1, async (payload, ctx) => {
+      const p = payload as { fromYearId?: unknown; toYearId?: unknown; overwrite?: unknown };
+      const from = templateYearOf({ yearId: p.fromYearId });
+      const to = templateYearOf({ yearId: p.toYearId });
+      if (!from || !to) throw new Error('fromYearId and toYearId are required');
+      if (from === to) throw new Error('the source and target years must differ');
+      const overwrite = p.overwrite === true;
+      const copied = await ctx.tx((t) =>
+        t.query<{ kind: string }>(
+          `INSERT INTO documents__generated_template_year
+             (kind, academic_year_id, original_name, mime_type, size_bytes, data, placeholders, uploaded_at)
+           SELECT kind, $2, original_name, mime_type, size_bytes, data, placeholders, now()
+             FROM documents__generated_template_year WHERE academic_year_id = $1
+           ON CONFLICT (kind, academic_year_id) DO ${overwrite
+             ? `UPDATE SET original_name = EXCLUDED.original_name, mime_type = EXCLUDED.mime_type, size_bytes = EXCLUDED.size_bytes,
+                  data = EXCLUDED.data, placeholders = EXCLUDED.placeholders, uploaded_at = now()`
+             : 'NOTHING'}
+           RETURNING kind`,
+          [from, to],
+        ),
+      );
+      const source = await ctx.db.query<{ n: string }>(
+        'SELECT count(*)::text AS n FROM documents__generated_template_year WHERE academic_year_id = $1',
+        [from],
+      );
+      const total = Number(source[0]?.n ?? 0);
+      ctx.logger.info('generated document templates copied', { from, to, copied: copied.length, total });
+      return { copied: copied.length, skipped: total - copied.length, kinds: copied.map((r) => r.kind) };
     });
 
     /**

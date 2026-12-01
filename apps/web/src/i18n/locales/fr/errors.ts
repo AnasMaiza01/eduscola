@@ -348,6 +348,7 @@ const errors = {
   "Failed to load your devices": "Impossible de charger vos appareils",
   "Failed to send the test notification": "Impossible d’envoyer la notification de test",
   "Failed to turn notifications on": "Impossible d’activer les notifications",
+  'Failed to copy the templates': 'Impossible de copier les modèles',
 } satisfies Record<string, string>;
 
 export default errors;

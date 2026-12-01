@@ -32,10 +32,33 @@ export class GeneratedDocumentTemplateService {
     return loaded ? this.renderLoaded(loaded, data, logoDataUri) : null;
   }
 
-  /** The tenant's template for this kind (with its placeholders), or null when it has none. */
+  /**
+   * The academic year whose templates apply (feedback #694): the year being browsed
+   * (X-Academic-Year), else the school's active year; null when the school has no year.
+   * Sent as `yearId`, NOT `academicYearId`: the template tables are shared and the call must
+   * not be routed to another year's schema.
+   */
+  async yearId(): Promise<string | null> {
+    const ctx = this.context.get();
+    if (ctx.academicYearId) return String(ctx.academicYearId);
+    const res = await this.bus.request({
+      targetPlugin: 'scheduling',
+      operation: 'getActiveYear',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: {},
+    });
+    const id = res.ok ? (res.payload as { year?: { id?: unknown } | null }).year?.id : null;
+    return id != null && String(id).trim() ? String(id) : null;
+  }
+
+  /** The template in force for this kind (the year's own, else the school-wide one), or null. */
   async load(kind: DocumentTemplateKind): Promise<LoadedGeneratedTemplate | null> {
     const ctx = this.context.get();
     if (!(await this.core.checkFeature(ctx.tenantId, 'documents'))) return null;
+    const yearId = await this.yearId();
     const response = await this.bus.request({
       targetPlugin: 'documents',
       operation: 'getGeneratedTemplate',
@@ -43,7 +66,7 @@ export class GeneratedDocumentTemplateService {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: { kind },
+      payload: { kind, ...(yearId ? { yearId } : {}) },
     });
     if (!response.ok) {
       if (response.error?.code === 'PLUGIN_DISABLED' || response.error?.code === 'NO_RESPONDER') return null;

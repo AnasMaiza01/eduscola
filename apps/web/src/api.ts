@@ -6938,6 +6938,8 @@ export interface GeneratedDocumentTemplate {
   uploadedAt: string;
   placeholders: string[];
   fileType: 'docx' | 'pdf';
+  /** Listed for a year: that year's own template, or the school-wide one it falls back to (feedback #694). */
+  scope?: 'year' | 'school';
 }
 export interface GeneratedDocumentTemplateCatalogEntry {
   kind: GeneratedDocumentTemplateKind;
@@ -7021,28 +7023,41 @@ export async function apiDeleteDocumentTypeTemplate(id: string): Promise<Documen
   if (!res.ok) return documentError(res, msg('Failed to remove the template'));
   return (await res.json()).type as DocumentType;
 }
-export async function apiListGeneratedDocumentTemplates(): Promise<GeneratedDocumentTemplateCatalogEntry[]> {
-  const res = await fetch(`${BASE}/documents/generated-templates`, { headers: authHeader() });
+/** `?yearId=` for the generated-template routes: a year's own templates, or none = school-wide (feedback #694). */
+const templateYearQuery = (yearId?: string) => (yearId ? `?yearId=${encodeURIComponent(yearId)}` : '');
+export async function apiListGeneratedDocumentTemplates(yearId?: string): Promise<GeneratedDocumentTemplateCatalogEntry[]> {
+  const res = await fetch(`${BASE}/documents/generated-templates${templateYearQuery(yearId)}`, { headers: authHeader() });
   if (!res.ok) return documentError(res, msg('Failed to load generated document templates'));
   return (await res.json()).templates as GeneratedDocumentTemplateCatalogEntry[];
 }
 export async function apiUploadGeneratedDocumentTemplate(
   kind: GeneratedDocumentTemplateKind,
   input: { originalName: string; mimeType?: string; dataBase64: string },
+  yearId?: string,
 ): Promise<void> {
-  const res = await fetch(`${BASE}/documents/generated-templates/${kind}`, {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}${templateYearQuery(yearId)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
   if (!res.ok) await documentError(res, msg('Failed to upload the template'));
 }
-export async function apiDeleteGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind): Promise<void> {
-  const res = await fetch(`${BASE}/documents/generated-templates/${kind}`, { method: 'DELETE', headers: authHeader() });
+export async function apiDeleteGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind, yearId?: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}${templateYearQuery(yearId)}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to remove the template'));
 }
-export async function apiDownloadGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind, filename: string): Promise<void> {
-  const res = await fetch(`${BASE}/documents/generated-templates/${kind}/file`, { headers: authHeader() });
+/** Copy one academic year's own templates into another; the target's own are kept unless `overwrite`. */
+export async function apiCopyGeneratedDocumentTemplates(input: { fromYearId: string; toYearId: string; overwrite: boolean }): Promise<{ copied: number; skipped: number }> {
+  const res = await fetch(`${BASE}/documents/generated-templates/copy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return documentError(res, msg('Failed to copy the templates'));
+  return res.json();
+}
+export async function apiDownloadGeneratedDocumentTemplate(kind: GeneratedDocumentTemplateKind, filename: string, yearId?: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/generated-templates/${kind}/file${templateYearQuery(yearId)}`, { headers: authHeader() });
   if (!res.ok) return documentError(res, msg('Failed to download the template'));
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');

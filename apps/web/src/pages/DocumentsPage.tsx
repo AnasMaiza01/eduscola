@@ -3,8 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { useAuth } from '../auth';
+import { useAcademicYear } from '../academic-year';
+import { useToast } from '../toast';
 import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
-import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send, Sparkles, ListChecks } from 'lucide-react';
+import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send, Sparkles, ListChecks, Copy } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -19,6 +21,7 @@ import {
   apiDownloadEditedDocumentRequestPdf,
   apiDeleteDocumentType,
   apiDeleteDocumentTypeTemplate,
+  apiCopyGeneratedDocumentTemplates,
   apiDeleteGeneratedDocumentTemplate,
   apiDownloadDocumentTypeTemplate,
   apiDownloadGeneratedDocumentTemplate,
@@ -391,12 +394,18 @@ function GeneratedTemplatesTab() {
   const [uploadingKind, setUploadingKind] = useState<GeneratedDocumentTemplateKind | null>(null);
   const [pendingKind, setPendingKind] = useState<GeneratedDocumentTemplateKind | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
+  // Feedback #694: templates of the year browsed in the header (its own, else the school-wide
+  // ones it falls back to), or the school-wide templates every year falls back to.
+  const { selected: browsedYear, years } = useAcademicYear();
+  const [allYears, setAllYears] = useState(false);
+  const yearId = !allYears && browsedYear ? String(browsedYear.id) : undefined;
+  const [copying, setCopying] = useState(false);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
-      setEntries(await apiListGeneratedDocumentTemplates());
+      setEntries(await apiListGeneratedDocumentTemplates(yearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -405,7 +414,8 @@ function GeneratedTemplatesTab() {
   }
   useEffect(() => {
     void reload();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yearId]);
 
   async function onUpload(kind: GeneratedDocumentTemplateKind, file: File | undefined) {
     if (!file) return;
@@ -417,7 +427,7 @@ function GeneratedTemplatesTab() {
         originalName: file.name,
         mimeType: file.type || undefined,
         dataBase64,
-      });
+      }, yearId);
       await reload();
     } catch (e) {
       setError((e as Error).message);
@@ -430,7 +440,7 @@ function GeneratedTemplatesTab() {
     if (!pendingKind) return;
     setPendingBusy(true);
     try {
-      await apiDeleteGeneratedDocumentTemplate(pendingKind);
+      await apiDeleteGeneratedDocumentTemplate(pendingKind, yearId);
       setPendingKind(null);
       await reload();
     } catch (e) {
@@ -450,6 +460,29 @@ function GeneratedTemplatesTab() {
       <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs text-brand-800 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-200">
         {t('Placeholders are written in single braces, e.g. {example}. DOCX templates support repeating tables with {open} and {close}. PDFs must contain named form fields and support fixed fields only.', { example: '{studentName}', open: '{#items}', close: '{/items}' })}
       </div>
+      {browsedYear && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Templates for')}</span>
+          <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="tablist" aria-label={t('Templates for')}>
+            {[false, true].map((all) => (
+              <button key={String(all)} type="button" role="tab" aria-selected={allYears === all} onClick={() => setAllYears(all)}
+                className={'rounded-md px-3 py-1 text-sm font-semibold ' + (allYears === all ? 'bg-brand-600 text-white' : 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800')}>
+                {all ? t('All years') : t('Year {name}', { name: browsedYear.name })}
+              </button>
+            ))}
+          </div>
+          {mayManage && yearId && years.length > 1 && (
+            <button type="button" onClick={() => setCopying(true)} className="ml-auto inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline">
+              <Copy size={14} aria-hidden /> {t('Copy from another year…')}
+            </button>
+          )}
+          <p className="basis-full text-xs text-surface-500">
+            {yearId
+              ? t('A template uploaded here is used for this year only. A year without its own template uses the « All years » one.')
+              : t('These templates apply to every year that has no template of its own.')}
+          </p>
+        </div>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {loading ? (
@@ -469,6 +502,9 @@ function GeneratedTemplatesTab() {
                 const entry = entryByKind.get(kind);
                 const template = entry?.template;
                 const legacyType = entry?.legacyType;
+                // Browsing a year: a school-wide template shows as inherited; it is replaced or
+                // removed from « All years », not from here.
+                const inherited = !!yearId && template?.scope === 'school';
                 const placeholderText = template?.placeholders.length
                   ? template.placeholders.map(formatPlaceholder).join(', ')
                   : legacyType?.placeholders.length
@@ -480,12 +516,17 @@ function GeneratedTemplatesTab() {
                     <td className="px-4 py-3 text-xs">
                       {template ? (
                         <button
-                          onClick={() => apiDownloadGeneratedDocumentTemplate(kind, template.filename).catch((e) => setError((e as Error).message))}
+                          onClick={() => apiDownloadGeneratedDocumentTemplate(kind, template.filename, yearId).catch((e) => setError((e as Error).message))}
                           title={template.filename}
                           className="flex max-w-[16rem] items-center gap-1 truncate font-medium text-brand-600 hover:underline"
                         >
                           <Download size={12} className="shrink-0" />
                           <span className="truncate">{template.filename}</span>
+                          {yearId && (
+                            <span className={'ml-1 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ' + (inherited ? 'bg-surface-100 text-surface-500 dark:bg-surface-800' : 'bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>
+                              {inherited ? t('All years') : t('This year')}
+                            </span>
+                          )}
                         </button>
                       ) : legacyType ? (
                         <span className="text-surface-500">{t('Document-type template: {name}', { name: legacyType.name })}</span>
@@ -501,7 +542,7 @@ function GeneratedTemplatesTab() {
                         <div className="flex justify-end gap-2">
                           <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
                             {uploadingKind === kind ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
-                            {template ? t('Replace') : t('Upload')}
+                            {template && !inherited ? t('Replace') : yearId ? t('Upload for this year') : t('Upload')}
                             <input
                               type="file"
                               accept=".docx,.pdf"
@@ -513,7 +554,7 @@ function GeneratedTemplatesTab() {
                               }}
                             />
                           </label>
-                          {template && (
+                          {template && !inherited && (
                             <button
                               onClick={() => setPendingKind(kind)}
                               title={t('Remove template')}
@@ -535,14 +576,79 @@ function GeneratedTemplatesTab() {
       {pendingKind && (
         <ConfirmModal
           title={t('Remove the generated-document template?')}
-          description={t('Generated PDFs will use the document-type template, if one is set, or the built-in layout.')}
+          description={yearId
+            ? t('This year will use the « All years » template again, or, without one, the document-type template or the built-in layout.')
+            : t('Generated PDFs will use the document-type template, if one is set, or the built-in layout.')}
           confirmLabel={t('Remove')}
           busy={pendingBusy}
           onConfirm={() => void removeTemplate()}
           onClose={() => setPendingKind(null)}
         />
       )}
+      {copying && yearId && browsedYear && (
+        <CopyTemplatesModal toYearId={yearId} toYearName={browsedYear.name}
+          years={years.filter((y) => String(y.id) !== yearId)}
+          onClose={() => setCopying(false)} onCopied={() => { setCopying(false); void reload(); }} />
+      )}
     </div>
+  );
+}
+
+/** Copy another year's own templates into the browsed year (feedback #694). */
+function CopyTemplatesModal({ toYearId, toYearName, years, onClose, onCopied }: {
+  toYearId: string;
+  toYearName: string;
+  years: Array<{ id: string | number; name: string }>;
+  onClose: () => void;
+  onCopied: () => void;
+}) {
+  const { t, plural } = useI18n();
+  const toast = useToast();
+  const [fromYearId, setFromYearId] = useState('');
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function copy() {
+    if (!fromYearId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await apiCopyGeneratedDocumentTemplates({ fromYearId, toYearId, overwrite });
+      toast(r.copied
+        ? plural(r.copied, { one: '{count} template copied.', other: '{count} templates copied.' })
+        : t('No template copied: that year has none of its own, or this year already has them.'), r.copied ? 'success' : 'info');
+      onCopied();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal onClose={onClose} title={t('Copy templates into {name}', { name: toYearName })} onSubmit={(e) => { e.preventDefault(); void copy(); }}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
+          <button type="submit" disabled={!fromYearId || busy} className="btn-primary inline-flex items-center gap-2">
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} aria-hidden />} {t('Copy')}
+          </button>
+        </>
+      )}>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-surface-500">{t('Copies the templates uploaded for the chosen year only; the « All years » templates already apply everywhere.')}</p>
+        <label className="text-sm font-medium">{t('From the year')}
+          <select value={fromYearId} onChange={(e) => setFromYearId(e.target.value)} required
+            className="mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900">
+            <option value="">—</option>
+            {years.map((y) => <option key={String(y.id)} value={String(y.id)}>{y.name}</option>)}
+          </select>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} className="mt-0.5" />
+          <span>{t('Replace the templates this year already has')}</span>
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 

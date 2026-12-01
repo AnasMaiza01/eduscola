@@ -20,6 +20,7 @@ import parentsPlugin from '@eduscola/plugin-parents';
 import transcriptsPlugin from '@eduscola/plugin-transcripts';
 import documentsPlugin from '@eduscola/plugin-documents';
 import paymentsPlugin from '@eduscola/plugin-payments';
+import schedulingPlugin from '@eduscola/plugin-scheduling';
 import * as jwt from 'jsonwebtoken';
 import PizZip from 'pizzip';
 import { PDFDocument } from 'pdf-lib';
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, parentsPlugin, transcriptsPlugin, documentsPlugin, paymentsPlugin];
+  const plugins = [studentsPlugin, parentsPlugin, transcriptsPlugin, documentsPlugin, paymentsPlugin, schedulingPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -96,7 +97,8 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['documents__setting', 'documents__request_field', 'documents__generated_template', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
+    await db.tenantQueryForTenant(t, `DELETE FROM scheduling__academic_year WHERE name LIKE '[E2E-DOC]%'`);
+    for (const tbl of ['documents__setting', 'documents__request_field', 'documents__generated_template', 'documents__generated_template_year', 'documents__document_request', 'documents__document_type', 'transcripts__transcript', 'parents__student_parent', 'parents__parent', 'students__student']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -237,6 +239,55 @@ async function main(): Promise<void> {
     'Admin removes a generated-document template',
     (await send('DELETE', '/documents/generated-templates/enrollment-certificate', acme)).ok,
   );
+
+  // ==========================================================================
+  banner('0b. Templates per academic year, falling back to the school-wide one (feedback #694)');
+  const yearRows = await db.tenantQueryForTenant('acme',
+    `INSERT INTO scheduling__academic_year (name, start_date, end_date, is_active)
+     VALUES ('[E2E-DOC] 2091/2092', '2091-09-01', '2092-07-31', false), ('[E2E-DOC] 2092/2093', '2092-09-01', '2093-07-31', false)
+     RETURNING id::text AS id`, []) as Array<{ id: string }>;
+  const [y1, y2] = yearRows.map((r) => r.id);
+  const pdfUpload = (name: string) => ({ originalName: name, mimeType: 'application/pdf', dataBase64: templateBase64 });
+  const KIND = '/documents/generated-templates/enrollment-certificate';
+  check('the school-wide template is uploaded (no year)', (await send('POST', KIND, acme, pdfUpload('school.pdf'))).body.scope === 'school');
+  const ownUpload = await send('POST', `${KIND}?yearId=${y1}`, acme, pdfUpload('year-one.pdf'));
+  check('a template is uploaded for ONE year', ownUpload.ok && ownUpload.body.scope === 'year');
+  const enrolOf = async (query: string) =>
+    (((await send('GET', `/documents/generated-templates${query}`, acme)).body.templates ?? []) as any[]).find((x) => x.kind === 'enrollment-certificate')?.template;
+  const inY1 = await enrolOf(`?yearId=${y1}`);
+  const inY2 = await enrolOf(`?yearId=${y2}`);
+  const schoolWide = await enrolOf('');
+  check('that year lists its own template', inY1?.filename === 'year-one.pdf' && inY1?.scope === 'year');
+  check('another year falls back to the school-wide template', inY2?.filename === 'school.pdf' && inY2?.scope === 'school');
+  check('without a year the school-wide template is listed', schoolWide?.filename === 'school.pdf');
+  const fieldsIn = async (year: string) => {
+    const r = await fetch(`${B}/documents/pdf/enrollment-certificate/fields?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}`, 'X-Academic-Year': year } });
+    return ((await r.json().catch(() => ({}))) as any).template?.filename;
+  };
+  check('a PDF printed while browsing that year uses its own template', (await fieldsIn(y1)) === 'year-one.pdf');
+  check('a PDF printed while browsing another year uses the school-wide one', (await fieldsIn(y2)) === 'school.pdf');
+  const yearDl = await fetch(`${B}${KIND}/file?yearId=${y1}`, { headers: { Authorization: `Bearer ${acme}` } });
+  check('the year\'s own template downloads', yearDl.ok && /year-one\.pdf/.test(yearDl.headers.get('content-disposition') ?? ''));
+
+  const copy = (body: Record<string, unknown>, tok = acme) => send('POST', '/documents/generated-templates/copy', tok, body);
+  const first = await copy({ fromYearId: y1, toYearId: y2 });
+  check('the year\'s templates are copied into another year', first.ok && first.body.copied === 1 && (await enrolOf(`?yearId=${y2}`))?.filename === 'year-one.pdf');
+  await send('POST', `${KIND}?yearId=${y2}`, acme, pdfUpload('year-two.pdf'));
+  const again = await copy({ fromYearId: y1, toYearId: y2 });
+  check('a copy keeps the target year\'s own template by default', again.ok && again.body.copied === 0 && again.body.skipped === 1 && (await enrolOf(`?yearId=${y2}`))?.filename === 'year-two.pdf');
+  const forced = await copy({ fromYearId: y1, toYearId: y2, overwrite: true });
+  check('… and replaces it when asked', forced.ok && forced.body.copied === 1 && (await enrolOf(`?yearId=${y2}`))?.filename === 'year-one.pdf');
+  check('copying a year onto itself → 400', (await copy({ fromYearId: y1, toYearId: y1 })).status === 400);
+  check('copying to an unknown year → 400', (await copy({ fromYearId: y1, toYearId: '987654321' })).status === 400);
+  check('a Manager cannot copy templates → 403', (await copy({ fromYearId: y1, toYearId: y2 }, manager)).status === 403);
+  check('uploading for an unknown year → 400', (await send('POST', `${KIND}?yearId=987654321`, acme, pdfUpload('x.pdf'))).status === 400);
+  check('a malformed yearId → 400', (await send('GET', '/documents/generated-templates?yearId=abc', acme)).status === 400);
+  check('removing a year\'s template falls back to the school-wide one',
+    (await send('DELETE', `${KIND}?yearId=${y2}`, acme)).ok && (await enrolOf(`?yearId=${y2}`))?.filename === 'school.pdf');
+  check('the school-wide template is untouched by year operations', (await enrolOf(''))?.filename === 'school.pdf');
+  await db.tenantQueryForTenant('acme', 'DELETE FROM documents__generated_template_year', []);
+  await send('DELETE', KIND, acme);
+  await db.tenantQueryForTenant('acme', `DELETE FROM scheduling__academic_year WHERE name LIKE '[E2E-DOC]%'`, []);
 
   // ==========================================================================
   banner('1. Document type catalogue');

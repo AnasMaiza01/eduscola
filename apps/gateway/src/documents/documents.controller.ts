@@ -774,7 +774,8 @@ export class DocumentsController {
     const { types } = await this.call('documents', 'listTypes', {});
     const list = (types ?? []) as any[];
     if (!list.some((t) => t.pdfKind)) return { types: list };
-    const { templates } = await this.call('documents', 'listGeneratedTemplates', {}).catch(() => ({ templates: [] }));
+    const yearId = await this.generatedTemplates.yearId().catch(() => null);
+    const { templates } = await this.call('documents', 'listGeneratedTemplates', yearId ? { yearId } : {}).catch(() => ({ templates: [] }));
     const generated = new Map(((templates ?? []) as any[]).map((t) => [String(t.kind), t]));
     // Each type says which template a request for it renders with (Types tab label).
     return { types: list.map((t) => ({ ...t, requestTemplate: this.requestTemplateOf(t, list, generated) })) };
@@ -810,9 +811,12 @@ export class DocumentsController {
   @Roles('Admin', 'Manager')
   @Feature('documents')
   @Get('generated-templates')
-  async listGeneratedTemplates() {
+  async listGeneratedTemplates(@Query('yearId') rawYear?: string) {
+    // With ?yearId= each kind's template IN FORCE for that year (its own, else school-wide,
+    // `template.scope` says which); without, the school-wide templates (feedback #694).
+    const yearId = this.templateYear(rawYear);
     const [{ templates: stored }, { types }] = await Promise.all([
-      this.call('documents', 'listGeneratedTemplates', {}),
+      this.call('documents', 'listGeneratedTemplates', yearId ? { yearId } : {}),
       this.call('documents', 'listTypes', {}),
     ]);
     const templatesByKind = new Map((stored ?? []).map((template: any) => [template.kind, template]));
@@ -839,13 +843,46 @@ export class DocumentsController {
     return kind;
   }
 
-  /** Upload the tenant-wide template for one generated PDF kind. */
+  /** `?yearId=` of a template route: a numeric academic-year id, or undefined = school-wide. */
+  private templateYear(raw: unknown): string | undefined {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) return undefined;
+    if (!/^\d+$/.test(value)) throw new BadRequestException('yearId must be an academic year id');
+    return value;
+  }
+
+  /** The year must exist in this school (a stray id would hold templates no year ever uses). */
+  private async assertYearExists(yearId: string): Promise<void> {
+    const { year } = await this.call('scheduling', 'getYear', { id: yearId }).catch(() => ({ year: null }));
+    if (!year) throw new BadRequestException(`academic year ${yearId} not found`);
+  }
+
+  /**
+   * Copy one academic year's own templates into another (feedback #694). Kinds the target
+   * already has are kept unless `overwrite`. Declared before `:kind` so « copy » is not a kind.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Feature('documents')
+  @Post('generated-templates/copy')
+  async copyGeneratedTemplates(@Body() body: Record<string, unknown>) {
+    const fromYearId = this.templateYear(body?.fromYearId);
+    const toYearId = this.templateYear(body?.toYearId);
+    if (!fromYearId || !toYearId) throw new BadRequestException('fromYearId and toYearId are required');
+    if (fromYearId === toYearId) throw new BadRequestException('the source and target years must differ');
+    await Promise.all([this.assertYearExists(fromYearId), this.assertYearExists(toYearId)]);
+    return this.call('documents', 'copyGeneratedTemplates', { fromYearId, toYearId, overwrite: body?.overwrite === true });
+  }
+
+  /** Upload the template for one generated PDF kind: school-wide, or `?yearId=` that year's own. */
   @UseGuards(RolesGuard)
   @Roles('Admin')
   @Feature('documents')
   @Post('generated-templates/:kind')
-  async uploadGeneratedTemplate(@Param('kind') rawKind: string, @Body() body: Record<string, unknown>) {
+  async uploadGeneratedTemplate(@Param('kind') rawKind: string, @Body() body: Record<string, unknown>, @Query('yearId') rawYear?: string) {
     const kind = this.documentTemplateKind(rawKind);
+    const yearId = this.templateYear(rawYear);
+    if (yearId) await this.assertYearExists(yearId);
     const originalName = String(body?.originalName ?? '').trim();
     const data = String(body?.dataBase64 ?? '').replace(/\s+/g, '');
     if (!originalName || !data) throw new BadRequestException('originalName and dataBase64 are required');
@@ -869,6 +906,7 @@ export class DocumentsController {
       ...(typeof body?.mimeType === 'string' && body.mimeType.trim() ? { mimeType: body.mimeType.trim() } : {}),
       data,
       placeholders,
+      ...(yearId ? { yearId } : {}),
     });
   }
 
@@ -876,9 +914,10 @@ export class DocumentsController {
   @Roles('Admin', 'Manager')
   @Feature('documents')
   @Get('generated-templates/:kind/file')
-  async downloadGeneratedTemplate(@Param('kind') rawKind: string, @Res() res: any) {
+  async downloadGeneratedTemplate(@Param('kind') rawKind: string, @Res() res: any, @Query('yearId') rawYear?: string) {
     const kind = this.documentTemplateKind(rawKind);
-    const { template } = await this.call('documents', 'getGeneratedTemplate', { kind });
+    const yearId = this.templateYear(rawYear);
+    const { template } = await this.call('documents', 'getGeneratedTemplate', { kind, ...(yearId ? { yearId } : {}) });
     if (!template) throw new NotFoundException('generated document template not found');
     res.setHeader('Content-Type', template.mimeType ?? 'application/octet-stream');
     res.setHeader('Content-Disposition', `attachment; filename="${String(template.filename).replace(/[^\w.\- ]/g, '')}"`);
@@ -889,8 +928,9 @@ export class DocumentsController {
   @Roles('Admin')
   @Feature('documents')
   @Delete('generated-templates/:kind')
-  deleteGeneratedTemplate(@Param('kind') rawKind: string) {
-    return this.call('documents', 'deleteGeneratedTemplate', { kind: this.documentTemplateKind(rawKind) });
+  deleteGeneratedTemplate(@Param('kind') rawKind: string, @Query('yearId') rawYear?: string) {
+    const yearId = this.templateYear(rawYear);
+    return this.call('documents', 'deleteGeneratedTemplate', { kind: this.documentTemplateKind(rawKind), ...(yearId ? { yearId } : {}) });
   }
 
   @UseGuards(RolesGuard)
