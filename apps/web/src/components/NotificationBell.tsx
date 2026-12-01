@@ -47,13 +47,25 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
     let alive = true;
     const load = () =>
       apiPortalNotifications(portal)
-        .then((r) => alive && (setItems(r.notifications.slice(0, 6)), setUnread(r.unread)))
+        .then(async (r) => {
+          if (!alive) return;
+          // Opening the bell is seeing them (feedback #708): the badge clears by itself. The rows
+          // keep the unread dots they were loaded with, so this view still shows what was new.
+          setItems(r.notifications.slice(0, 6));
+          if (r.unread > 0) {
+            await apiMarkAllNotificationsRead(portal).catch(() => undefined);
+            setUnread(0); // even if the menu was closed meanwhile: the bell itself stays mounted
+            window.dispatchEvent(new CustomEvent('notifications:changed', { detail: { source: 'bell' } }));
+          } else setUnread(0);
+        })
         .catch(() => alive && setItems([]));
     load();
-    window.addEventListener('notifications:changed', load);
+    // Our own "everything is read" event must not reload the list (that would drop the dots).
+    const onChanged = (e: Event) => { if ((e as CustomEvent).detail?.source !== 'bell') load(); };
+    window.addEventListener('notifications:changed', onChanged);
     return () => {
       alive = false;
-      window.removeEventListener('notifications:changed', load);
+      window.removeEventListener('notifications:changed', onChanged);
     };
   }, [open, portal]);
 
