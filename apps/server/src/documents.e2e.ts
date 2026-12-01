@@ -639,6 +639,40 @@ async function main(): Promise<void> {
     transcriptPdfBytes.subarray(0, 4).toString() === '%PDF' && (!existsSync('/usr/bin/pdftotext') || transcriptText.includes('Ada Lovelace')),
   );
 
+  // Fill step of the transcript's Print (feedback #697): the fields and the typed print target ONE saved transcript.
+  const transcriptFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&transcriptId=${transcriptGen.body.transcript?.id}`, acme);
+  check(
+    'transcript fields list the template placeholders, the platform value and the AI state',
+    transcriptFields.ok && transcriptFields.body.template?.source === 'generated-kind' &&
+      ((transcriptFields.body.fields ?? []) as any[]).find((f) => f.placeholder === 'studentName')?.autoValue === 'Ada Lovelace' &&
+      transcriptFields.body.ai?.enabled === false,
+  );
+  check(
+    'transcript fields of an unknown transcript → 404',
+    (await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&transcriptId=999999999`, acme)).status === 404,
+  );
+  const typedTranscript = await fetch(`${B}/documents/pdf/transcript`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + acme, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ studentId: ada.id, transcriptId: transcriptGen.body.transcript?.id, values: { studentName: 'Typed Transcript Name' } }),
+  });
+  const typedTranscriptBytes = Buffer.from(await typedTranscript.arrayBuffer());
+  let typedTranscriptText = '';
+  if (existsSync('/usr/bin/pdftotext')) {
+    const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-typed-${process.pid}.pdf`);
+    writeFileSync(pdfPath, typedTranscriptBytes);
+    try {
+      typedTranscriptText = execFileSync('pdftotext', [pdfPath, '-'], { encoding: 'utf8' });
+    } finally {
+      rmSync(pdfPath, { force: true });
+    }
+  }
+  check(
+    'a transcript prints from its template with the typed value',
+    typedTranscript.ok && typedTranscript.headers.get('x-document-source') === 'template' &&
+      (!existsSync('/usr/bin/pdftotext') || typedTranscriptText.includes('Typed Transcript Name')),
+  );
+
   // ==========================================================================
   banner('6. Student file uploads (BYTEA round-trip)');
   const bytes = 'eduscola-file-upload-probe';
@@ -1127,6 +1161,33 @@ async function main(): Promise<void> {
         !/Placeholders to fill: .*studentName/.test(lastPrompt),
     );
     check('suggest is debounced per request (429 on an immediate retry)', (await send('POST', `${R}/fields/suggest`, manager)).status === 429);
+
+    // --- on-demand print (pdf/:kind): suggestions come back to the form, nothing is stored ---
+    const onDemandForm = await PDFDocument.create();
+    const onDemandPage = onDemandForm.addPage();
+    onDemandForm.getForm().createTextField('studentName').addToPage(onDemandPage, { x: 44, y: 720, width: 220, height: 24 });
+    onDemandForm.getForm().createTextField('promo').addToPage(onDemandPage, { x: 44, y: 680, width: 220, height: 24 });
+    await send('POST', '/documents/generated-templates/success-attestation', acme, {
+      originalName: 'attestation-form.pdf',
+      mimeType: 'application/pdf',
+      dataBase64: Buffer.from(await onDemandForm.save()).toString('base64'),
+    });
+    const P = '/documents/pdf/success-attestation/fields/suggest';
+    check('a Student cannot ask for on-demand AI suggestions (403)', (await send('POST', P, adaTok, { studentId: ada.id })).status === 403);
+    const onDemand = await send('POST', P, manager, { studentId: ada.id });
+    check(
+      'on-demand AI suggestions cover only the placeholders the platform does not fill',
+      onDemand.ok && JSON.stringify(((onDemand.body.suggestions ?? []) as any[]).map((x) => [x.placeholder, x.value])) === JSON.stringify([['promo', 'Promo 2026']]),
+    );
+    check('on-demand suggest is debounced per document (429 on an immediate retry)', (await send('POST', P, manager, { studentId: ada.id })).status === 429);
+    await send('PUT', '/documents/settings/ai-fill', acme, { enabled: false });
+    const offFields = await send('GET', `/documents/pdf/success-attestation/fields?studentId=${ada.id}`, acme);
+    check(
+      'on-demand suggest follows the school switch (403 when off, and the fields say so)',
+      (await send('POST', P, acme, { studentId: ada.id })).status === 403 && offFields.body.ai?.enabled === false,
+    );
+    await send('PUT', '/documents/settings/ai-fill', acme, { enabled: true });
+    await send('DELETE', '/documents/generated-templates/success-attestation', acme);
 
     const pendingRender = await getPdf(`${R}/preview?allowBlank=true`, acme);
     check(

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { modalHost, ConfirmModal } from '../components/ui/Modal';
+import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
+import { PdfPlaceholderFields } from '../components/PdfPlaceholderFields';
 import { StudentPicker } from '../components/StudentPicker';
 import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer, Send } from 'lucide-react';
 import {
@@ -11,6 +12,9 @@ import {
   apiGenerateTranscript,
   apiDeleteTranscript,
   apiOpenTemplatedTranscriptPdf,
+  apiGetPdfTemplateFields,
+  apiOpenDocumentPdfWithValues,
+  PdfTemplateFields,
   Student,
   Transcript,
 } from '../api';
@@ -282,16 +286,46 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
   const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
 
   const toast = useToast();
+  const { user } = useAuth();
+  // GET/POST /documents/pdf/:kind[/fields] are Admin/Manager: the typed values land on an official document.
+  const mayFill = user?.role === 'Admin' || user?.role === 'Manager';
   const [printing, setPrinting] = useState(false);
+  // The fill step (feedback #697): the template's placeholders, shown before the print.
+  const [fill, setFill] = useState<PdfTemplateFields | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
   /**
    * The school's own « Relevé de notes » template (Documents → generated PDFs) is the official
    * document when there is one (feedback #696); without one, the layout below is printed by the
    * browser as before. A template that fails says so — never a silent return to this layout.
+   * Staff first get the template's placeholders to complete by hand or with AI (feedback #697);
+   * a template without placeholders, and every other role, prints directly.
    */
   async function print() {
     setPrinting(true);
     try {
+      if (mayFill) {
+        // A failure here must not block the print: the direct path below reports real errors.
+        const f = await apiGetPdfTemplateFields('transcript', String(transcript.studentId), String(transcript.id)).catch(() => null);
+        if (f && f.template.source !== 'builtin' && f.fields.length > 0) {
+          setFill(f);
+          return;
+        }
+      }
       if (!(await apiOpenTemplatedTranscriptPdf(String(transcript.id)))) window.print();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  async function printFilled() {
+    setPrinting(true);
+    try {
+      const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
+      if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues('transcript', String(transcript.studentId), typed, String(transcript.id));
+      else await apiOpenTemplatedTranscriptPdf(String(transcript.id));
+      setFill(null);
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -311,6 +345,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
     n === null || n === undefined ? 'text-surface-500' : n >= 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400';
 
   return createPortal(
+    <>
     <div
       className="print-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
@@ -461,7 +496,32 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           </div>
         </div>
       </div>
-    </div>,
+    </div>
+    {fill && (
+      <Modal
+        onClose={() => { if (!printing) setFill(null); }}
+        title={t('Fill placeholders')}
+        size="lg"
+        footer={
+          <>
+            <button className="btn-secondary" disabled={printing} onClick={() => setFill(null)}>{t('Cancel')}</button>
+            <button className="btn-primary" disabled={printing} onClick={printFilled}>
+              {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} {t('Print')}
+            </button>
+          </>
+        }
+      >
+        <PdfPlaceholderFields
+          kind="transcript"
+          studentId={String(transcript.studentId)}
+          transcriptId={String(transcript.id)}
+          fields={fill}
+          values={values}
+          onChange={setValues}
+        />
+      </Modal>
+    )}
+    </>,
     modalHost(),
   );
 }

@@ -7251,19 +7251,35 @@ export async function apiOpenTemplatedTranscriptPdf(transcriptId: string): Promi
 export interface PdfTemplateFields {
   template: { source: string; name: string | null; filename: string | null };
   fields: Array<{ placeholder: string; autoValue: string | null }>;
+  /** AI suggestions: the school's switch, and whether the plan and platform provide AI. */
+  ai?: { enabled: boolean; available: boolean };
 }
-export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string): Promise<PdfTemplateFields> {
-  const res = await fetch(`${BASE}/documents/pdf/${kind}/fields?${new URLSearchParams({ studentId })}`, { headers: authHeader() });
+/** `transcriptId` (kind `transcript` only) picks the saved transcript; without it the student's latest one. */
+export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string): Promise<PdfTemplateFields> {
+  const qs = new URLSearchParams({ studentId, ...(transcriptId ? { transcriptId } : {}) });
+  const res = await fetch(`${BASE}/documents/pdf/${kind}/fields?${qs}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to load the template placeholders'));
   return (await res.json()) as PdfTemplateFields;
 }
 
+/** POST /documents/pdf/:kind/fields/suggest — AI values for the placeholders the platform does not fill (not stored). */
+export interface PdfFieldSuggestion { placeholder: string; value: string; confidence: number; reason: string }
+export async function apiSuggestPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string): Promise<PdfFieldSuggestion[]> {
+  const res = await fetch(`${BASE}/documents/pdf/${kind}/fields/suggest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ studentId, ...(transcriptId ? { transcriptId } : {}) }),
+  });
+  if (!res.ok) await documentError(res, msg('Failed to get AI suggestions'));
+  return ((await res.json()).suggestions ?? []) as PdfFieldSuggestion[];
+}
+
 /** POST /documents/pdf/:kind — print a student document with typed placeholder values (not stored). */
-export async function apiOpenDocumentPdfWithValues(kind: DocumentPdfKind, studentId: string, values: Record<string, string>): Promise<void> {
+export async function apiOpenDocumentPdfWithValues(kind: DocumentPdfKind, studentId: string, values: Record<string, string>, transcriptId?: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/pdf/${kind}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ studentId, values }),
+    body: JSON.stringify({ studentId, values, ...(transcriptId ? { transcriptId } : {}) }),
   });
   if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   const url = URL.createObjectURL(await res.blob());

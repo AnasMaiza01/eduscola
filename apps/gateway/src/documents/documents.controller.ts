@@ -1847,27 +1847,97 @@ export class DocumentsController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Get('pdf/:kind/fields')
-  async pdfFields(@Param('kind') kind: string, @Query('studentId') studentId: string | undefined) {
+  async pdfFields(
+    @Param('kind') kind: string,
+    @Query('studentId') studentId: string | undefined,
+    @Query('transcriptId') transcriptId?: string,
+  ) {
     if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document has no student template fields');
     if (!studentId) throw new BadRequestException('studentId is required');
-    const outcome: Omit<TemplateOutcome, 'source'> = { collect: true };
-    let collected: CollectedTemplate | null = null;
-    try {
-      await this.renderDocument(kind, { studentId: String(studentId) }, null, outcome);
-    } catch (err) {
-      if (!(err instanceof TemplateCollected)) throw err;
-      collected = (outcome as TemplateOutcome).collected ?? null;
-    }
+    const collected = await this.collectPdfTemplate(kind, String(studentId), transcriptId);
+    const ctx = this.context.get();
+    const [enabled, tierAi, ai] = await Promise.all([
+      this.aiFillEnabled(),
+      this.core.checkFeature(ctx.tenantId, 'ai').catch(() => false),
+      this.core.aiStatus().catch(() => ({ configured: false })),
+    ]);
     return {
       template: { source: collected?.source ?? 'builtin', name: collected?.name ?? null, filename: collected?.filename ?? null },
       fields: (collected?.placeholders ?? []).map((placeholder) => {
         const exists = collected ? templateTokenExists(collected.data, placeholder) : false;
         return { placeholder, autoValue: exists ? autoText(lookupTemplateValue(collected!.data, placeholder)) : null };
       }),
+      ai: { enabled, available: tierAi && Boolean((ai as { configured?: boolean }).configured) },
     };
   }
 
-  /** Body `{ studentId, values }` — render with the typed values over the platform's (see pdfFields). */
+  /** The template an on-demand student document prints from, with the platform's values (collect run — no PDF). */
+  private async collectPdfTemplate(kind: string, studentId: string, transcriptId?: string): Promise<CollectedTemplate | null> {
+    const outcome: Omit<TemplateOutcome, 'source'> = { collect: true };
+    try {
+      await this.renderDocument(kind, { studentId, ...this.transcriptPick(kind, transcriptId) }, null, outcome);
+    } catch (err) {
+      if (!(err instanceof TemplateCollected)) throw err;
+      return (outcome as TemplateOutcome).collected ?? null;
+    }
+    return null;
+  }
+
+  /** `transcriptId` selects WHICH saved transcript prints; it means nothing to the other kinds. */
+  private transcriptPick(kind: string, transcriptId: unknown): { transcriptId?: string } {
+    const id = typeof transcriptId === 'string' ? transcriptId.trim() : '';
+    return kind === 'transcript' && id ? { transcriptId: id } : {};
+  }
+
+  /**
+   * AI suggestions for an on-demand print (feedback #697): values for the
+   * placeholders the platform does not fill. Same gates as a request's
+   * "Suggest with AI" (tier `ai`, the school's switch, a configured provider,
+   * the per-document debounce, core's `document-fill` meter). Nothing is
+   * stored: the suggestions go back to the form, where staff keep, edit or
+   * clear each one before printing.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('pdf/:kind/fields/suggest')
+  async suggestPdfFields(@Param('kind') kind: string, @Body() body: Record<string, unknown>, @Req() req: any) {
+    if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document has no student template fields');
+    const parsed = RenderPdfWithValuesSchema.safeParse({ studentId: body?.studentId, transcriptId: body?.transcriptId ?? undefined });
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'studentId is required');
+    const ctx = this.context.get();
+    if (!(await this.core.checkFeature(ctx.tenantId, 'ai'))) throw new ForbiddenException('Upgrade your subscription to access this feature');
+    if (!(await this.aiFillEnabled())) throw new ForbiddenException('AI fill is turned off for this school');
+    const ai = await this.core.aiStatus().catch(() => ({ configured: false, model: null as string | null }));
+    if (!ai.configured) throw new HttpException('AI is not configured on this platform', HttpStatus.SERVICE_UNAVAILABLE);
+
+    const { studentId } = parsed.data;
+    const pick = this.transcriptPick(kind, parsed.data.transcriptId);
+    const collected = await this.collectPdfTemplate(kind, studentId, pick.transcriptId);
+    const wanted = collected ? this.unresolvedPlaceholders(collected, {}) : [];
+    if (!collected || !wanted.length) return { suggestions: [] };
+
+    const key = `${ctx.tenantId}:pdf:${kind}:${studentId}:${pick.transcriptId ?? ''}`;
+    if (Date.now() - (this.aiSuggestAt.get(key) ?? 0) < AI_SUGGEST_MIN_INTERVAL_MS) {
+      throw new HttpException('AI suggestions were just requested for this document — wait a few seconds and try again', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    this.aiSuggestAt.set(key, Date.now());
+
+    const suggestions = await this.askModelForFields(
+      { pdfKind: kind, studentId, typeId: null, typeName: collected.name ?? kind, notes: null },
+      collected,
+      wanted,
+      String(req?.user?.userId ?? '') || null,
+    );
+    this.audit('document-ai-suggest', `pdf:${kind}`, {
+      studentId,
+      asked: wanted,
+      suggested: suggestions.map((s) => s.placeholder),
+      model: ai.model ?? null,
+    }, this.actor(req).actorEmail);
+    return { suggestions };
+  }
+
+  /** Body `{ studentId, transcriptId?, values }` — render with the typed values over the platform's (see pdfFields). */
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   @Post('pdf/:kind')
@@ -1883,7 +1953,12 @@ export class DocumentsController {
     if (Object.keys(overrides).length) {
       this.audit('document-render-typed-values', `pdf:${kind}`, { studentId: parsed.data.studentId, placeholders: Object.keys(overrides) }, this.actor(req).actorEmail);
     }
-    await this.renderDocument(kind, { studentId: parsed.data.studentId }, res, { fill: { overrides, strict: false } });
+    await this.renderDocument(
+      kind,
+      { studentId: parsed.data.studentId, ...this.transcriptPick(kind, parsed.data.transcriptId) },
+      res,
+      { fill: { overrides, strict: false } },
+    );
   }
 
   @Get('pdf/:kind')

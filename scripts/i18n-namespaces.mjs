@@ -93,7 +93,7 @@ export const RULES = [
     'pages/(Classes|ClassDetail|ClassCourse|Timetable|Planning|Calendar|Attendance|RollCall|Exams|Rooms|DailyPlanning)Page\\.tsx',
     'pages/planning/.*', 'components/(WeekPicker|TimeField)\\.tsx', 'hooks/(useSeanceSlots|useClassNames|useClassSubjects)\\.ts', 'utils/printExamCalendar\\.ts'),
   ...r('grades',
-    'pages/(Grades|Evaluations|Deliberation|Transcripts)Page\\.tsx', 'components/(StudentMarksTable|ClassAverages|GroupAssignments)\\.tsx',
+    'pages/(Grades|Evaluations|Deliberation|Transcripts)Page\\.tsx', 'components/(StudentMarksTable|ClassAverages|GroupAssignments|PdfPlaceholderFields)\\.tsx',
     'utils/gradeFormula\\.ts'),
   ...r('finance', 'pages/(Payments|TeacherPayments|Finances)Page\\.tsx', 'pages/dashboard/caisse/.*'),
   ...r('communication',

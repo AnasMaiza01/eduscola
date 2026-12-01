@@ -39,6 +39,7 @@ import { StudentMarksTable } from '../components/StudentMarksTable';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
+import { PdfPlaceholderFields } from '../components/PdfPlaceholderFields';
 import { StudentPicker } from '../components/StudentPicker';
 
 /**
@@ -447,8 +448,6 @@ function CertificatesPanel() {
     }
   }
 
-  const templateName = fields?.template.filename ?? fields?.template.name ?? null;
-
   return (
     <div className="card space-y-3">
       <div>
@@ -473,32 +472,8 @@ function CertificatesPanel() {
         fieldsLoading ? (
           <p className="flex items-center gap-2 text-xs text-surface-400"><Loader2 size={13} className="animate-spin" /> {t('Loading the template placeholders…')}</p>
         ) : fields && (
-          <div className="space-y-2 border-t border-surface-100 pt-3 dark:border-surface-800">
-            <p className="text-xs text-surface-500">
-              {templateName ? t('Template: {name}', { name: templateName }) : t('Built-in layout')}
-              {fields.fields.length > 0
-                ? ` — ${t("Type a value to replace the platform's for this print only; leave a box empty to keep it.")}`
-                : ` — ${t('No placeholders to fill.')}`}
-            </p>
-            {fields.fields.length > 0 && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {fields.fields.map((f) => (
-                  <label key={f.placeholder} className="block">
-                    <span className="mb-1 block text-xs font-medium text-surface-600 dark:text-surface-300" translate="no">{`{${f.placeholder}}`}</span>
-                    <input
-                      className="field"
-                      value={values[f.placeholder] ?? ''}
-                      maxLength={500}
-                      onChange={(e) => setValues((v) => ({ ...v, [f.placeholder]: e.target.value }))}
-                      placeholder={f.autoValue ?? t('No value — prints empty')}
-                    />
-                    {f.autoValue === null && !values[f.placeholder]?.trim() && (
-                      <span className="mt-0.5 block text-[11px] text-amber-600">{t('Nothing fills this placeholder.')}</span>
-                    )}
-                  </label>
-                ))}
-              </div>
-            )}
+          <div className="border-t border-surface-100 pt-3 dark:border-surface-800">
+            <PdfPlaceholderFields kind={kind} studentId={studentId} fields={fields} values={values} onChange={setValues} />
           </div>
         )
       )}

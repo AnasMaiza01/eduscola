@@ -390,6 +390,8 @@ export type SetRequestFieldDto = z.infer<typeof SetRequestFieldSchema>;
  */
 export const RenderPdfWithValuesSchema = z.object({
   studentId: z.string().trim().min(1, 'studentId is required'),
+  /** `transcript` only: the saved transcript to print (absent = the student's latest one). */
+  transcriptId: z.string().trim().min(1).max(64).optional(),
   values: z
     .record(z.string(), z.string().max(REQUEST_FIELD_VALUE_MAX * 2, 'value is too long'))
     .default({})
