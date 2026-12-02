@@ -378,6 +378,13 @@ async function main(): Promise<void> {
     const row4 = (pv?.students ?? []).find((r: any) => String(r.studentId) === String(stu[4].id));
     check('PV mark 13.47 → Moyenne SP = Moyenne finale = 13.47 under a Mixte formula', row3?.principale === 13.47 && row3?.final === 13.47);
     check('no PV mark → null (ungraded)', row4 && row4.final === null);
+    // A retake PV's average is recorded as the retake mark: the main-session average stays, the better one is final.
+    const pvOnly = { value: 4.8, coefficient: 1, category: 'final' };
+    const w603010 = { cc: 10, tp: 0, ds: 30, exam: 60 };
+    const better = computeGradeAverages([pvOnly, { value: 13.2, coefficient: 1, category: 'rattrapage' }], w603010);
+    check('PV mark 4.8 + retake 13.2 → Moyenne SP 4.8, Moyenne finale 13.2', better.principale === 4.8 && better.final === 13.2 && better.rattrapage === 13.2);
+    const worse = computeGradeAverages([{ ...pvOnly, value: 9 }, { value: 7, coefficient: 1, category: 'rattrapage' }], w603010);
+    check('PV mark 9 + a lower retake 7 → both averages stay 9', worse.principale === 9 && worse.final === 9);
     // The printed relevé's grid (feedback #700): one student's marks subject by subject, the same
     // figures as their row of the subject sheet, with where the subject sits in the programme.
     const marksRes = await bus.request({

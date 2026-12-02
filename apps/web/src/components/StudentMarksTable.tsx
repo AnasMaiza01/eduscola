@@ -50,7 +50,8 @@ import { msg, useI18n, type TranslationKey } from '../i18n';
  * which is the average: no other column, no formula.
  *
  * A subject with a PV mark (category 'final' — the jury's average carried over from a PV that has
- * no CC/DS/exam breakdown) shows it in a first "Note PV" column; the server takes it as the average.
+ * no CC/DS/exam breakdown) shows it in a first "Note PV" column; the server takes it as the
+ * main-session average, and a retake mark beside it as the average after the retake.
  *
  * A mark is never hidden by the régime (feedback #719): marks are also recorded elsewhere
  * (Scolarité → Notes offers TP, an exam may predate a subject's switch to contrôle continu), so
@@ -318,6 +319,7 @@ export function StudentMarksTable() {
   /** A column the subject's calculation gives no weight (a retake counts through the exam's weight). */
   const notCounted = (c: Column): boolean => {
     if (!w || c.key === 'final') return false;
+    if (hasPvMark && c.key === 'rattrapage') return false; // beside a PV mark the retake is the average after the retake
     if (projectRegime) return c.key !== 'cc';
     const weight = c.key === 'rattrapage' ? w.exam : (w as Record<string, number>)[c.key];
     return typeof weight === 'number' && weight === 0;

@@ -5,7 +5,8 @@ import { blankToUndefined } from './zod-optional-id';
  * Grade categories (iteam parity): continuous control, practical work, supervised test (DS —
  * devoir surveillé, feedback #511), final exam, makeup, project — and 'final', the subject's
  * average as a jury PV prints it, for results carried over from a PV that gives no CC/DS/exam
- * breakdown (the iTeam PV import): it IS the subject's average, nothing is recomputed from it.
+ * breakdown (the iTeam PV import): it IS the subject's main-session average, nothing is recomputed
+ * from it; a retake mark beside it is the subject's average after the retake, and wins when higher.
  */
 export const GRADE_CATEGORIES = ['cc', 'tp', 'ds', 'exam', 'rattrapage', 'project', 'final'] as const;
 export type GradeCategory = (typeof GRADE_CATEGORIES)[number];
@@ -108,9 +109,10 @@ export function computeGradeAverages(marks: GradeMark[], weights: GradeFormulaWe
   const ds = markAverage(marks.filter((g) => g.category === 'ds'));
   const exam = markAverage(marks.filter((g) => g.category === 'exam'));
   const rattrapage = markAverage(marks.filter((g) => g.category === 'rattrapage'));
-  // A PV mark is the jury's final average for the subject: it stands as both averages.
+  // A PV mark is the jury's main-session average for the subject, taken as-is. A retake PV gives
+  // the subject's average after the retake, recorded as the retake mark: the better one stands.
   const pv = markAverage(marks.filter((g) => g.category === 'final'));
-  if (pv !== null) return { cc, tp, ds, exam, rattrapage, principale: pv, final: pv };
+  if (pv !== null) return { cc, tp, ds, exam, rattrapage, principale: pv, final: rattrapage !== null ? Math.max(pv, rattrapage) : pv };
 
   const blend = (examComponent: number | null): number | null => {
     const parts = [

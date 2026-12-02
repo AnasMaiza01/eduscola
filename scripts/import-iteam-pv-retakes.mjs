@@ -18,8 +18,10 @@
  *     classes: [{ classId, className, students: [{ name, idNumber,
  *       retakes: [{ courseId, semester: "S1" | "S2", principale, value }] }] }] }
  *
- * The subject's 'final' (PV) mark stays what counts for the averages (see import-iteam-pv-grades.mjs):
- * the retake mark is the record of the retake, shown in the retake column of the sheets and relevés.
+ * The subject's 'final' (PV) mark is its main-session average and the retake mark its average after
+ * the retake — the better one is the final average (contracts `computeGradeAverages`). The first PV
+ * import had stored the retake PV's value as the PV mark, so a PV mark that differs from the file's
+ * `principale` is set back to it.
  *
  * Safety: the year is looked up by NAME, each class must belong to it and carry the expected name;
  * a student is matched by CIN or passport among that year's records AND must be on the class
@@ -113,7 +115,7 @@ for (const c of data.classes) {
     if (g.category === 'final') pvMarks.set(k, g);
     if (g.category === 'rattrapage') retakes.set(k, [...(retakes.get(k) ?? []), g]);
   }
-  const plan = { klass, create: new Map(), update: [], same: 0 };
+  const plan = { klass, create: new Map(), update: [], pvFix: [], same: 0 };
   console.log(`\n${klass.name} (class ${klass.id})`);
   for (const st of c.students) {
     const onRoster = (byIdNumber.get(normId(st.idNumber)) ?? []).filter((s) => roster.has(String(s.id)));
@@ -126,10 +128,20 @@ for (const c of data.classes) {
     console.log(`  ✓ ${st.name} → student ${studentId}: ${st.retakes.map((r) => `${r.courseId} ${r.principale}→${r.value}`).join(', ')}`);
     for (const r of st.retakes) {
       const k = key(studentId, r.courseId);
-      if (!pvMarks.has(k)) {
+      const pvMark = pvMarks.get(k);
+      if (!pvMark) {
         console.log(`    ✗ subject ${r.courseId}: no PV mark for this student — left out`);
         leftOut++;
         continue;
+      }
+      if (Number(pvMark.value) !== r.principale) {
+        // Only the value the first import wrote is replaced: any other figure was entered by someone.
+        if (Number(pvMark.value) !== r.value) {
+          console.log(`    ✗ subject ${r.courseId}: PV mark is ${Number(pvMark.value)}, neither ${r.principale} nor ${r.value} — left out`);
+          leftOut++;
+          continue;
+        }
+        plan.pvFix.push({ id: pvMark.id, value: r.principale });
       }
       const [have, ...dupes] = retakes.get(k) ?? [];
       if (dupes.length) console.log(`    ! subject ${r.courseId}: ${dupes.length + 1} retake marks already — updating the first`);
@@ -148,7 +160,7 @@ for (const c of data.classes) {
 }
 
 const count = (p) => [...p.create.values()].reduce((a, l) => a + l.length, 0);
-console.log(`\n${plans.reduce((a, p) => a + count(p), 0)} retake marks to create · ${plans.reduce((a, p) => a + p.update.length, 0)} to update · ${plans.reduce((a, p) => a + p.same, 0)} unchanged · ${leftOut} left out`);
+console.log(`\n${plans.reduce((a, p) => a + count(p), 0)} retake marks to create · ${plans.reduce((a, p) => a + p.update.length, 0)} to update · ${plans.reduce((a, p) => a + p.same, 0)} unchanged · ${plans.reduce((a, p) => a + p.pvFix.length, 0)} PV marks to set back to the main session · ${leftOut} left out`);
 
 if (!APPLY) {
   console.log('\nDRY RUN — nothing written. Re-run with --apply.');
@@ -157,6 +169,7 @@ if (!APPLY) {
 
 let created = 0;
 let updated = 0;
+let pvFixed = 0;
 for (const plan of plans) {
   for (const [slot, grades] of plan.create) {
     const [courseId, semester] = slot.split(':');
@@ -171,5 +184,11 @@ for (const plan of plans) {
     updated++;
     await sleep(WRITE_DELAY_MS);
   }
+  // Last, so a PV mark never drops to its main-session value before its retake mark exists.
+  for (const u of plan.pvFix) {
+    await api('PATCH', `/grades/${u.id}`, { value: u.value });
+    pvFixed++;
+    await sleep(WRITE_DELAY_MS);
+  }
 }
-console.log(`\nAPPLIED — ${created} retake marks created, ${updated} updated.`);
+console.log(`\nAPPLIED — ${created} retake marks created, ${updated} updated, ${pvFixed} PV marks set back to the main session.`);
