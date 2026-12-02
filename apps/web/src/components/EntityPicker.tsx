@@ -87,7 +87,7 @@ export function EntityPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   // Viewport coordinates for the portalled list, recomputed while it is open.
-  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
 
   // The input shows the search text while open, the chosen label while closed.
   const shown = open ? query : selected?.label ?? '';
@@ -132,7 +132,9 @@ export function EntityPicker({
       const flip = below < 160 && above > below;
       setPos({
         left: r.left,
-        top: flip ? Math.max(GAP, r.top - Math.min(256, above) - GAP) : r.bottom + GAP,
+        // A flipped list is pinned by its BOTTOM edge to the input: a short
+        // list (two matches) must sit on the field, not float 256 px above it.
+        ...(flip ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),
         width: r.width,
         maxHeight: Math.max(96, Math.min(256, flip ? above : below)),
       });
@@ -233,7 +235,7 @@ export function EntityPicker({
           role="listbox"
           // z-[60] clears the modal backdrop's z-50; `fixed` escapes every
           // scrollable ancestor, which is the whole point of the portal.
-          style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}
+          style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
           className="fixed z-[60] overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {visible.length === 0 ? (
