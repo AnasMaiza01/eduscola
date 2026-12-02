@@ -263,7 +263,6 @@ const grades = {
   'Generate for {name}': 'Générer pour {name}',
   'Generate transcript': 'Générer le relevé',
   'No transcripts yet for this student.': 'Aucun relevé pour cet étudiant pour le moment.',
-  'Transcripts are not saved. Pick a student and generate one to view or print it from their current marks.': 'Les relevés ne sont pas enregistrés. Choisissez un étudiant et générez son relevé pour le consulter ou l’imprimer à partir de ses notes actuelles.',
   'Overall avg': 'Moy. générale',
   'Delete this transcript?': 'Supprimer ce relevé ?',
   'The transcript generated on {date} for {name} will be deleted. You can generate a new one at any time.': 'Le relevé généré le {date} pour {name} sera supprimé. Vous pourrez en générer un nouveau à tout moment.',

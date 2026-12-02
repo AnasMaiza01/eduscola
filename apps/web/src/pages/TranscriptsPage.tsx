@@ -156,6 +156,8 @@ export function TranscriptsPage() {
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
+      {/* Staff with nothing saved see no empty card: transcripts are generated on demand, not stored. */}
+      {(loading || transcripts.length > 0 || learner) && (
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
@@ -164,11 +166,7 @@ export function TranscriptsPage() {
         ) : transcripts.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <FileText size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">
-              {learner
-                ? t('No transcripts yet for this student.')
-                : t('Transcripts are not saved. Pick a student and generate one to view or print it from their current marks.')}
-            </p>
+            <p className="text-sm text-surface-500">{t('No transcripts yet for this student.')}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -223,6 +221,7 @@ export function TranscriptsPage() {
           </div>
         )}
       </div>
+      )}
 
       {viewing && <TranscriptView transcript={viewing} onClose={() => setViewing(null)} />}
       {deleting && (
