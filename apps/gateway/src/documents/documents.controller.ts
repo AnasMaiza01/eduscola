@@ -26,6 +26,7 @@ import {
   DOCUMENT_TEMPLATE_KINDS,
   DocumentTemplateKind,
   DocumentTemplateSource,
+  deliberationMention,
   EnrolledStudent,
   formatTemplatePlaceholder,
   isStoredStudentPhoto,
@@ -170,7 +171,8 @@ const IDENTITY_AUTO_TOKENS = [
  * name, so a platform token or a typed value always wins. Dates print the
  * French way (dd/mm/yyyy) because the template asking for them is French.
  */
-const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: 'date' | 'average' }> = {
+type FrenchAliasFormat = 'date' | 'average' | 'mention';
+const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: FrenchAliasFormat }> = {
   NOM_PRENOM: { token: 'studentName' },
   NOM_ET_PRENOM: { token: 'studentName' },
   NOM_COMPLET: { token: 'studentName' },
@@ -197,9 +199,13 @@ const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: 'date' |
   MOYENNE_ANNUELLE: { token: 'overallAverage', format: 'average' },
   MOYENNE_GENERALE: { token: 'overallAverage', format: 'average' },
   CREDITS: { token: 'totalCredits' },
+  // #710: the mention of the annual average, on the jury's scale (10–11.99 Passable, 12–13.99 Assez Bien,
+  // 14–15.99 Bien, 16–20 Très Bien); below 10 there is none and the field stays empty.
+  MENTION: { token: 'overallAverage', format: 'mention' },
+  MENTION_ANNUELLE: { token: 'overallAverage', format: 'mention' },
 };
 
-function frenchAliasOf(placeholder: string): { token: string; format?: 'date' | 'average' } | undefined {
+function frenchAliasOf(placeholder: string): { token: string; format?: FrenchAliasFormat } | undefined {
   return FRENCH_TEMPLATE_ALIASES[placeholder.trim().toUpperCase()];
 }
 
@@ -217,6 +223,8 @@ function withFrenchAliases(placeholders: string[], data: Record<string, unknown>
       if (m) text = `${m[3]}/${m[2]}/${m[1]}`;
     } else if (alias.format === 'average' && Number.isFinite(Number(raw))) {
       text = Number(raw).toFixed(2);
+    } else if (alias.format === 'mention') {
+      text = Number.isFinite(Number(raw)) ? deliberationMention(Number(raw)) ?? '' : '';
     }
     if (!text) continue;
     out ??= { ...data };
