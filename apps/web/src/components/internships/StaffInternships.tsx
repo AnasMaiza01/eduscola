@@ -54,7 +54,7 @@ export function StaffInternships({ onOpen }: { onOpen: (s: Stage) => void }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label={t('stage::Status')}>
-          {[...FILTERS, ''].map((s) => (
+          {['', ...FILTERS].map((s) => (
             <button key={s || 'all'} type="button" role="tab" aria-selected={status === s} onClick={() => setStatus(s as StageStatus | '')}
               className={'rounded-full px-3 py-1.5 text-sm font-semibold ' + (status === s ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-700 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-200')}>
               {s ? t(STATUS_LABEL[s as StageStatus]) : t('stage::All')}
