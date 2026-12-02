@@ -11,6 +11,7 @@ import Docxtemplater from 'docxtemplater';
 import { PDFDocument, PDFName, PDFDict, PDFStream } from 'pdf-lib';
 import PDFKitDocument from 'pdfkit';
 import { fillBlankMarksGrid } from './marks-grid';
+import { markGreyFieldCells, settleGreyFieldCells } from './docx-filled-fields';
 import { decodeLogoDataUri, embedLogoInDocx, LOGO_MAX_WIDTH_PT } from './docx-logo';
 import {
   detectPlaceholderSyntax,
@@ -818,6 +819,11 @@ function docxtemplaterErrorText(err: unknown): string {
   return details.length ? details.join('; ') : e.message;
 }
 
+function rewriteDocumentXml(zip: PizZip, rewrite: (xml: string) => string): void {
+  const entry = zip.file('word/document.xml');
+  if (entry) zip.file('word/document.xml', rewrite(entry.asText()));
+}
+
 /**
  * Merge `data` into the .docx's `{token}` fields with docxtemplater (legacy
  * `{{token}}` files are detected and merged with their own delimiters). A key
@@ -828,9 +834,12 @@ function docxtemplaterErrorText(err: unknown): string {
  */
 function fillDocx(buf: Buffer, data: Record<string, unknown>): Buffer {
   const { zip, text } = docxText(buf);
+  // A grey box that receives a value prints white and centred — see docx-filled-fields.ts.
+  rewriteDocumentXml(zip, markGreyFieldCells);
   const doc = compileDocx(zip, detectPlaceholderSyntax(text));
   try {
     doc.render(data);
+    rewriteDocumentXml(doc.getZip(), settleGreyFieldCells);
     return doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   } catch (err) {
     throw new Error(`template merge failed: ${docxtemplaterErrorText(err)}`);

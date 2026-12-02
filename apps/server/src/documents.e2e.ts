@@ -31,6 +31,7 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
 import { TemplateRenderer } from '../../gateway/src/documents/template-renderer.service';
 import { fillBlankMarksGrid } from '../../gateway/src/documents/marks-grid';
 import { embedLogoInDocx } from '../../gateway/src/documents/docx-logo';
+import { markGreyFieldCells, settleGreyFieldCells } from '../../gateway/src/documents/docx-filled-fields';
 
 /* eslint-disable no-console */
 /**
@@ -1428,6 +1429,22 @@ async function main(): Promise<void> {
     const typed = gridDocx(firstLine.replace('<w:t xml:space="preserve"></w:t>', '<w:t xml:space="preserve">Saisi à la main</w:t>') + averageLine);
     check('a grid that already holds text is left exactly as it is', fillBlankMarksGrid(typed, grid).equals(typed));
     check('no marks → the template prints as uploaded', fillBlankMarksGrid(blank, []).equals(blank) && fillBlankMarksGrid(blank, undefined).equals(blank));
+
+    // A relevé greys the « Session de rattrapage » box: once a value is printed there the box is
+    // white and the value centred; an empty box, a title and a coloured box stay as the school drew them.
+    {
+      const box = (inner: string, fill = 'BFBFBF') => `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/></w:tcPr><w:p>${inner}</w:p></w:tc>`;
+      const split = '<w:r><w:t>{MOY_</w:t></w:r><w:r><w:t>RATT}</w:t></w:r>';
+      const template = `<w:tbl><w:tr>${box(split)}${box('<w:r><w:t>{MOY_ANN}</w:t></w:r>')}${box('<w:r><w:t>Session de rattrapage</w:t></w:r>')}${box('<w:r><w:t>{MENTION}</w:t></w:r>', '1F4E79')}</w:tr></w:tbl>`;
+      const marked = markGreyFieldCells(template);
+      const merged = settleGreyFieldCells(marked.replace(split, '<w:r><w:t>12.08</w:t></w:r>').replace('{MOY_ANN}', '').replace('{MENTION}', 'Bien'));
+      const boxes = merged.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? [];
+      check('a grey box that receives a value prints white, the value centred both ways',
+        boxes[0]?.includes('w:fill="FFFFFF"') === true && boxes[0].includes('<w:vAlign w:val="center"/>') && boxes[0].includes('<w:pPr><w:jc w:val="center"/></w:pPr>') && boxes[0].includes('12.08'));
+      check('a grey box left empty, a grey title and a coloured box keep the school\'s design',
+        boxes[1]?.includes('w:fill="BFBFBF"') === true && !boxes[1].includes('w:jc') && boxes[2]?.includes('w:fill="BFBFBF"') === true && boxes[3]?.includes('w:fill="1F4E79"') === true && !boxes[3].includes('w:vAlign'));
+      check('the working mark never reaches the printed document', !merged.includes('eduGreyField') && settleGreyFieldCells(template) === template);
+    }
 
     // A blank cell has no run, only its paragraph mark carrying the grid's font and size: the filled
     // text takes them, and a word too wide for its column is set smaller rather than broken mid-word
