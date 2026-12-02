@@ -173,7 +173,15 @@ const IDENTITY_AUTO_TOKENS = [
  * French way (dd/mm/yyyy) because the template asking for them is French.
  */
 type FrenchAliasFormat = 'date' | 'average' | 'mention';
-const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: FrenchAliasFormat }> = {
+interface FrenchAlias {
+  token: string;
+  format?: FrenchAliasFormat;
+  /** Read when the data has no value for `token` (a document that does not compute it). */
+  fallback?: string;
+  /** An explicit '' for `token` prints the field empty on purpose instead of leaving it unfilled. */
+  blankable?: boolean;
+}
+const FRENCH_TEMPLATE_ALIASES: Record<string, FrenchAlias> = {
   NOM_PRENOM: { token: 'studentName' },
   NOM_ET_PRENOM: { token: 'studentName' },
   NOM_COMPLET: { token: 'studentName' },
@@ -196,9 +204,14 @@ const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: FrenchAl
   DATE_EDITION: { token: 'printDate', format: 'date' },
   DATE_IMPRESSION: { token: 'printDate', format: 'date' },
   ETABLISSEMENT: { token: 'schoolName' },
-  MOY_ANN: { token: 'overallAverage', format: 'average' },
-  MOYENNE_ANNUELLE: { token: 'overallAverage', format: 'average' },
-  MOYENNE_GENERALE: { token: 'overallAverage', format: 'average' },
+  // A relevé prints the main session's average here and the resit's under MOY_RATT (see
+  // `releveSessionAverages`); other documents carry only `overallAverage`.
+  MOY_ANN: { token: 'mainSessionAverage', fallback: 'overallAverage', format: 'average', blankable: true },
+  MOYENNE_ANNUELLE: { token: 'mainSessionAverage', fallback: 'overallAverage', format: 'average', blankable: true },
+  MOYENNE_GENERALE: { token: 'mainSessionAverage', fallback: 'overallAverage', format: 'average', blankable: true },
+  MOY_RATT: { token: 'resitAverage', format: 'average', blankable: true },
+  MOY_RATTRAPAGE: { token: 'resitAverage', format: 'average', blankable: true },
+  MOYENNE_RATTRAPAGE: { token: 'resitAverage', format: 'average', blankable: true },
   CREDITS: { token: 'totalCredits' },
   // #710: the mention of the annual average, on the jury's scale (10–11.99 Passable, 12–13.99 Assez Bien,
   // 14–15.99 Bien, 16–20 Très Bien); below 10 there is none and the field stays empty.
@@ -220,6 +233,13 @@ const JURY_DECISION_LABEL: Record<string, string> = {
   redoublant: 'Redoublant',
 };
 
+/** A jury decision as a student document prints it. */
+function juryDecisionLabel({ decision, mention }: { decision: string | null; mention: string | null }): string {
+  const label = decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
+  // Feedback #716: an admitted student's decision carries the jury's mention (Passable, Assez Bien, Bien, Très Bien).
+  return label && decision === 'admis' && mention ? `${label} – Mention ${mention}` : label;
+}
+
 /**
  * The general average a relevé prints under its marks grid: the coefficient-weighted mean of
  * the subjects' final marks (« Note finale », else the session-principale average), a subject
@@ -228,10 +248,16 @@ const JURY_DECISION_LABEL: Record<string, string> = {
  * a school recognises once the class holds several subjects. Null when the grid has no mark.
  */
 function gridOverallAverage(grid: MarksGridModule[]): number | null {
+  return gridAverage(grid, (subject) => (subject.final !== '' ? subject.final : subject.average));
+}
+
+/** Coefficient-weighted mean of one mark of each subject of the grid (no coefficient = 1); null with none. */
+function gridAverage(grid: MarksGridModule[], markOf: (subject: MarksGridModule['subjects'][number]) => string): number | null {
   let sum = 0;
   let den = 0;
   for (const subject of grid.flatMap((m) => m.subjects)) {
-    const value = subject.final !== '' ? Number(subject.final) : subject.average !== '' ? Number(subject.average) : NaN;
+    const mark = markOf(subject);
+    const value = mark !== '' ? Number(mark) : NaN;
     const weight = subject.coefficient !== '' ? Number(subject.coefficient) : 1;
     if (!Number.isFinite(value) || !(weight > 0)) continue;
     sum += value * weight;
@@ -240,12 +266,34 @@ function gridOverallAverage(grid: MarksGridModule[]): number | null {
   return den > 0 ? Math.round((sum / den) * 100) / 100 : null;
 }
 
+/**
+ * The two general averages a relevé prints, by the jury's final decision (user decision 2026-12-02):
+ *  - no retake mark: the main session's average (MOY_ANN), no resit average (MOY_RATT empty);
+ *  - sat the resit and admitted: the resit session's average alone (MOY_RATT), MOY_ANN empty;
+ *  - sat the resit and not admitted: MOY_ANN keeps the main session's average (the subjects'
+ *    « Moyenne », before any retake) and MOY_RATT is the new average with the retake marks.
+ * The resit average is the grid's general average (each subject's « Note finale »). With an empty
+ * grid nothing is known: `main` is the snapshot's figure, as before, and `resit` stays unfilled.
+ * '' = printed empty on purpose; null = unknown. The jury is asked only when a retake mark exists.
+ */
+async function releveSessionAverages(
+  grid: MarksGridModule[],
+  snapshotAverage: unknown,
+  finalDecision: () => Promise<string | null>,
+): Promise<{ main: unknown; resit: number | '' | null }> {
+  const retained = gridOverallAverage(grid);
+  if (retained === null) return { main: snapshotAverage ?? null, resit: null };
+  if (!grid.some((m) => m.subjects.some((x) => x.rattrapage !== ''))) return { main: retained, resit: '' };
+  if ((await finalDecision()) === 'admis') return { main: '', resit: retained };
+  return { main: gridAverage(grid, (x) => x.average), resit: retained };
+}
+
 /** Placeholders of `placeholders` that read `token`, directly or through a French alias. */
 function templateWants(placeholders: string[], token: string): boolean {
   return placeholders.some((p) => p === token || frenchAliasOf(p)?.token === token);
 }
 
-function frenchAliasOf(placeholder: string): { token: string; format?: FrenchAliasFormat } | undefined {
+function frenchAliasOf(placeholder: string): FrenchAlias | undefined {
   return FRENCH_TEMPLATE_ALIASES[placeholder.trim().toUpperCase()];
 }
 
@@ -255,7 +303,13 @@ function withFrenchAliases(placeholders: string[], data: Record<string, unknown>
   for (const placeholder of placeholders) {
     const alias = frenchAliasOf(placeholder);
     if (!alias || Object.prototype.hasOwnProperty.call(data, placeholder)) continue;
-    const raw = data[alias.token];
+    let raw = data[alias.token];
+    if (raw === '' && alias.blankable && Object.prototype.hasOwnProperty.call(data, alias.token)) {
+      out ??= { ...data };
+      out[placeholder] = '';
+      continue;
+    }
+    if ((raw === null || raw === undefined || raw === '') && alias.fallback) raw = data[alias.fallback];
     if (raw === null || raw === undefined || raw === '') continue;
     let text = autoText(raw);
     if (alias.format === 'date') {
@@ -276,7 +330,7 @@ const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceN
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
   'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'juryDecision'],
-  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'totalCredits', 'juryDecision'],
+  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'mainSessionAverage', 'resitAverage', 'totalCredits', 'juryDecision'],
   'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
   'grade-report': [...IDENTITY_AUTO_TOKENS, 'semesterAverage', 'overallAverage', 'semester'],
   'payment-certificate': PAYMENT_AUTO_TOKENS,
@@ -902,8 +956,13 @@ export class DocumentsController {
    * 20 s), so it carries no classmate data. '' when there is no class, no mark or no answer.
    */
   private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<string> {
+    return juryDecisionLabel(await this.juryOutcomeOf(studentId, classId, transcriptClassIds));
+  }
+
+  /** The jury's final decision on one student and its mention (see `juryDecisionOf`); nulls when unknown. */
+  private async juryOutcomeOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<{ decision: string | null; mention: string | null }> {
     const cls = String(classId ?? '').trim() || [...transcriptClassIds].reverse().find(Boolean) || '';
-    if (!cls) return '';
+    if (!cls) return { decision: null, mention: null };
     const decisionIn = async (session: 'principale' | 'rattrapage') => {
       const res = await this.call('deliberation', 'compute', { classId: cls, session, studentId }).catch(() => null);
       const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null; mention?: string | null }> } } | null)?.deliberation;
@@ -915,9 +974,7 @@ export class DocumentsController {
       const resit = await decisionIn('rattrapage');
       if (resit.decision) ({ decision, mention } = resit);
     }
-    const label = decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
-    // Feedback #716: an admitted student's decision carries the jury's mention (Passable, Assez Bien, Bien, Très Bien).
-    return label && decision === 'admis' && mention ? `${label} – Mention ${mention}` : label;
+    return { decision, mention };
   }
 
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
@@ -960,7 +1017,8 @@ export class DocumentsController {
       .filter((token) => !/^[#^/]/.test(token))
       .map((token) => {
         if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
-        if (auto.has(token) || auto.has(frenchAliasOf(token)?.token ?? '')) return { token, source: 'auto' as const };
+        const alias = frenchAliasOf(token);
+        if (auto.has(token) || auto.has(alias?.token ?? '') || auto.has(alias?.fallback ?? '')) return { token, source: 'auto' as const };
         if (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(token)) return { token, source: 'custom' as const };
         if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.test(token)) return { token, source: 'auto' as const };
         return { token, source: 'unmapped' as const };
@@ -2395,12 +2453,21 @@ export class DocumentsController {
         const marksGrid = () => (gridLookup ??= this.transcriptMarksGrid(String(s.id), transcriptClassIds));
         // A template's general average is the grid's own (see `gridOverallAverage`), not the snapshot's.
         const { overallAverage: snapshotAverage, ...templateData } = transcriptData as Record<string, unknown>;
+        // One jury lookup serves {DECISION_JURY} and the choice of averages (MOY_ANN / MOY_RATT).
+        const allClassIds = ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''));
+        let juryLookup: Promise<{ decision: string | null; mention: string | null }> | null = null;
+        const jury = () => (juryLookup ??= this.juryOutcomeOf(String(s.id), s.class_id, allClassIds));
+        let sessionLookup: ReturnType<typeof releveSessionAverages> | null = null;
+        const sessionAverages = () =>
+          (sessionLookup ??= marksGrid().then((grid) => releveSessionAverages(grid, snapshotAverage, async () => (await jury()).decision)));
         buffer =
           (await this.tryTemplateOverride('transcript', templateData, header.logoDataUri, outcome, async () => ({
             marksGrid: await marksGrid(),
           }), {
             overallAverage: async () => gridOverallAverage(await marksGrid()) ?? snapshotAverage ?? null,
-            juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
+            mainSessionAverage: async () => (await sessionAverages()).main,
+            resitAverage: async () => (await sessionAverages()).resit,
+            juryDecision: async () => juryDecisionLabel(await jury()),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id}.pdf`;

@@ -1484,46 +1484,59 @@ async function main(): Promise<void> {
     const gradesOfStudent = await bus.respond('grades', 'getByStudent', 1, async (req) =>
       reply(req, { grades: [{ class_id: 'c-700', class_name: 'Classe 700', course_name: 'Analyse 700', teacher_name: null, student_name: 'Ada Lovelace', value: 13.5, coefficient: 1, type: 'PV' }] }));
     const askedClasses: unknown[] = [];
+    let withRetake = true;
     const subjectMarks = await bus.respond('grades', 'getStudentSubjectMarks', 1, async (req) => {
       askedClasses.push((req.payload as { classIds?: unknown }).classIds);
       return reply(req, { subjects: [
         { classId: 'c-700', courseId: '1', courseName: 'Analyse 700', coefficient: 3, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.1', cc: null, ds: null, exam: null, principale: 13.5, rattrapage: null, final: 13.5 },
         { classId: 'c-700', courseId: '2', courseName: 'Algebre 700', coefficient: 1, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.2', cc: null, ds: null, exam: null, principale: 9.5, rattrapage: null, final: 9.5 },
-        { classId: 'c-700', courseId: '3', courseName: 'Projet 700', coefficient: 2, semester: 'S1', unit: null, moduleCode: null, cc: null, ds: null, exam: null, principale: 8, rattrapage: 16, final: 16 },
+        withRetake
+          ? { classId: 'c-700', courseId: '3', courseName: 'Projet 700', coefficient: 2, semester: 'S1', unit: null, moduleCode: null, cc: null, ds: null, exam: null, principale: 8, rattrapage: 16, final: 16 }
+          : { classId: 'c-700', courseId: '3', courseName: 'Projet 700', coefficient: 2, semester: 'S1', unit: null, moduleCode: null, cc: null, ds: null, exam: null, principale: 8, rattrapage: null, final: 8 },
       ] });
     });
     // The jury's decision (feedback #712): an engineering student the main session did not admit and
     // the resit did prints the resit's « Admis ».
     const askedSessions: unknown[] = [];
+    let resitDecision = 'admis';
     const juryCompute = await bus.respond('deliberation', 'compute', 1, async (req) => {
       const session = (req.payload as { session?: unknown }).session;
       askedSessions.push(session);
-      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision: session === 'rattrapage' ? 'admis' : 'ajourne', mention: session === 'rattrapage' ? 'Assez Bien' : null }] } });
+      const decision = session === 'rattrapage' ? resitDecision : 'ajourne';
+      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision, mention: decision === 'admis' ? 'Assez Bien' : null }] } });
     });
     try {
       const gen = await send('POST', '/transcripts', acme, { studentId: ada.id });
       const zip = new PizZip();
       zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
       zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">General : {{MOYENNE_GENERALE}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">General : {{MOYENNE_GENERALE}} |</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Ratt : {{MOY_RATT}} |</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
       const upload = await send('POST', '/documents/generated-templates/transcript', acme, {
         originalName: 'releve-grille-e2e.docx',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         dataBase64: (zip.generate({ type: 'nodebuffer' }) as Buffer).toString('base64'),
       });
-      const res = await fetch(`${B}/documents/pdf/transcript?transcriptId=${gen.body.transcript?.id}`, { headers: { Authorization: `Bearer ${acme}` } });
-      const bytes = Buffer.from(await res.arrayBuffer());
-      let pdfText: string | null = null;
-      if (existsSync('/usr/bin/pdftotext')) {
-        const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-grid-${process.pid}.pdf`);
-        writeFileSync(pdfPath, bytes);
-        try { pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }); } finally { rmSync(pdfPath, { force: true }); }
-      }
+      const print = async () => {
+        const res = await fetch(`${B}/documents/pdf/transcript?transcriptId=${gen.body.transcript?.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+        const bytes = Buffer.from(await res.arrayBuffer());
+        let text: string | null = null;
+        if (existsSync('/usr/bin/pdftotext')) {
+          const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-grid-${process.pid}.pdf`);
+          writeFileSync(pdfPath, bytes);
+          try { text = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }); } finally { rmSync(pdfPath, { force: true }); }
+        }
+        return { res, text };
+      };
+      const { res, text: pdfText } = await print();
       check('grid template uploads and the transcript renders from it', gen.ok && upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
       // Asked twice: when the transcript is generated (its averages, feedback #717) and when it is printed.
       check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 2 && askedClasses.every((c) => JSON.stringify(c) === '["c-700"]'));
       // (13.5×3 + 9.5×1 + 16×2) / 6 — the snapshot's own figure (13.50, the mean of the raw marks) is not printed.
-      check('the general average is the coefficient-weighted mean of the subjects\' final marks (13.67)', pdfText === null || /General : 13\.67/.test(pdfText));
+      // Admitted after the resit (user decision 2026-12-02): the resit session's average alone, the main one left empty.
+      check(
+        'admitted after the resit: MOY_RATT is the average with the retake marks (13.67), the main session\'s average is not printed',
+        pdfText === null || (/Ratt : 13\.67 \|/.test(pdfText) && /General : \|/.test(pdfText)),
+      );
       check(
         'the printed grid carries the module, its subjects, their marks and the weighted module average (12.50)',
         pdfText === null || (pdfText.includes('UE-700') && pdfText.includes('Analyse 700') && pdfText.includes('Algebre 700') && pdfText.includes('13.50') && pdfText.includes('9.50') && pdfText.includes('12.50') && pdfText.includes('Ada Lovelace')),
@@ -1535,6 +1548,23 @@ async function main(): Promise<void> {
       check(
         'an admitted student\'s decision carries the jury\'s mention (feedback #716)',
         pdfText === null || /Decision : Admis – Mention Assez Bien/.test(pdfText),
+      );
+
+      // Still ajourné after the resit: the main session's average is kept — (13.5×3 + 9.5 + 8×2) / 6 = 11.00 —
+      // and the new average with the retake marks is printed beside it.
+      resitDecision = 'ajourne';
+      const ajourne = await print();
+      check(
+        'not admitted after the resit: MOY_ANN keeps the main session\'s average (11.00) and MOY_RATT prints the new one (13.67)',
+        ajourne.res.status === 200 && (ajourne.text === null || (/General : 11\.00 \|/.test(ajourne.text) && /Ratt : 13\.67 \|/.test(ajourne.text) && /Decision : Ajourné/.test(ajourne.text))),
+      );
+
+      // No retake mark: the main session's average, no resit average.
+      withRetake = false;
+      const noRetake = await print();
+      check(
+        'no retake mark: MOY_ANN is the main session\'s average (11.00) and MOY_RATT stays empty',
+        noRetake.res.status === 200 && (noRetake.text === null || (/General : 11\.00 \|/.test(noRetake.text) && /Ratt : \|/.test(noRetake.text))),
       );
     } finally {
       await juryCompute.unsubscribe();
