@@ -63,6 +63,16 @@ const COLUMN_TITLES: Record<string, Field> = {
   'moyenne finale': 'final',
 };
 
+/**
+ * The field a column title names. Exact titles first; then the retake column however the school
+ * spelled it (feedback #719: iTeam's own relevé titles it « Rattrapge », so its retake marks never
+ * printed) — one word starting « rattrap », or « Note (de) rattrapage ». The group title over it
+ * (« S. de Rattrapage ») is not a column and stays unmatched.
+ */
+function fieldOfTitle(title: string): Field | undefined {
+  return COLUMN_TITLES[title] ?? (/^(note (de )?)?rattrap[a-z]*$/.test(title) ? 'rattrapage' : undefined);
+}
+
 const text = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
 
 /** The grid's data as the renderer was handed it (`data.modules`), or [] when it is not that shape. */
@@ -294,7 +304,8 @@ function fillTable(table: string, modules: MarksGridModule[], sizeOf: TextFit['s
 
   const labels = rows.map((r) => fold(visibleText(r)));
   const isAverageRow = (label: string | undefined) =>
-    !!label && (label.startsWith('moyenne module') || label.startsWith('moyenne ue') || label.startsWith('moyenne de l unite'));
+    // « Moyenne Unité d'enseignement : » is how iTeam's own relevé labels the line.
+    !!label && (label.startsWith('moyenne module') || label.startsWith('moyenne ue') || label.startsWith('moyenne de l unite') || label.startsWith('moyenne unite'));
   let headerCount = 0;
   while (headerCount < rows.length && labels[headerCount] && !isAverageRow(labels[headerCount])) headerCount++;
   if (headerCount === 0 || headerCount === rows.length) return null;
@@ -303,7 +314,7 @@ function fillTable(table: string, modules: MarksGridModule[], sizeOf: TextFit['s
   for (const row of rows.slice(0, headerCount)) {
     let column = 0;
     for (const cell of row.match(CELL) ?? []) {
-      const field = COLUMN_TITLES[fold(visibleText(cell))];
+      const field = fieldOfTitle(fold(visibleText(cell)));
       if (field && columns[field] === undefined) columns[field] = column;
       column += spanOf(cell);
     }

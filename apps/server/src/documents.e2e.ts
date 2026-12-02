@@ -1459,6 +1459,24 @@ async function main(): Promise<void> {
       const titleSize = (text: string) => Number(new RegExp(`<w:sz w:val="(\\d+)"/>(?:(?!</w:r>).)*<w:t>${text}</w:t>`).exec(titles)?.[1]);
       check('a column title too wide for its column is set smaller instead of breaking mid-word', titleSize('Rattrapage') >= 8 && titleSize('Rattrapage') < 14 && /<w:b\/><w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t>Rattrapage/.test(titles));
       check('a column title that fits keeps its size', titleSize('Matières') === 14 && titleSize('Modules') === 14);
+
+      // Feedback #719: iTeam's relevé titles the retake column « Rattrapge » and labels its subtotal lines
+      // « Moyenne Unité d'enseignement : » — the retake marks never printed.
+      const head2 = `<w:tr>${cell('')}${cell('S. de Rattrapage', '<w:gridSpan w:val="2"/>')}</w:tr>`;
+      const head3 = `<w:tr>${['Matières', 'Rattrapge', 'Note finale'].map((t) => cell(t)).join('')}</w:tr>`;
+      const line3 = `<w:tr>${sized(3726)}${sized(674)}${sized(623)}</w:tr>`;
+      const avg3 = `<w:tr>${cell("Moyenne Unité d'enseignement :")}${sized(674)}${sized(623)}</w:tr>`;
+      const typo = new PizZip();
+      typo.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:tbl><w:tblPr/>${head2}${head3}${line3}${avg3}</w:tbl></w:body></w:document>`);
+      const typoOut = xmlOf(fillBlankMarksGrid(typo.generate({ type: 'nodebuffer' }) as Buffer, [
+        { moduleName: 'UE', moduleCoefficient: '2', moduleAverage: '10.70', subjects: [
+          { subjectName: 'Analyse', semester: 'S1', coefficient: '2', cc: '8.00', exam: '6.00', average: '6.80', rattrapage: '13.25', final: '10.70' },
+        ] },
+      ]));
+      const cellsOf = (xml: string) => (xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []).map((r) => (r.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map((c) => (c.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join('')));
+      const typoRows = cellsOf(typoOut);
+      check('a retake column titled « Rattrapge » prints the retake mark, in its own column', JSON.stringify(typoRows[2]) === JSON.stringify(['Analyse', '13.25', '10.70']));
+      check('« Moyenne Unité d\'enseignement : » is taken as the module average line', typoRows.length === 4 && typoRows[3][2] === '10.70');
     }
 
     // End to end: a transcript whose template draws a blank grid prints the student's marks in it.
