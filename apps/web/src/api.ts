@@ -7225,6 +7225,37 @@ export async function apiOpenDocumentPdf(
 }
 
 /**
+ * Every jury document of a class in one PDF (feedback #713): grade sheet, PV, émargement, lauréats,
+ * rattrapage, opened in the same preview as a single print. Answers the documents the server had to
+ * leave out (an émargement with no seating plan yet…) with its reason, so the page can say so.
+ */
+export async function apiOpenClassDocumentsBundle(params: { classId: string; studyYear?: string; session?: string }): Promise<Array<{ kind: string; reason: string }>> {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+  const res = await fetch(`${BASE}/documents/pdf-bundle/class?${qs}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  let skipped: Array<{ kind: string; reason: string }> = [];
+  try {
+    const raw = res.headers.get('X-Document-Skipped');
+    const parsed = raw ? JSON.parse(decodeURIComponent(raw)) : [];
+    if (Array.isArray(parsed)) skipped = parsed.filter((x) => x && typeof x.kind === 'string').map((x) => ({ kind: String(x.kind), reason: String(x.reason ?? '') }));
+  } catch {
+    skipped = [];
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const filename = 'documents-classe.pdf';
+  if (!showPdfPreview({ url, filename })) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  return skipped;
+}
+
+/**
  * Show the server PDF of a transcript ONLY when the school's own template rendered it
  * (`X-Document-Source: template`). `false` = no template in force: the caller keeps its own
  * printable layout (feedback #696 — the Transcripts page printed its browser layout even when

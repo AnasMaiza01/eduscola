@@ -47,6 +47,7 @@ import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { PDFDocument } from 'pdf-lib';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from './pdf.service';
@@ -2151,6 +2152,64 @@ export class DocumentsController {
       res,
       { fill: { overrides, strict: false } },
     );
+  }
+
+  /**
+   * Every jury document of a class in ONE PDF (feedback #713): grade sheet, PV, émargement, lauréats,
+   * rattrapage — each rendered exactly as its own button renders it (same kind, same session and
+   * study-year parameters, same template, same scope checks), then merged in that order. A document
+   * that cannot be printed (an émargement with no seating plan yet, a template that fails) is left out
+   * and NAMED with its reason in `X-Document-Skipped` (URI-encoded JSON), never dropped silently; when
+   * none can be printed, the first one's error is the answer.
+   */
+  @Get('pdf-bundle/class')
+  async renderClassBundle(
+    @Query('classId') classId: string | undefined,
+    @Query('studyYear') studyYear: string | undefined,
+    @Query('session') session: string | undefined,
+    @Res() res: any,
+  ) {
+    if (!classId) throw new BadRequestException('classId is required');
+    const jurySession = session === 'rattrapage' ? 'rattrapage' : 'principale';
+    const parts: Array<{ kind: string; q: Record<string, string | undefined> }> = [
+      { kind: 'class-grade-sheet', q: { classId } },
+      { kind: 'deliberation-pv', q: { classId, session: jurySession, studyYear } },
+      { kind: 'deliberation-emargement', q: { classId } },
+      { kind: 'deliberation-laureat', q: { classId, session: jurySession } },
+      // The resit convocation is always drawn from the first session's outcome (as its own button).
+      { kind: 'deliberation-rattrapage', q: { classId, session: 'principale' } },
+    ];
+    // The template renderer serialises its own conversions, so the five can be asked for at once.
+    const rendered = await Promise.allSettled(
+      parts.map(async ({ kind, q }) => {
+        let bytes: Buffer | null = null;
+        const sink = { setHeader: () => undefined, end: (b: Buffer) => { bytes = b; } };
+        await this.renderDocument(kind, q, sink);
+        if (!bytes) throw new InternalServerErrorException(`${kind} produced no document`);
+        return bytes as Buffer;
+      }),
+    );
+    const skipped: Array<{ kind: string; reason: string }> = [];
+    const merged = await PDFDocument.create();
+    for (let i = 0; i < parts.length; i++) {
+      const r = rendered[i];
+      if (r.status === 'rejected') {
+        skipped.push({ kind: parts[i].kind, reason: String((r.reason as Error)?.message ?? r.reason).slice(0, 300) });
+        continue;
+      }
+      const doc = await PDFDocument.load(r.value);
+      for (const page of await merged.copyPages(doc, doc.getPageIndices())) merged.addPage(page);
+    }
+    if (!merged.getPageCount()) {
+      const first = rendered.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      throw first?.reason instanceof HttpException ? first.reason : new BadRequestException(skipped[0]?.reason ?? 'nothing to print for this class');
+    }
+    const buffer = Buffer.from(await merged.save());
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="documents-classe-${classId}.pdf"`);
+    res.setHeader('X-Document-Skipped', encodeURIComponent(JSON.stringify(skipped)));
+    res.setHeader('Access-Control-Expose-Headers', 'X-Document-Skipped');
+    res.end(buffer);
   }
 
   @Get('pdf/:kind')

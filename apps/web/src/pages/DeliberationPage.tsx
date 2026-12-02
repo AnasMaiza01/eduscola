@@ -6,6 +6,7 @@ import {
   apiGenerateTranscript,
   apiListGeneratedDocumentTemplates,
   GeneratedDocumentTemplateCatalogEntry,
+  apiOpenClassDocumentsBundle,
   apiOpenDocumentPdf,
   apiListClasses,
   apiListDeliberations,
@@ -35,6 +36,15 @@ import { EmptyState } from '../components/ui/States';
 import { PageTabs } from '../components/ui/Tabs';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { semesterLabel, studyYearLabel } from '../utils/studyYear';
+
+/** The panel's printables, in the order the « Print all » bundle merges them (feedback #713). */
+const PRINTABLES = [
+  { kind: 'class-grade-sheet', label: msg('Print Grade Sheet') },
+  { kind: 'deliberation-pv', label: msg('Print PV') },
+  { kind: 'deliberation-emargement', label: msg('Print Émargement') },
+  { kind: 'deliberation-laureat', label: msg('Print Lauréat') },
+  { kind: 'deliberation-rattrapage', label: msg('Print Rattrapage') },
+] as const;
 
 const STATUS_LABEL: Record<PvStatus, TranslationKey> = {
   draft: msg('Draft'),
@@ -267,7 +277,7 @@ function JuryTab() {
   const [viewing, setViewing] = useState<Deliberation | null>(null);
   const [session, setSession] = useState<DeliberationSession>('principale');
   const [busy, setBusy] = useState(false);
-  const [printing, setPrinting] = useState<DeliberationPdfKind | 'class-grade-sheet' | null>(null);
+  const [printing, setPrinting] = useState<DeliberationPdfKind | 'class-grade-sheet' | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Which model each printable uses, and where to change it (feedback #640). The
   // catalogue is Admin/Manager + documents (GET /documents/generated-templates),
@@ -330,6 +340,35 @@ function JuryTab() {
           }
         : jurySession;
       await apiOpenDocumentPdf(kind, { classId: selected, ...yearParams });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPrinting(null);
+    }
+  }
+
+  /**
+   * Every document of the panel in one PDF (feedback #713), with the same session and study year as
+   * the single buttons. A document the server could not print (an émargement with no seating plan
+   * yet…) is named afterwards with its reason, so the bundle is never mistaken for complete.
+   */
+  async function printAll() {
+    if (!selected) return;
+    setPrinting('all');
+    setError(null);
+    try {
+      const skipped = await apiOpenClassDocumentsBundle({
+        classId: selected,
+        session,
+        ...(data?.year ? { studyYear: String(data.year.studyYear) } : {}),
+      });
+      if (skipped.length) {
+        const labels = skipped.map((x) => {
+          const label = PRINTABLES.find((b) => b.kind === x.kind)?.label;
+          return `${label ? t(label) : x.kind}${x.reason ? ` (${x.reason})` : ''}`;
+        });
+        setError(t('Not included in the bundle: {documents}', { documents: labels.join(' ; ') }));
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -418,13 +457,7 @@ function JuryTab() {
       {selected && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-surface-50 p-3 dark:border-surface-800 dark:bg-surface-900/50">
           <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Documents to print')}</span>
-          {([
-            { kind: 'class-grade-sheet', label: msg('Print Grade Sheet') },
-            { kind: 'deliberation-pv', label: msg('Print PV') },
-            { kind: 'deliberation-emargement', label: msg('Print Émargement') },
-            { kind: 'deliberation-laureat', label: msg('Print Lauréat') },
-            { kind: 'deliberation-rattrapage', label: msg('Print Rattrapage') },
-          ] as const).map((b) => (
+          {PRINTABLES.map((b) => (
             <button
               key={b.kind}
               onClick={() => printDoc(b.kind)}
@@ -435,6 +468,14 @@ function JuryTab() {
               {printing === b.kind ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {t(b.label)}
             </button>
           ))}
+          <button
+            onClick={printAll}
+            disabled={printing !== null}
+            title={t('Every document above in a single PDF')}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            {printing === 'all' ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {t('Print all')}
+          </button>
           {seesTemplates && (
             <Link
               to="/dashboard/documents?tab=generated"

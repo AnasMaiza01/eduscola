@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import * as zlib from 'zlib';
+import { PDFDocument } from 'pdf-lib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
@@ -429,6 +430,31 @@ async function main(): Promise<void> {
   const noSeating = await getPdf(`/documents/pdf/deliberation-emargement?classId=${cls.id}`, acme);
   check('émargement without a seating plan → 4xx, not a blank sheet', noSeating.status >= 400 && noSeating.status < 500);
 
+  // « Print all » (feedback #713): the panel's documents in one PDF, each as its own button prints it.
+  const bundleOf = async (tok?: string) => {
+    const r = await fetch(`${B}/documents/pdf-bundle/class?classId=${cls.id}&session=principale`, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
+    const buf = Buffer.from(await r.arrayBuffer());
+    const raw = r.headers.get('x-document-skipped');
+    const skipped = raw ? (JSON.parse(decodeURIComponent(raw)) as Array<{ kind: string; reason: string }>) : [];
+    const pages = r.status === 200 ? (await PDFDocument.load(buf)).getPageCount() : 0;
+    return { status: r.status, skipped, pages };
+  };
+  const pagesOf = async (path: string) => (await PDFDocument.load((await getPdf(path, acme)).buf)).getPageCount();
+  const singlePages =
+    (await pagesOf(`/documents/pdf/class-grade-sheet?classId=${cls.id}`)) +
+    (await pagesOf(`/documents/pdf/deliberation-pv?classId=${cls.id}&session=principale`)) +
+    (await pagesOf(`/documents/pdf/deliberation-laureat?classId=${cls.id}&session=principale`)) +
+    (await pagesOf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}&session=principale`));
+  const bundleNoSeating = await bundleOf(acme);
+  check(
+    'print all without a seating plan → one PDF of the other four documents, the émargement named with its reason',
+    bundleNoSeating.status === 200 && bundleNoSeating.pages === singlePages &&
+      bundleNoSeating.skipped.length === 1 && bundleNoSeating.skipped[0].kind === 'deliberation-emargement' && /seating/i.test(bundleNoSeating.skipped[0].reason),
+  );
+  check('print all as a Student role → 4xx', (await bundleOf(acmeStudentRole)).status >= 400);
+  check('print all without a token → 401', (await bundleOf()).status === 401);
+  check("print all for another tenant's class → 4xx", (await bundleOf(token('globex', 'Admin'))).status >= 400);
+
   await send('POST', `/exams/${exam.id}/seating/generate`, acme, {});
   const emarg = await getPdf(`/documents/pdf/deliberation-emargement?classId=${cls.id}`, acme);
   const emargText = pdfText(emarg.buf);
@@ -436,6 +462,11 @@ async function main(): Promise<void> {
   check('émargement names the exam and room', emargText.includes('Analyse') && emargText.includes('B-101'));
   check('émargement lists the seated students', ['Ada', 'Alan', 'Grace'].every((n) => emargText.includes(n)));
   check('émargement has a Signature column to sign', emargText.includes('Signature'));
+  const bundleAll = await bundleOf(acme);
+  check(
+    'print all once seating exists → all five documents, nothing left out',
+    bundleAll.status === 200 && bundleAll.skipped.length === 0 && bundleAll.pages === singlePages + (await PDFDocument.load(emarg.buf)).getPageCount(),
+  );
 
   // --- authorisation --------------------------------------------------------
   // These sheets carry EVERY student's marks, so they need class AUTHORITY.
