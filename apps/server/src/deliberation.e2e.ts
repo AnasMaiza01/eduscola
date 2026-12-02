@@ -633,6 +633,23 @@ async function main(): Promise<void> {
   const eng6 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   const eng7 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const alanOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(alan.id));
+  // Feedback #715: a relevé's jury decision computes ONE student's line (the student's own marks, not
+  // every subject sheet of the class) — it must be the PV's line, figure for figure, in both sessions.
+  {
+    const line = (r: any) => r && JSON.stringify([r.decision, r.mention ?? null, r.yearAverage, r.finalAverage, r.semesters, r.moduleAverages, r.ueBelowFloor, r.creditsOwed, r.creditsCapitalized, r.creditsValidated]);
+    let same = true;
+    let lines = 0;
+    for (const full of [eng6, eng7]) {
+      for (const st of eng6.results) {
+        const res = await bus.request({ targetPlugin: 'deliberation', operation: 'compute', version: 1, tenantId: 'acme', source: 'deliberation-e2e', correlationId: `e2e-one-${Date.now()}`, payload: { classId: String(cls.id), session: full.session, studentId: String(st.studentId) } } as any);
+        const one = (res.payload as any)?.deliberation;
+        const listed = full.results.find((r: any) => r.studentId === st.studentId);
+        if (!res.ok || one.results.length !== (listed ? 1 : 0) || line(one.results[0]) !== line(listed)) same = false;
+        if (listed) lines++;
+      }
+    }
+    check('one student\'s computed line equals their line on the class PV, main session and resit', same && lines >= 3);
+  }
   check('principale: Alan validates the year and stays on the main-session PV', alanOf(eng6)?.decision === 'admis' && alanOf(eng6)?.rank === 1);
   // Feedback #711: …and the main session also lists the students it sends to the resit, with their decision.
   check('principale: the whole class is listed, admitted and ajournés alike',

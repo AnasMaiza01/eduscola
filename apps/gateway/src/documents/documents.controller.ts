@@ -897,13 +897,14 @@ export class DocumentsController {
    * The jury's decision on one student (feedback #712), as the PV prints it: the class's LIVE
    * deliberation over the whole year (same rules as the PV, engineering UE floor included); for an
    * engineering student the main session did not admit, the resit outcome. Only the student's own
-   * line is read, so it carries no classmate data. '' when there is no class, no mark or no answer.
+   * line is COMPUTED (feedback #715: the whole class's PV, up to three times over, made Print take
+   * 20 s), so it carries no classmate data. '' when there is no class, no mark or no answer.
    */
   private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<string> {
     const cls = String(classId ?? '').trim() || [...transcriptClassIds].reverse().find(Boolean) || '';
     if (!cls) return '';
     const decisionIn = async (session: 'principale' | 'rattrapage') => {
-      const res = await this.call('deliberation', 'compute', { classId: cls, session }).catch(() => null);
+      const res = await this.call('deliberation', 'compute', { classId: cls, session, studentId }).catch(() => null);
       const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null }> } } | null)?.deliberation;
       const own = (data?.results ?? []).find((r) => String(r.studentId) === studentId);
       return { rules: data?.rules, decision: own?.decision ?? null };

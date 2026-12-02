@@ -3,6 +3,7 @@ import {
   PluginRegistration,
   PluginExecutionContext,
   ComputeDeliberationSchema,
+  ComputeStudentDeliberationSchema,
   DeliberationData,
   DeliberationSession,
   DeliberationResponse,
@@ -120,6 +121,9 @@ async function yearBreakdown(
   // Which of the subject sheet's averages a module takes: 'final' (CC and DS kept, the better of the
   // two exams — what Saisie des notes shows) or 'principale' (the first session alone).
   field: 'final' | 'principale' = 'final',
+  // One student's PV line (a relevé's jury decision): that student's own marks, subject by subject,
+  // instead of one whole-class sheet per subject.
+  ownMarks?: () => Promise<Map<string, { final: number | null; principale: number | null }>>,
 ): Promise<{ year: DeliberationYear; perStudent: Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage' | 'creditsOwed' | 'creditsCapitalized' | 'creditsValidated'>> } | null> {
   if (!programId) return null;
   const curRes = await ctx.request('modules', 'getCurriculum', 1, { programId });
@@ -167,6 +171,12 @@ async function yearBreakdown(
   const finalsOf = async (courseId: string): Promise<Map<string, number | null>> => {
     const hit = finalsByCourse.get(courseId);
     if (hit) return hit;
+    if (ownMarks) {
+      const own = (await ownMarks()).get(courseId);
+      const one = new Map(studentIds.map((sid) => [sid, own ? own[field] : null] as const));
+      finalsByCourse.set(courseId, one);
+      return one;
+    }
     const res = await ctx.request('grades', 'getSubjectSheet', 1, { classId, courseId });
     const rows = res.ok ? (((res.payload as { sheet?: { students?: Array<{ studentId: string; final: number | null; principale: number | null }> } }).sheet?.students) ?? []) : [];
     const m = new Map(rows.map((r) => [String(r.studentId), r[field]] as const));
@@ -359,15 +369,24 @@ const deliberation: PluginModule = {
       ctx: PluginExecutionContext,
       classId: string,
       pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {},
+      onlyStudent?: string,
     ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
       const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null; level?: string | null } }).class : null;
       if (!cls) throw new Error('class not found');
 
       const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: classId });
-      const roster = rosterRes.ok
+      const roster = (rosterRes.ok
         ? (((rosterRes.payload as { students?: Array<{ id: string; name?: string; first_name?: string | null; last_name?: string | null }> }).students) ?? [])
-        : [];
+        : []
+      ).filter((s) => onlyStudent === undefined || String(s.id) === onlyStudent);
+      // One student: their marks are read once, whichever of the session's averages is asked for.
+      let ownMarksLookup: Promise<Map<string, { final: number | null; principale: number | null }>> | null = null;
+      const ownMarks = onlyStudent === undefined ? undefined : () =>
+        (ownMarksLookup ??= ctx.request('grades', 'getStudentSubjectMarks', 1, { studentId: onlyStudent, classIds: [classId] }).then((res) => {
+          const subjects = res.ok ? (((res.payload as { subjects?: Array<{ courseId: string | null; final: number | null; principale: number | null }> }).subjects) ?? []) : [];
+          return new Map(subjects.filter((x) => x.courseId).map((x) => [String(x.courseId), { final: x.final, principale: x.principale }] as const));
+        }));
 
       const gradesRes = await ctx.request('grades', 'getByClass', 1, { classId });
       const grades = gradesRes.ok
@@ -460,6 +479,7 @@ const deliberation: PluginModule = {
         ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick,
         Number(/\d+/.exec(cls.level ?? '')?.[0]) || undefined,
         engineering && session === 'principale' ? 'principale' : 'final',
+        ownMarks,
       );
       if (breakdown) {
         for (const r of results) {
@@ -496,6 +516,7 @@ const deliberation: PluginModule = {
           ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick,
           Number(/\d+/.exec(cls.level ?? '')?.[0]) || undefined,
           'principale',
+          ownMarks,
         );
         if (first) {
           const admittedFirst = new Set<string>();
@@ -545,10 +566,10 @@ const deliberation: PluginModule = {
     };
 
     reg.onRequest('compute', 1, async (payload, ctx) => {
-      const parsed = ComputeDeliberationSchema.safeParse(payload);
+      const parsed = ComputeStudentDeliberationSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId is required');
-      const { classId, ...pick } = parsed.data;
-      return { deliberation: await compute(ctx, classId, pick) };
+      const { classId, studentId, ...pick } = parsed.data;
+      return { deliberation: await compute(ctx, classId, pick, studentId) };
     });
 
     reg.onRequest('save', 1, async (payload, ctx) => {

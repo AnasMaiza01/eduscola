@@ -210,25 +210,23 @@ async function formulaByClassMap(
   ctx: PluginExecutionContext,
   classIds: string[],
 ): Promise<Map<string, string>> {
-  const sres = await ctx.request('students', 'list', 1, {});
-  const programByStudent = new Map<string, string | null>();
-  if (sres.ok) {
-    for (const s of ((sres.payload as { students?: Array<{ id: string; program_id?: string | null }> }).students ?? [])) {
-      programByStudent.set(String(s.id), s.program_id ?? null);
-    }
-  }
-  const classInfo = new Map<string, { courseId: string | null; programId: string | null }>();
-  for (const cid of classIds) {
-    const res = await ctx.request('classes', 'getById', 1, { id: cid });
-    const cls = res.ok ? (res.payload as { class?: { course_id?: string } }).class : null;
-    classInfo.set(cid, { courseId: cls?.course_id ?? null, programId: null });
-  }
+  // A few classes: only their own students are read. This ran `students.list {}` — every student of
+  // the school — once per subject sheet, so a PV of 24 subjects read the school 24 times (feedback #715).
+  // Same rows in the same order as the whole list filtered by class, so the same first student decides.
+  type Row = { id: string; program_id?: string | null; class_id?: string | null };
+  const listed = async (payload: Record<string, unknown>): Promise<Row[]> => {
+    const res = await ctx.request('students', 'list', 1, payload);
+    return res.ok ? ((res.payload as { students?: Row[] }).students ?? []) : [];
+  };
+  const students: Row[] = [];
+  if (classIds.length <= 8) for (const cid of new Set(classIds)) students.push(...(await listed({ classId: cid })));
+  else students.push(...(await listed({})));
   // The program is a property of the STUDENT (their enrolment), not the class —
   // but a class is single-course, and averaging is per student, so resolve the
   // formula per (student, class) through the student's program. We simplify to
   // per-CLASS here by taking the first student's program for that class.
   const programByClass = new Map<string, string | null>();
-  for (const g of (sres.ok ? (sres.payload as { students?: Array<{ id: string; program_id?: string | null; class_id?: string | null }> }).students ?? [] : [])) {
+  for (const g of students) {
     if (g.class_id && !programByClass.has(String(g.class_id)) && g.program_id) {
       programByClass.set(String(g.class_id), g.program_id);
     }
@@ -243,7 +241,6 @@ async function formulaByClassMap(
       }
     }
   }
-  void classInfo;
   return formulaByClass;
 }
 

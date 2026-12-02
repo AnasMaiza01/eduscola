@@ -35,6 +35,12 @@ export const ComputeDeliberationSchema = z.object({
   session: z.enum(DELIBERATION_SESSIONS).optional(),
 });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
+/**
+ * `compute` for ONE student of the class (a relevé's jury decision): only that student's line comes
+ * back, read from the student's own marks instead of every subject sheet of the class. The decision
+ * and averages are the PV's; rank, class average and summary then cover that student alone.
+ */
+export const ComputeStudentDeliberationSchema = ComputeDeliberationSchema.extend({ studentId: z.string().min(1).optional() });
 
 /**
  * PV workflow status. Sequential — each transition must move to the very next
