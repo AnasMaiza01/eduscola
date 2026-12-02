@@ -2160,6 +2160,8 @@ export interface TranscriptClassEntry {
   teacherName: string | null;
   grades: TranscriptGrade[];
   average: number;
+  /** The subjects' final marks and coefficients (feedback #717); absent on older transcripts. */
+  subjects?: Array<{ courseName: string | null; coefficient: number | null; average: number | null }>;
 }
 export interface TranscriptData {
   student: { id: string; name: string | null; email: string | null };

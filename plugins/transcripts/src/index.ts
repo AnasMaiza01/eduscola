@@ -4,6 +4,7 @@ import {
   PluginExecutionContext,
   TranscriptData,
   TranscriptClassEntry,
+  TranscriptSubject,
   TranscriptResponse,
   GenerateTranscriptSchema,
 } from '@eduscola/contracts';
@@ -39,6 +40,29 @@ function weighted(grades: { value: number; coefficient: number }[]): number {
   const totalCoef = grades.reduce((s, g) => s + g.coefficient, 0);
   if (totalCoef === 0) return 0;
   return grades.reduce((s, g) => s + g.value * g.coefficient, 0) / totalCoef;
+}
+
+/** The slice of Grades' `getStudentSubjectMarks` a transcript reads. */
+interface SubjectMarks {
+  classId: string;
+  courseName: string | null;
+  coefficient: number | null;
+  principale: number | null;
+  final: number | null;
+}
+
+/** Coefficient-weighted mean of the subjects that have a mark; a subject with no coefficient
+ *  weighs 1, as on the PV. Null when none has a mark. */
+function subjectsAverage(subjects: TranscriptSubject[]): number | null {
+  let sum = 0;
+  let den = 0;
+  for (const s of subjects) {
+    const weight = s.coefficient ?? 1;
+    if (s.average === null || !(weight > 0)) continue;
+    sum += s.average * weight;
+    den += weight;
+  }
+  return den > 0 ? round2(sum / den) : null;
 }
 
 const toResponse = (row: {
@@ -148,22 +172,39 @@ const transcripts: PluginModule = {
         if (course && typeof course.credits === 'number') creditByCourse.set(courseId, course.credits);
       }
 
-      // 4. Build class entries with weighted averages.
+      // 4. Build class entries. An average is the PV's (feedback #717): the coefficient-weighted
+      //    mean of the SUBJECTS' final marks, each computed by Grades exactly as on its subject
+      //    sheet. The mean of the raw marks — CC, exam and resit rows alike, whatever their
+      //    subject — is kept only when the subjects cannot be computed.
+      const marksRes = byClass.size
+        ? await ctx.request('grades', 'getStudentSubjectMarks', 1, { studentId, classIds: [...byClass.keys()] })
+        : null;
+      const subjectMarks = marksRes?.ok ? ((marksRes.payload as { subjects?: SubjectMarks[] }).subjects ?? []) : [];
+      const subjectsOf = (classId: string): TranscriptSubject[] =>
+        subjectMarks
+          .filter((x) => String(x.classId) === classId)
+          .map((x) => ({ courseName: x.courseName ?? null, coefficient: x.coefficient ?? null, average: x.final ?? x.principale ?? null }));
       const classEntries: TranscriptClassEntry[] = [...byClass.entries()].map(([classId, gs]) => {
         const info = classInfo.get(classId);
+        const subjects = subjectsOf(classId);
         return {
           classId,
           className: info?.className ?? gs[0].class_name,
           courseName: info?.courseName ?? gs[0].course_name,
           teacherName: info?.teacherName ?? gs[0].teacher_name,
           grades: withDetails ? gs.map((g) => ({ value: g.value, coefficient: g.coefficient, type: g.type, courseName: g.course_name ?? null })) : [],
-          average: round2(weighted(gs)),
+          average: subjectsAverage(subjects) ?? round2(weighted(gs)),
+          ...(subjects.length ? { subjects } : {}),
         };
       });
 
-      // 5. Overall average = mean of class averages; credit total; student identity.
+      // 5. Overall average = the same rule over every subject of the transcript (mean of the
+      //    class averages when no subject could be computed); credit total; student identity.
       const overallAverage =
-        classEntries.length === 0 ? null : round2(classEntries.reduce((s, c) => s + c.average, 0) / classEntries.length);
+        classEntries.length === 0
+          ? null
+          : subjectsAverage(classEntries.flatMap((c) => c.subjects ?? [])) ??
+            round2(classEntries.reduce((s, c) => s + c.average, 0) / classEntries.length);
       let creditTotal = 0;
       let hasCredits = false;
       for (const classId of byClass.keys()) {

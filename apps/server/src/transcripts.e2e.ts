@@ -26,7 +26,7 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
  * Transcripts end-to-end suite (Phase 5).
  *
  * Verifies the aggregation module: generate pulls grades over the bus, computes
- * weighted class averages + an overall average + a credit total, and stores a
+ * subject-based class averages + an overall average + a credit total, and stores a
  * JSON snapshot. Uses KNOWN grade values so the arithmetic is asserted exactly.
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
@@ -109,18 +109,20 @@ async function main(): Promise<void> {
 
   // --- prerequisites: 1 teacher, 2 courses/classes, 1 student, known grades ---
   const teacher = (await send('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.teacher;
-  const courseA = (await send('POST', '/courses', acme, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
-  const courseB = (await send('POST', '/courses', acme, { name: 'Databases', code: 'CS102', credits: 4 })).body.course;
+  const courseA = (await send('POST', '/courses', acme, { name: 'Algorithms', code: 'CS101', credits: 3, coefficient: 3 })).body.course;
+  const courseB = (await send('POST', '/courses', acme, { name: 'Databases', code: 'CS102', credits: 4, coefficient: 1 })).body.course;
   const mkClass = async (courseId: string, name: string) =>
     (await send('POST', '/classes', acme, { courseId, teacherId: teacher.id, name, startDate: '2026-09-01', endDate: '2026-12-15', room: 'R', capacity: 30 })).body.class;
   const classA = await mkClass(courseA.id, 'Algorithms Fall');
   const classB = await mkClass(courseB.id, 'Databases Fall');
   const student = (await send('POST', '/students', acme, { name: 'Stu One', email: 's1@acme.test' })).body.student;
 
-  // Class A: 16(coef2) + 10(coef1) → weighted 42/3 = 14 ; Class B: 12(coef1) → 12
-  await send('POST', '/grades', acme, { classId: classA.id, studentId: student.id, value: 16, coefficient: 2, type: 'exam' });
-  await send('POST', '/grades', acme, { classId: classA.id, studentId: student.id, value: 10, coefficient: 1, type: 'CC' });
-  await send('POST', '/grades', acme, { classId: classB.id, studentId: student.id, value: 12, coefficient: 1, type: 'exam' });
+  // Feedback #717: an average is made of the SUBJECTS' final marks, as on the grade sheet and the PV.
+  // Class A (subject coefficient 3): exam 16 + CC 10 under the default 60/40 formula → 13.6 (the mean
+  // of the raw marks would say 14); Class B (coefficient 1): the jury's PV mark 12 stands as it is.
+  await send('POST', '/grades', acme, { classId: classA.id, studentId: student.id, value: 16, coefficient: 2, type: 'exam', category: 'exam' });
+  await send('POST', '/grades', acme, { classId: classA.id, studentId: student.id, value: 10, coefficient: 1, type: 'CC', category: 'cc' });
+  await send('POST', '/grades', acme, { classId: classB.id, studentId: student.id, value: 12, coefficient: 1, type: 'exam', category: 'final' });
 
   // ==========================================================================
   banner('1. Generate + verify computed data structure');
@@ -132,8 +134,9 @@ async function main(): Promise<void> {
   const a = (d.classes as any[]).find((c) => c.classId === String(classA.id));
   const b = (d.classes as any[]).find((c) => c.classId === String(classB.id));
   check('two class blocks, class/course/teacher names resolved', d.classes.length === 2 && a?.courseName === 'Algorithms' && a?.teacherName === 'Ada Lovelace' && b?.courseName === 'Databases');
-  check('weighted class averages correct (A=14, B=12)', a?.average === 14 && b?.average === 12);
-  check('overall average = mean of class averages (13)', d.overallAverage === 13);
+  check('class averages are the subjects\' final marks (A=13.6, B=12)', a?.average === 13.6 && b?.average === 12);
+  check('each class lists its subjects with their coefficient and final mark', a?.subjects?.length === 1 && a.subjects[0].courseName === 'Algorithms' && a.subjects[0].coefficient === 3 && a.subjects[0].average === 13.6);
+  check('overall average = coefficient-weighted mean of the subjects ((13.6×3 + 12×1) / 4 = 13.2)', d.overallAverage === 13.2);
   check('total credits summed over classes (3+4=7)', d.totalCredits === 7);
   check('per-grade details included by default (class A has 2 grades)', Array.isArray(a?.grades) && a.grades.length === 2);
   // Feedback #538: a class teaches many subjects, so each mark carries its own for the printed sheet.
@@ -144,7 +147,7 @@ async function main(): Promise<void> {
   const filtered = await send('POST', '/transcripts', acme, { studentId: student.id, classIds: [String(classA.id)] });
   const fd = filtered.body.transcript.data;
   check('filtered transcript has only the selected class', fd.classes.length === 1 && fd.classes[0].classId === String(classA.id));
-  check('filtered overall average = that class average (14), credits = 3', fd.overallAverage === 14 && fd.totalCredits === 3);
+  check('filtered overall average = that class average (13.6), credits = 3', fd.overallAverage === 13.6 && fd.totalCredits === 3);
 
   // ==========================================================================
   banner('3. List + getById + delete');

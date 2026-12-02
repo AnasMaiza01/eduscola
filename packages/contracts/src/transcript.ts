@@ -30,6 +30,15 @@ export interface TranscriptGrade {
   courseName?: string | null;
 }
 
+/** What a student's marks of one subject come to — the subject sheet's own figure. */
+export interface TranscriptSubject {
+  courseName: string | null;
+  /** The subject's weight in the general average (null = not set, weighs 1). */
+  coefficient: number | null;
+  /** « Note finale », else the session-principale average (null = no mark that counts). */
+  average: number | null;
+}
+
 /** One class block inside a transcript. */
 export interface TranscriptClassEntry {
   classId: string;
@@ -37,13 +46,19 @@ export interface TranscriptClassEntry {
   courseName: string | null;
   teacherName: string | null;
   grades: TranscriptGrade[];
+  /** The coefficient-weighted mean of `subjects` (feedback #717); the weighted mean of the raw
+   *  marks on older snapshots and when the subjects could not be computed. */
   average: number;
+  /** The class's subjects as the grade sheet and the PV compute them. Absent on older snapshots. */
+  subjects?: TranscriptSubject[];
 }
 
 /** The computed, stored transcript payload. */
 export interface TranscriptData {
   student: { id: string; name: string | null; email: string | null };
   classes: TranscriptClassEntry[];
+  /** The PV's general average: the coefficient-weighted mean of every subject's final mark
+   *  (feedback #717). Older snapshots hold the mean of the class averages. */
   overallAverage: number | null;
   totalCredits?: number;
 }

@@ -241,20 +241,23 @@ export function TranscriptsPage() {
   );
 }
 
-/** Σ(value·coefficient) / Σcoefficient — the same rule the transcript uses for a class average. */
+/** Σ(value·coefficient) / Σcoefficient of one subject's raw marks. */
 function weightedMean(marks: Array<{ value: number; coefficient: number }>): number | null {
   const w = marks.reduce((sum, m) => sum + m.coefficient, 0);
   return marks.length && w > 0 ? marks.reduce((sum, m) => sum + m.value * m.coefficient, 0) / w : null;
 }
 
-/** A class's marks grouped by subject, in first-seen order. Older snapshots carry no subject. */
-function bySubject(grades: Transcript['data']['classes'][number]['grades']) {
-  const groups = new Map<string, typeof grades>();
-  for (const g of grades) {
+/** A class's marks grouped by subject, in first-seen order. Older snapshots carry no subject.
+ *  A subject's average is the one the transcript stored — the grade sheet's final mark, which the
+ *  general average is made of (feedback #717) — and the mean of its marks only on older snapshots. */
+function bySubject(entry: Transcript['data']['classes'][number]) {
+  const groups = new Map<string, typeof entry.grades>();
+  for (const g of entry.grades) {
     const key = g.courseName ?? '';
     groups.set(key, [...(groups.get(key) ?? []), g]);
   }
-  return [...groups.entries()].map(([subject, marks]) => ({ subject, marks, average: weightedMean(marks) }));
+  const stored = new Map((entry.subjects ?? []).map((s) => [s.courseName ?? '', s.average]));
+  return [...groups.entries()].map(([subject, marks]) => ({ subject, marks, average: stored.has(subject) ? stored.get(subject)! : weightedMean(marks) }));
 }
 
 /** Whether the marks column tells the reader anything the average does not: a subject with a
@@ -394,7 +397,7 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
             <p className="py-10 text-center text-sm text-surface-500">{t('No graded classes for this student.')}</p>
           ) : (
             d.classes.map((c) => {
-              const rows = bySubject(c.grades);
+              const rows = bySubject(c);
               const showMarks = marksAddDetail(rows);
               return (
               <section key={c.classId} className="mt-5 rounded-xl border border-surface-200 print:mt-3 print:rounded-none print:border-0">

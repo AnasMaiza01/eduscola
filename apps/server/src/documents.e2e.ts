@@ -1502,7 +1502,8 @@ async function main(): Promise<void> {
         try { pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }); } finally { rmSync(pdfPath, { force: true }); }
       }
       check('grid template uploads and the transcript renders from it', gen.ok && upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
-      check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 1 && JSON.stringify(askedClasses[0]) === '["c-700"]');
+      // Asked twice: when the transcript is generated (its averages, feedback #717) and when it is printed.
+      check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 2 && askedClasses.every((c) => JSON.stringify(c) === '["c-700"]'));
       // (13.5×3 + 9.5×1 + 16×2) / 6 — the snapshot's own figure (13.50, the mean of the raw marks) is not printed.
       check('the general average is the coefficient-weighted mean of the subjects\' final marks (13.67)', pdfText === null || /General : 13\.67/.test(pdfText));
       check(
