@@ -186,6 +186,46 @@ export class InternshipsController {
     return { teachers: ((teachers ?? []) as Array<{ id: unknown; name?: unknown }>).map((x) => ({ id: String(x.id), name: String(x.name ?? '') })) };
   }
 
+  // --- companies directory (feedback #718) — the office only ---------------------------
+  // Declared before the `:id` routes. Students and teachers hold the `internships` grant too:
+  // every route below is refused to them (the directory holds other students' supervisors).
+
+  @Get('companies')
+  async listCompanies(@Query('q') q?: string) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.list', { q: typeof q === 'string' ? q.slice(0, 200) : undefined });
+  }
+
+  @Get('companies/:companyId')
+  async getCompany(@Param('companyId') companyId: string) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.get', { id: companyId });
+  }
+
+  @Patch('companies/:companyId')
+  async updateCompany(@Param('companyId') companyId: string, @Body() body: Record<string, unknown>) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.update', { ...(body ?? {}), id: companyId });
+  }
+
+  @Post('companies/:companyId/merge')
+  async mergeCompany(@Param('companyId') companyId: string, @Body() body: { intoId?: unknown }) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.merge', { id: companyId, intoId: body?.intoId });
+  }
+
+  @Post('companies/:companyId/detach')
+  async detachCompanyStage(@Param('companyId') companyId: string, @Body() body: { stageId?: unknown }) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.detach', { id: companyId, stageId: body?.stageId });
+  }
+
+  @Delete('companies/:companyId')
+  async deleteCompany(@Param('companyId') companyId: string) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('companies.delete', { id: companyId });
+  }
+
   // --- lists ----------------------------------------------------------------------
 
   @Get('stats')

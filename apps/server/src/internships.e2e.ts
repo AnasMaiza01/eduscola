@@ -10,6 +10,7 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   Database,
+  MockAiProvider,
 } from '@eduscola/core';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
   loadDotenv(process.cwd());
   process.env.MAIL_ENABLED = 'false';
   delete process.env.MAIL_HOST;
+  // The companies directory asks the AI about close spellings: the offline mock, scripted in §12.
+  process.env.ANTHROPIC_API_KEY = 'test-mock';
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the internships e2e');
 
@@ -95,6 +98,7 @@ async function main(): Promise<void> {
       await q(`DELETE FROM internships__journal_entry WHERE stage_id IN (${stages})`, [mine]);
       await q(`DELETE FROM internships__stage_file WHERE stage_id IN (${stages})`, [mine]);
       await q(`DELETE FROM internships__stage_log WHERE stage_id IN (${stages})`, [mine]);
+      await q(`DELETE FROM internships__company_dir_stage WHERE stage_id IN (${stages})`, [mine]);
       await q(`DELETE FROM internships__stage WHERE student_id = ANY($1::text[])`, [mine]);
       await q(`DELETE FROM students__student WHERE id::text = ANY($1::text[])`, [mine]);
     }
@@ -104,8 +108,18 @@ async function main(): Promise<void> {
       await q(`DELETE FROM internships__stage_type t WHERE code = $1 AND NOT EXISTS (SELECT 1 FROM internships__stage s WHERE s.type_id = t.id)`, [code]);
     }
     for (const id of programIds) await q(`DELETE FROM programs__program WHERE id::text = $1`, [id]).catch(() => undefined);
+    // Companies this run recorded (the tenant is shared: the ones that were there stay).
+    if (companiesBefore) {
+      await q(`DELETE FROM internships__company_dir c WHERE NOT (c.id::text = ANY($1::text[]))
+                 AND NOT EXISTS (SELECT 1 FROM internships__company_dir_stage l WHERE l.company_id = c.id)`, [companiesBefore]);
+    }
   };
+  let companiesBefore: string[] | null = null;
   await cleanup();
+  // A previous run that died may have left its companies: they are named like this run's.
+  await q(`DELETE FROM internships__company_dir c WHERE (c.name_key LIKE 'vermeg%' OR c.name_key LIKE 'e2e dir %')
+             AND NOT EXISTS (SELECT 1 FROM internships__company_dir_stage l WHERE l.company_id = c.id)`);
+  companiesBefore = (await q<{ id: string }>(`SELECT id::text AS id FROM internships__company_dir`)).map((r) => r.id);
   const preexisting = new Set((await q<{ code: string }>(`SELECT code FROM internships__stage_type WHERE code = ANY($1::text[])`, [PRESET_CODES])).map((r) => r.code));
 
   const PORT = Number(process.env.E2E_INTERNSHIPS_PORT ?? 4126);
@@ -335,7 +349,97 @@ async function main(): Promise<void> {
     check('a teacher cannot notify → 403', (await send('POST', '/internships/announce', supT, ann)).status === 403);
     check('no student chosen → 400', (await send('POST', '/internships/announce', adminT, { ...ann, studentIds: [] })).status === 400);
     check('a multi-line title (e-mail subject) → 400', (await send('POST', '/internships/announce', adminT, { ...ann, title: 'a\nBcc: x@y.z' })).status === 400);
+
+    banner('12. The companies directory (feedback #718)');
+    const dir = async () => (await send('GET', '/internships/companies', adminT)).body.companies as any[];
+    const named = async (name: string) => (await dir()).find((c) => c.name === name);
+    let d0 = await dir();
+    const vermeg = d0.find((c) => c.name === 'Vermeg');
+    check('a company a student named in a request she SENT is in the directory, with her city and supervisor',
+      !!vermeg && vermeg.city === 'Tunis' && vermeg.stageCount === 1 && vermeg.contactCount === 1 && vermeg.reviewed === false);
+    check('a company named only in a draft is not', !d0.some((c) => ['Office Co', 'B', 'X'].includes(c.name)));
+    check('the directory is the office’s: a student → 403, a teacher → 403',
+      (await send('GET', '/internships/companies', salmaT)).status === 403 && (await send('GET', '/internships/companies', supT)).status === 403
+      && (await send('GET', `/internships/companies/${vermeg?.id}`, salmaT)).status === 403
+      && (await send('PATCH', `/internships/companies/${vermeg?.id}`, salmaT, { sector: 'x' })).status === 403
+      && (await send('POST', `/internships/companies/${vermeg?.id}/merge`, supT, { intoId: '1' })).status === 403);
+
+    // The office files and validates one internship per case (no path lock for staff).
+    const prompts: string[] = [];
+    let answer: (names: Array<{ id: string; name: string }>) => string = () => 'none';
+    MockAiProvider.setExtractHandler((req) => {
+      prompts.push(req.prompt);
+      return { companyId: answer(JSON.parse(req.prompt).directory) };
+    });
+    const fileAt = async (company: string, email: string, city?: string) => {
+      const made = await send('POST', '/internships', adminT, { studentId: salmaId, typeId: id('lic-initiation'), company, companyCity: city, subject: 'Annuaire', ...span(3, 1) });
+      const stageId = String(made.body.stage?.id ?? '');
+      await send('POST', `/internships/${stageId}/agreement`, adminT, { filename: 'convention.pdf', base64: PDF });
+      await send('PUT', `/internships/${stageId}/supervisors`, adminT, { companySupervisor: { name: `Tuteur ${email}`, email, phone: '+216 71 111 222', jobTitle: 'RH' } });
+      const v = await send('POST', `/internships/${stageId}/actions`, adminT, { action: 'validate' });
+      return v.body.stage?.status === 'validated' ? stageId : '';
+    };
+
+    const sameId = await fileAt('VERMEG S.A.', 'second@vermeg.example');
+    d0 = await dir();
+    check('the same company written with another case and its legal form is not added twice, and gains the new supervisor',
+      !!sameId && d0.filter((c) => /vermeg/i.test(c.name)).length === 1 && d0.find((c) => c.name === 'Vermeg')?.stageCount === 2 && d0.find((c) => c.name === 'Vermeg')?.contactCount === 2);
+    check('… without asking the AI', prompts.length === 0);
+
+    answer = (list) => list.find((c) => c.name === 'Vermeg')?.id ?? 'none';
+    const aiId = await fileAt('Vermeg Tunisie', 'rh@vermeg.example');
+    const afterAi = await named('Vermeg');
+    check('another spelling the AI recognises joins the existing company', !!aiId && afterAi?.stageCount === 3 && !(await named('Vermeg Tunisie')) && afterAi?.otherNames.includes('Vermeg Tunisie'));
+    check('a supervisor already known for the company is not listed twice', afterAi?.contactCount === 2);
+    check('the AI was given company names and cities only (no student, no supervisor, no e-mail)',
+      prompts.length === 1 && !/@|Tuteur|Salma|Ben Ali|216/.test(prompts[0]) && /Vermeg Tunisie/.test(prompts[0]) && /"city":"Tunis"/.test(prompts[0]));
+    const detail = await send('GET', `/internships/companies/${vermeg?.id}`, adminT);
+    check('the company shows its internships and how each was matched, and its supervisors',
+      detail.ok && detail.body.company.stages.length === 3 && detail.body.company.stages.find((x: any) => x.id === aiId)?.companyMatch === 'ai'
+      && detail.body.company.stages.find((x: any) => x.id === sameId)?.companyMatch === 'exact'
+      && detail.body.company.contacts.some((c: any) => c.email === 'second@vermeg.example' && c.phone === '+216 71 111 222' && c.jobTitle === 'RH'));
+    await fileAt('vermeg tunisie', 'third@vermeg.example');
+    check('a spelling the AI recognised once is matched without it the next time', prompts.length === 1 && (await named('Vermeg'))?.stageCount === 4);
+
+    answer = () => 'none';
+    await fileAt('Vermeg Systems', 'rh@vermeg-systems.example', 'Sfax');
+    check('when the AI says it is another company, a new one is created', prompts.length === 2 && (await named('Vermeg Systems'))?.stageCount === 1 && (await named('Vermeg'))?.stageCount === 4);
+    answer = () => '999999999';
+    await fileAt('Vermeg Labs', 'rh@vermeg-labs.example');
+    check('an id the AI was not offered counts as "none"', prompts.length === 3 && (await named('Vermeg Labs'))?.stageCount === 1);
+    const farId = await fileAt('E2E Dir Sofrecom', 'rh@sofrecom.example');
+    check('a name close to no known company is added without asking the AI', prompts.length === 3 && (await named('E2E Dir Sofrecom'))?.stageCount === 1);
+    MockAiProvider.setExtractHandler(null);
+    await fileAt('Vermeg Group', 'rh@vermeg-group.example');
+    check('the AI failing never blocks a request: the company is simply added', (await named('Vermeg Group'))?.stageCount === 1);
+
+    check('the office corrects the internship’s company: it moves, and the unused unchecked record goes',
+      (await send('PATCH', `/internships/${farId}`, adminT, { company: 'E2E Dir Telnet' })).ok && (await named('E2E Dir Telnet'))?.stageCount === 1 && !(await named('E2E Dir Sofrecom')));
+
+    const upd = await send('PATCH', `/internships/companies/${vermeg?.id}`, adminT, { sector: 'Fintech', website: 'vermeg.example', notes: '' });
+    check('the office completes a company; saving marks it checked', upd.ok && upd.body.company.sector === 'Fintech' && upd.body.company.reviewed === true && upd.body.company.city === 'Tunis' && upd.body.company.notes === null);
+    check('renaming it to another company’s name → 409', (await send('PATCH', `/internships/companies/${vermeg?.id}`, adminT, { name: 'Vermeg Systems' })).status === 409);
+    check('a bad e-mail → 400', (await send('PATCH', `/internships/companies/${vermeg?.id}`, adminT, { email: 'nope' })).status === 400);
+
+    const systems = await named('Vermeg Systems');
+    const merged = await send('POST', `/internships/companies/${systems?.id}/merge`, adminT, { intoId: vermeg?.id });
+    check('merge: the internships, supervisors and missing facts move, the duplicate disappears',
+      merged.ok && merged.body.company.stageCount === 5 && merged.body.company.contactCount === 4 && merged.body.company.city === 'Tunis' && !(await named('Vermeg Systems')));
+    check('merging a company into itself → 400', (await send('POST', `/internships/companies/${vermeg?.id}/merge`, adminT, { intoId: vermeg?.id })).status === 400);
+    await fileAt('Vermeg Systems', 'bis@vermeg-systems.example');
+    check('after a merge, the merged spelling lands on the kept company', (await named('Vermeg'))?.stageCount === 6 && !(await named('Vermeg Systems')));
+
+    const apart = await send('POST', `/internships/companies/${vermeg?.id}/detach`, adminT, { stageId: aiId });
+    const tunisie = await named('Vermeg Tunisie');
+    check('set apart: the internship (and the others written that way) get a company of their own name',
+      apart.ok && apart.body.company.name === 'Vermeg Tunisie' && tunisie?.stageCount === 2 && tunisie?.reviewed === true && (await named('Vermeg'))?.stageCount === 4);
+    await fileAt('Vermeg Tunisie', 'again@vermeg.example');
+    check('… and that spelling no longer points to the first company', (await named('Vermeg Tunisie'))?.stageCount === 3 && (await named('Vermeg'))?.stageCount === 4);
+    check('an internship that names the company exactly cannot be set apart → 400', (await send('POST', `/internships/companies/${vermeg?.id}/detach`, adminT, { stageId: sid })).status === 400);
+    check('a company named by internships cannot be deleted → 400', (await send('DELETE', `/internships/companies/${vermeg?.id}`, adminT)).status === 400);
+    check('an unknown company → 404', (await send('GET', '/internships/companies/999999999', adminT)).status === 404);
   } finally {
+    MockAiProvider.setExtractHandler(null);
     await cleanup();
   }
 

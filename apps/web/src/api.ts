@@ -6714,6 +6714,39 @@ export const apiUpdateStageType = (id: string, input: Partial<StageTypeInput>) =
 export const apiDeleteStageType = (id: string) => stagesCall<{ ok: true }>('DELETE', `/types/${encodeURIComponent(id)}`);
 export const apiApplyStagePreset = (preset: 'tn-university') => stagesCall<{ created: string[]; skipped: string[] }>('POST', '/types/preset', { preset });
 
+/** The companies directory (feedback #718), office only: built from what students write in their internships. */
+export type StageCompanyMatch = 'exact' | 'ai' | 'new' | 'office';
+export interface StageCompany {
+  id: string;
+  name: string;
+  city: string | null;
+  sector: string | null;
+  address: string | null;
+  website: string | null;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  /** False until the office has saved or merged it. */
+  reviewed: boolean;
+  stageCount: number;
+  contactCount: number;
+  /** Other spellings students used for it. */
+  otherNames: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+export interface StageCompanyDetail extends StageCompany {
+  contacts: Array<{ id: string; name: string; email: string; phone: string | null; jobTitle: string | null }>;
+  stages: Array<Stage & { companyMatch: StageCompanyMatch }>;
+}
+export type StageCompanyInput = Partial<Pick<StageCompany, 'name' | 'city' | 'sector' | 'address' | 'website' | 'phone' | 'email' | 'notes'>>;
+export const apiListStageCompanies = (q = '') => stagesCall<{ companies: StageCompany[] }>('GET', `/companies${q ? `?q=${encodeURIComponent(q)}` : ''}`).then((r) => r.companies);
+export const apiGetStageCompany = (id: string) => stagesCall<{ company: StageCompanyDetail }>('GET', `/companies/${encodeURIComponent(id)}`).then((r) => r.company);
+export const apiUpdateStageCompany = (id: string, input: StageCompanyInput) => stagesCall<{ company: StageCompany }>('PATCH', `/companies/${encodeURIComponent(id)}`, input).then((r) => r.company);
+export const apiMergeStageCompany = (id: string, intoId: string) => stagesCall<{ company: StageCompany }>('POST', `/companies/${encodeURIComponent(id)}/merge`, { intoId }).then((r) => r.company);
+export const apiDetachStageCompany = (id: string, stageId: string) => stagesCall<{ company: StageCompany }>('POST', `/companies/${encodeURIComponent(id)}/detach`, { stageId }).then((r) => r.company);
+export const apiDeleteStageCompany = (id: string) => stagesCall<{ ok: true }>('DELETE', `/companies/${encodeURIComponent(id)}`);
+
 /** The student's own space: where they stand, the open types, their internships (every year). */
 export const apiMyStages = () => stagesCall<{ standing: StageStanding; types: StageType[]; stages: Stage[] }>('GET', '/me');
 /** Staff: the browsed year, filtered. A teacher / student / parent: their own. */

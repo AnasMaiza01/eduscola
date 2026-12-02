@@ -113,6 +113,11 @@ export const SHARED_TABLES: readonly string[] = [
   'internships__journal_entry',
   'internships__journal_note',
   'internships__stage_log',
+  // The companies directory (feedback #718): one per school, across years; `_stage` ties a
+  // (per-year) internship to its company by id, no FK.
+  'internships__company_dir',
+  'internships__company_dir_contact',
+  'internships__company_dir_stage',
   'cash__transaction',
   'cash__expense',
   'materials__material',

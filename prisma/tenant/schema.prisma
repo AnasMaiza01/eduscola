@@ -1985,3 +1985,58 @@ model InternshipsStageLog {
   @@index([stage_id], map: "internships__stage_log_stage_id_idx")
   @@map("internships__stage_log")
 }
+
+/// Internships: the companies directory (feedback #718). One row per company whatever the
+/// spelling: `name_key` is the name without accents, case, punctuation or legal form, and
+/// `alias_keys` the other spellings recognised for it (by the AI or by an office merge).
+model InternshipsCompanyDir {
+  id         BigInt   @id @default(autoincrement())
+  name       String
+  name_key   String   @unique(map: "internships__company_dir_name_key_key")
+  alias_keys String[] @default([])
+  city       String?
+  sector     String?
+  address    String?
+  website    String?
+  phone      String?
+  email      String?
+  notes      String?
+  reviewed   Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  contacts InternshipsCompanyDirContact[]
+  stages   InternshipsCompanyDirStage[]
+
+  @@map("internships__company_dir")
+}
+
+/// A company supervisor students named for the company, one per e-mail address.
+model InternshipsCompanyDirContact {
+  id         BigInt   @id @default(autoincrement())
+  company_id BigInt
+  name       String
+  email      String
+  phone      String?
+  job_title  String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  company InternshipsCompanyDir @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "internships__company_dir_contact_company_id_fkey")
+
+  @@unique([company_id, email], map: "internships__company_dir_contact_company_id_email_key")
+  @@map("internships__company_dir_contact")
+}
+
+/// Which company an internship names. Keyed by the (per-year) internship's id, no FK to it.
+model InternshipsCompanyDirStage {
+  stage_id   BigInt   @id
+  company_id BigInt
+  matched_by String   @default("new")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  company InternshipsCompanyDir @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "internships__company_dir_stage_company_id_fkey")
+
+  @@index([company_id], map: "internships__company_dir_stage_company_id_idx")
+  @@map("internships__company_dir_stage")
+}

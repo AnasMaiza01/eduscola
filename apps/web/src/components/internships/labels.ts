@@ -147,6 +147,10 @@ export function explainStageError(message: string): string {
   if (/journal opens once/.test(m)) return translate('stage::The journal opens once the internship is validated.');
   if (/already used by internships/.test(m)) return translate('stage::This type is used by internships: deactivate it instead.');
   if (/type with this code already exists/.test(m)) return translate('stage::A type with this code already exists.');
+  if (/company with this name already exists/.test(m)) return translate('stage::Another company already has this name: merge the two instead.');
+  if (/named by internships/.test(m)) return translate('stage::Internships name this company: merge it into another one instead.');
+  if (/names the company exactly/.test(m)) return translate('stage::This internship uses the company’s own name: rename the company or correct the internship instead.');
+  if (/company not found/.test(m)) return translate('stage::This company no longer exists.');
   if (/e-mail is invalid/.test(m)) return translate('stage::The e-mail address is not valid.');
   if (/phone is invalid/.test(m)) return translate('stage::The phone number is not valid.');
   if (/not a teacher of this school/.test(m)) return translate('stage::Choose the academic supervisor from the list.');

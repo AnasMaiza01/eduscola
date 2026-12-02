@@ -15,6 +15,7 @@ import {
   UpdateJournalEntrySchema,
   CreateJournalNoteSchema,
   CompanyEvaluationSchema,
+  UpdateStageCompanySchema,
   STAGE_ACTION_ACTOR,
   STAGE_LIVE,
   STAGE_REASON_REQUIRED,
@@ -25,6 +26,10 @@ import {
   stageNextStatus,
   stagePeriodIssue,
   type JournalEntryResponse,
+  type StageCompanyContact,
+  type StageCompanyDetail,
+  type StageCompanyMatch,
+  type StageCompanyResponse,
   type StageAction,
   type StageFileKind,
   type StageLogResponse,
@@ -37,6 +42,7 @@ import {
 } from '@eduscola/contracts';
 import { createHash, randomBytes } from 'crypto';
 import { pathLock, PATH_PRESETS, studyYearOf } from './services/path';
+import { companyKey, enrichCompany, syncStageCompany } from './services/companies';
 
 /**
  * Internships (stages) — rebuilt from zero on 2026-11-30 (the old module, its 24 tables and its
@@ -318,6 +324,77 @@ async function log(t: Queryable, stageId: string, action: string, from: StageSta
   );
 }
 
+/**
+ * Keep the companies directory in step with an internship the school has received (feedback
+ * #718). Best effort: the directory is a by-product, it never fails the student's request.
+ */
+async function recordCompany(ctx: PluginExecutionContext, stageId: string, actor: Actor): Promise<void> {
+  try {
+    const how = await syncStageCompany(ctx.db.allYears(), ctx.ai, stageId, actor.id);
+    if (how === 'ai' || how === 'new') ctx.logger.info('internship company recorded', { stageId, how });
+  } catch (err) {
+    ctx.logger.warn('internship company not recorded', { stageId, error: (err as Error).message });
+  }
+}
+
+interface CompanyRow {
+  id: string;
+  name: string;
+  name_key: string;
+  alias_keys: string[] | null;
+  city: string | null;
+  sector: string | null;
+  address: string | null;
+  website: string | null;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  reviewed: boolean;
+  created_at: string;
+  updated_at: string;
+  stage_count?: string | number;
+  contact_count?: string | number;
+  other_names?: string[] | null;
+}
+
+const COMPANY_SELECT = `
+  SELECT c.id::text AS id, c.name, c.name_key, c.alias_keys, c.city, c.sector, c.address, c.website, c.phone, c.email, c.notes,
+         c.reviewed, c.created_at, c.updated_at,
+         (SELECT count(*) FROM internships__company_dir_stage l WHERE l.company_id = c.id) AS stage_count,
+         (SELECT count(*) FROM internships__company_dir_contact k WHERE k.company_id = c.id) AS contact_count,
+         (SELECT array_agg(DISTINCT s.company ORDER BY s.company)
+            FROM internships__company_dir_stage l JOIN internships__stage s ON s.id = l.stage_id
+           WHERE l.company_id = c.id AND lower(btrim(s.company)) <> lower(btrim(c.name))) AS other_names
+    FROM internships__company_dir c`;
+
+function toCompany(r: CompanyRow): StageCompanyResponse {
+  return {
+    id: String(r.id),
+    name: r.name,
+    city: r.city,
+    sector: r.sector,
+    address: r.address,
+    website: r.website,
+    phone: r.phone,
+    email: r.email,
+    notes: r.notes,
+    reviewed: !!r.reviewed,
+    stageCount: Number(r.stage_count ?? 0),
+    contactCount: Number(r.contact_count ?? 0),
+    otherNames: r.other_names ?? [],
+    createdAt: iso(r.created_at)!,
+    updatedAt: iso(r.updated_at)!,
+  };
+}
+
+async function mustCompany(q: Queryable, id: string, lock = false): Promise<CompanyRow> {
+  // FOR UPDATE cannot follow the aggregates of COMPANY_SELECT: lock the bare row first.
+  if (lock) await q.query(`SELECT id FROM internships__company_dir WHERE id = $1 FOR UPDATE`, [id]);
+  const rows = await q.query<CompanyRow>(`${COMPANY_SELECT} WHERE c.id = $1`, [id]);
+  if (!rows[0]) throw new Error('company not found');
+  return rows[0];
+}
+
 /** Where the student stands: year from their class/cohort level, cycle from their programme. */
 async function readStanding(ctx: PluginExecutionContext, studentId: string): Promise<StageStanding> {
   const res = await ctx.request('students', 'get', 1, { id: studentId });
@@ -401,6 +478,7 @@ const internships: PluginModule = {
       'create', 'update', 'setSupervisors', 'uploadAgreement', 'getAgreement', 'act', 'setDefence',
       'journal.list', 'journal.create', 'journal.update', 'journal.delete', 'journal.note',
       'company.link', 'company.view', 'company.confirm', 'company.evaluate',
+      'companies.list', 'companies.get', 'companies.update', 'companies.merge', 'companies.detach', 'companies.delete',
     ].map((operation) => ({ operation, version: 1 })),
     entitlement: 'internships',
     marketplace: {
@@ -544,6 +622,56 @@ const internships: PluginModule = {
         down: `
           DROP TABLE IF EXISTS internships__stage_log, internships__journal_note, internships__journal_entry,
             internships__stage_file, internships__stage, internships__stage_type;`,
+      },
+      {
+        // The companies directory (feedback #718), shared by every year. New names again (the old
+        // module's `internships__company` is dropped above and must stay unused). An internship is
+        // tied to its company through `internships__company_dir_stage`, keyed by the (per-year)
+        // internship's id with no FK, like the other tables that follow an internship.
+        id: 'v3_0003_company_directory',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__company_dir (
+            id         BIGSERIAL PRIMARY KEY,
+            name       TEXT NOT NULL,
+            name_key   TEXT NOT NULL,
+            alias_keys TEXT[] NOT NULL DEFAULT '{}',
+            city       TEXT,
+            sector     TEXT,
+            address    TEXT,
+            website    TEXT,
+            phone      TEXT,
+            email      TEXT,
+            notes      TEXT,
+            reviewed   BOOLEAN NOT NULL DEFAULT false,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS internships__company_dir_name_key_key ON internships__company_dir (name_key);
+
+          CREATE TABLE IF NOT EXISTS internships__company_dir_contact (
+            id         BIGSERIAL PRIMARY KEY,
+            company_id BIGINT NOT NULL,
+            name       TEXT NOT NULL,
+            email      TEXT NOT NULL,
+            phone      TEXT,
+            job_title  TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT internships__company_dir_contact_company_id_fkey FOREIGN KEY (company_id)
+              REFERENCES internships__company_dir (id) ON DELETE CASCADE ON UPDATE NO ACTION
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS internships__company_dir_contact_company_id_email_key ON internships__company_dir_contact (company_id, email);
+
+          CREATE TABLE IF NOT EXISTS internships__company_dir_stage (
+            stage_id   BIGINT PRIMARY KEY,
+            company_id BIGINT NOT NULL,
+            matched_by TEXT NOT NULL DEFAULT 'new',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT internships__company_dir_stage_company_id_fkey FOREIGN KEY (company_id)
+              REFERENCES internships__company_dir (id) ON DELETE CASCADE ON UPDATE NO ACTION
+          );
+          CREATE INDEX IF NOT EXISTS internships__company_dir_stage_company_id_idx ON internships__company_dir_stage (company_id);`,
+        down: `DROP TABLE IF EXISTS internships__company_dir_stage, internships__company_dir_contact, internships__company_dir;`,
       },
     ],
   },
@@ -790,6 +918,7 @@ const internships: PluginModule = {
          WHERE id = $1`,
         [id, type?.id ?? null, d.company ?? null, d.companyCity !== undefined, d.companyCity ? d.companyCity : null, d.subject ?? null, start, end],
       );
+      await recordCompany(ctx, id, actorOf(payload as Record<string, unknown>));
       return { stage: (await present(ctx, [await mustStage(ctx.db.allYears(), id)]))[0] };
     });
 
@@ -806,6 +935,7 @@ const internships: PluginModule = {
          WHERE id = $1`,
         [id, s.name, s.email, s.phone ?? null, s.jobTitle ?? null, d.academicTeacherId !== undefined, d.academicTeacherId ?? null],
       );
+      await recordCompany(ctx, id, actorOf(payload as Record<string, unknown>));
       return { stage: (await present(ctx, [await mustStage(ctx.db.allYears(), id)]))[0] };
     });
 
@@ -882,6 +1012,7 @@ const internships: PluginModule = {
         return to;
       }, { allYears: true });
       ctx.logger.info('internship status changed', { stageId: id, action, to: result });
+      if (action === 'submit' || action === 'validate') await recordCompany(ctx, id, actor);
       return { stage: (await present(ctx, [await mustStage(ctx.db.allYears(), id)]))[0] };
     });
 
@@ -1010,6 +1141,171 @@ const internships: PluginModule = {
     });
 
     // --- company supervisor link ------------------------------------------------------
+
+    // --- companies directory (office only; the gateway checks) ------------------------
+
+    reg.onRequest('companies.list', 1, async (payload, ctx) => {
+      const all = ctx.db.allYears();
+      // Internships received before the directory existed (or whose company could not be
+      // recorded at the time) are caught up here, a few at a time.
+      const pending = await all.query<{ id: string }>(
+        `SELECT s.id::text AS id FROM internships__stage s
+          WHERE s.status <> 'draft' AND NOT EXISTS (SELECT 1 FROM internships__company_dir_stage l WHERE l.stage_id = s.id)
+          ORDER BY s.id LIMIT 25`,
+      );
+      const actor = actorOf(payload as Record<string, unknown>);
+      for (const p of pending) await recordCompany(ctx, p.id, actor);
+      const q = text((payload as { q?: unknown }).q);
+      const rows = await all.query<CompanyRow>(
+        `${COMPANY_SELECT}
+          WHERE ($1::text IS NULL OR c.name ILIKE '%' || $1 || '%' OR c.city ILIKE '%' || $1 || '%' OR c.sector ILIKE '%' || $1 || '%'
+                 OR c.name_key LIKE '%' || $2 || '%' OR EXISTS (SELECT 1 FROM unnest(c.alias_keys) a WHERE a LIKE '%' || $2 || '%'))
+          ORDER BY lower(c.name), c.id LIMIT 2000`,
+        [q, q ? companyKey(q) || q.toLowerCase() : ''],
+      );
+      return { companies: rows.map(toCompany) };
+    });
+
+    reg.onRequest('companies.get', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const all = ctx.db.allYears();
+      const company = toCompany(await mustCompany(all, id));
+      const contacts = await all.query<{ id: string; name: string; email: string; phone: string | null; job_title: string | null }>(
+        `SELECT id::text AS id, name, email, phone, job_title FROM internships__company_dir_contact WHERE company_id = $1 ORDER BY lower(name), id`,
+        [id],
+      );
+      const links = await all.query<{ stage_id: string; matched_by: StageCompanyMatch }>(
+        `SELECT stage_id::text AS stage_id, matched_by FROM internships__company_dir_stage WHERE company_id = $1`,
+        [id],
+      );
+      const how = new Map(links.map((l) => [l.stage_id, l.matched_by]));
+      const rows = links.length
+        ? await all.query<StageRow>(`${STAGE_SELECT} WHERE s.id = ANY($1::bigint[]) ORDER BY s.start_date DESC, s.id DESC`, [links.map((l) => l.stage_id)])
+        : [];
+      const detail: StageCompanyDetail = {
+        ...company,
+        contacts: contacts.map((c): StageCompanyContact => ({ id: c.id, name: c.name, email: c.email, phone: c.phone, jobTitle: c.job_title })),
+        stages: (await present(ctx, rows)).map((s) => ({ ...s, companyMatch: how.get(s.id) ?? 'new' })),
+      };
+      return { company: detail };
+    });
+
+    /** The office completes or corrects a company; saving marks it as checked. */
+    reg.onRequest('companies.update', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const d = parse(UpdateStageCompanySchema, { ...(payload as Record<string, unknown>), id: undefined, actor: undefined });
+      await ctx.tx(async (t) => {
+        const cur = await mustCompany(t, id, true);
+        const key = d.name ? companyKey(d.name) : cur.name_key;
+        if (!key) throw new Error('the company name is invalid');
+        if (key !== cur.name_key) {
+          const clash = await t.query(`SELECT 1 FROM internships__company_dir WHERE name_key = $1 AND id <> $2`, [key, id]);
+          if (clash.length) throw new Error('a company with this name already exists: merge the two instead');
+        }
+        // The previous spelling stays known, so students who use it still land here.
+        const aliases = [...new Set([...(cur.alias_keys ?? []), cur.name_key])].filter((k) => k !== key);
+        const set = (k: keyof typeof d) => d[k] !== undefined;
+        await t.query(
+          `UPDATE internships__company_dir SET
+             name = COALESCE($2, name), name_key = $3, alias_keys = $4::text[],
+             city = CASE WHEN $5::boolean THEN $6 ELSE city END,
+             sector = CASE WHEN $7::boolean THEN $8 ELSE sector END,
+             address = CASE WHEN $9::boolean THEN $10 ELSE address END,
+             website = CASE WHEN $11::boolean THEN $12 ELSE website END,
+             phone = CASE WHEN $13::boolean THEN $14 ELSE phone END,
+             email = CASE WHEN $15::boolean THEN $16 ELSE email END,
+             notes = CASE WHEN $17::boolean THEN $18 ELSE notes END,
+             reviewed = true, updated_at = now()
+           WHERE id = $1`,
+          [id, d.name ?? null, key, aliases,
+            set('city'), d.city ?? null, set('sector'), d.sector ?? null, set('address'), d.address ?? null, set('website'), d.website ?? null,
+            set('phone'), d.phone ?? null, set('email'), d.email ?? null, set('notes'), d.notes ?? null],
+        );
+      }, { allYears: true });
+      return { company: toCompany(await mustCompany(ctx.db.allYears(), id)) };
+    });
+
+    /** Two records of one company: `id` disappears into `intoId`, with its internships, contacts and spellings. */
+    reg.onRequest('companies.merge', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const intoId = requireId((payload as { intoId?: unknown }).intoId, 'intoId');
+      if (id === intoId) throw new Error('choose another company to merge into');
+      await ctx.tx(async (t) => {
+        // Locked in id order, so two opposite merges cannot wait on each other.
+        const [first, second] = BigInt(id) < BigInt(intoId) ? [id, intoId] : [intoId, id];
+        await mustCompany(t, first, true);
+        await mustCompany(t, second, true);
+        const from = await mustCompany(t, id);
+        const into = await mustCompany(t, intoId);
+        await t.query(`UPDATE internships__company_dir_stage SET company_id = $2, matched_by = 'office' WHERE company_id = $1`, [id, intoId]);
+        await t.query(
+          `INSERT INTO internships__company_dir_contact (company_id, name, email, phone, job_title)
+           SELECT $2, name, email, phone, job_title FROM internships__company_dir_contact WHERE company_id = $1
+           ON CONFLICT (company_id, email) DO NOTHING`,
+          [id, intoId],
+        );
+        await t.query(`DELETE FROM internships__company_dir WHERE id = $1`, [id]);
+        const aliases = [...new Set([...(into.alias_keys ?? []), from.name_key, ...(from.alias_keys ?? [])])].filter((k) => k !== into.name_key);
+        await t.query(
+          `UPDATE internships__company_dir SET alias_keys = $2::text[],
+             city = COALESCE(city, $3), sector = COALESCE(sector, $4), address = COALESCE(address, $5), website = COALESCE(website, $6),
+             phone = COALESCE(phone, $7), email = COALESCE(email, $8), notes = COALESCE(notes, $9), reviewed = true, updated_at = now()
+           WHERE id = $1`,
+          [intoId, aliases, from.city, from.sector, from.address, from.website, from.phone, from.email, from.notes],
+        );
+      }, { allYears: true });
+      ctx.logger.info('internship companies merged', { from: id, into: intoId });
+      return { company: toCompany(await mustCompany(ctx.db.allYears(), intoId)) };
+    });
+
+    /**
+     * An internship filed under the wrong company (a spelling the AI or a merge took for it) is
+     * set apart: it gets a company of its own name, and that spelling stops pointing here.
+     */
+    reg.onRequest('companies.detach', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const stageId = requireId((payload as { stageId?: unknown }).stageId, 'stageId');
+      const newId = await ctx.tx(async (t) => {
+        const cur = await mustCompany(t, id, true);
+        const [s] = await t.query<{ id: string; status: string; company: string; company_city: string | null; supervisor_name: string | null; supervisor_email: string | null; supervisor_phone: string | null; supervisor_job_title: string | null }>(
+          `SELECT s.id::text AS id, s.status, s.company, s.company_city, s.supervisor_name, s.supervisor_email, s.supervisor_phone, s.supervisor_job_title
+             FROM internships__company_dir_stage l JOIN internships__stage s ON s.id = l.stage_id
+            WHERE l.company_id = $1 AND l.stage_id = $2`,
+          [id, stageId],
+        );
+        if (!s) throw new Error('internship not found');
+        const key = companyKey(s.company);
+        if (!key || key === cur.name_key) throw new Error('this internship names the company exactly: rename the company or edit the internship instead');
+        await t.query(`UPDATE internships__company_dir SET alias_keys = array_remove(alias_keys, $2), updated_at = now() WHERE id = $1`, [id, key]);
+        const [made] = await t.query<{ id: string }>(
+          `INSERT INTO internships__company_dir (name, name_key, city, reviewed) VALUES ($1, $2, $3, true)
+           ON CONFLICT (name_key) DO UPDATE SET updated_at = now() RETURNING id::text AS id`,
+          [s.company.trim(), key, s.company_city],
+        );
+        // Every internship written that way follows, not only the one the office clicked.
+        const linked = await t.query<{ id: string; company: string }>(
+          `SELECT s.id::text AS id, s.company FROM internships__company_dir_stage l JOIN internships__stage s ON s.id = l.stage_id WHERE l.company_id = $1`,
+          [id],
+        );
+        const moving = linked.filter((x) => companyKey(x.company) === key).map((x) => x.id);
+        await t.query(
+          `UPDATE internships__company_dir_stage SET company_id = $2, matched_by = 'office' WHERE stage_id = ANY($1::bigint[])`,
+          [moving, made.id],
+        );
+        await enrichCompany(t, made.id, s);
+        return made.id;
+      }, { allYears: true });
+      return { company: toCompany(await mustCompany(ctx.db.allYears(), newId)) };
+    });
+
+    reg.onRequest('companies.delete', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const all = ctx.db.allYears();
+      const cur = toCompany(await mustCompany(all, id));
+      if (cur.stageCount > 0) throw new Error('this company is named by internships: merge it into another one instead');
+      await all.query(`DELETE FROM internships__company_dir WHERE id = $1`, [id]);
+      return { ok: true };
+    });
 
     /**
      * A fresh link for the company supervisor (replaces any earlier one). Returns the RAW token

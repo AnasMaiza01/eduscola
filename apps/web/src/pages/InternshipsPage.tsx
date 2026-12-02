@@ -11,6 +11,7 @@ import { StageDetail, type StageViewer } from '../components/internships/StageDe
 import { StageList } from '../components/internships/StageList';
 import { StaffInternships } from '../components/internships/StaffInternships';
 import { TypesAdmin } from '../components/internships/TypesAdmin';
+import { CompaniesAdmin } from '../components/internships/CompaniesAdmin';
 import { explainStageError } from '../components/internships/labels';
 import { StudentPortal } from '../components/internships/student/StudentPortal';
 import { StudentDossier } from '../components/internships/student/StudentDossier';
@@ -24,13 +25,14 @@ function viewerOf(role: string | null | undefined): StageViewer {
 }
 
 /**
- * Internships — /dashboard/internships[/types | /new/:typeId | /:id[/journal|final|defence]].
+ * Internships — /dashboard/internships[/types | /companies | /new/:typeId | /:id[/journal|final|defence]].
  *
  *  - student: the « Stages & PFE » portal — one card per internship of their study path (this
  *    year's highlighted, later ones locked), then each internship as a four-step path: the request
  *    form, the office's review, the weekly journal, the final report and the defence;
- *  - office: the requests to decide, every internship of the year, and the types configuration
- *    (with the Tunisian preset and the student preview);
+ *  - office: the requests to decide, every internship of the year, the types configuration
+ *    (with the Tunisian preset and the student preview) and the companies directory built from
+ *    what students write (feedback #718);
  *  - teacher: the internships they supervise or sit on the jury of;
  *  - parent: their children's internships, read-only.
  *
@@ -53,7 +55,9 @@ export function InternshipsPage() {
   };
 
   // Addresses of the old module (/internships/validations/queue, /internships/student/all, …) land on the home.
-  if (id && id !== 'types' && !(id === 'new' && viewer === 'student' && tab) && !/^\d+$/.test(id)) return <Navigate to="/dashboard/internships" replace />;
+  // « companies » is the office's alone; anyone else lands on the home like any unknown address.
+  const section = id === 'types' ? 'types' : id === 'companies' && viewer === 'staff' ? 'companies' : null;
+  if (id && !section && !(id === 'new' && viewer === 'student' && tab) && !/^\d+$/.test(id)) return <Navigate to="/dashboard/internships" replace />;
 
   // The student's own screens are full pages of their own (header included).
   if (viewer === 'student' && id !== 'types') {
@@ -72,25 +76,29 @@ export function InternshipsPage() {
   }
 
   let body: JSX.Element;
-  if (id && id !== 'types') {
+  if (id && !section) {
     body = (
       <StageDetail key={`${id}:${reloadKey}`} stageId={id} viewer={viewer} initialTab={tab === 'journal' ? 'journal' : 'overview'}
         onBack={() => navigate('/dashboard/internships')} onContinue={(s) => void onContinue(s)} />
     );
   } else if (viewer === 'staff') {
-    const onTypes = id === 'types';
+    const tabs: Array<[typeof section, string, string]> = [
+      [null, '/dashboard/internships', t('stage::Internships')],
+      ['types', '/dashboard/internships/types', t('stage::Internship types')],
+      ['companies', '/dashboard/internships/companies', t('stage::Companies')],
+    ];
     body = (
       <div className="flex flex-col gap-5">
         <nav className="flex gap-1 border-b border-surface-200 dark:border-surface-800" aria-label={t('stage::Internship sections')}>
-          {[[false, t('stage::Internships')], [true, t('stage::Internship types')]].map(([isTypes, label]) => (
-            <button key={String(isTypes)} type="button" onClick={() => navigate(isTypes ? '/dashboard/internships/types' : '/dashboard/internships')}
-              aria-current={onTypes === isTypes ? 'page' : undefined}
-              className={'-mb-px border-b-2 px-3 py-2 text-sm font-semibold ' + (onTypes === isTypes ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
-              {label as string}
+          {tabs.map(([key, to, label]) => (
+            <button key={to} type="button" onClick={() => navigate(to)}
+              aria-current={section === key ? 'page' : undefined}
+              className={'-mb-px border-b-2 px-3 py-2 text-sm font-semibold ' + (section === key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
+              {label}
             </button>
           ))}
         </nav>
-        {onTypes ? <TypesAdmin /> : <StaffInternships onOpen={(s) => open(s)} />}
+        {section === 'types' ? <TypesAdmin /> : section === 'companies' ? <CompaniesAdmin onOpen={(s) => open(s)} /> : <StaffInternships onOpen={(s) => open(s)} />}
       </div>
     );
   } else {

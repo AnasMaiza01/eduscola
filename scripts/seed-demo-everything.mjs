@@ -737,6 +737,7 @@ function rollbackSql() {
     ['cash__installment', `plan_id::text IN (SELECT id::text FROM ${S}.cash__installment_plan WHERE label LIKE ${M})`],
     ['cash__installment_plan', `label LIKE ${M}`],
     ['cash__expense', `description LIKE ${M}`],
+    ['internships__company_dir_stage', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
     ['internships__stage_log', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
     ['internships__stage_file', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],
     ['internships__journal_entry', `stage_id::text IN (SELECT id::text FROM ${S}.internships__stage WHERE student_id::text IN ${DS})`],

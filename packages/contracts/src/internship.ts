@@ -7,9 +7,10 @@ import { optionalId, optionalText } from './zod-optional-id';
  * One file of contracts for the whole module: the school-configured internship TYPES (which
  * cycle and year of study each opens to, its period and duration, whether it needs an academic
  * supervisor and a defence), the INTERNSHIP itself and its small status graph, the journal, and
- * the company supervisor's link. Everything the old module had beyond that (offers, companies,
- * PFE phases and PV, document types, the stages.* permission matrix, company-supervisor
- * accounts) was removed on purpose; see docs/claude-spec.md "Internships (rebuilt)".
+ * the company supervisor's link. Everything the old module had beyond that (offers, PFE phases
+ * and PV, document types, the stages.* permission matrix, company-supervisor accounts) was
+ * removed on purpose; see docs/claude-spec.md "Internships (rebuilt)". The companies directory
+ * came back on 2026-12-02 (feedback #718) in a new, smaller form: see the end of this file.
  */
 
 // --- types (configuration) --------------------------------------------------------
@@ -326,6 +327,67 @@ export const InternshipAnnounceSchema = z.object({
   message: z.string().trim().min(1).max(2000),
 });
 export type InternshipAnnounceDto = z.infer<typeof InternshipAnnounceSchema>;
+
+// --- companies directory (feedback #718) ----------------------------------------------
+
+/**
+ * How an internship came to point at its company: the same name (`exact`), a different spelling
+ * the AI recognised (`ai`), a company created from the internship (`new`), or the office's own
+ * decision (`office`: a merge, or an internship set apart).
+ */
+export const STAGE_COMPANY_MATCHES = ['exact', 'ai', 'new', 'office'] as const;
+export type StageCompanyMatch = (typeof STAGE_COMPANY_MATCHES)[number];
+
+const companyText = (max: number) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(max).nullable().optional());
+
+/** The office completes or corrects a company. Saving marks it as checked. */
+export const UpdateStageCompanySchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  city: companyText(120),
+  sector: companyText(120),
+  address: companyText(300),
+  website: companyText(200),
+  phone: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), SUPERVISOR_PHONE.nullable().optional()),
+  email: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), SUPERVISOR_EMAIL.nullable().optional()),
+  notes: companyText(2000),
+});
+export type UpdateStageCompanyDto = z.infer<typeof UpdateStageCompanySchema>;
+
+export interface StageCompanyContact {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  jobTitle: string | null;
+}
+
+export interface StageCompanyResponse {
+  id: string;
+  name: string;
+  city: string | null;
+  sector: string | null;
+  address: string | null;
+  website: string | null;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  /** False until the office has saved, merged or confirmed it: built from students' requests only. */
+  reviewed: boolean;
+  /** Internships that name the company, every year. */
+  stageCount: number;
+  contactCount: number;
+  /** Other spellings students used for it. */
+  otherNames: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StageCompanyDetail extends StageCompanyResponse {
+  /** The company supervisors students named, one per e-mail address. */
+  contacts: StageCompanyContact[];
+  stages: Array<StageResponse & { companyMatch: StageCompanyMatch }>;
+}
 
 // --- rules shared by the plugin and (hand-mirrored) the web app ----------------------
 
