@@ -358,7 +358,7 @@ const deliberation: PluginModule = {
     const compute = async (
       ctx: PluginExecutionContext,
       classId: string,
-      pick: { studyYear?: number; semester?: number; session?: DeliberationSession; allStudents?: boolean } = {},
+      pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {},
     ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
       const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null; level?: string | null } }).class : null;
@@ -509,18 +509,8 @@ const deliberation: PluginModule = {
           admisPrincipale = admittedFirst.size;
         }
       }
-      // Symmetrically, the main-session PV lists only the students it admitted (feedback #684): the
-      // others are on the resit PV. Its "Ajournés" still counts them, over the whole class. The resit
-      // convocation, drawn from the main session's outcome, asks for the whole class (`allStudents`).
-      let sentToResit: { ajourne: number; ungraded: number } | null = null;
-      if (engineering && breakdown && session === 'principale' && !pick.allStudents) {
-        sentToResit = {
-          ajourne: results.filter((r) => r.decision === 'ajourne').length,
-          ungraded: results.filter((r) => r.finalAverage === null).length,
-        };
-        // The same test the resit applies to drop them, so every student is on exactly one list.
-        results = results.filter((r) => r.yearAverage !== null && r.yearAverage !== undefined && r.decision === 'admis');
-      }
+      // The main-session PV lists the whole class, each with their decision (feedback #711, which
+      // reverses #684's admitted-only list); only the resit PV is narrowed, above.
       const ranked = results
         .filter((r) => r.finalAverage !== null)
         .sort((a, b) => (b.finalAverage as number) - (a.finalAverage as number));
@@ -544,7 +534,7 @@ const deliberation: PluginModule = {
           total: classTotal,
           admis: results.filter((r) => r.decision === 'admis').length,
           rattrapage: results.filter((r) => r.decision === 'rattrapage').length,
-          ajourne: sentToResit ? sentToResit.ajourne : results.filter((r) => r.decision === 'ajourne').length,
+          ajourne: results.filter((r) => r.decision === 'ajourne').length,
           ...(rules.rules
             ? {
                 admisCredit: results.filter((r) => r.decision === 'admis_credit').length,
@@ -552,7 +542,7 @@ const deliberation: PluginModule = {
               }
             : {}),
           ...(admisPrincipale !== null ? { admisPrincipale } : {}),
-          ungraded: sentToResit ? sentToResit.ungraded : results.length - graded.length,
+          ungraded: results.length - graded.length,
           classAverage,
         },
         ...rules,

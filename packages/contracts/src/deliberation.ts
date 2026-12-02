@@ -33,11 +33,6 @@ export const ComputeDeliberationSchema = z.object({
   studyYear: z.number().int().min(1).optional(),
   semester: z.number().int().min(1).optional(),
   session: z.enum(DELIBERATION_SESSIONS).optional(),
-  /**
-   * Internal (the resit convocation PDF): keep the whole class in an engineering main session,
-   * whose PV otherwise lists only the students it admitted (feedback #684).
-   */
-  allStudents: z.boolean().optional(),
 });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
 

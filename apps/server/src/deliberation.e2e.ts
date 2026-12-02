@@ -578,9 +578,9 @@ async function main(): Promise<void> {
   const adaOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(ada.id));
   const eng1 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
   check('engineering class → rules flagged, session defaults to principale', eng1.rules === 'ingenieur' && eng1.session === 'principale');
-  // Feedback #684: the main-session PV lists only the students it admitted; Ada is counted as ajournée.
-  check('principale: avg 11 but UE B = 6 < 8 → ajourné, so not on the main-session PV but counted',
-    adaOf(eng1) === undefined && eng1.summary.ajourne >= 1 && eng1.results.every((r: any) => r.decision === 'admis'));
+  // Feedback #711 (reversing #684): the main-session PV lists the whole class, the ajournés included.
+  check('principale: avg 11 but UE B = 6 < 8 → ajourné, listed on the main-session PV with UE B named',
+    adaOf(eng1)?.finalAverage === 11 && adaOf(eng1)?.decision === 'ajourne' && adaOf(eng1)?.ueBelowFloor?.[0] === 'UE B' && adaOf(eng1)?.mention === null && eng1.summary.ajourne >= 1);
   const eng2 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('rattrapage: Ada is listed at 11 with UE B named under the floor', adaOf(eng2).finalAverage === 11 && adaOf(eng2).ueBelowFloor?.[0] === 'UE B');
   check('rattrapage: UE B still < 8, 3 ECTS owed (≤ 4) → admis avec crédit', adaOf(eng2).decision === 'admis_credit' && adaOf(eng2).creditsOwed === 3 && adaOf(eng2).mention === 'Passable');
@@ -595,7 +595,7 @@ async function main(): Promise<void> {
   const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');
-  check('principale ignores the resit mark → still ajourné, so still off the main-session PV', adaOf(eng5) === undefined && eng5.summary.ajourne >= 1);
+  check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5)?.finalAverage === 11 && adaOf(eng5)?.decision === 'ajourne');
   // Feedback #667: the resit session lists only the students the main session did not admit.
   for (const c of [courseA, courseB]) {
     await send('POST', '/grades', acme, { classId: cls.id, studentId: alan.id, courseId: c.id, value: 14, category: 'cc' });
@@ -605,16 +605,15 @@ async function main(): Promise<void> {
   const eng7 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const alanOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(alan.id));
   check('principale: Alan validates the year and stays on the main-session PV', alanOf(eng6)?.decision === 'admis' && alanOf(eng6)?.rank === 1);
-  // Feedback #684: …and the main session lists only those it admitted; the others are on the resit PV.
-  check('principale: only admitted students are listed, the main-session failures are counted',
-    adaOf(eng6) === undefined && eng6.results.length >= 1 && eng6.results.every((r: any) => r.decision === 'admis')
-      && eng6.summary.ajourne >= 1);
+  // Feedback #711: …and the main session also lists the students it sends to the resit, with their decision.
+  check('principale: the whole class is listed, admitted and ajournés alike',
+    adaOf(eng6)?.decision === 'ajourne' && eng6.results.some((r: any) => r.decision === 'admis') && eng6.summary.ajourne >= 1);
   // Feedback #685: the head count is the whole class in both sessions, not the listed students.
   check('both sessions count the whole class as students',
-    eng6.summary.total === eng6.results.length + eng7.results.length && eng7.summary.total === eng6.summary.total);
+    eng6.summary.total === eng6.results.length && eng7.summary.total === eng6.summary.total && eng7.results.length < eng6.results.length);
   const engMainPv = pdfText((await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=principale`, acme)).buf);
-  check('engineering main-session PV prints the admitted student and omits the resit students',
-    engMainPv.includes(nameOf(alanOf(eng6))) && !engMainPv.includes(nameOf(adaOf(eng7))));
+  check('engineering main-session PV prints the admitted student and the ajourné one (feedback #711)',
+    engMainPv.includes(nameOf(alanOf(eng6))) && engMainPv.includes(nameOf(adaOf(eng6))));
   check('rattrapage: a student admitted in the main session is not listed', alanOf(eng7) === undefined);
   check('rattrapage: a first-session failure is listed with the resit outcome', adaOf(eng7)?.decision === 'admis');
   const firstAdmitted = new Set(eng6.results.filter((r: any) => r.decision === 'admis').map((r: any) => String(r.studentId)));
