@@ -1441,6 +1441,15 @@ async function main(): Promise<void> {
       const boxes = merged.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? [];
       check('a grey box that receives a value prints white, the value centred both ways',
         boxes[0]?.includes('w:fill="FFFFFF"') === true && boxes[0].includes('<w:vAlign w:val="center"/>') && boxes[0].includes('<w:pPr><w:jc w:val="center"/></w:pPr>') && boxes[0].includes('12.08'));
+      {
+        const label = '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>Session de rattrapage</w:t></w:r>';
+        const light = '<w:r><w:rPr><w:rStyle w:val="Mark"/><w:color w:val="000000"/><w:sz w:val="16"/><w:lang w:val="fr-FR"/></w:rPr><w:t>{MOY_RATT}</w:t></w:r>';
+        const row = `<w:tbl><w:tr>${box(label, 'FFFFFF')}${box(light)}</w:tr></w:tbl>`;
+        const printed = settleGreyFieldCells(markGreyFieldCells(row).replace('{MOY_RATT}', '12.08'));
+        check('the value of a filled grey box prints bold, in the font and size of the text beside it',
+          printed.includes('<w:rPr><w:rStyle w:val="Mark"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:bCs/><w:color w:val="000000"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="fr-FR"/></w:rPr><w:t>12.08</w:t>')
+          && boxes[0]?.includes('<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>12.08</w:t></w:r>') === true);
+      }
       check('a grey box left empty, a grey title and a coloured box keep the school\'s design',
         boxes[1]?.includes('w:fill="BFBFBF"') === true && !boxes[1].includes('w:jc') && boxes[2]?.includes('w:fill="BFBFBF"') === true && boxes[3]?.includes('w:fill="1F4E79"') === true && !boxes[3].includes('w:vAlign'));
       check('the working mark never reaches the printed document', !merged.includes('eduGreyField') && settleGreyFieldCells(template) === template);
