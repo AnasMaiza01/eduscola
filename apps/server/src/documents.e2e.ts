@@ -1450,6 +1450,15 @@ async function main(): Promise<void> {
       check('a name that fits between its words keeps the grid size', runOf('Algorithmique et structures de données')?.includes('<w:sz w:val="14"/>') === true);
       const shrunk = Number(/<w:sz w:val="(\d+)"\/>/.exec(runOf('Anticonstitutionnellement') ?? '')?.[1]);
       check('a word too wide for its column is set smaller instead of breaking mid-word', shrunk >= 8 && shrunk < 14);
+
+      // The grid's own column titles follow the same rule (« Semest / re », « Rattrapa / ge »).
+      const title = (text: string, width: number) => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:sz w:val="14"/></w:rPr><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+      const titled = new PizZip();
+      titled.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:tbl><w:tblPr/><w:tr>${title('Modules', 1532)}${title('Coef. Module', 425)}${title('Matières', 3726)}${title('Rattrapage', 674)}${title('Note finale', 623)}</w:tr>${line}${avg}</w:tbl></w:body></w:document>`);
+      const titles = xmlOf(fillBlankMarksGrid(titled.generate({ type: 'nodebuffer' }) as Buffer, grid));
+      const titleSize = (text: string) => Number(new RegExp(`<w:sz w:val="(\\d+)"/>(?:(?!</w:r>).)*<w:t>${text}</w:t>`).exec(titles)?.[1]);
+      check('a column title too wide for its column is set smaller instead of breaking mid-word', titleSize('Rattrapage') >= 8 && titleSize('Rattrapage') < 14 && /<w:b\/><w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t>Rattrapage/.test(titles));
+      check('a column title that fits keeps its size', titleSize('Matières') === 14 && titleSize('Modules') === 14);
     }
 
     // End to end: a transcript whose template draws a blank grid prints the student's marks in it.
@@ -1462,6 +1471,7 @@ async function main(): Promise<void> {
       return reply(req, { subjects: [
         { classId: 'c-700', courseId: '1', courseName: 'Analyse 700', coefficient: 3, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.1', cc: null, ds: null, exam: null, principale: 13.5, rattrapage: null, final: 13.5 },
         { classId: 'c-700', courseId: '2', courseName: 'Algebre 700', coefficient: 1, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.2', cc: null, ds: null, exam: null, principale: 9.5, rattrapage: null, final: 9.5 },
+        { classId: 'c-700', courseId: '3', courseName: 'Projet 700', coefficient: 2, semester: 'S1', unit: null, moduleCode: null, cc: null, ds: null, exam: null, principale: 8, rattrapage: 16, final: 16 },
       ] });
     });
     // The jury's decision (feedback #712): an engineering student the main session did not admit and
@@ -1477,7 +1487,7 @@ async function main(): Promise<void> {
       const zip = new PizZip();
       zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
       zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">General : {{MOYENNE_GENERALE}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
       const upload = await send('POST', '/documents/generated-templates/transcript', acme, {
         originalName: 'releve-grille-e2e.docx',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -1493,6 +1503,8 @@ async function main(): Promise<void> {
       }
       check('grid template uploads and the transcript renders from it', gen.ok && upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
       check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 1 && JSON.stringify(askedClasses[0]) === '["c-700"]');
+      // (13.5×3 + 9.5×1 + 16×2) / 6 — the snapshot's own figure (13.50, the mean of the raw marks) is not printed.
+      check('the general average is the coefficient-weighted mean of the subjects\' final marks (13.67)', pdfText === null || /General : 13\.67/.test(pdfText));
       check(
         'the printed grid carries the module, its subjects, their marks and the weighted module average (12.50)',
         pdfText === null || (pdfText.includes('UE-700') && pdfText.includes('Analyse 700') && pdfText.includes('Algebre 700') && pdfText.includes('13.50') && pdfText.includes('9.50') && pdfText.includes('12.50') && pdfText.includes('Ada Lovelace')),

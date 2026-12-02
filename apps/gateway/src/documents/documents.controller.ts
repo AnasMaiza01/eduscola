@@ -220,6 +220,26 @@ const JURY_DECISION_LABEL: Record<string, string> = {
   redoublant: 'Redoublant',
 };
 
+/**
+ * The general average a relevé prints under its marks grid: the coefficient-weighted mean of
+ * the subjects' final marks (« Note finale », else the session-principale average), a subject
+ * with no coefficient weighing 1 — the PV's rule. The transcript snapshot's own figure is the
+ * mean of every raw mark of a class (CC, exam and resit rows alike), which is not an average
+ * a school recognises once the class holds several subjects. Null when the grid has no mark.
+ */
+function gridOverallAverage(grid: MarksGridModule[]): number | null {
+  let sum = 0;
+  let den = 0;
+  for (const subject of grid.flatMap((m) => m.subjects)) {
+    const value = subject.final !== '' ? Number(subject.final) : subject.average !== '' ? Number(subject.average) : NaN;
+    const weight = subject.coefficient !== '' ? Number(subject.coefficient) : 1;
+    if (!Number.isFinite(value) || !(weight > 0)) continue;
+    sum += value * weight;
+    den += weight;
+  }
+  return den > 0 ? Math.round((sum / den) * 100) / 100 : null;
+}
+
 /** Placeholders of `placeholders` that read `token`, directly or through a French alias. */
 function templateWants(placeholders: string[], token: string): boolean {
   return placeholders.some((p) => p === token || frenchAliasOf(p)?.token === token);
@@ -2362,13 +2382,17 @@ export class DocumentsController {
           s,
           identity,
         );
+        const transcriptClassIds = ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')).filter(Boolean);
+        // One lookup serves the grid and the general average printed under it.
+        let gridLookup: Promise<MarksGridModule[]> | null = null;
+        const marksGrid = () => (gridLookup ??= this.transcriptMarksGrid(String(s.id), transcriptClassIds));
+        // A template's general average is the grid's own (see `gridOverallAverage`), not the snapshot's.
+        const { overallAverage: snapshotAverage, ...templateData } = transcriptData as Record<string, unknown>;
         buffer =
-          (await this.tryTemplateOverride('transcript', transcriptData as Record<string, unknown>, header.logoDataUri, outcome, async () => ({
-            marksGrid: await this.transcriptMarksGrid(
-              String(s.id),
-              ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')).filter(Boolean),
-            ),
+          (await this.tryTemplateOverride('transcript', templateData, header.logoDataUri, outcome, async () => ({
+            marksGrid: await marksGrid(),
           }), {
+            overallAverage: async () => gridOverallAverage(await marksGrid()) ?? snapshotAverage ?? null,
             juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));

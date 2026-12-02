@@ -242,6 +242,36 @@ function textWidth(cell: string, start: number, geometry: GridGeometry): number 
   return width - margins - indent;
 }
 
+const PARAGRAPH = /<w:p(?: [^>]*)?>[\s\S]*?<\/w:p>/g;
+const RUN = /<w:r(?: [^>]*)?>[\s\S]*?<\/w:r>/g;
+
+/**
+ * `row` with the text it already shows (the grid's column titles) set small enough that no
+ * word breaks: « Semestre » printed « Semest / re » and « Rattrapage » « Rattrapa / ge » in
+ * their narrow columns. Same rule as a filled value — only a word wider than its cell shrinks.
+ */
+function fitRowWords(row: string, geometry: GridGeometry): string {
+  let column = 0;
+  return row.replace(CELL, (cell) => {
+    const start = column;
+    column += spanOf(cell);
+    const fit: TextFit = { width: textWidth(cell, start, geometry), sizeOf: geometry.sizeOf };
+    if (fit.width === null || continuesMerge(cell)) return cell;
+    return cell.replace(PARAGRAPH, (paragraph) => {
+      const words = visibleText(paragraph).trim();
+      if (!words) return paragraph;
+      const style = attr(paragraph, 'pStyle');
+      return paragraph.replace(RUN, (run) => {
+        if (!/<w:t[ >]/.test(run)) return run;
+        const open = /^<w:r(?: [^>]*)?>/.exec(run)![0];
+        const inner = run.slice(open.length);
+        const rPr = /^\s*<w:rPr>[\s\S]*?<\/w:rPr>/.exec(inner)?.[0] ?? '';
+        return open + fittedRunProps(rPr.trim(), words, style, fit) + inner.slice(rPr.length);
+      });
+    });
+  });
+}
+
 /** `row` with `values` written into the cells standing on those grid columns. A cell that already shows text keeps it. */
 function fillRow(row: string, values: Array<{ column: number | undefined; value: string }>, geometry: GridGeometry): string {
   let column = 0;
@@ -323,7 +353,7 @@ function fillTable(table: string, modules: MarksGridModule[], sizeOf: TextFit['s
     });
     if (averageLine) out.push(fillRow(averageLine, [{ column: columns.average ?? markColumn, value: m.moduleAverage }], geometry));
   }
-  return table.slice(0, first) + rows.slice(0, headerCount).join('') + out.join('') + table.slice(end);
+  return table.slice(0, first) + rows.slice(0, headerCount).map((r) => fitRowWords(r, geometry)).join('') + out.join('') + table.slice(end);
 }
 
 /**
