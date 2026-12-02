@@ -138,6 +138,10 @@ const grades = {
   'Generate a pass certificate, an enrollment certificate or a transcript for one student, on demand.': 'Générez à la demande une attestation de réussite, un certificat de scolarité ou un relevé de notes pour un étudiant.',
   'Pass certificate': 'Attestation de réussite',
   'Enrollment certificate': 'Certificat de scolarité',
+  'Attests that the student passed the academic year.': 'Atteste que l’étudiant a validé l’année universitaire.',
+  'Certifies that the student is enrolled this academic year.': 'Certifie que l’étudiant est inscrit pour l’année universitaire en cours.',
+  "The student's marks by module, with their averages.": 'Les notes de l’étudiant par module, avec ses moyennes.',
+  'Saved transcripts': 'Relevés enregistrés',
   // Grade entry table (StudentMarksTable)
   'SP average': 'Moyenne SP',
   // Feedback #719: a kind of mark the subject's calculation gives no weight.

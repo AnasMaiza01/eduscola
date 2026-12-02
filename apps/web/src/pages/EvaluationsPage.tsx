@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ClipboardList,
   Gavel,
@@ -9,6 +9,8 @@ import {
   Loader2,
   Award,
   Plus,
+  GraduationCap,
+  ArrowRight,
 } from 'lucide-react';
 import {
   apiListClasses,
@@ -37,7 +39,6 @@ import { useToast } from '../toast';
 import { useAuth } from '../auth';
 import { StudentMarksTable } from '../components/StudentMarksTable';
 import { DeliberationPage } from './DeliberationPage';
-import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
 import { PdfPlaceholderFields } from '../components/PdfPlaceholderFields';
 import { StudentPicker } from '../components/StudentPicker';
@@ -45,8 +46,9 @@ import { StudentPicker } from '../components/StudentPicker';
 /**
  * Evaluations — a staff-only umbrella page over the grading lifecycle. Grade
  * entry (GradesPage), jury PV (DeliberationPage, now with a full workflow —
- * see its own file) and transcripts (TranscriptsPage) are already complete,
- * standalone surfaces and are embedded here as-is rather than re-implemented.
+ * see its own file) are already complete, standalone surfaces and are embedded
+ * here as-is rather than re-implemented; the Documents tab prints the student
+ * documents, the relevé included (the transcript history is /dashboard/transcripts).
  * The remaining tabs are genuinely new: a ranked averages view, a retakes
  * workspace built on the deliberation/module-debts data that already exists,
  * and a bulk publication overview (GradesPage only ever shows one class at a
@@ -104,12 +106,9 @@ export function EvaluationsPage() {
         {!isTeacher && tab === 'pv' && <DeliberationPage />}
         {!isTeacher && tab === 'retakes' && <RetakesTab />}
         {!isTeacher && tab === 'publication' && <PublicationTab />}
-        {!isTeacher && tab === 'documents' && (
-          <div className="space-y-6">
-            <CertificatesPanel />
-            <TranscriptsPage />
-          </div>
-        )}
+        {/* The transcript list that sat under the panel is gone (feedback #536): the relevé prints from the
+            panel, and saved transcripts stay at /dashboard/transcripts, linked from the panel. */}
+        {!isTeacher && tab === 'documents' && <CertificatesPanel />}
       </PageTabs>
     </div>
   );
@@ -400,11 +399,11 @@ function PublicationTab() {
 
 /* ==================== 7. Certificates (Relevés & attestations) ==================== */
 
-const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: TranslationKey }> = [
-  { kind: 'success-attestation', label: msg('Pass certificate') },
-  { kind: 'enrollment-certificate', label: msg('Enrollment certificate') },
+const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: TranslationKey; hint: TranslationKey; icon: React.ReactNode }> = [
+  { kind: 'success-attestation', label: msg('Pass certificate'), hint: msg('Attests that the student passed the academic year.'), icon: <Award size={20} /> },
+  { kind: 'enrollment-certificate', label: msg('Enrollment certificate'), hint: msg('Certifies that the student is enrolled this academic year.'), icon: <GraduationCap size={20} /> },
   // The relevé is one of the documents printed here too (feedback #725); it prints the student's latest saved transcript.
-  { kind: 'transcript', label: msg('Transcript') },
+  { kind: 'transcript', label: msg('Transcript'), hint: msg("The student's marks by module, with their averages."), icon: <FileText size={20} /> },
 ];
 
 function CertificatesPanel() {
@@ -453,20 +452,51 @@ function CertificatesPanel() {
   }
 
   return (
-    <div className="card space-y-3">
+    <div className="card space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-semibold text-surface-800 dark:text-surface-200">{t('Certificates & attestations')}</h3>
+          <p className="text-sm text-surface-500">{t('Generate a pass certificate, an enrollment certificate or a transcript for one student, on demand.')}</p>
+        </div>
+        <Link to="/dashboard/transcripts" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">
+          {t('Saved transcripts')} <ArrowRight size={14} />
+        </Link>
+      </div>
+      {/* The documents as cards rather than a dropdown (feedback #536: the tab felt empty). */}
       <div>
-        <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Certificates & attestations')}</h3>
-        <p className="text-xs text-surface-500">{t('Generate a pass certificate, an enrollment certificate or a transcript for one student, on demand.')}</p>
+        <p className="mb-2 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Document')}</p>
+        <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t('Document')}>
+          {CERT_KINDS.map((c) => {
+            const on = c.kind === kind;
+            return (
+              <button
+                key={c.kind}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setKind(c.kind)}
+                className={
+                  'flex items-start gap-3 rounded-xl border p-4 text-left transition ' +
+                  (on
+                    ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500 dark:bg-brand-500/10'
+                    : 'border-surface-200 hover:border-surface-300 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800/50')
+                }
+              >
+                <span className={'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ' + (on ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-500 dark:bg-surface-800')}>
+                  {c.icon}
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold text-surface-800 dark:text-surface-100">{t(c.label)}</span>
+                  <span className="mt-0.5 block text-xs text-surface-500">{t(c.hint)}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[220px] flex-1">
           <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Search students by name…')} />
-        </div>
-        <div className="w-56">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Document')}</label>
-          <select className="field" value={kind} onChange={(e) => setKind(e.target.value as DocumentPdfKind)}>
-            {CERT_KINDS.map((c) => <option key={c.kind} value={c.kind}>{t(c.label)}</option>)}
-          </select>
         </div>
         <button className="btn-primary sm:mt-[1.625rem]" disabled={!studentId || busy} onClick={generate}>
           {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Award size={16} className="mr-1.5" />} {t('Generate')}
