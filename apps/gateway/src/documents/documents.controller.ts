@@ -203,7 +203,26 @@ const FRENCH_TEMPLATE_ALIASES: Record<string, { token: string; format?: FrenchAl
   // 14–15.99 Bien, 16–20 Très Bien); below 10 there is none and the field stays empty.
   MENTION: { token: 'overallAverage', format: 'mention' },
   MENTION_ANNUELLE: { token: 'overallAverage', format: 'mention' },
+  // #712: the jury's decision on the student (Admis / Ajourné), read from the class's live deliberation
+  // (engineering rules included) — resolved on demand, only when the template asks for it.
+  DECISION_JURY: { token: 'juryDecision' },
+  DECISION_DU_JURY: { token: 'juryDecision' },
+  DECISION: { token: 'juryDecision' },
 };
+
+/** How a decision prints on a student document (same wording as the PV). */
+const JURY_DECISION_LABEL: Record<string, string> = {
+  admis: 'Admis',
+  rattrapage: 'Rattrapage',
+  ajourne: 'Ajourné',
+  admis_credit: 'Admis avec crédit',
+  redoublant: 'Redoublant',
+};
+
+/** Placeholders of `placeholders` that read `token`, directly or through a French alias. */
+function templateWants(placeholders: string[], token: string): boolean {
+  return placeholders.some((p) => p === token || frenchAliasOf(p)?.token === token);
+}
 
 function frenchAliasOf(placeholder: string): { token: string; format?: FrenchAliasFormat } | undefined {
   return FRENCH_TEMPLATE_ALIASES[placeholder.trim().toUpperCase()];
@@ -235,8 +254,8 @@ function withFrenchAliases(placeholders: string[], data: Record<string, unknown>
 const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceNumber', 'paymentDate', 'remainingTuition', 'remainingRegistration', 'status'];
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
-  'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage'],
-  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'totalCredits'],
+  'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'juryDecision'],
+  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'totalCredits', 'juryDecision'],
   'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
   'grade-report': [...IDENTITY_AUTO_TOKENS, 'semesterAverage', 'overallAverage', 'semester'],
   'payment-certificate': PAYMENT_AUTO_TOKENS,
@@ -422,8 +441,15 @@ export class DocumentsController {
     outcome?: TemplateOutcome,
     // Data only a template can print, fetched only when one is in force (and not for a field listing).
     templateOnly?: () => Promise<Record<string, unknown>>,
+    // Tokens that cost a lookup, fetched only when the chosen template names them (field listing included).
+    onDemand?: Record<string, () => Promise<unknown>>,
   ): Promise<Buffer | null> {
     const choice = await this.chooseTemplate(pdfKind, outcome?.typeId, logoDataUri);
+    if (choice && onDemand) {
+      for (const [token, load] of Object.entries(onDemand)) {
+        if (data[token] === undefined && templateWants(choice.placeholders, token)) data = { ...data, [token]: await load() };
+      }
+    }
     if (choice) data = withFrenchAliases(choice.placeholders, data);
     if (choice && templateOnly && !outcome?.collect) data = { ...(await templateOnly()), ...data };
 
@@ -844,6 +870,26 @@ export class DocumentsController {
         })),
       };
     });
+  }
+
+  /**
+   * The jury's decision on one student (feedback #712), as the PV prints it: the class's LIVE
+   * deliberation over the whole year (same rules as the PV, engineering UE floor included); for an
+   * engineering student the main session did not admit, the resit outcome. Only the student's own
+   * line is read, so it carries no classmate data. '' when there is no class, no mark or no answer.
+   */
+  private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<string> {
+    const cls = String(classId ?? '').trim() || [...transcriptClassIds].reverse().find(Boolean) || '';
+    if (!cls) return '';
+    const decisionIn = async (session: 'principale' | 'rattrapage') => {
+      const res = await this.call('deliberation', 'compute', { classId: cls, session }).catch(() => null);
+      const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null }> } } | null)?.deliberation;
+      const own = (data?.results ?? []).find((r) => String(r.studentId) === studentId);
+      return { rules: data?.rules, decision: own?.decision ?? null };
+    };
+    let { rules, decision } = await decisionIn('principale');
+    if (decision === 'ajourne' && rules === 'ingenieur') decision = (await decisionIn('rattrapage')).decision ?? decision;
+    return decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
   }
 
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
@@ -2214,7 +2260,9 @@ export class DocumentsController {
           (await this.tryTemplateOverride('success-attestation', {
             ...(await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header)),
             overallAverage: overallAverage == null ? '' : Number(overallAverage).toFixed(2),
-          }, header.logoDataUri, outcome)) ??
+          }, header.logoDataUri, outcome, undefined, {
+            juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((latest?.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
+          })) ??
           (await this.pdf.successAttestation(header, s, overallAverage));
         filename = `attestation-reussite-${s.id}.pdf`;
         break;
@@ -2261,7 +2309,9 @@ export class DocumentsController {
               String(s.id),
               ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')).filter(Boolean),
             ),
-          }))) ??
+          }), {
+            juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
+          })) ??
           (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id}.pdf`;
         break;

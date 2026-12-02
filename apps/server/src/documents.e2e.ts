@@ -617,6 +617,8 @@ async function main(): Promise<void> {
   transcriptFormPdf.getForm().createTextField('studentName').addToPage(transcriptFormPage, { x: 44, y: 680, width: 220, height: 24 });
   // A school's own French name for the same value (feedback #699).
   transcriptFormPdf.getForm().createTextField('NOM_PRENOM').addToPage(transcriptFormPage, { x: 44, y: 640, width: 220, height: 24 });
+  // The jury's decision (feedback #712) — read from the class's live deliberation, empty with no marks.
+  transcriptFormPdf.getForm().createTextField('DECISION_JURY').addToPage(transcriptFormPage, { x: 44, y: 600, width: 220, height: 24 });
   const transcriptTemplate = await send('POST', '/documents/generated-templates/transcript', acme, {
     originalName: 'transcript-form.pdf',
     mimeType: 'application/pdf',
@@ -654,6 +656,10 @@ async function main(): Promise<void> {
   check(
     'a French placeholder ({NOM_PRENOM}) gets the platform value (feedback #699)',
     ((transcriptFields.body.fields ?? []) as any[]).find((f) => f.placeholder === 'NOM_PRENOM')?.autoValue === 'Ada Lovelace',
+  );
+  check(
+    'a {DECISION_JURY} placeholder is listed and stays empty for a student with no marks (feedback #712)',
+    ((transcriptFields.body.fields ?? []) as any[]).some((f) => f.placeholder === 'DECISION_JURY' && !f.autoValue),
   );
   check(
     'transcript fields of an unknown transcript → 404',
@@ -1458,12 +1464,20 @@ async function main(): Promise<void> {
         { classId: 'c-700', courseId: '2', courseName: 'Algebre 700', coefficient: 1, semester: 'S1', unit: 'UE-700', moduleCode: 'U1.2', cc: null, ds: null, exam: null, principale: 9.5, rattrapage: null, final: 9.5 },
       ] });
     });
+    // The jury's decision (feedback #712): an engineering student the main session did not admit and
+    // the resit did prints the resit's « Admis ».
+    const askedSessions: unknown[] = [];
+    const juryCompute = await bus.respond('deliberation', 'compute', 1, async (req) => {
+      const session = (req.payload as { session?: unknown }).session;
+      askedSessions.push(session);
+      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision: session === 'rattrapage' ? 'admis' : 'ajourne' }] } });
+    });
     try {
       const gen = await send('POST', '/transcripts', acme, { studentId: ada.id });
       const zip = new PizZip();
       zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
       zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
       const upload = await send('POST', '/documents/generated-templates/transcript', acme, {
         originalName: 'releve-grille-e2e.docx',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -1483,7 +1497,12 @@ async function main(): Promise<void> {
         'the printed grid carries the module, its subjects, their marks and the weighted module average (12.50)',
         pdfText === null || (pdfText.includes('UE-700') && pdfText.includes('Analyse 700') && pdfText.includes('Algebre 700') && pdfText.includes('13.50') && pdfText.includes('9.50') && pdfText.includes('12.50') && pdfText.includes('Ada Lovelace')),
       );
+      check(
+        '{DECISION_JURY} prints the jury\'s decision, the resit outcome for an engineering student the main session did not admit (feedback #712)',
+        JSON.stringify(askedSessions) === '["principale","rattrapage"]' && (pdfText === null || /Decision : Admis/.test(pdfText)),
+      );
     } finally {
+      await juryCompute.unsubscribe();
       await gradesOfStudent.unsubscribe();
       await subjectMarks.unsubscribe();
       await send('DELETE', '/documents/generated-templates/transcript', acme);
