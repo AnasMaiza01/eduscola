@@ -22,6 +22,8 @@ import {
   apiOpenDocumentPdf,
   apiGetPdfTemplateFields,
   apiOpenDocumentPdfWithValues,
+  apiTranscriptsByStudent,
+  apiGenerateTranscript,
   PdfTemplateFields,
   ClassItem,
   Room,
@@ -403,6 +405,8 @@ function PublicationTab() {
 const CERT_KINDS: Array<{ kind: DocumentPdfKind; label: TranslationKey }> = [
   { kind: 'success-attestation', label: msg('Pass certificate') },
   { kind: 'enrollment-certificate', label: msg('Enrollment certificate') },
+  // The relevé is one of the documents printed here too (feedback #725); it prints the student's latest saved transcript.
+  { kind: 'transcript', label: msg('Transcript') },
 ];
 
 function CertificatesPanel() {
@@ -440,6 +444,11 @@ function CertificatesPanel() {
     if (!studentId) return;
     setBusy(true);
     try {
+      // The relevé prints from a saved transcript: a student who has none gets one generated first,
+      // instead of the server's 404. An existing one is reused, so printing adds no duplicate (#724).
+      if (kind === 'transcript' && (await apiTranscriptsByStudent(studentId)).length === 0) {
+        await apiGenerateTranscript({ studentId });
+      }
       const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
       if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues(kind, studentId, typed);
       else await apiOpenDocumentPdf(kind, { studentId });
@@ -454,7 +463,7 @@ function CertificatesPanel() {
     <div className="card space-y-3">
       <div>
         <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Certificates & attestations')}</h3>
-        <p className="text-xs text-surface-500">{t('Generate a pass certificate or enrollment attestation for one student, on demand.')}</p>
+        <p className="text-xs text-surface-500">{t('Generate a pass certificate, an enrollment certificate or a transcript for one student, on demand.')}</p>
       </div>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[220px] flex-1">

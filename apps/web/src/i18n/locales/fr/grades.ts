@@ -135,7 +135,7 @@ const grades = {
   'AI suggestion — check it before printing.': 'Suggestion de l’IA — à vérifier avant d’imprimer.',
   'AI suggestions are turned off for this school — an Admin can turn them on in Documents.': 'Les suggestions de l’IA sont désactivées pour cet établissement — un administrateur peut les activer dans Documents.',
   'Every placeholder already has a value — type over a box to change it.': 'Chaque champ a déjà une valeur — saisissez dans une case pour la modifier.',
-  'Generate a pass certificate or enrollment attestation for one student, on demand.': 'Générez à la demande une attestation de réussite ou un certificat de scolarité pour un étudiant.',
+  'Generate a pass certificate, an enrollment certificate or a transcript for one student, on demand.': 'Générez à la demande une attestation de réussite, un certificat de scolarité ou un relevé de notes pour un étudiant.',
   'Pass certificate': 'Attestation de réussite',
   'Enrollment certificate': 'Certificat de scolarité',
   // Grade entry table (StudentMarksTable)
