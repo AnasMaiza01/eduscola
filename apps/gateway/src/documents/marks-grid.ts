@@ -118,27 +118,143 @@ const spanOf = (cell: string): number => {
 /** A vertically merged cell that only continues the one above: it shows nothing of its own. */
 const continuesMerge = (cell: string): boolean => /<w:vMerge(?:\s+w:val="continue")?\s*\/>/.test(cell);
 
-function setCellText(cell: string, value: string): string {
-  const run = `<w:t xml:space="preserve">${escapeXml(value)}</w:t>`;
-  if (/<w:t(?: [^>]*)?>[^<]*<\/w:t>/.test(cell)) return cell.replace(/<w:t(?: [^>]*)?>[^<]*<\/w:t>/, run);
-  if (/<w:t(?: [^>]*)?\/>/.test(cell)) return cell.replace(/<w:t(?: [^>]*)?\/>/, run);
-  if (/<w:p(?: [^>]*)?\/>/.test(cell)) return cell.replace(/<w:p(?: [^>]*)?\/>/, `<w:p><w:r>${run}</w:r></w:p>`);
-  return cell.replace('</w:p>', `<w:r>${run}</w:r></w:p>`);
+/**
+ * How the filled text is set, so it reads like the rest of the grid. A blank grid cell
+ * has no run, only its paragraph mark (`<w:pPr><w:rPr>`) carrying the school's font and
+ * size: a bare run ignored it and printed at the document default (11 pt where the grid
+ * is 7 pt), so « 14.00 » broke into « 14.0 / 0 » and « Programmation » into
+ * « Programmati / on » in the narrow columns. The run now takes that mark's formatting,
+ * and its size is lowered when the LONGEST WORD would still not fit the cell's width —
+ * a word, a mark or a coefficient never breaks across lines (names still wrap between words).
+ */
+interface TextFit {
+  /** The cell's text width in twips (cell width less its margins), when the grid says. */
+  width: number | null;
+  /** The size (half-points) a run without its own `w:sz` takes, from the paragraph's style or the document default. */
+  sizeOf: (paragraphStyle: string | null) => number;
+}
+
+/** Below this (4 pt) a grid prints nothing legible: the smallest size a value is shrunk to. */
+const MIN_SIZE = 8;
+
+/**
+ * A word's printed width in em, on the wide side of Arial / Liberation Sans / DejaVu Sans
+ * (LibreOffice may substitute any of them), so a word judged to fit does fit.
+ */
+function wordEm(word: string): number {
+  let em = 0;
+  for (const c of word) {
+    if (/[0-9]/.test(c)) em += 0.64;
+    else if (/[.,:;'’!|()\[\]\/-]/.test(c) || /[ijlrtfI]/.test(c)) em += 0.36;
+    else if (/[mwMW]/.test(c)) em += 0.94;
+    else if (/[A-ZÀ-Ý&%@]/.test(c)) em += 0.74;
+    else em += 0.6;
+  }
+  return em;
+}
+
+const attr = (xml: string, tag: string): string | null => new RegExp(`<w:${tag} w:val="([^"]*)"`).exec(xml)?.[1] ?? null;
+
+/** `rPr` (a `<w:rPr>…</w:rPr>`, or '') whose size lets `value`'s longest word fit `fit.width`. */
+function fittedRunProps(rPr: string, value: string, paragraphStyle: string | null, fit: TextFit): string {
+  const SIZES = /<w:sz(?:Cs)? w:val="[^"]*"\/>/g;
+  let props = rPr;
+  let size = Number(attr(props, 'sz'));
+  // A paragraph mark shrunk to a hairline (1 pt) is a spacer, not the size text is meant to print at:
+  // the run drops it and prints at its style's size.
+  if (!(size >= MIN_SIZE)) {
+    props = props.replace(SIZES, '');
+    size = fit.sizeOf(paragraphStyle);
+  }
+  const bold = /<w:b(?: w:val="(?:1|true|on)")?\/>/.test(props) ? 1.08 : 1;
+  // Lines may break between words and after a hyphen or a slash, nowhere else.
+  const longest = Math.max(0, ...value.split(/\s+|(?<=[-/])/).map(wordEm)) * bold;
+  // A word's width in twips at `size` half-points: em × (size / 2) pt × 20 twips per pt.
+  if (fit.width === null || fit.width <= 0 || longest * size * 10 <= fit.width) return props;
+  const fitted = Math.max(MIN_SIZE, Math.floor(fit.width / (longest * 10)));
+  const sizes = `<w:sz w:val="${fitted}"/><w:szCs w:val="${fitted}"/>`;
+  props = props.replace(SIZES, '');
+  if (!props) return `<w:rPr>${sizes}</w:rPr>`;
+  // Schema order: w:sz / w:szCs come before highlight, underline, effects, shading, vertical alignment and language.
+  const after = /<w:(?:highlight|u|effect|bdr|shd|fitText|vertAlign|rtl|cs|em|lang|eastAsianLayout|specVanish|oMath)[ />]/.exec(props);
+  return after ? props.slice(0, after.index) + sizes + props.slice(after.index) : props.replace('</w:rPr>', () => `${sizes}</w:rPr>`);
+}
+
+/** The paragraph mark's run properties (what an empty paragraph's text would print in), or ''. */
+function paragraphMarkProps(paragraph: string): string {
+  const pPr = /<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(paragraph)?.[1] ?? '';
+  const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(pPr)?.[0] ?? '';
+  // Revision marks belong to the paragraph mark, never to the run that inherits its look.
+  return rPr.replace(/<w:(?:ins|del|moveFrom|moveTo)(?: [^>]*)?\/>/g, '').replace(/<w:rPrChange[\s\S]*?<\/w:rPrChange>/g, '');
+}
+
+function setCellText(cell: string, value: string, fit: TextFit): string {
+  const paragraph = /<w:p(?: [^>]*)?(?:\/>|>[\s\S]*?<\/w:p>)/.exec(cell)?.[0] ?? '';
+  const style = attr(paragraph, 'pStyle');
+  const text = `<w:t xml:space="preserve">${escapeXml(value)}</w:t>`;
+  // An existing (empty) run keeps its own formatting, resized when the value would not fit.
+  const RUN_WITH_T = /<w:r(?: [^>]*)?>(?:(?!<\/w:r>)[\s\S])*?<w:t(?: [^>]*)?(?:\/>|>[^<]*<\/w:t>)(?:(?!<\/w:r>)[\s\S])*?<\/w:r>/;
+  const run = RUN_WITH_T.exec(cell)?.[0];
+  // Function replacers throughout: a value is never read as a `$&` replacement pattern.
+  if (run) {
+    const open = /^<w:r(?: [^>]*)?>/.exec(run)![0];
+    const inner = run.slice(open.length);
+    const rPr = /^\s*<w:rPr>[\s\S]*?<\/w:rPr>/.exec(inner)?.[0] ?? '';
+    const rest = inner.slice(rPr.length).replace(/<w:t(?: [^>]*)?(?:\/>|>[^<]*<\/w:t>)/, () => text);
+    return cell.replace(run, () => open + fittedRunProps(rPr.trim(), value, style, fit) + rest);
+  }
+  const newRun = `<w:r>${fittedRunProps(paragraphMarkProps(paragraph), value, style, fit)}${text}</w:r>`;
+  if (/<w:p(?: [^>]*)?\/>/.test(cell)) return cell.replace(/<w:p(?: [^>]*)?\/>/, () => `<w:p>${newRun}</w:p>`);
+  return cell.replace('</w:p>', () => `${newRun}</w:p>`);
+}
+
+/** The table's twips per grid column and its cells' default left + right margins. */
+interface GridGeometry {
+  columns: number[];
+  margins: number;
+  sizeOf: TextFit['sizeOf'];
+}
+
+/** Word's default cell margins (0.19 cm each side) when the table sets none. */
+const DEFAULT_CELL_MARGINS = 2 * 108;
+
+function sideMargins(xml: string): number | null {
+  const side = (names: string) => {
+    const m = new RegExp(`<w:(?:${names}) w:w="(\\d+)"(?: w:type="dxa")?\\s*/>`).exec(xml);
+    return m ? Number(m[1]) : null;
+  };
+  const left = side('left|start');
+  const right = side('right|end');
+  return left === null && right === null ? null : (left ?? 108) + (right ?? 108);
+}
+
+/** The text width of `cell`, standing on grid columns [start, start + span): its width less its margins and indents. */
+function textWidth(cell: string, start: number, geometry: GridGeometry): number | null {
+  const tcW = /<w:tcW w:w="(\d+)" w:type="dxa"\/>/.exec(cell);
+  const span = spanOf(cell);
+  const gridWidth = geometry.columns.slice(start, start + span).reduce((a, w) => a + w, 0);
+  const width = tcW ? Number(tcW[1]) : geometry.columns.length >= start + span ? gridWidth : 0;
+  if (!width) return null;
+  const tcMar = /<w:tcMar>[\s\S]*?<\/w:tcMar>/.exec(cell)?.[0];
+  const margins = (tcMar ? sideMargins(tcMar) : null) ?? geometry.margins;
+  const ind = /<w:ind [^>]*\/>/.exec(cell)?.[0] ?? '';
+  const indent = ['left', 'start', 'right', 'end'].reduce((a, k) => a + Math.max(0, Number(new RegExp(`w:${k}="(-?\\d+)"`).exec(ind)?.[1] ?? 0)), 0);
+  return width - margins - indent;
 }
 
 /** `row` with `values` written into the cells standing on those grid columns. A cell that already shows text keeps it. */
-function fillRow(row: string, values: Array<{ column: number | undefined; value: string }>): string {
+function fillRow(row: string, values: Array<{ column: number | undefined; value: string }>, geometry: GridGeometry): string {
   let column = 0;
   return row.replace(CELL, (cell) => {
     const start = column;
     column += spanOf(cell);
     const hit = values.find((v) => v.column !== undefined && v.column >= start && v.column < column && v.value !== '');
     if (!hit || continuesMerge(cell) || visibleText(cell).trim()) return cell;
-    return setCellText(cell, hit.value);
+    return setCellText(cell, hit.value, { width: textWidth(cell, start, geometry), sizeOf: geometry.sizeOf });
   });
 }
 
-function fillTable(table: string, modules: MarksGridModule[]): string | null {
+function fillTable(table: string, modules: MarksGridModule[], sizeOf: TextFit['sizeOf']): string | null {
   const rows = table.match(ROW) ?? [];
   const firstRow = rows[0];
   const lastRow = rows[rows.length - 1];
@@ -164,6 +280,13 @@ function fillTable(table: string, modules: MarksGridModule[]): string | null {
   }
   const markColumn = columns.final ?? columns.average ?? columns.exam ?? columns.cc;
   if (columns.subjectName === undefined || markColumn === undefined) return null;
+  const tblPr = /<w:tblPr>[\s\S]*?<\/w:tblPr>/.exec(table.slice(0, first))?.[0] ?? '';
+  const cellMar = /<w:tblCellMar>[\s\S]*?<\/w:tblCellMar>/.exec(tblPr)?.[0];
+  const geometry: GridGeometry = {
+    columns: [...(/<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/.exec(table)?.[1] ?? '').matchAll(/<w:gridCol w:w="(\d+)"/g)].map((m) => Number(m[1])),
+    margins: (cellMar ? sideMargins(cellMar) : null) ?? DEFAULT_CELL_MARGINS,
+    sizeOf,
+  };
 
   // Blank means blank: any line of the body with words of its own (other than the
   // « Moyenne Module : » label) is somebody's content — leave the table alone.
@@ -195,12 +318,33 @@ function fillTable(table: string, modules: MarksGridModule[]): string | null {
           { column: columns.average, value: s.average },
           { column: columns.rattrapage, value: s.rattrapage },
           { column: columns.final, value: s.final },
-        ]),
+        ], geometry),
       );
     });
-    if (averageLine) out.push(fillRow(averageLine, [{ column: columns.average ?? markColumn, value: m.moduleAverage }]));
+    if (averageLine) out.push(fillRow(averageLine, [{ column: columns.average ?? markColumn, value: m.moduleAverage }], geometry));
   }
   return table.slice(0, first) + rows.slice(0, headerCount).join('') + out.join('') + table.slice(end);
+}
+
+/**
+ * The size (half-points) text prints at when its run sets none: its paragraph style's
+ * (or that style's parent's), else the document default, else Word's 10 pt.
+ */
+function textSizes(styles: string): TextFit['sizeOf'] {
+  const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(styles)?.[0] ?? '';
+  const fallback = Number(attr(/<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(defaults)?.[0] ?? '', 'sz')) || 20;
+  const styleXml = (id: string) => new RegExp(`<w:style [^>]*w:styleId="${id.replace(/[^\w-]/g, '')}"[^>]*>[\\s\\S]*?<\\/w:style>`).exec(styles)?.[0] ?? '';
+  const defaultParagraph = /<w:style [^>]*w:type="paragraph"[^>]*w:default="1"[^>]*>[\s\S]*?<\/w:style>/.exec(styles)?.[0] ?? '';
+  return (paragraphStyle) => {
+    let xml = paragraphStyle ? styleXml(paragraphStyle) : defaultParagraph;
+    for (let depth = 0; xml && depth < 5; depth++) {
+      const size = Number(attr(/<w:rPr>[\s\S]*?<\/w:rPr>/.exec(xml)?.[0] ?? '', 'sz'));
+      if (size) return size;
+      const parent = attr(xml, 'basedOn');
+      xml = parent ? styleXml(parent) : '';
+    }
+    return Number(attr(/<w:rPr>[\s\S]*?<\/w:rPr>/.exec(defaultParagraph)?.[0] ?? '', 'sz')) || fallback;
+  };
 }
 
 /**
@@ -216,10 +360,11 @@ export function fillBlankMarksGrid(zipBuf: Buffer, modulesValue: unknown): Buffe
     const zip = new PizZip(zipBuf);
     const entry = zip.file('word/document.xml');
     if (!entry) return zipBuf;
+    const sizeOf = textSizes(zip.file('word/styles.xml')?.asText() ?? '');
     let done = false;
     const xml = entry.asText().replace(INNERMOST_TABLE, (table) => {
       if (done) return table;
-      const filled = fillTable(table, modules);
+      const filled = fillTable(table, modules, sizeOf);
       if (!filled) return table;
       done = true;
       return filled;

@@ -1423,6 +1423,29 @@ async function main(): Promise<void> {
     check('a grid that already holds text is left exactly as it is', fillBlankMarksGrid(typed, grid).equals(typed));
     check('no marks → the template prints as uploaded', fillBlankMarksGrid(blank, []).equals(blank) && fillBlankMarksGrid(blank, undefined).equals(blank));
 
+    // A blank cell has no run, only its paragraph mark carrying the grid's font and size: the filled
+    // text takes them, and a word too wide for its column is set smaller rather than broken mid-word
+    // (« 14.0 / 0 », « Programmati / on » on the printed relevé).
+    {
+      const mark = '<w:pPr><w:jc w:val="center"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="14"/></w:rPr></w:pPr>';
+      const sized = (width: number, props = '') => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${props}</w:tcPr><w:p>${mark}</w:p></w:tc>`;
+      const head = `<w:tr>${['Modules', 'Coef. Module', 'Matières', 'Moyenne', 'Note finale'].map((t) => cell(t)).join('')}</w:tr>`;
+      const line = `<w:tr>${sized(1532, '<w:vMerge w:val="restart"/>')}${sized(425, '<w:vMerge w:val="restart"/>')}${sized(3726)}${sized(674)}${sized(623)}</w:tr>`;
+      const avg = `<w:tr>${cell('Moyenne Module :', '<w:gridSpan w:val="3"/>')}${sized(674)}${sized(623)}</w:tr>`;
+      const zip = new PizZip();
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:tbl><w:tblPr/>${head}${line}${avg}</w:tbl></w:body></w:document>`);
+      const narrow = xmlOf(fillBlankMarksGrid(zip.generate({ type: 'nodebuffer' }) as Buffer, [
+        { moduleName: 'Anticonstitutionnellement', moduleCoefficient: '5', moduleAverage: '12.40', subjects: [
+          { subjectName: 'Algorithmique et structures de données', semester: 'S1', coefficient: '3', cc: '', exam: '', average: '14.00', rattrapage: '', final: '14.00' },
+        ] },
+      ]));
+      const runOf = (value: string) => new RegExp(`<w:r><w:rPr>((?:(?!</w:r>).)*?)</w:rPr><w:t xml:space="preserve">${value}</w:t></w:r>`).exec(narrow)?.[1] ?? null;
+      check('filled marks print in the grid cell\'s own font and size', runOf('14.00')?.includes('w:ascii="Arial"') === true && runOf('14.00')?.includes('<w:sz w:val="14"/>') === true);
+      check('a name that fits between its words keeps the grid size', runOf('Algorithmique et structures de données')?.includes('<w:sz w:val="14"/>') === true);
+      const shrunk = Number(/<w:sz w:val="(\d+)"\/>/.exec(runOf('Anticonstitutionnellement') ?? '')?.[1]);
+      check('a word too wide for its column is set smaller instead of breaking mid-word', shrunk >= 8 && shrunk < 14);
+    }
+
     // End to end: a transcript whose template draws a blank grid prints the student's marks in it.
     const reply = (req: { correlationId: string }, payload: Record<string, unknown>) => ({ id: `e2e-${Date.now()}`, correlationId: req.correlationId, ok: true, payload } as any);
     const gradesOfStudent = await bus.respond('grades', 'getByStudent', 1, async (req) =>
