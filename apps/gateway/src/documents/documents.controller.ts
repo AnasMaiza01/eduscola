@@ -896,7 +896,8 @@ export class DocumentsController {
   /**
    * The jury's decision on one student (feedback #712), as the PV prints it: the class's LIVE
    * deliberation over the whole year (same rules as the PV, engineering UE floor included); for an
-   * engineering student the main session did not admit, the resit outcome. Only the student's own
+   * engineering student the main session did not admit, the resit outcome; an admitted student's
+   * decision is followed by the PV's mention (« Admis – Mention Bien », feedback #716). Only the student's own
    * line is COMPUTED (feedback #715: the whole class's PV, up to three times over, made Print take
    * 20 s), so it carries no classmate data. '' when there is no class, no mark or no answer.
    */
@@ -905,13 +906,18 @@ export class DocumentsController {
     if (!cls) return '';
     const decisionIn = async (session: 'principale' | 'rattrapage') => {
       const res = await this.call('deliberation', 'compute', { classId: cls, session, studentId }).catch(() => null);
-      const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null }> } } | null)?.deliberation;
+      const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null; mention?: string | null }> } } | null)?.deliberation;
       const own = (data?.results ?? []).find((r) => String(r.studentId) === studentId);
-      return { rules: data?.rules, decision: own?.decision ?? null };
+      return { rules: data?.rules, decision: own?.decision ?? null, mention: own?.mention ?? null };
     };
-    let { rules, decision } = await decisionIn('principale');
-    if (decision === 'ajourne' && rules === 'ingenieur') decision = (await decisionIn('rattrapage')).decision ?? decision;
-    return decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
+    let { rules, decision, mention } = await decisionIn('principale');
+    if (decision === 'ajourne' && rules === 'ingenieur') {
+      const resit = await decisionIn('rattrapage');
+      if (resit.decision) ({ decision, mention } = resit);
+    }
+    const label = decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
+    // Feedback #716: an admitted student's decision carries the jury's mention (Passable, Assez Bien, Bien, Très Bien).
+    return label && decision === 'admis' && mention ? `${label} – Mention ${mention}` : label;
   }
 
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {

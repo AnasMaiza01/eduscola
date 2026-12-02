@@ -1480,7 +1480,7 @@ async function main(): Promise<void> {
     const juryCompute = await bus.respond('deliberation', 'compute', 1, async (req) => {
       const session = (req.payload as { session?: unknown }).session;
       askedSessions.push(session);
-      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision: session === 'rattrapage' ? 'admis' : 'ajourne' }] } });
+      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision: session === 'rattrapage' ? 'admis' : 'ajourne', mention: session === 'rattrapage' ? 'Assez Bien' : null }] } });
     });
     try {
       const gen = await send('POST', '/transcripts', acme, { studentId: ada.id });
@@ -1512,6 +1512,10 @@ async function main(): Promise<void> {
       check(
         '{DECISION_JURY} prints the jury\'s decision, the resit outcome for an engineering student the main session did not admit (feedback #712)',
         JSON.stringify(askedSessions) === '["principale","rattrapage"]' && (pdfText === null || /Decision : Admis/.test(pdfText)),
+      );
+      check(
+        'an admitted student\'s decision carries the jury\'s mention (feedback #716)',
+        pdfText === null || /Decision : Admis – Mention Assez Bien/.test(pdfText),
       );
     } finally {
       await juryCompute.unsubscribe();
