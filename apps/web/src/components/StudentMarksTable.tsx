@@ -84,6 +84,14 @@ const CC_REGIME_COLUMNS = COLUMNS.filter((c) => c.key === 'cc' || c.key === 'ds'
 const CC_REGIME_AVERAGES: typeof AVERAGES = [
   { after: 'ds', key: 'final', label: msg('Average'), title: msg('Continuous assessment average (CC and DS marks, by the subject’s formula)') },
 ];
+/**
+ * A subject with a PV mark (feedback #720): the PV mark is the main-session average and a retake
+ * mark the average after the retake, so the retake column is always offered, whatever the régime,
+ * and the one average is the final one, after it.
+ */
+const PV_AVERAGES: typeof AVERAGES = [
+  { after: 'rattrapage', key: 'final', label: msg('Final average'), title: msg('Average after the retake (the retake mark replaces the PV mark when it is higher)') },
+];
 /** A Projet subject: the one mark, stored as 'project' (the CC slot the server averages it in). */
 const PROJECT_REGIME_COLUMNS = [{ ...COLUMNS[0], label: msg('Project mark'), category: 'project' as GradeCategory }];
 /** Shown only when the subject has a PV mark; an admin may correct it, a teacher never (gateway rule). */
@@ -313,8 +321,11 @@ export function StudentMarksTable() {
   const markColumns = ALL_COLUMNS
     .map((c) => regimeColumns.find((r) => r.key === c.key) ?? (c.categories.some((cat) => heldCategories.has(cat)) ? c : null))
     .filter((c): c is Column => c !== null);
-  const columns = hasPvMark ? [PV_COLUMN, ...markColumns] : markColumns;
-  const averageColumns = projectRegime ? [] : ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
+  const pvRetake = hasPvMark && !projectRegime;
+  const columns = hasPvMark
+    ? [PV_COLUMN, ...markColumns, ...(pvRetake && !markColumns.some((c) => c.key === 'rattrapage') ? [COLUMNS[3]] : [])]
+    : markColumns;
+  const averageColumns = projectRegime ? [] : pvRetake ? PV_AVERAGES : ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
   const w = sheetMeta?.weights;
   /** A column the subject's calculation gives no weight (a retake counts through the exam's weight). */
   const notCounted = (c: Column): boolean => {

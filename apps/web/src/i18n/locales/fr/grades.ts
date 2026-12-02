@@ -147,6 +147,7 @@ const grades = {
   'Continuous assessment average (CC and DS marks, by the subject’s formula)': 'Moyenne du contrôle continu (notes CC et DS, selon la formule de la matière)',
   'Project mark': 'Note de projet',
   'PV mark': 'Note PV',
+  'Average after the retake (the retake mark replaces the PV mark when it is higher)': 'Moyenne après rattrapage (la note de rattrapage remplace la note PV si elle est meilleure)',
   'Formula saved': 'Formule enregistrée',
   'The mark must be between 0 and 20.': 'La note doit être comprise entre 0 et 20.',
   'project mark 100 %': 'note de projet 100 %',
