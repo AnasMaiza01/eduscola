@@ -403,8 +403,8 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
               <section key={c.classId} className="mt-5 rounded-xl border border-surface-200 print:mt-3 print:rounded-none print:border-0">
                 <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:break-after-avoid print:border-0 print:bg-transparent print:px-0 print:py-1.5">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold" translate="no">{c.className ?? c.courseName ?? '—'}</p>
-                    {c.teacherName && <p className="truncate text-xs text-surface-500" translate="no">{c.teacherName}</p>}
+                    <p className="truncate font-semibold" translate="no">{d.student.name ?? `#${d.student.id}`}</p>
+                    <p className="truncate text-xs text-surface-500" translate="no">{c.className ?? c.courseName ?? '—'}</p>
                   </div>
                   <p className="shrink-0 text-sm text-surface-500 print:hidden">
                     {t('Student average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
