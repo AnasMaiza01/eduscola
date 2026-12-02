@@ -22,8 +22,6 @@ import {
   apiOpenDocumentPdf,
   apiGetPdfTemplateFields,
   apiOpenDocumentPdfWithValues,
-  apiTranscriptsByStudent,
-  apiGenerateTranscript,
   PdfTemplateFields,
   ClassItem,
   Room,
@@ -444,11 +442,6 @@ function CertificatesPanel() {
     if (!studentId) return;
     setBusy(true);
     try {
-      // The relevé prints from a saved transcript: a student who has none gets one generated first,
-      // instead of the server's 404. An existing one is reused, so printing adds no duplicate (#724).
-      if (kind === 'transcript' && (await apiTranscriptsByStudent(studentId)).length === 0) {
-        await apiGenerateTranscript({ studentId });
-      }
       const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
       if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues(kind, studentId, typed);
       else await apiOpenDocumentPdf(kind, { studentId });

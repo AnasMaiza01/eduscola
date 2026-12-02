@@ -129,7 +129,7 @@ async function main(): Promise<void> {
   const gen = await send('POST', '/transcripts', acme, { studentId: student.id });
   const tr = gen.body.transcript;
   const d = tr?.data;
-  check('generate → 2xx + transcript with id, studentName, data', gen.ok && !!tr?.id && tr.studentName === 'Stu One' && !!d);
+  check('generate → 2xx + transcript with studentName and data, no id (nothing is saved)', gen.ok && tr?.id === '' && tr.studentName === 'Stu One' && !!d);
   check('student block resolved (name + email)', d.student.name === 'Stu One' && d.student.email === 's1@acme.test');
   const a = (d.classes as any[]).find((c) => c.classId === String(classA.id));
   const b = (d.classes as any[]).find((c) => c.classId === String(classB.id));
@@ -150,28 +150,26 @@ async function main(): Promise<void> {
   check('filtered overall average = that class average (13.6), credits = 3', fd.overallAverage === 13.6 && fd.totalCredits === 3);
 
   // ==========================================================================
-  banner('3. List + getById + delete');
+  banner('3. Nothing is saved; rows of older versions stay manageable');
   const byStudent = (await send('GET', `/transcripts/student/${student.id}`, acme)).body.transcripts as any[];
-  check('list by student returns both generated transcripts', byStudent.length === 2);
-  const one = await send('GET', `/transcripts/${tr.id}`, acme);
-  check('getById → 200 + the transcript', one.status === 200 && one.body.transcript.id === tr.id);
-  check('delete → 2xx', (await send('DELETE', `/transcripts/${tr.id}`, acme)).ok);
-  check('getById after delete → 404', (await send('GET', `/transcripts/${tr.id}`, acme)).status === 404);
-  check('list by student now returns 1', ((await send('GET', `/transcripts/student/${student.id}`, acme)).body.transcripts as any[]).length === 1);
+  check('generating twice saved no row (list by student is empty)', byStudent.length === 0);
+  check('list all is empty too', ((await send('GET', '/transcripts', acme)).body.transcripts as any[]).length === 0);
+  const legacy = await db.tenantQueryForTenant<{ id: string }>('acme', `INSERT INTO transcripts__transcript (student_id, data) VALUES ($1, $2::jsonb) RETURNING id`, [String(student.id), JSON.stringify(d)]);
+  const legacyId = legacy[0].id;
+  check('a row saved by an older version is still listed', ((await send('GET', `/transcripts/student/${student.id}`, acme)).body.transcripts as any[]).length === 1);
+  const one = await send('GET', `/transcripts/${legacyId}`, acme);
+  check('getById → 200 + the saved transcript', one.status === 200 && String(one.body.transcript.id) === String(legacyId));
+  check('delete → 2xx', (await send('DELETE', `/transcripts/${legacyId}`, acme)).ok);
+  check('getById after delete → 404', (await send('GET', `/transcripts/${legacyId}`, acme)).status === 404);
 
   // ==========================================================================
   banner('4. Tenant isolation (acme ↔ globex)');
   const gStudent = (await send('POST', '/students', globex, { name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
-  await send('POST', '/transcripts', globex, { studentId: gStudent.id });
-  const acmeAll = (await send('GET', '/transcripts', acme)).body.transcripts as any[];
-  const globexAll = (await send('GET', '/transcripts', globex)).body.transcripts as any[];
-  check(
-    'each tenant sees only its own transcripts',
-    !acmeAll.some((t) => t.studentName === 'Globex Stu') && globexAll.length === 1 && globexAll[0].studentName === 'Globex Stu',
-  );
+  const gGen = await send('POST', '/transcripts', globex, { studentId: gStudent.id });
+  check('globex generates its own transcript from its own data', gGen.ok && gGen.body.transcript?.studentName === 'Globex Stu');
   const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
   const globexDb = Number((await db.tenantQueryForTenant<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);
-  check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeDb === 1 && globexDb === 1);
+  check('no row saved in either schema (t_acme=0, t_globex=0)', acmeDb === 0 && globexDb === 0);
 
   // ==========================================================================
   banner('5. Authentication (AuthGuard on every /transcripts route)');
@@ -181,8 +179,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('6. Events emitted on the backbone');
-  const gotGen = await waitFor(() => events.filter((e) => e.type === 'transcripts.transcript.generated' && e.tenantId === 'acme').length >= 2);
-  check('transcript.generated (×acme) + transcript.deleted published', gotGen && events.some((e) => e.type === 'transcripts.transcript.deleted'));
+  check('transcript.deleted published; transcript.generated is not (nothing is saved)', (await waitFor(() => events.some((e) => e.type === 'transcripts.transcript.deleted'))) && !events.some((e) => e.type === 'transcripts.transcript.generated'));
 
   // ==========================================================================
   banner('Transcripts plugin — Phase 5 E2E');

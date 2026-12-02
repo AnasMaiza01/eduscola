@@ -7296,8 +7296,10 @@ export async function apiOpenClassDocumentsBundle(params: { classId: string; stu
  * printable layout (feedback #696 — the Transcripts page printed its browser layout even when
  * a « Relevé de notes » template was uploaded in Documents). A template that fails throws.
  */
-export async function apiOpenTemplatedTranscriptPdf(transcriptId: string): Promise<boolean> {
-  const res = await fetch(`${BASE}/documents/pdf/transcript?${new URLSearchParams({ transcriptId })}`, { headers: authHeader() });
+export async function apiOpenTemplatedTranscriptPdf(transcript: { id: string; studentId: string }): Promise<boolean> {
+  // Transcripts are not saved: a generated one has no id, and the server computes it from the student's current marks.
+  const qs = transcript.id ? new URLSearchParams({ transcriptId: transcript.id }) : new URLSearchParams({ studentId: transcript.studentId });
+  const res = await fetch(`${BASE}/documents/pdf/transcript?${qs}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   if (res.headers.get('X-Document-Source') !== 'template') return false;
   const url = URL.createObjectURL(await res.blob());
@@ -7320,7 +7322,7 @@ export interface PdfTemplateFields {
   /** AI suggestions: the school's switch, and whether the plan and platform provide AI. */
   ai?: { enabled: boolean; available: boolean };
 }
-/** `transcriptId` (kind `transcript` only) picks the saved transcript; without it the student's latest one. */
+/** `transcriptId` (kind `transcript` only) picks a transcript saved by an older version; without it the transcript is computed from the current marks. */
 export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string): Promise<PdfTemplateFields> {
   const qs = new URLSearchParams({ studentId, ...(transcriptId ? { transcriptId } : {}) });
   const res = await fetch(`${BASE}/documents/pdf/${kind}/fields?${qs}`, { headers: authHeader() });

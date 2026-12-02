@@ -2393,9 +2393,8 @@ export class DocumentsController {
       }
       case 'success-attestation': {
         const s = await findStudent();
-        // Latest transcript (if any) provides the overall average.
-        const { transcripts } = await this.call('transcripts', 'list', { studentId: s.id });
-        const latest = ((transcripts as any[]) ?? [])[0];
+        // The overall average comes from a transcript computed now (transcripts are not saved).
+        const latest = (await this.call('transcripts', 'generate', { studentId: String(s.id) })).transcript as any;
         const overallAverage = latest?.data?.overallAverage ?? null;
         // Same rule as the other attestations: a template the school linked to this kind wins
         // over the built-in layout (feedback #534 — this was the one identity document that
@@ -2428,9 +2427,10 @@ export class DocumentsController {
           }));
         } else {
           s = await findStudent();
-          const { transcripts } = await this.call('transcripts', 'list', { studentId: s.id });
-          transcript = ((transcripts as any[]) ?? [])[0];
-          if (!transcript) throw new NotFoundException('no transcript generated for this student yet');
+          // Transcripts are not saved: this one is computed from the current marks. (`transcriptId`
+          // above still opens a transcript saved by an older version.)
+          transcript = (await this.call('transcripts', 'generate', { studentId: String(s.id) })).transcript;
+          if (!transcript) throw new NotFoundException('no transcript could be generated for this student');
           s = await this.fullStudent(String(s.id), async () => ({
             id: String(s.id),
             name: s.name,
@@ -2470,7 +2470,7 @@ export class DocumentsController {
             juryDecision: async () => juryDecisionLabel(await jury()),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));
-        filename = `releve-notes-${transcript.id}.pdf`;
+        filename = `releve-notes-${transcript.id || s.id}.pdf`;
         break;
       }
       case 'payment-receipt': {

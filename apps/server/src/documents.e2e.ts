@@ -608,10 +608,11 @@ async function main(): Promise<void> {
   check('PDF has real content (> 1KB)', pdfBytes.length > 1024);
   const badKind = await send('GET', `/documents/pdf/nonsense?studentId=${ada.id}`, acme);
   check('unknown pdf kind → 400', badKind.status === 400);
-  check('transcript pdf without transcript → 404', (await send('GET', `/documents/pdf/transcript?studentId=${ada.id}`, acme)).status === 404);
+  // Transcripts are not saved: the pdf is computed from the student's current marks, with nothing generated first.
+  check('transcript pdf of a student with no saved transcript is computed on demand → 200', (await send('GET', `/documents/pdf/transcript?studentId=${ada.id}`, acme)).status === 200);
 
   const transcriptGen = await send('POST', '/transcripts', acme, { studentId: ada.id });
-  check('transcript generation succeeds for a student with no grades', transcriptGen.ok && !!transcriptGen.body.transcript?.id);
+  check('transcript generation succeeds for a student with no grades, and saves nothing', transcriptGen.ok && transcriptGen.body.transcript?.id === '' && ((await send('GET', `/transcripts/student/${ada.id}`, acme)).body.transcripts as any[]).length === 0);
   const transcriptFormPdf = await PDFDocument.create();
   const transcriptFormPage = transcriptFormPdf.addPage();
   transcriptFormPdf.getForm().createTextField('fullName').addToPage(transcriptFormPage, { x: 44, y: 720, width: 220, height: 24 });
@@ -647,7 +648,7 @@ async function main(): Promise<void> {
   );
 
   // Fill step of the transcript's Print (feedback #697): the fields and the typed print target ONE saved transcript.
-  const transcriptFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&transcriptId=${transcriptGen.body.transcript?.id}`, acme);
+  const transcriptFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}`, acme);
   check(
     'transcript fields list the template placeholders, the platform value and the AI state',
     transcriptFields.ok && transcriptFields.body.template?.source === 'generated-kind' &&
@@ -669,7 +670,7 @@ async function main(): Promise<void> {
   const typedTranscript = await fetch(`${B}/documents/pdf/transcript`, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + acme, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ studentId: ada.id, transcriptId: transcriptGen.body.transcript?.id, values: { studentName: 'Typed Transcript Name' } }),
+    body: JSON.stringify({ studentId: ada.id, values: { studentName: 'Typed Transcript Name' } }),
   });
   const typedTranscriptBytes = Buffer.from(await typedTranscript.arrayBuffer());
   let typedTranscriptText = '';
@@ -1532,7 +1533,6 @@ async function main(): Promise<void> {
       return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision, mention: decision === 'admis' ? 'Assez Bien' : null }] } });
     });
     try {
-      const gen = await send('POST', '/transcripts', acme, { studentId: ada.id });
       const zip = new PizZip();
       zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
       zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
@@ -1543,7 +1543,7 @@ async function main(): Promise<void> {
         dataBase64: (zip.generate({ type: 'nodebuffer' }) as Buffer).toString('base64'),
       });
       const print = async () => {
-        const res = await fetch(`${B}/documents/pdf/transcript?transcriptId=${gen.body.transcript?.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+        const res = await fetch(`${B}/documents/pdf/transcript?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
         const bytes = Buffer.from(await res.arrayBuffer());
         let text: string | null = null;
         if (existsSync('/usr/bin/pdftotext')) {
@@ -1554,8 +1554,8 @@ async function main(): Promise<void> {
         return { res, text };
       };
       const { res, text: pdfText } = await print();
-      check('grid template uploads and the transcript renders from it', gen.ok && upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
-      // Asked twice: when the transcript is generated (its averages, feedback #717) and when it is printed.
+      check('grid template uploads and the transcript renders from it', upload.ok && res.status === 200 && res.headers.get('x-document-source') === 'template');
+      // Asked twice by one print: when the transcript is computed (its averages, feedback #717; nothing is saved) and for the grid.
       check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 2 && askedClasses.every((c) => JSON.stringify(c) === '["c-700"]'));
       // (13.5×3 + 9.5×1 + 16×2) / 6 — the snapshot's own figure (13.50, the mean of the raw marks) is not printed.
       // Admitted after the resit (user decision 2026-12-02): the resit session's average alone, the main one left empty.

@@ -87,9 +87,8 @@ export function TranscriptsPage() {
     setGenerating(true);
     setError(null);
     try {
-      const t = await apiGenerateTranscript({ studentId });
-      await reload();
-      setViewing(t);
+      // Nothing is saved: the transcript is computed from the current marks and shown (then printed) as is.
+      setViewing(await apiGenerateTranscript({ studentId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -166,7 +165,9 @@ export function TranscriptsPage() {
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <FileText size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">
-              {studentId ? t('No transcripts yet for this student.') : t('No transcripts generated yet.')}
+              {learner
+                ? t('No transcripts yet for this student.')
+                : t('Transcripts are not saved. Pick a student and generate one to view or print it from their current marks.')}
             </p>
           </div>
         ) : (
@@ -297,7 +298,7 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
   async function print() {
     setPrinting(true);
     try {
-      if (!(await apiOpenTemplatedTranscriptPdf(String(transcript.id)))) window.print();
+      if (!(await apiOpenTemplatedTranscriptPdf({ id: String(transcript.id ?? ''), studentId: String(transcript.studentId) }))) window.print();
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {

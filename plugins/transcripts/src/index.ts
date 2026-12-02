@@ -14,9 +14,10 @@ import {
  *
  * `generate` pulls the student's grades over the bus (grades.getByStudent — which
  * already carries resolved class/course/teacher names), groups them by class,
- * computes weighted class averages + an overall average, resolves course credits
- * (class → course) for a credit total, and stores the whole computed payload as a
- * JSONB snapshot so the transcript stays stable if grades later change.
+ * computes weighted class averages + an overall average and resolves course credits
+ * (class → course) for a credit total. The result is returned, NOT stored (a transcript is
+ * always computed from the current marks); only rows saved by older versions remain in
+ * transcripts__transcript, still listable/viewable/deletable.
  *
  * It imports no other plugin and holds no cross-plugin DB FK. Isolation is by
  * SCHEMA: rows live in t_<tenant>.transcripts__transcript.
@@ -219,18 +220,12 @@ const transcripts: PluginModule = {
 
       const data: TranscriptData = { student, classes: classEntries, overallAverage, ...(totalCredits !== undefined ? { totalCredits } : {}) };
 
-      // 5. Persist the snapshot + announce (atomic).
-      const row = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string; student_id: string; generated_at: string }>(
-          `INSERT INTO transcripts__transcript (student_id, data) VALUES ($1, $2::jsonb)
-           RETURNING id, student_id, generated_at`,
-          [studentId, JSON.stringify(data)],
-        );
-        t.emit('transcripts.transcript.generated', 1, { id: rows[0].id, studentId });
-        return rows[0];
-      });
-      ctx.logger.info('transcript generated', { id: row.id, studentId, classes: classEntries.length });
-      return { transcript: toResponse({ ...row, data }) };
+      // 6. Nothing is saved: a transcript is computed from the CURRENT marks every time it is
+      //    asked for (it is shown and printed, never stored), so it cannot go stale and the
+      //    school keeps no pile of snapshots. `id` is empty — there is no row. Rows saved before
+      //    this rule stay readable through list/getById/delete.
+      ctx.logger.info('transcript generated (not saved)', { studentId, classes: classEntries.length });
+      return { transcript: toResponse({ id: '', student_id: studentId, generated_at: new Date().toISOString(), data }) };
     });
 
     reg.onRequest('list', 1, async (payload, ctx) => {
