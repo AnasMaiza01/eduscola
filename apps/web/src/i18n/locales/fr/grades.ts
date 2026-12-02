@@ -203,8 +203,10 @@ const grades = {
   'summary::Repeat year': 'Redoublants',
   'Showing saved PV #{id} — the figures frozen when it was saved, not the current marks.': 'PV n° {id} enregistré — les chiffres figés à l’enregistrement, pas les notes actuelles.',
   'Back to live results': 'Revenir aux résultats actuels',
-  'Engineering cycle: the year is validated with an average of at least 10/20 and no UE below 8/20; otherwise the student is failed and sits the resit session. In the resit session CC and DS marks are kept and the better exam mark of the two sessions counts; an average of at least 10 with a UE below 8 is an admission with credit up to 4 ECTS of unvalidated modules, and a repeated year above that.':
-    'Cycle ingénieur : l’année est validée avec une moyenne générale d’au moins 10/20 et aucune UE en dessous de 8/20 ; sinon l’étudiant est ajourné et passe la session de rattrapage. Au rattrapage, les notes de CC et de DS sont conservées et la meilleure note d’examen entre les deux sessions est retenue ; une moyenne d’au moins 10 avec une UE sous 8 donne une admission avec crédit jusqu’à 4 ECTS de modules non validés, et un redoublement au-delà.',
+  'Engineering cycle: the student is admitted with an average of at least 10/20 and no UE below 8/20; otherwise the student is failed and sits the resit session. The same rule decides the resit session, where CC and DS marks are kept and the better exam mark of the two sessions counts.':
+    'Cycle ingénieur : l’étudiant est admis avec une moyenne générale d’au moins 10/20 et aucune UE en dessous de 8/20 ; sinon il est ajourné et passe la session de rattrapage. La même règle décide la session de rattrapage, où les notes de CC et de DS sont conservées et la meilleure note d’examen entre les deux sessions est retenue.',
+  'The student is admitted with an average of at least 10/20; otherwise the student is failed and sits the resit session.':
+    'L’étudiant est admis avec une moyenne générale d’au moins 10/20 ; sinon il est ajourné et passe la session de rattrapage.',
   'mention::Very good': 'Très Bien',
   'mention::Good': 'Bien',
   'mention::Fairly good': 'Assez Bien',

@@ -148,11 +148,13 @@ function RetakesTab() {
     }
   }
 
-  // Engineering cycle: whoever did not validate the year in the first session sits the resit.
+  // Whoever the first session did not admit sits the resit, in every programme (2026-12-02 rules:
+  // below 10 — or, in the engineering cycle, a UE below 8 — is ajourné). A PV saved under the older
+  // rules may still carry the 8–10 « rattrapage » decision; those students are below 10 too.
   const eligible = latest
-    ? latest.data.rules === 'ingenieur'
-      ? latest.data.session === 'rattrapage' ? [] : latest.data.results.filter((r) => r.decision === 'ajourne')
-      : latest.data.results.filter((r) => r.decision === 'rattrapage')
+    ? latest.data.rules === 'ingenieur' && latest.data.session === 'rattrapage'
+      ? []
+      : latest.data.results.filter((r) => r.decision === 'ajourne' || r.decision === 'rattrapage')
     : [];
   const selectedClass = classes.find((c) => c.id === classId);
 

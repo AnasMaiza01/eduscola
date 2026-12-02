@@ -2727,13 +2727,10 @@ export class DocumentsController {
             (await this.pdf.deliberationLaureat(header, meta, laureates));
           filename = `laureats-${classId}.pdf`;
         } else {
-          // 'rattrapage', NOT "everything under 10": a student below 8 is
-          // `ajourne` and is NOT summoned to the resit. Summoning them would be
-          // an administratively wrong document.
-          // Engineering cycle: whoever did not validate the year in the first session sits the resit
-          // (that is `ajourne` there, whatever the average); elsewhere only the 8–10 band does.
-          const resitDecision = data.rules === 'ingenieur' ? 'ajourne' : 'rattrapage';
-          const resitCandidates = results.filter((r) => r.decision === resitDecision);
+          // Whoever the first session did not admit sits the resit: `ajourne`, in every programme since
+          // the 2026-12-02 rules (Licence: average < 10; engineering: average < 10 or a UE < 8).
+          // deliberationFor() always computes live, so no older 8–10 `rattrapage` decision reaches here.
+          const resitCandidates = results.filter((r) => r.decision === 'ajourne');
           buffer =
             (await this.tryTemplateOverride('deliberation-rattrapage', { meta, results: resitCandidates }, header.logoDataUri, outcome)) ??
             (await this.pdf.deliberationRattrapage(header, meta, resitCandidates));

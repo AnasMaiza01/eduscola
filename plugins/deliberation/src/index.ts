@@ -30,10 +30,10 @@ import {
  * by category (grades), each student's program formula (students → programs).
  * Per student: CC average (categories cc+project) and exam average, weighted
  * by the program's 'CC_40_EX_60' formula; a rattrapage average REPLACES the
- * exam component when better. Decisions: ≥10 admis, ≥8 rattrapage, <8 ajourné;
- * mentions Passable/AB/B/TB. An engineering programme (level 'Ingénieur') instead follows
- * engineeringDecision() — year ≥ 10 and no UE < 8, admission with credit in the resit session — and
- * the `session` (principale | rattrapage) picks which marks the module averages come from (#559). save() stores the whole result as a JSONB
+ * exam component when better. Decisions (2026-12-02): ≥10 admis, otherwise ajourné (who sits the
+ * resit); mentions Passable/AB/B/TB. An engineering programme (level 'Ingénieur') instead follows
+ * engineeringDecision() — admis when the year is ≥ 10 and no UE < 8, otherwise ajourné, in both
+ * sessions — and the `session` (principale | rattrapage) picks which marks the module averages come from (#559). save() stores the whole result as a JSONB
  * snapshot (like transcripts) so the PV stays stable; validatePV flags it.
  * The PV is also broken down by UE → module for one study year of the class's programme, both
  * semesters side by side (yearBreakdown): each module's final average is the grades plugin's own
@@ -447,7 +447,7 @@ const deliberation: PluginModule = {
         ));
 
       // The engineering cycle (programme level 'Ingénieur') has its own jury rules and a session
-      // choice (feedback #559); every other programme keeps the one ≥10 / ≥8 rule.
+      // choice (feedback #559); every other programme keeps the one ≥ 10 rule.
       let engineering = false;
       if (cls.program_id) {
         const progRes = await ctx.request('programs', 'getById', 1, { id: cls.program_id });
@@ -469,8 +469,8 @@ const deliberation: PluginModule = {
             if (engineering) {
               const ues = (r.semesters ?? []).flatMap((x) => Object.entries(x.unitAverages));
               r.ueBelowFloor = ues.filter(([, v]) => v !== null && v < ENGINEERING_UE_FLOOR).map(([name]) => name);
-              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v), r.creditsOwed ?? 0, session);
-              r.mention = r.decision === 'admis' || r.decision === 'admis_credit' ? deliberationMention(r.yearAverage) : null;
+              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v));
+              r.mention = r.decision === 'admis' ? deliberationMention(r.yearAverage) : null;
             } else {
               r.decision = deliberationDecision(r.yearAverage);
               r.mention = deliberationMention(r.yearAverage);
@@ -503,7 +503,7 @@ const deliberation: PluginModule = {
             const main = first.perStudent.get(r.studentId);
             if (main?.yearAverage === null || main?.yearAverage === undefined) continue;
             const ues = (main.semesters ?? []).flatMap((x) => Object.values(x.unitAverages));
-            if (engineeringDecision(main.yearAverage, ues, main.creditsOwed ?? 0, 'principale') === 'admis') admittedFirst.add(r.studentId);
+            if (engineeringDecision(main.yearAverage, ues) === 'admis') admittedFirst.add(r.studentId);
           }
           results = results.filter((r) => !admittedFirst.has(r.studentId));
           admisPrincipale = admittedFirst.size;
@@ -535,12 +535,6 @@ const deliberation: PluginModule = {
           admis: results.filter((r) => r.decision === 'admis').length,
           rattrapage: results.filter((r) => r.decision === 'rattrapage').length,
           ajourne: results.filter((r) => r.decision === 'ajourne').length,
-          ...(rules.rules
-            ? {
-                admisCredit: results.filter((r) => r.decision === 'admis_credit').length,
-                redoublant: results.filter((r) => r.decision === 'redoublant').length,
-              }
-            : {}),
           ...(admisPrincipale !== null ? { admisPrincipale } : {}),
           ungraded: results.length - graded.length,
           classAverage,

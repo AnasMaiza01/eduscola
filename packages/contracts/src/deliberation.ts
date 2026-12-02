@@ -47,7 +47,10 @@ export type PvStatus = (typeof PV_STATUSES)[number];
 export const UpdatePvStatusSchema = z.object({ status: z.enum(PV_STATUSES) });
 export type UpdatePvStatusDto = z.infer<typeof UpdatePvStatusSchema>;
 
-/** `admis_credit` (admitted with debts) and `redoublant` only come out of the engineering rules. */
+/**
+ * Decisions now computed: `admis` and `ajourne` (2026-12-02). `rattrapage` (the old 8–10 band),
+ * `admis_credit` and `redoublant` (the old engineering resit outcomes) only appear in older PV snapshots.
+ */
 export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne' | 'admis_credit' | 'redoublant';
 export type DeliberationMention = 'Très Bien' | 'Bien' | 'Assez Bien' | 'Passable' | null;
 
@@ -74,7 +77,7 @@ export interface DeliberationStudentResult {
   yearAverage?: number | null;
   /** Engineering rules only: the UEs whose average is below the 8/20 floor. */
   ueBelowFloor?: string[];
-  /** Engineering rules only: ECTS of the graded modules below 10 (what an admission with credit carries as debt). */
+  /** Engineering rules only: ECTS of the graded modules below 10. */
   creditsOwed?: number;
   /** ECTS of graded modules at or above 10. */
   creditsCapitalized?: number;
@@ -141,7 +144,7 @@ export interface DeliberationData {
     admis: number;
     rattrapage: number;
     ajourne: number;
-    /** Engineering rules only. */
+    /** Older engineering snapshots only (no longer decided since 2026-12-02). */
     admisCredit?: number;
     redoublant?: number;
     ungraded: number;
@@ -174,38 +177,28 @@ export interface ModuleDebt {
   average: number;
 }
 
-/** Decision from a final /20 average: >=10 admis, >=8 rattrapage, else ajourné. */
+/**
+ * Decision from a final /20 average (Licence, Master and every programme that is not an engineering
+ * cycle — user decision 2026-12-02): ≥ 10 admis, otherwise ajourné, and an ajourné sits the resit.
+ * There is no 8–10 « rattrapage » band any more; that decision only survives in older PV snapshots.
+ */
 export function deliberationDecision(avg: number): DeliberationDecision {
-  if (avg >= 10) return 'admis';
-  if (avg >= 8) return 'rattrapage';
-  return 'ajourne';
+  return avg >= 10 ? 'admis' : 'ajourne';
 }
 
 /** Engineering cycle: no UE (group of modules) may average below this. */
 export const ENGINEERING_UE_FLOOR = 8;
-/** Engineering cycle: at most this many ECTS of unvalidated modules still allow an admission with credit. */
-export const ENGINEERING_MAX_CREDITS_OWED = 4;
 
 /**
- * Engineering-cycle decision (feedback #559). A year is validated when the year average is ≥ 10/20 AND
- * no UE averages below 8/20.
- *  - Session principale: validated → admis, otherwise ajourné (the student sits the resit).
- *  - Session de rattrapage: validated → admis; average ≥ 10 with a UE below 8 → admis with credit when
- *    the ECTS of the unvalidated modules (`creditsOwed`) are ≤ 4, redoublant above that. An average
- *    still below 10 stays ajourné — the rule says nothing more about it.
+ * Engineering-cycle decision (user decision 2026-12-02, replacing feedback #559's resit outcomes): in
+ * BOTH sessions a student is admis when the year average is ≥ 10/20 AND no UE averages below 8/20,
+ * otherwise ajourné (after the main session, an ajourné sits the resit). « Admis avec crédit » and
+ * « redoublant » are no longer decided; they only survive in older PV snapshots. A UE with no mark
+ * does not trip the floor.
  */
-export function engineeringDecision(
-  average: number,
-  ueAverages: Array<number | null>,
-  creditsOwed: number,
-  session: DeliberationSession,
-): DeliberationDecision {
+export function engineeringDecision(average: number, ueAverages: Array<number | null>): DeliberationDecision {
   const belowFloor = ueAverages.some((v) => v !== null && v < ENGINEERING_UE_FLOOR);
-  if (average >= 10 && !belowFloor) return 'admis';
-  if (session === 'rattrapage' && average >= 10) {
-    return creditsOwed <= ENGINEERING_MAX_CREDITS_OWED ? 'admis_credit' : 'redoublant';
-  }
-  return 'ajourne';
+  return average >= 10 && !belowFloor ? 'admis' : 'ajourne';
 }
 
 /** French mention for a passing average. */

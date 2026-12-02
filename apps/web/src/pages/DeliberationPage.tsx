@@ -473,12 +473,13 @@ function JuryTab() {
                     { label: msg('summary::Passed at the resit'), value: data.summary.admis },
                   ]
                 : [{ label: msg('summary::Passed'), value: data.summary.admis }]),
-              // Engineering cycle: no 8–10 band — a first-session failure sits the resit, whose
-              // outcomes are admission with credit or a repeated year.
-              ...(data.rules !== 'ingenieur' ? [{ label: msg('Retake'), value: data.summary.rattrapage }] : []),
-              ...(data.rules === 'ingenieur' && data.session === 'rattrapage'
+              // Decisions are admis / ajourné since 2026-12-02 (an ajourné sits the resit); the 8–10
+              // « rattrapage » band and the engineering resit's credit / repeat outcomes only show on a
+              // PV saved under the older rules.
+              ...(data.rules !== 'ingenieur' && data.summary.rattrapage > 0 ? [{ label: msg('Retake'), value: data.summary.rattrapage }] : []),
+              ...(data.rules === 'ingenieur' && data.session === 'rattrapage' && data.summary.admisCredit !== undefined
                 ? [
-                    { label: msg('summary::Admitted with credit'), value: data.summary.admisCredit ?? 0 },
+                    { label: msg('summary::Admitted with credit'), value: data.summary.admisCredit },
                     { label: msg('summary::Repeat year'), value: data.summary.redoublant ?? 0 },
                   ]
                 : []),
@@ -506,11 +507,11 @@ function JuryTab() {
           ) : data.year && data.year.semesters.some((s) => s.units.some((u) => u.modules.length > 0)) ? (
             <>
               <YearTable data={data} year={data.year} transcript={transcriptShortcut} />
-              {data.rules === 'ingenieur' && (
-                <p className="text-xs text-surface-400">
-                  {t('Engineering cycle: the year is validated with an average of at least 10/20 and no UE below 8/20; otherwise the student is failed and sits the resit session. In the resit session CC and DS marks are kept and the better exam mark of the two sessions counts; an average of at least 10 with a UE below 8 is an admission with credit up to 4 ECTS of unvalidated modules, and a repeated year above that.')}
-                </p>
-              )}
+              <p className="text-xs text-surface-400">
+                {data.rules === 'ingenieur'
+                  ? t('Engineering cycle: the student is admitted with an average of at least 10/20 and no UE below 8/20; otherwise the student is failed and sits the resit session. The same rule decides the resit session, where CC and DS marks are kept and the better exam mark of the two sessions counts.')
+                  : t('The student is admitted with an average of at least 10/20; otherwise the student is failed and sits the resit session.')}
+              </p>
               <p className="text-xs text-surface-400">
                 {data.year.semester !== undefined
                   ? t('UE and semester averages are the graded modules’ averages weighted by their coefficient (a module without a coefficient counts once). The decision is taken on the semester average.')

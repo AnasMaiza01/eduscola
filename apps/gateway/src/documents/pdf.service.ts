@@ -865,8 +865,9 @@ export class PdfService {
         doc.font('Helvetica').fontSize(9);
         const counts = [
           `Admis : ${summary.admis}`,
-          ...(data.session === 'rattrapage'
-            ? [`Admis avec crédit : ${summary.admisCredit ?? 0}`, `Redoublants : ${summary.redoublant ?? 0}`]
+          // Older engineering resit snapshots only: those outcomes are no longer decided (2026-12-02).
+          ...(data.session === 'rattrapage' && summary.admisCredit !== undefined
+            ? [`Admis avec crédit : ${summary.admisCredit}`, `Redoublants : ${summary.redoublant ?? 0}`]
             : []),
           `Ajournés : ${summary.ajourne}`,
         ];
@@ -968,9 +969,15 @@ export class PdfService {
       doc.moveDown(0.8);
       doc.fontSize(10).font('Helvetica-Bold').text('Synthèse');
       doc.font('Helvetica').fontSize(10);
-      const counts = data.rules === 'ingenieur'
-        ? [`Admis : ${s.admis}`, ...(data.session === 'rattrapage' ? [`Admis avec crédit : ${s.admisCredit ?? 0}`, `Redoublants : ${s.redoublant ?? 0}`] : []), `Ajournés : ${s.ajourne}`]
-        : [`Admis : ${s.admis}`, `Rattrapage : ${s.rattrapage}`, `Ajournés : ${s.ajourne}`];
+      // Admis / Ajournés since the 2026-12-02 rules; the other counts only on an older snapshot that has them.
+      const counts = [
+        `Admis : ${s.admis}`,
+        ...(data.rules === 'ingenieur' && data.session === 'rattrapage' && s.admisCredit !== undefined
+          ? [`Admis avec crédit : ${s.admisCredit}`, `Redoublants : ${s.redoublant ?? 0}`]
+          : []),
+        ...(data.rules !== 'ingenieur' && s.rattrapage > 0 ? [`Rattrapage : ${s.rattrapage}`] : []),
+        `Ajournés : ${s.ajourne}`,
+      ];
       doc.text(`Inscrits : ${s.total}    ${counts.join('    ')}    Non notés : ${s.ungraded}`);
       doc.text(`Moyenne de la classe : ${PdfService.fmt(s.classAverage)}/20`);
     }

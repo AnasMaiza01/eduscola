@@ -12,7 +12,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope, engineeringDecision, compareStudentNames } from '@eduscola/contracts';
+import { eventSubscriptionSubject, EventEnvelope, engineeringDecision, deliberationDecision, compareStudentNames } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
@@ -339,9 +339,9 @@ async function main(): Promise<void> {
    * Additional students, added HERE rather than with the other fixtures so the
    * exact-arithmetic assertions in section 2 keep their known counts.
    *
-   * Grace exists specifically to occupy the RATTRAPAGE band (8 ≤ x < 10):
-   * without her the resit list would test empty, and the assertion that Alan
-   * (7.5, ajourné) is EXCLUDED from it would pass vacuously.
+   * Grace sits in the old 8–10 band, which no longer exists (2026-12-02): below
+   * 10 is ajourné and summoned to the resit, so she and Alan (7.5) are both on
+   * the resit list and nobody gets the « rattrapage » decision.
    */
   const grace = (await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test', programId: program.id })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: grace.id });
@@ -349,7 +349,8 @@ async function main(): Promise<void> {
   await send('POST', '/grades', acme, { classId: cls.id, studentId: grace.id, value: 9, category: 'exam' });
   const withGrace = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
   const graceRes = withGrace.results.find((r: any) => String(r.studentId) === String(grace.id));
-  check('Grace: 9/9 → final 9 → decision rattrapage', graceRes.finalAverage === 9 && graceRes.decision === 'rattrapage');
+  check('Grace: 9/9 → final 9 → decision ajourné (no 8–10 band since 2026-12-02)', graceRes.finalAverage === 9 && graceRes.decision === 'ajourne' && graceRes.mention === null);
+  check('no student gets the old « rattrapage » decision', withGrace.results.every((r: any) => r.decision !== 'rattrapage') && withGrace.summary.rattrapage === 0);
   const tied = (await send('POST', '/students', acme, { name: 'Gina Turing', email: 'gina@acme.test', programId: program.id })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: tied.id });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: tied.id, value: 9, category: 'cc' });
@@ -374,7 +375,7 @@ async function main(): Promise<void> {
    */
   const nameOf = (r: any) => String(r.studentName).split(' ')[0];
   const admis = withGrace.results.filter((r: any) => r.decision === 'admis');
-  const resitters = withGrace.results.filter((r: any) => r.decision === 'rattrapage');
+  const resitters = withGrace.results.filter((r: any) => r.decision === 'ajourne');
   const others = (keep: any[]) => withGrace.results.filter((r: any) => !keep.includes(r));
 
   const pv = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&session=rattrapage`, acme);
@@ -407,10 +408,11 @@ async function main(): Promise<void> {
   const ratt = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
   const rattText = pdfText(ratt.buf);
   check('Rattrapage → 200 PDF', ratt.status === 200 && ratt.buf.subarray(0, 5).toString() === '%PDF-');
-  check('Rattrapage lists every resit-eligible student (8 ≤ x < 10)', resitters.length > 0 && resitters.every((r: any) => rattText.includes(nameOf(r))));
-  // An ajourné student is NOT summoned to the resit — including one would be an
-  // administratively wrong document, not merely a cosmetic bug.
-  check('Rattrapage excludes ajournés and admis alike', others(resitters).every((r: any) => !rattText.includes(nameOf(r))));
+  // Every ajourné (average < 10, 7.5 as much as 9) is summoned to the resit (2026-12-02).
+  check('Rattrapage lists every ajourné student, below 8 included', resitters.length > 1
+    && resitters.some((r: any) => r.finalAverage < 8) && resitters.some((r: any) => r.finalAverage >= 8)
+    && resitters.every((r: any) => rattText.includes(nameOf(r))));
+  check('Rattrapage excludes the admis', others(resitters).every((r: any) => !rattText.includes(nameOf(r))));
   // Feedback #682: a class with no subject / teacher (a cohort) prints no empty "—" lines on its
   // class-level documents; a class that has them (INF-A above) still prints them.
   const bare = (await send('POST', '/classes', acme, { name: 'INF-B', capacity: 30 })).body.class;
@@ -502,7 +504,7 @@ async function main(): Promise<void> {
   check('PV reports subject credits below 10', adaBd.creditsOwed === expectedOwed);
   check('Ada: year average = every graded module weighted by coefficient', adaBd.yearAverage === adaYear);
   check('Ada: the year average IS the final average, and the decision / mention follow it',
-    adaBd.finalAverage === adaYear && adaBd.decision === (adaYear >= 10 ? 'admis' : adaYear >= 8 ? 'rattrapage' : 'ajourne'));
+    adaBd.finalAverage === adaYear && adaBd.decision === (adaYear >= 10 ? 'admis' : 'ajourne'));
   const principalYear = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   const resitYear = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const adaPrincipal = principalYear.results.find((r: any) => String(r.studentId) === String(ada.id));
@@ -545,7 +547,7 @@ async function main(): Promise<void> {
   check('semester 1 → only semester 1 is covered', sem1.year.semester === 1 && sem1.year.semesters.length === 1 && sem1.year.semesters[0].semester === 1 && sem1.year.credits === 6);
   check('semester 1: Ada has no semester-2 module in it', adaSem1.moduleAverages[mod3.id] === undefined && adaSem1.moduleAverages[mod2.id] === 10);
   check('semester 1: the average and the decision follow the semester, not the year',
-    adaSem1.yearAverage === adaS1.average && adaSem1.finalAverage === adaS1.average && adaSem1.decision === (adaS1.average >= 10 ? 'admis' : adaS1.average >= 8 ? 'rattrapage' : 'ajourne'));
+    adaSem1.yearAverage === adaS1.average && adaSem1.finalAverage === adaS1.average && adaSem1.decision === (adaS1.average >= 10 ? 'admis' : 'ajourne'));
   check('the whole year stays unchanged beside it', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1 })).body.deliberation.year.semesters.length === 2);
   check('a semester the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1, semester: 7 })).status === 404);
   check('a semester without its year is ignored (latest semester again)', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, semester: 1 })).body.deliberation.year.semester === 2);
@@ -555,14 +557,12 @@ async function main(): Promise<void> {
   check('semester PV prints that semester only', pvSem.includes('Semestre 2') && !pvSem.includes('Semestre 1') && pvSem.includes('14.00'));
 
   // ==========================================================================
-  banner('9. Engineering cycle rules + session (feedback #559)');
-  check('rule: avg ≥ 10 and no UE < 8 → admis (both sessions)',
-    engineeringDecision(11, [12, 10], 0, 'principale') === 'admis' && engineeringDecision(11, [12, 10], 0, 'rattrapage') === 'admis');
-  check('rule: a UE < 8 in the first session → ajourné, even with avg ≥ 10', engineeringDecision(12, [16, 7.99], 3, 'principale') === 'ajourne');
-  check('rule: avg < 10 → ajourné in both sessions', engineeringDecision(9.5, [10, 9], 0, 'principale') === 'ajourne' && engineeringDecision(9.5, [10, 9], 0, 'rattrapage') === 'ajourne');
-  check('rule: resit, UE < 8, ≤ 4 ECTS owed → admis avec crédit (4 is the limit)',
-    engineeringDecision(11, [16, 6], 4, 'rattrapage') === 'admis_credit' && engineeringDecision(11, [16, 6], 5, 'rattrapage') === 'redoublant');
-  check('rule: a UE with no mark does not trip the floor', engineeringDecision(11, [null, 12], 0, 'principale') === 'admis');
+  banner('9. Engineering cycle rules + session (feedback #559, rules of 2026-12-02)');
+  check('rule: avg ≥ 10 and no UE < 8 → admis', engineeringDecision(11, [12, 10]) === 'admis' && engineeringDecision(10, [8, 12]) === 'admis');
+  check('rule: a UE < 8 → ajourné, even with avg ≥ 10', engineeringDecision(12, [16, 7.99]) === 'ajourne');
+  check('rule: avg < 10 → ajourné', engineeringDecision(9.99, [10, 9]) === 'ajourne');
+  check('rule: a UE with no mark does not trip the floor', engineeringDecision(11, [null, 12]) === 'admis');
+  check('rule (other programmes): ≥ 10 admis, otherwise ajourné', deliberationDecision(10) === 'admis' && deliberationDecision(9.99) === 'ajourne' && deliberationDecision(7) === 'ajourne');
 
   const progEng = (await send('POST', '/programs', acme, { name: 'Ingénieur Info', code: 'ING1', level: 'Ingénieur', gradeFormula: 'CC_50_EX_50' })).body.program;
   await send('PATCH', `/classes/${cls.id}`, acme, { programId: progEng.id });
@@ -583,13 +583,11 @@ async function main(): Promise<void> {
     adaOf(eng1)?.finalAverage === 11 && adaOf(eng1)?.decision === 'ajourne' && adaOf(eng1)?.ueBelowFloor?.[0] === 'UE B' && adaOf(eng1)?.mention === null && eng1.summary.ajourne >= 1);
   const eng2 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   check('rattrapage: Ada is listed at 11 with UE B named under the floor', adaOf(eng2).finalAverage === 11 && adaOf(eng2).ueBelowFloor?.[0] === 'UE B');
-  check('rattrapage: UE B still < 8, 3 ECTS owed (≤ 4) → admis avec crédit', adaOf(eng2).decision === 'admis_credit' && adaOf(eng2).creditsOwed === 3 && adaOf(eng2).mention === 'Passable');
-  check('engineering PV exposes the unvalidated subject credits', adaOf(eng2).creditsOwed === 3);
-  check('summary counts admis avec crédit', eng2.summary.admisCredit >= 1 && eng2.summary.redoublant === 0);
-  await send('PATCH', `/modules/${modB.id}`, acme, { credits: 5 });
-  const eng3 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
-  check('rattrapage: 5 ECTS owed (> 4) → redoublant, even with avg ≥ 10', adaOf(eng3).decision === 'redoublant' && adaOf(eng3).creditsOwed === 5 && eng3.summary.redoublant >= 1);
-  check('a student who does not validate the year gets no mention', adaOf(eng3).mention === null);
+  // 2026-12-02: the resit session decides with the same rule — no admission with credit, no repeat.
+  check('rattrapage: UE B still < 8 → ajourné, no mention, even with avg ≥ 10 and 3 ECTS owed',
+    adaOf(eng2).decision === 'ajourne' && adaOf(eng2).mention === null && adaOf(eng2).creditsOwed === 3);
+  check('engineering summary no longer counts admis avec crédit / redoublants',
+    eng2.summary.admisCredit === undefined && eng2.summary.redoublant === undefined && eng2.summary.ajourne >= 1);
   // A resit mark of 12 on Réseaux: CC kept (6), the better exam (12) counts ⇒ 9, so UE B clears the floor.
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: courseB.id, value: 12, category: 'rattrapage' });
   const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
@@ -630,8 +628,8 @@ async function main(): Promise<void> {
   check('the saved snapshot keeps the rules and session', engSaved.data.rules === 'ingenieur' && engSaved.data.session === 'rattrapage');
   const engPvResponse = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=rattrapage`, acme);
   const engPv = pdfText(engPvResponse.buf);
-  check('PV titles the session and shows the credit / repeat counts',
-    engPvResponse.status === 200 && engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
+  check('PV titles the session and shows admis / ajournés only',
+    engPvResponse.status === 200 && engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Ajournés') && !engPv.includes('Redoublants') && !engPv.includes('Admis avec crédit'));
   check('engineering resit PV keeps the student the resit admitted and omits the main-session admis',
     engPv.includes(nameOf(adaOf(eng7))) && !engPv.includes(nameOf(alanOf(eng6))));
   check('engineering PV prints the year and included semester', engPv.includes('1ère année') && engPv.includes('Semestre 1'));
