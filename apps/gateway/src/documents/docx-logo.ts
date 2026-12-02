@@ -68,7 +68,11 @@ type DecodedLogo = NonNullable<ReturnType<typeof decodeLogoDataUri>>;
  * their alignment; the lines around them stay. When the name is there but not
  * on paragraphs of its own (part of a longer line, split across table cells),
  * nothing is injected — printing the name twice is what 14e5d1f fixed.
- * Otherwise the logo goes in a new first paragraph.
+ * Otherwise the logo FLOATS at the top left of the first paragraph, the text
+ * wrapping beside it (a Word letterhead logo): a one-page attestation is laid
+ * out to fill its page, and a logo on a line of its own pushed the signature
+ * onto a second page. Only a body that does not open on a paragraph (a table)
+ * gets it in a new first paragraph.
  *
  * Never throws — a malformed logo or an unexpectedly-shaped template must
  * never turn a cosmetic enrichment into a failed document.
@@ -87,9 +91,17 @@ export function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string, schoolName:
 
     const widthEmu = LOGO_MAX_WIDTH_EMU;
     const heightEmu = Math.round(widthEmu * (logo.height / logo.width));
+    const xml = documentEntry.asText();
     const relId = addLogoPart(zip, 'word/document.xml', logo);
-    const drawing = `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr>${logoRun(relId, logo, widthEmu, heightEmu)}</w:p>`;
-    zip.file('word/document.xml', documentEntry.asText().replace('<w:body>', `<w:body>${drawing}`));
+    const first = FIRST_BODY_PARAGRAPH.exec(xml);
+    if (first && !/<w:(?:txbxContent|p)[\s>]/.test(first[0].slice(first[1].length))) {
+      // Right after the paragraph's properties: they must stay its first child.
+      const at = first.index + first[1].length + (/^\s*(?:<w:pPr\b[\s\S]*?<\/w:pPr>|<w:pPr\s*\/>)/.exec(first[0].slice(first[1].length))?.[0].length ?? 0);
+      zip.file('word/document.xml', xml.slice(0, at) + floatingLogoRun(relId, logo, widthEmu, heightEmu) + xml.slice(at));
+    } else {
+      const drawing = `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr>${logoRun(relId, logo, widthEmu, heightEmu)}</w:p>`;
+      zip.file('word/document.xml', xml.replace('<w:body>', `<w:body>${drawing}`));
+    }
 
     return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   } catch {
@@ -144,6 +156,28 @@ function logoRun(relId: string, logo: DecodedLogo, widthEmu: number, heightEmu: 
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
   );
+}
+
+/** The body's first element when it is a paragraph: group 1 is its opening tag. */
+const FIRST_BODY_PARAGRAPH = /(?<=<w:body>\s*)(<w:p(?=[\s>])[^>]*>)[\s\S]*?<\/w:p>/;
+
+/** Gap kept between a floating logo and the text wrapping beside it (~0.3 cm). */
+const FLOAT_GAP_EMU = 114300;
+
+/**
+ * A picture run anchored at the left margin, level with its paragraph, the
+ * text wrapping on its right: it takes no line of its own.
+ */
+function floatingLogoRun(relId: string, logo: DecodedLogo, widthEmu: number, heightEmu: number): string {
+  return logoRun(relId, logo, widthEmu, heightEmu).replace(
+    /<wp:inline [^>]*>([\s\S]*?)<wp:docPr /,
+    (_m, extents: string) =>
+      `<wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="${FLOAT_GAP_EMU}" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+      `<wp:simplePos x="0" y="0"/>` +
+      `<wp:positionH relativeFrom="margin"><wp:align>left</wp:align></wp:positionH>` +
+      `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+      `${extents}<wp:wrapSquare wrapText="right"/><wp:docPr `,
+  ).replace('</wp:inline>', '</wp:anchor>');
 }
 
 /** An innermost paragraph (one holding no other paragraph — a text box's lines, not the paragraph anchoring it). */

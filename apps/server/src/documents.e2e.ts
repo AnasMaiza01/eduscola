@@ -1642,7 +1642,13 @@ async function main(): Promise<void> {
     const splitAcrossCells = docx(`<w:tbl><w:tr><w:tc>${para('iTeam')}</w:tc><w:tc>${para('University')}</w:tc></w:tr></w:tbl>`);
     check('letterhead logo: a name split across two table cells is never replaced', embedLogoInDocx(splitAcrossCells, LOGO, 'iTeam University').equals(splitAcrossCells));
     const plain = zipOf(embedLogoInDocx(docx(para('Attestation') + para('Nom : {NOM_PRENOM}')), LOGO, 'iTeam University')).file('word/document.xml')!.asText();
-    check('letterhead logo: a template that does not name the school still gets the logo on top', /<w:body><w:p><w:pPr><w:spacing w:after="120"\/><\/w:pPr><w:r><w:drawing>/.test(plain));
+    check(
+      'letterhead logo: a template that does not name the school gets it floating in its first paragraph, taking no line of its own (a one-page attestation stays one page)',
+      /<w:body><w:p><w:pPr><w:jc w:val="center"\/><\/w:pPr><w:r><w:drawing><wp:anchor [^>]*>.*?<wp:wrapSquare wrapText="right"\/>.*?<\/wp:anchor><\/w:drawing><\/w:r><w:r>.*?>Attestation</.test(plain) &&
+        !plain.includes('<wp:inline') && (plain.match(/<w:p>/g) ?? []).length === 2,
+    );
+    const tableFirst = zipOf(embedLogoInDocx(docx(`<w:tbl><w:tr><w:tc>${para('Attestation')}</w:tc></w:tr></w:tbl>`), LOGO, 'iTeam University')).file('word/document.xml')!.asText();
+    check('letterhead logo: a body that opens on a table gets the logo in a new first paragraph', /<w:body><w:p><w:pPr><w:spacing w:after="120"\/><\/w:pPr><w:r><w:drawing><wp:inline /.test(tableFirst));
   }
 
   // ==========================================================================
