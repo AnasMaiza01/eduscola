@@ -407,7 +407,7 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
                     {c.teacherName && <p className="truncate text-xs text-surface-500" translate="no">{c.teacherName}</p>}
                   </div>
                   <p className="shrink-0 text-sm text-surface-500 print:hidden">
-                    {t('Class average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
+                    {t('Student average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
                   </p>
                 </div>
                 <table className="w-full border-collapse text-sm print:text-[12px] print:leading-tight">
@@ -441,7 +441,7 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
                   </tbody>
                   <tfoot className="hidden print:table-footer-group">
                     <tr className="bg-surface-50">
-                      <td colSpan={showMarks ? 2 : 1} className="border border-surface-300 px-3 py-1 text-right font-semibold">{t('Class average')}</td>
+                      <td colSpan={showMarks ? 2 : 1} className="border border-surface-300 px-3 py-1 text-right font-semibold">{t('Student average')}</td>
                       <td className="border border-surface-300 px-3 py-1 text-right font-bold tabular-nums">{fmt(c.average)}</td>
                     </tr>
                   </tfoot>

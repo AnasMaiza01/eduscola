@@ -36,6 +36,7 @@ const grades = {
   'Total credits': 'Total des crédits',
   'Student code': 'Matricule',
   'Class average': 'Moyenne de la classe',
+  'Student average': "Moyenne de l'étudiant",
   'Stamp and signature': 'Cachet et signature',
   'No graded classes for this student.': "Aucune classe notée pour cet étudiant.",
   'This transcript was generated before marks recorded their subject. Generate it again to list the marks subject by subject.': 'Ce relevé a été généré avant que les notes n\u2019enregistrent leur matière. Générez-le à nouveau pour afficher les notes matière par matière.',
