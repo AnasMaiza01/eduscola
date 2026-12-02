@@ -359,13 +359,13 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
           </div>
 
           {/* Student — a card on screen, a ruled block in print. */}
-          <section className="rounded-xl bg-surface-50 px-4 py-3 print:mt-4 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-0.5 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
+          <section className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-xl bg-surface-50 px-4 py-3 print:mt-4 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-0.5 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
             <span className="hidden text-surface-500 print:inline">{t('Student')}</span>
-            <span className="text-base font-semibold print:text-sm" translate="no">{d.student.name ?? `#${d.student.id}`}</span>
+            <span className="basis-full text-lg font-semibold leading-tight print:basis-auto print:text-sm" translate="no">{d.student.name ?? `#${d.student.id}`}</span>
             <span className="hidden text-surface-500 print:inline">{t('Student code')}</span>
             <span className="text-xs text-surface-500 print:text-sm print:text-surface-900" translate="no">
-              <span className="print:hidden">{t('Student code')} </span><span className="tabular-nums">{d.student.id}</span>
-              {d.student.email && <span className="print:hidden"> · {d.student.email}</span>}
+              <span className="print:hidden">{t('Student code')} </span><span className="font-medium tabular-nums text-surface-700 print:font-normal print:text-surface-900">{d.student.id}</span>
+              {d.student.email && <span className="break-all print:hidden"> · {d.student.email}</span>}
             </span>
             {d.student.email && (
               <>
