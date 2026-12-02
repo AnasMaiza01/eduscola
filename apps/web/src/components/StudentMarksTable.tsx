@@ -52,6 +52,12 @@ import { msg, useI18n, type TranslationKey } from '../i18n';
  * A subject with a PV mark (category 'final' — the jury's average carried over from a PV that has
  * no CC/DS/exam breakdown) shows it in a first "Note PV" column; the server takes it as the average.
  *
+ * A mark is never hidden by the régime (feedback #719): marks are also recorded elsewhere
+ * (Scolarité → Notes offers TP, an exam may predate a subject's switch to contrôle continu), so
+ * a kind of mark the subject HOLDS gets its column even when the régime does not list it — a
+ * retake or an exam on a Contrôle Continu subject, TP marks on any subject. Such a column is
+ * marked « not counted » when the subject's calculation gives it no weight.
+ *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
@@ -63,6 +69,10 @@ const COLUMNS: Array<{ key: string; label: TranslationKey; category: GradeCatego
   { key: 'exam', label: msg('Exam'), category: 'exam', categories: ['exam'], teacher: false },
   { key: 'rattrapage', label: msg('Retake'), category: 'rattrapage', categories: ['rattrapage'], teacher: false },
 ];
+/** TP has no column of its own unless the subject holds TP marks (Scolarité → Notes records them). */
+const TP_COLUMN: Column = { key: 'tp', label: msg('TP'), category: 'tp', categories: ['tp'], teacher: false };
+/** Every kind of mark, in the sheet's order: what a subject holds is shown whatever its régime. */
+const ALL_COLUMNS: Column[] = [COLUMNS[0], COLUMNS[1], TP_COLUMN, COLUMNS[2], COLUMNS[3]];
 /** Computed columns, from the subject sheet, shown after the mark column named in `after`. */
 const AVERAGES: Array<{ after: string; key: 'principale' | 'final'; label: TranslationKey; title: TranslationKey }> = [
   { after: 'exam', key: 'principale', label: msg('SP average'), title: msg('Main session average (programme formula, before the retake)') },
@@ -296,10 +306,22 @@ export function StudentMarksTable() {
   const ccRegime = sheetMeta?.regime === 'CC';
   const projectRegime = sheetMeta?.regime === 'P';
   const hasPvMark = useMemo(() => [...bySubject.values()].some((gs) => gs.some((g) => g.category === 'final')), [bySubject]);
-  const regimeColumns = projectRegime ? PROJECT_REGIME_COLUMNS : ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
-  const columns = hasPvMark ? [PV_COLUMN, ...regimeColumns] : regimeColumns;
+  const regimeColumns: Column[] = projectRegime ? PROJECT_REGIME_COLUMNS : ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
+  // The régime's columns, plus a column for any other kind of mark the subject holds (feedback #719).
+  const heldCategories = useMemo(() => new Set<string>([...bySubject.values()].flatMap((gs) => gs.map((g) => String(g.category)))), [bySubject]);
+  const markColumns = ALL_COLUMNS
+    .map((c) => regimeColumns.find((r) => r.key === c.key) ?? (c.categories.some((cat) => heldCategories.has(cat)) ? c : null))
+    .filter((c): c is Column => c !== null);
+  const columns = hasPvMark ? [PV_COLUMN, ...markColumns] : markColumns;
   const averageColumns = projectRegime ? [] : ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
   const w = sheetMeta?.weights;
+  /** A column the subject's calculation gives no weight (a retake counts through the exam's weight). */
+  const notCounted = (c: Column): boolean => {
+    if (!w || c.key === 'final') return false;
+    if (projectRegime) return c.key !== 'cc';
+    const weight = c.key === 'rattrapage' ? w.exam : (w as Record<string, number>)[c.key];
+    return typeof weight === 'number' && weight === 0;
+  };
   const calculation = projectRegime
     ? t('project mark 100 %')
     : w
@@ -416,7 +438,10 @@ export function StudentMarksTable() {
                     <th className="px-4 py-2">{t('Student')}</th>
                     {columns.map((c) => (
                       <Fragment key={c.key}>
-                        <th className="px-3 py-2" title={roleEditsColumn(c) ? undefined : t('Read-only for your role')}>{t(c.label)}</th>
+                        <th className="px-3 py-2" title={notCounted(c) ? t('Not counted in this subject’s average') : roleEditsColumn(c) ? undefined : t('Read-only for your role')}>
+                          {t(c.label)}
+                          {notCounted(c) && <span className="block text-[10px] font-normal normal-case tracking-normal text-amber-700 dark:text-amber-300">{t('not counted')}</span>}
+                        </th>
                         {averageColumns.filter((a) => a.after === c.key).map((a) => (
                           <th key={a.key} className="bg-surface-50 px-3 py-2 dark:bg-surface-800/40" title={t(a.title)}>{t(a.label)}</th>
                         ))}

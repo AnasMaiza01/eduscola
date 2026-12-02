@@ -139,6 +139,9 @@ const grades = {
   'Enrollment certificate': 'Certificat de scolarité',
   // Grade entry table (StudentMarksTable)
   'SP average': 'Moyenne SP',
+  // Feedback #719: a kind of mark the subject's calculation gives no weight.
+  'Not counted in this subject’s average': 'Non prise en compte dans la moyenne de cette matière',
+  'not counted': 'non comptée',
   'Main session average (programme formula, before the retake)': 'Moyenne de la session principale (formule de la filière, avant rattrapage)',
   'Average after the retake (the retake mark replaces the exam when it is higher)': 'Moyenne après rattrapage (la note de rattrapage remplace l\'examen si elle est meilleure)',
   'Continuous assessment average (CC and DS marks, by the subject’s formula)': 'Moyenne du contrôle continu (notes CC et DS, selon la formule de la matière)',
