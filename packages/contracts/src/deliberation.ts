@@ -221,15 +221,25 @@ export function deliberationStatus(decision: DeliberationDecision | null | undef
 export const ENGINEERING_UE_FLOOR = 8;
 
 /**
- * Engineering-cycle decision (user decision 2026-12-02, replacing feedback #559's resit outcomes): in
- * BOTH sessions a student is admis when the year average is ≥ 10/20 AND no UE averages below 8/20,
- * otherwise ajourné (after the main session, an ajourné sits the resit). « Admis avec crédit » and
- * « redoublant » are no longer decided; they only survive in older PV snapshots. A UE with no mark
- * does not trip the floor.
+ * Engineering-cycle decision of the MAIN session (user decision 2026-12-02, replacing feedback #559's resit
+ * outcomes): admis when the year average is ≥ 10/20 AND no UE averages below 8/20, otherwise ajourné (and
+ * the student sits the resit — the school's PV reads « Ajourné(e) G.Mod non validé »). A UE with no mark
+ * does not trip the floor. The RESIT session decides with `engineeringResitDecision`.
  */
 export function engineeringDecision(average: number, ueAverages: Array<number | null>): DeliberationDecision {
   const belowFloor = ueAverages.some((v) => v !== null && v < ENGINEERING_UE_FLOOR);
   return average >= 10 && !belowFloor ? 'admis' : 'ajourne';
+}
+
+/**
+ * Engineering-cycle decision of the RESIT session (feedback #728; the school's five « PV ING TC 1-x RATT »
+ * give it): once the student has sat the resit the year average alone decides — ≥ 10 → admis (« Admis(e)
+ * … avec N crédits » when a UE is still under 8: the credits are owed, the year is not repeated), below 10 →
+ * ajourné (read « Redoublant » by `deliberationStatus`). The UE floor only holds back the MAIN session. A
+ * student who has not sat the resit yet stays ajourné: the floor is what sent them to it.
+ */
+export function engineeringResitDecision(average: number, satResit: boolean): DeliberationDecision {
+  return average >= 10 && satResit ? 'admis' : 'ajourne';
 }
 
 /** French mention for a passing average. */

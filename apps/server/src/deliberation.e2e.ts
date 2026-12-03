@@ -13,7 +13,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope, engineeringDecision, deliberationDecision, compareStudentNames } from '@eduscola/contracts';
+import { eventSubscriptionSubject, EventEnvelope, engineeringDecision, engineeringResitDecision, deliberationDecision, compareStudentNames } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
@@ -617,6 +617,10 @@ async function main(): Promise<void> {
   check('rule: a UE < 8 → ajourné, even with avg ≥ 10', engineeringDecision(12, [16, 7.99]) === 'ajourne');
   check('rule: avg < 10 → ajourné', engineeringDecision(9.99, [10, 9]) === 'ajourne');
   check('rule: a UE with no mark does not trip the floor', engineeringDecision(11, [null, 12]) === 'admis');
+  // Feedback #728: in the RESIT the school's PVs admit on the year average alone once the resit is sat.
+  check('resit rule: sat the resit, avg ≥ 10 → admis even with a UE < 8 (credits owed)', engineeringResitDecision(12.47, true) === 'admis');
+  check('resit rule: sat the resit, avg < 10 → ajourné (read Redoublant)', engineeringResitDecision(7.85, true) === 'ajourne');
+  check('resit rule: resit not sat → ajourné, the UE floor is what sent the student to it', engineeringResitDecision(12.21, false) === 'ajourne');
   check('rule (other programmes): ≥ 10 admis, otherwise ajourné', deliberationDecision(10) === 'admis' && deliberationDecision(9.99) === 'ajourne' && deliberationDecision(7) === 'ajourne');
 
   const progEng = (await send('POST', '/programs', acme, { name: 'Ingénieur Info', code: 'ING1', level: 'Ingénieur', gradeFormula: 'CC_50_EX_50' })).body.program;
@@ -645,7 +649,12 @@ async function main(): Promise<void> {
   check('engineering summary no longer counts admis avec crédit / redoublants',
     eng2.summary.admisCredit === undefined && eng2.summary.redoublant === undefined && eng2.summary.ajourne >= 1);
   // A resit mark of 12 on Réseaux: CC kept (6), the better exam (12) counts ⇒ 9, so UE B clears the floor.
-  await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: courseB.id, value: 12, category: 'rattrapage' });
+  // Feedback #728: a resit mark that leaves UE B under the floor (6.5): the year average (11.25) now decides.
+  const weakResit = (await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: courseB.id, value: 7, category: 'rattrapage' })).body.grade;
+  const eng3 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  check('rattrapage: resit sat, UE B still < 8 but avg ≥ 10 → admis (credits owed), not Redoublant (feedback #728)',
+    adaOf(eng3).decision === 'admis' && adaOf(eng3).ueBelowFloor?.[0] === 'UE B' && adaOf(eng3).creditsOwed === 3 && adaOf(eng3).failedResit === undefined);
+  await send('PATCH', `/grades/${weakResit.id}`, acme, { value: 12 });
   const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');

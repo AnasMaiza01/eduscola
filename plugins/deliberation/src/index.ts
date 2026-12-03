@@ -18,6 +18,7 @@ import {
   deliberationMention,
   compareStudentNames,
   engineeringDecision,
+  engineeringResitDecision,
   ENGINEERING_UE_FLOOR,
   PV_STATUSES,
   PvStatus,
@@ -33,8 +34,8 @@ import {
  * by the program's 'CC_40_EX_60' formula; a rattrapage average REPLACES the
  * exam component when better. Decisions (2026-12-02): ≥10 admis, otherwise ajourné (who sits the
  * resit); mentions Passable/AB/B/TB. An engineering programme (level 'Ingénieur') instead follows
- * engineeringDecision() — admis when the year is ≥ 10 and no UE < 8, otherwise ajourné, in both
- * sessions — and the `session` (principale | rattrapage) picks which marks the module averages come from (#559). save() stores the whole result as a JSONB
+ * engineeringDecision() — admis when the year is ≥ 10 and no UE < 8, otherwise ajourné, in the main
+ * session; in the resit, engineeringResitDecision() (≥ 10 once the resit is sat, UE floor not applied, feedback #728) — and the `session` (principale | rattrapage) picks which marks the module averages come from (#559). save() stores the whole result as a JSONB
  * snapshot (like transcripts) so the PV stays stable; validatePV flags it.
  * The PV is also broken down by UE → module for one study year of the class's programme, both
  * semesters side by side (yearBreakdown): each module's final average is the grades plugin's own
@@ -489,7 +490,9 @@ const deliberation: PluginModule = {
             if (engineering) {
               const ues = (r.semesters ?? []).flatMap((x) => Object.entries(x.unitAverages));
               r.ueBelowFloor = ues.filter(([, v]) => v !== null && v < ENGINEERING_UE_FLOOR).map(([name]) => name);
-              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v));
+              r.decision = session === 'rattrapage'
+                ? engineeringResitDecision(r.yearAverage, r.rattrapageAverage !== null)
+                : engineeringDecision(r.yearAverage, ues.map(([, v]) => v));
               r.mention = r.decision === 'admis' ? deliberationMention(r.yearAverage) : null;
             } else {
               r.decision = deliberationDecision(r.yearAverage);
