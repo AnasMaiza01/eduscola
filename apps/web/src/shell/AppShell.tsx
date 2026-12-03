@@ -292,7 +292,9 @@ export function AppShell() {
           // "evaluate their own students in their own classes", not administer
           // the grading lifecycle tenant-wide.
           { to: '/dashboard/evaluations', icon: ClipboardCheck, label: msg('Evaluations'), show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
-          { to: '/dashboard/transcripts', icon: FileText, label: msg('Transcripts'), show: hasFeature('transcripts') && hasFeature('students') },
+          // Admin/Manager print relevés from Evaluations → Documents (which links to the saved ones), so they
+          // get no second entry (feedback #538); Teacher, Student and Parent have no such tab and keep it.
+          { to: '/dashboard/transcripts', icon: FileText, label: msg('Transcripts'), show: hasFeature('transcripts') && hasFeature('students') && !(isStaffAdmin && hasFeature('grades')) },
           // Admin manages exams via the Pédagogiques → "Examens/DS" tab
           // instead (old /dashboard/exams now redirects Admin there, see
           // ExamsRoute in App.tsx); Teacher/Student/Parent keep this entry.
