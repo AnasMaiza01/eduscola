@@ -18,7 +18,7 @@ import { Roles } from '../auth/roles.decorator';
 /**
  * Jury deliberation — Admin-only. compute previews the per-student results for
  * a class; save stores a JSONB snapshot (the PV); validate-pv freezes it.
- * module-debts lists students with a per-module average below 10.
+ * module-debts lists students with a UE average below 10 (a UE-less module on its own).
  */
 @Controller('deliberation')
 @UseGuards(AuthGuard, RolesGuard)

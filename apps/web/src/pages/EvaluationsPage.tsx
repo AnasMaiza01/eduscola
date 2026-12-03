@@ -266,7 +266,7 @@ function RetakesTab() {
       <div className="card space-y-3">
         <div>
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Module debts')}</h3>
-          <p className="text-xs text-surface-500">{t('Every student, across all classes, whose per-module average is below 10.')}</p>
+          <p className="text-xs text-surface-500">{t('Every student, across all classes, whose UE average is below 10 (a module outside any UE counts on its own).')}</p>
         </div>
         <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
           {debts === null ? (
@@ -278,7 +278,7 @@ function RetakesTab() {
               <thead>
                 <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                   <th className="px-4 py-2">{t('Student')}</th>
-                  <th className="px-4 py-2">{t('Module')}</th>
+                  <th className="px-4 py-2">{t('Module (UE)')}</th>
                   <th className="px-4 py-2 text-right">{t('Average')}</th>
                 </tr>
               </thead>

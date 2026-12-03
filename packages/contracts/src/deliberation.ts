@@ -175,11 +175,18 @@ export interface DeliberationResponse {
   createdAt: string;
 }
 
+/**
+ * A debt is owed per UE — the school's "module" (feedback #726) — or per module when the module sits
+ * in no UE. For a UE line `moduleId` is a key naming the UE (programme, year, semester, name),
+ * `moduleName` and `unit` its name, `average` its coefficient-weighted average.
+ */
 export interface ModuleDebt {
   studentId: string;
   studentName: string | null;
   moduleId: string;
   moduleName: string | null;
+  /** The UE owed; null when the line is a module that sits in no UE. */
+  unit: string | null;
   average: number;
 }
 

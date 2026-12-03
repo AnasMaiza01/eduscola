@@ -42,8 +42,8 @@ import {
  * coefficient-weighted mean of its graded modules. When a student has a year average it IS the
  * jury's average, as on the school's PV (feedback #557): the final average, decision and mention
  * follow it; the category average above only stands for a class with no programme breakdown.
- * moduleDebts() = per-student per-module averages < 10 (class → course →
- * module mapping over the bus). All bus calls happen BEFORE any tx.
+ * moduleDebts() = per-student UE averages < 10, a UE-less module on its own (class → course →
+ * module → UE mapping over the bus). All bus calls happen BEFORE any tx.
  */
 
 interface DelibRow {
@@ -660,12 +660,18 @@ const deliberation: PluginModule = {
       return { deliberation: (await withNameParts(ctx, [updated]))[0] };
     });
 
-    // Students whose per-MODULE average (across all classes of the module's
-    // courses) is below 10 — the "dettes de modules" list.
+    // Students who owe a UE — the school's "module" (feedback #726): the UE's average is its
+    // modules' averages weighted by their coefficient, as on the PV, so a module below 10 that the
+    // UE compensates is no debt. A module that sits in no UE stays a line of its own. Each module's
+    // average spans all classes of its courses — the "dettes de modules" list.
     reg.onRequest('moduleDebts', 1, async (_payload, ctx) => {
+      type ModuleInfo = { id: string; name?: string; programId?: string; studyYear?: number; semester?: number; unit?: string | null; coefficient?: number | null };
       const modulesRes = await ctx.request('modules', 'list', 1, {});
-      const modules = modulesRes.ok ? (((modulesRes.payload as { modules?: Array<{ id: string; name?: string }> }).modules) ?? []) : [];
-      const moduleName = new Map(modules.map((m) => [String(m.id), m.name ?? null] as const));
+      const modules = modulesRes.ok ? (((modulesRes.payload as { modules?: ModuleInfo[] }).modules) ?? []) : [];
+      const moduleById = new Map(modules.map((m) => [String(m.id), m] as const));
+      // A UE is named per programme, study year and semester: "Sciences Fondamentales I" of two
+      // programmes are two UEs.
+      const ueKey = (m: ModuleInfo) => `ue:${m.programId ?? ''}:${m.studyYear ?? ''}:${m.semester ?? ''}:${m.unit}`;
 
       const coursesRes = await ctx.request('courses', 'list', 1, {});
       const courses = coursesRes.ok ? (((coursesRes.payload as { courses?: Array<{ id: string; module_id?: string | null }> }).courses) ?? []) : [];
@@ -682,30 +688,51 @@ const deliberation: PluginModule = {
         }
       }
 
-      // (studentId, moduleId) → grades. Rattrapage counts like any other grade here.
+      // (studentId, moduleId) → grades. Rattrapage counts like any other grade here. A grade's own
+      // subject decides its module; the class's course only stands in for a grade without one.
       const buckets = new Map<string, Array<{ value: number; coefficient: number }>>();
+      const anyCourse = new Set(moduleByCourse.keys());
       for (const cls of classes) {
-        const moduleId = moduleByCourse.get(String(cls.course_id ?? '')) ?? null;
-        if (!moduleId) continue;
+        const classModule = moduleByCourse.get(String(cls.course_id ?? '')) ?? null;
         const gradesRes = await ctx.request('grades', 'getByClass', 1, { classId: cls.id });
         if (!gradesRes.ok) continue;
-        for (const g of (((gradesRes.payload as { grades?: Array<{ student_id: string; value: number; coefficient: number }> }).grades) ?? [])) {
+        for (const g of (((gradesRes.payload as { grades?: Array<{ student_id: string; course_id?: string | null; value: number; coefficient: number }> }).grades) ?? [])) {
+          const moduleId = g.course_id && anyCourse.has(String(g.course_id)) ? moduleByCourse.get(String(g.course_id)) ?? null : classModule;
+          if (!moduleId) continue;
           const key = `${g.student_id}::${moduleId}`;
           if (!buckets.has(key)) buckets.set(key, []);
           buckets.get(key)!.push({ value: g.value, coefficient: g.coefficient });
         }
       }
 
-      const debts: ModuleDebt[] = [];
+      // (studentId, UE or module) → its modules' averages and coefficients.
+      const owed = new Map<string, { studentId: string; id: string; name: string | null; unit: string | null; parts: Array<{ v: number; w: number }> }>();
       for (const [key, grades] of buckets) {
         const avg = wavg(grades);
-        if (avg === null || avg >= 10) continue;
+        if (avg === null) continue;
         const [studentId, moduleId] = key.split('::');
+        const mod = moduleById.get(moduleId);
+        const unit = mod?.unit ? mod.unit : null;
+        const id = unit && mod ? ueKey(mod) : moduleId;
+        const line = owed.get(`${studentId}::${id}`) ?? { studentId, id, name: unit ?? mod?.name ?? null, unit, parts: [] };
+        // In a UE, coefficient ?? 1: a module with no coefficient still counts, once (as on the PV).
+        const w = !unit || mod?.coefficient === null || mod?.coefficient === undefined ? 1 : mod.coefficient;
+        if (w > 0) line.parts.push({ v: avg, w });
+        owed.set(`${studentId}::${id}`, line);
+      }
+
+      const debts: ModuleDebt[] = [];
+      for (const line of owed.values()) {
+        const den = line.parts.reduce((a, p) => a + p.w, 0);
+        if (den === 0) continue;
+        const avg = line.parts.reduce((a, p) => a + p.v * p.w, 0) / den;
+        if (avg >= 10) continue;
         debts.push({
-          studentId,
-          studentName: studentName.get(studentId) ?? null,
-          moduleId,
-          moduleName: moduleName.get(moduleId) ?? null,
+          studentId: line.studentId,
+          studentName: studentName.get(line.studentId) ?? null,
+          moduleId: line.id,
+          moduleName: line.name,
+          unit: line.unit,
           average: Math.round(avg * 100) / 100,
         });
       }

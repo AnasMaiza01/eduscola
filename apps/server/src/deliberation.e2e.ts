@@ -547,6 +547,23 @@ async function main(): Promise<void> {
     adaPrincipal.finalAverage === adaYear && adaPrincipal.yearAverage === adaYear &&
       adaResit.finalAverage === adaYear && adaResit.yearAverage === adaYear);
   check('Alan: ungraded Algèbre is null, not 0', alanBd.moduleAverages[mod2.id] === null);
+
+  // Debts are owed per UE, the school's "module" (feedback #726): the modules of a UE add up,
+  // weighted by their coefficient, and a module outside any UE is a line of its own.
+  const inUe = [String(mod.id), String(mod2.id), String(mod3.id)];
+  const ueDebts = (await send('GET', '/deliberation/module-debts', acme)).body.debts as any[];
+  const alanUe = ueDebts.find((d) => String(d.studentId) === String(alan.id) && d.unit === 'UE Sciences');
+  check('debts: Alan owes the UE "UE Sciences" (its name, not its module\'s)', !!alanUe && alanUe.moduleName === 'UE Sciences' && alanUe.average < 10);
+  check('debts: no line names a module that sits in a UE', !ueDebts.some((d) => inUe.includes(String(d.moduleId))));
+  // Compensation: a 20 in Algèbre (coef 1) beside Analyse (coef 2, Alan's only mark so far = the UE's average).
+  const alanAnalyse = alanUe?.average as number;
+  const comp = (await send('POST', '/grades', acme, { classId: cls.id, studentId: alan.id, courseId: course2.id, value: 20, category: 'exam' })).body.grade;
+  const compDebts = (await send('GET', '/deliberation/module-debts', acme)).body.debts as any[];
+  const alanComp = compDebts.find((d) => String(d.studentId) === String(alan.id) && d.unit === 'UE Sciences');
+  const expectedUe = Math.round(((alanAnalyse * 2 + 20) / 3) * 100) / 100;
+  check('debts: the UE average weighs its modules by coefficient — a compensated UE is no debt',
+    expectedUe >= 10 ? !alanComp : alanComp?.average === expectedUe);
+  if (comp?.id) await send('DELETE', `/grades/${comp.id}`, acme);
   check('modules follow the programme order (by code): UE1 Maths before UE2 Algèbre', unit.modules[0].moduleId === String(mod.id) && unit.modules[1].moduleId === String(mod2.id));
   check('a study year the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 5 })).status === 404);
   const savedYear = (await send('POST', '/deliberation/save', acme, { classId: cls.id, studyYear: 1 })).body.deliberation;

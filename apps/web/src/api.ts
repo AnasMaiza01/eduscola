@@ -7727,11 +7727,14 @@ export interface Deliberation {
   status: PvStatus;
   createdAt: string;
 }
+/** One line per UE owed (the school's "module", feedback #726), or per module that sits in no UE. */
 export interface ModuleDebt {
   studentId: string;
   studentName: string | null;
   moduleId: string;
   moduleName: string | null;
+  /** The UE owed; null when the line is a module that sits in no UE. */
+  unit: string | null;
   average: number;
 }
 
