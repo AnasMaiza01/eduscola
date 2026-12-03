@@ -40,6 +40,7 @@ import { useAuth } from '../auth';
 import { StudentMarksTable } from '../components/StudentMarksTable';
 import { DeliberationPage } from './DeliberationPage';
 import { PageTabs } from '../components/ui/Tabs';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { PdfPlaceholderFields } from '../components/PdfPlaceholderFields';
 import { StudentPicker } from '../components/StudentPicker';
 
@@ -156,6 +157,9 @@ function RetakesTab() {
       : latest.data.results.filter((r) => r.decision === 'ajourne' || r.decision === 'rattrapage')
     : [];
   const selectedClass = classes.find((c) => c.id === classId);
+  // Feedback #727: both lists can run to hundreds of rows school-wide, so they page.
+  const pagedEligible = usePaged(eligible);
+  const pagedDebts = usePaged(debts ?? []);
 
   async function scheduleSession(e: React.FormEvent) {
     e.preventDefault();
@@ -212,7 +216,7 @@ function RetakesTab() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                    {eligible.map((r) => (
+                    {pagedEligible.rows.map((r) => (
                       <tr key={r.studentId}>
                         <td className="px-4 py-2">{r.studentName ?? r.studentId}</td>
                         <td className="px-4 py-2 text-right font-semibold text-amber-600">{fmt(r.finalAverage)}</td>
@@ -221,6 +225,7 @@ function RetakesTab() {
                   </tbody>
                 </table>
               )}
+              <Pager paged={pagedEligible} />
             </div>
             <p className="text-xs text-surface-400">
               {t('Enter retake marks from “Grade entry” using the Rattrapage category — the best of the exam and the retake mark is kept automatically.')}
@@ -283,7 +288,7 @@ function RetakesTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {debts.map((d, i) => (
+                {pagedDebts.rows.map((d, i) => (
                   <tr key={i}>
                     <td className="px-4 py-2">{d.studentName ?? d.studentId}</td>
                     <td className="px-4 py-2">{d.moduleName ?? d.moduleId}</td>
@@ -293,6 +298,7 @@ function RetakesTab() {
               </tbody>
             </table>
           )}
+          <Pager paged={pagedDebts} />
         </div>
       </div>
     </div>
