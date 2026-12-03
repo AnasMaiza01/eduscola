@@ -7646,10 +7646,10 @@ export async function apiCalculateTeacherPaymentFromSessions(teacherId: string, 
 // --- Deliberation (jury) ---------------------------------------------------------
 
 export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne' | 'admis_credit' | 'redoublant';
-/** Mirror of the contracts' `deliberationStatus`: a repeating student who was not admitted reads « redoublant », not « ajourné ». */
-export function deliberationStatus(decision: DeliberationDecision | null | undefined, isRedoublant: boolean | null | undefined): DeliberationDecision | null {
+/** Mirror of the contracts' `deliberationStatus`: failing BOTH sessions reads « redoublant », not « ajourné ». */
+export function deliberationStatus(decision: DeliberationDecision | null | undefined, failedResit: boolean | null | undefined): DeliberationDecision | null {
   if (!decision) return null;
-  return decision === 'ajourne' && isRedoublant === true ? 'redoublant' : decision;
+  return decision === 'ajourne' && failedResit === true ? 'redoublant' : decision;
 }
 /** Engineering cycle only (the other programmes ignore it): the first session, or the resit (CC/DS kept, better exam). */
 export type DeliberationSession = 'principale' | 'rattrapage';
@@ -7668,8 +7668,8 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null;
   mention: string | null;
-  /** Repeating the year: the progression status, apart from `decision` (see `deliberationStatus`). Absent on older saved PVs. */
-  isRedoublant?: boolean;
+  /** Sat the resit and still not admitted (failed both sessions): reads « redoublant » (see `deliberationStatus`). Absent on older saved PVs. */
+  failedResit?: boolean;
   /** Per module id over the study year; per semester its UE averages (by UE name) and average; absent on older saved PVs. */
   moduleAverages?: Record<string, number | null>;
   semesters?: Array<{ semester: number; unitAverages: Record<string, number | null>; average: number | null }>;

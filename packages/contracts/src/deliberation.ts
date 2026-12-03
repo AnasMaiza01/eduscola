@@ -76,11 +76,12 @@ export interface DeliberationStudentResult {
   decision: DeliberationDecision | null; // null when the student has no grades at all
   mention: DeliberationMention;
   /**
-   * The student is repeating the year (`students__student.is_redoublant`) — their academic PROGRESSION
-   * status, kept apart from `decision` (the examination result, which still decides who sits the
-   * resit). Read it through `deliberationStatus`. Absent on older snapshots.
+   * The student sat the resit and the decision that includes it is still « ajourne »: they failed BOTH
+   * sessions, so their progression status is « redoublant » (read it through `deliberationStatus`).
+   * Never set where the decision is the main session's alone (engineering PV, session principale), where
+   * a failure only sends the student to the resit. Absent on older snapshots.
    */
-  isRedoublant?: boolean;
+  failedResit?: boolean;
   /** Final average of each module of the study year, by module id (null = no mark). Absent on older snapshots. */
   moduleAverages?: Record<string, number | null>;
   /** Per semester of the study year: each UE's average (by UE name) and the semester's, weighted by coefficient. */
@@ -206,13 +207,14 @@ export function deliberationDecision(avg: number): DeliberationDecision {
 }
 
 /**
- * What a student's line READS: the examination result, except that a student who is repeating the year
- * and was not admitted is a « redoublant », not simply an « ajourné » (a redoublant who is admitted stays
- * « admis »). `decision` itself is never changed — it drives the resit list and the counts.
+ * The progression status a student's line READS (rules of 2026-12-03): admitted in the main session or
+ * the resit → « admis »; failed BOTH sessions → « redoublant », not « ajourné »; failed the main session
+ * with the resit still to sit → « ajourne » (the examination result). `decision` itself is never changed —
+ * it drives the resit list and the counts; `failedResit` says the resit was sat and failed.
  */
-export function deliberationStatus(decision: DeliberationDecision | null | undefined, isRedoublant: boolean | null | undefined): DeliberationDecision | null {
+export function deliberationStatus(decision: DeliberationDecision | null | undefined, failedResit: boolean | null | undefined): DeliberationDecision | null {
   if (!decision) return null;
-  return decision === 'ajourne' && isRedoublant === true ? 'redoublant' : decision;
+  return decision === 'ajourne' && failedResit === true ? 'redoublant' : decision;
 }
 
 /** Engineering cycle: no UE (group of modules) may average below this. */

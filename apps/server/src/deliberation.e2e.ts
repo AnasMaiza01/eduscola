@@ -233,6 +233,9 @@ async function main(): Promise<void> {
   check('Ada: decision admis, mention Bien', adaRes.decision === 'admis' && adaRes.mention === 'Bien');
   check('Alan: rattrapage 9 replaces exam 4 → final 7.5', alanRes.rattrapageAverage === 9 && alanRes.finalAverage === 7.5);
   check('Alan: decision ajourné, no mention', alanRes.decision === 'ajourne' && alanRes.mention === null);
+  // Rules of 2026-12-03: failed BOTH sessions (the retake mark counts and the decision is still ajourné) = redoublant.
+  check('Alan sat the resit and is still ajourné → failedResit (status « redoublant », not « ajourné »)', alanRes.failedResit === true);
+  check('Ada passed the main session → no failedResit (status « admis »)', adaRes.failedResit === undefined);
   check('summary: 2 students, 1 admis, 1 ajourné', computed.summary.total === 2 && computed.summary.admis === 1 && computed.summary.ajourne === 1);
   check('class average = (14 + 7.5) / 2 = 10.75', computed.summary.classAverage === 10.75);
   check('unknown class → 404', (await send('POST', '/deliberation/compute', acme, { classId: '999999' })).status === 404);
@@ -391,6 +394,10 @@ async function main(): Promise<void> {
     ajournes.length > 0
       && ajournes.every((r: any) => pvText.includes(nameOf(r)))
       && withTie.results.filter((r: any) => r.decision !== 'ajourne').every((r: any) => !pvText.includes(nameOf(r))));
+  // Rules of 2026-12-03: a resit-session PV prints « Redoublant » for who failed both sessions, never « Ajourné ».
+  const failedBoth = withTie.results.filter((r: any) => r.failedResit === true);
+  check('resit PV prints « Redoublant » for each student who failed both sessions, not « Ajourné »',
+    failedBoth.length === 0 || (pvText.includes('Redoublant') && !/Ajourné\s*$/m.test(pvText.split('\n').filter((l) => failedBoth.some((r: any) => l.includes(nameOf(r)))).join('\n'))));
   check(
     'PV prints each computed average to 2dp',
     ajournes.every((r: any) => r.finalAverage === null || pvText.includes(Number(r.finalAverage).toFixed(2))),
@@ -634,6 +641,7 @@ async function main(): Promise<void> {
   // 2026-12-02: the resit session decides with the same rule — no admission with credit, no repeat.
   check('rattrapage: UE B still < 8 → ajourné, no mention, even with avg ≥ 10 and 3 ECTS owed',
     adaOf(eng2).decision === 'ajourne' && adaOf(eng2).mention === null && adaOf(eng2).creditsOwed === 3);
+  check('engineering: failed the first session, resit not sat yet → ajourné, not flagged as having failed both', adaOf(eng1)?.failedResit === undefined && adaOf(eng2).failedResit === undefined);
   check('engineering summary no longer counts admis avec crédit / redoublants',
     eng2.summary.admisCredit === undefined && eng2.summary.redoublant === undefined && eng2.summary.ajourne >= 1);
   // A resit mark of 12 on Réseaux: CC kept (6), the better exam (12) counts ⇒ 9, so UE B clears the floor.
@@ -641,6 +649,8 @@ async function main(): Promise<void> {
   const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
   const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
   check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');
+  check('failed principale, passed rattrapage → admis, never flagged as failed both', adaOf(eng4).decision === 'admis' && adaOf(eng4).failedResit === undefined);
+  check('engineering main-session PV never flags failedResit (a failure there only sends the student to the resit)', eng5.results.every((r: any) => r.failedResit === undefined));
   check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5)?.finalAverage === 11 && adaOf(eng5)?.decision === 'ajourne');
   // Feedback #667: the resit session lists only the students the main session did not admit.
   for (const c of [courseA, courseB]) {

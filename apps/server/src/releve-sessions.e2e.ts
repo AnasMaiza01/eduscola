@@ -69,10 +69,12 @@ const gridOf = (...subjects: ReturnType<typeof subject>[]): MarksGridModule[] =>
   check('session parameter: anything but « rattrapage » is the main session', parseReleveSession('rattrapage') === 'rattrapage' && parseReleveSession(undefined) === 'principale' && parseReleveSession('x') === 'principale');
   check('general average of a grid reads « Note finale » first', gridOverallAverage(failMainPassResit) === 12.75);
 
-  banner('Scenario D — redoublant: progression status ≠ examination result');
-  check('a redoublant who was not admitted reads « redoublant », not « ajourné »', deliberationStatus('ajourne', true) === 'redoublant');
-  check('an ajourné who is not repeating stays « ajourné »', deliberationStatus('ajourne', false) === 'ajourne' && deliberationStatus('ajourne', undefined) === 'ajourne');
-  check('a redoublant who is admitted stays « admis »', deliberationStatus('admis', true) === 'admis');
+  banner('Progression status (rules of 2026-12-03)');
+  check('1. passes the principale → Admis', deliberationStatus('admis', false) === 'admis');
+  check('2. fails the principale, passes the rattrapage → Admis (the decision that counts the resit is admis)', deliberationStatus('admis', false) === 'admis');
+  check('3. fails the principale AND the rattrapage → Redoublant, not Ajourné', deliberationStatus('ajourne', true) === 'redoublant');
+  check('fails the principale, resit not sat yet → still Ajourné (sent to the resit)', deliberationStatus('ajourne', false) === 'ajourne' && deliberationStatus('ajourne', undefined) === 'ajourne');
+  check('an admitted student never reads Redoublant', deliberationStatus('admis', true) === 'admis');
   check('no decision stays no decision', deliberationStatus(null, true) === null);
   check('the examination result itself is unchanged (it still decides who sits the resit)', deliberationDecision(9) === 'ajourne' && engineeringDecision(11, [6, 12]) === 'ajourne');
 

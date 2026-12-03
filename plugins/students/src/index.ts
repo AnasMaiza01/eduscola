@@ -1316,7 +1316,7 @@ const students: PluginModule = {
       const numeric = [...new Set(ids.map((x) => String(x ?? '').trim()).filter((x) => /^\d+$/.test(x)))];
       if (!numeric.length) return { students: [] };
       const students = await ctx.db.allYears().query(
-        `SELECT ${withEnrollment('id, name, email, first_name, last_name, program_id, class_id, is_redoublant')} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = ANY($1::bigint[])`,
+        `SELECT ${withEnrollment('id, name, email, first_name, last_name, program_id, class_id')} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = ANY($1::bigint[])`,
         [numeric],
       );
       return { students };

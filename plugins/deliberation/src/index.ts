@@ -409,12 +409,9 @@ const deliberation: PluginModule = {
       // Program formula per student (program_id from students.list, deduped).
       const studentsRes = await ctx.request('students', 'getBasics', 1, { ids: roster.map((s) => s.id) });
       const programByStudent = new Map<string, string | null>();
-      // Students repeating the year: their progression status, apart from the examination result.
-      const repeating = new Set<string>();
       if (studentsRes.ok) {
-        for (const s of ((studentsRes.payload as { students?: Array<{ id: string; program_id?: string | null; is_redoublant?: boolean | null }> }).students ?? [])) {
+        for (const s of ((studentsRes.payload as { students?: Array<{ id: string; program_id?: string | null }> }).students ?? [])) {
           programByStudent.set(String(s.id), s.program_id ?? null);
-          if (s.is_redoublant === true) repeating.add(String(s.id));
         }
       }
       const formulaByProgram = new Map<string, string>();
@@ -456,7 +453,6 @@ const deliberation: PluginModule = {
           finalAverage: round2(final),
           decision: final === null ? null : deliberationDecision(final),
           mention: final === null ? null : deliberationMention(final),
-          ...(repeating.has(sid) ? { isRedoublant: true } : {}),
         };
       });
 
@@ -501,6 +497,13 @@ const deliberation: PluginModule = {
             }
           }
         }
+      }
+      // Failed BOTH sessions (rules of 2026-12-03): the student sat the resit and the decision that counts
+      // it is still « ajourne » — their progression status is « redoublant » (`deliberationStatus`). The
+      // engineering main-session PV decides on the first session alone, where a failure only sends the
+      // student to the resit, so it flags nobody.
+      if (!(engineering && breakdown && session === 'principale')) {
+        for (const r of results) if (r.decision === 'ajourne' && r.rattrapageAverage !== null) r.failedResit = true;
       }
       // The class average is the whole class's, taken before the resit filter below: averaging only
       // the students sitting the resit is "the average of those N students", not the class (feedback #680).

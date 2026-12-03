@@ -241,12 +241,12 @@ const JURY_DECISION_LABEL: Record<string, string> = {
 };
 
 /**
- * A jury decision as a student document prints it. A student who is repeating the year and was not
- * admitted reads « Redoublant » — their progression status — rather than « Ajourné » (an admitted
- * redoublant stays « Admis »; `deliberationStatus`).
+ * A jury decision as a student document prints it: the PROGRESSION status — admitted in the main session
+ * or the resit = « Admis »; failed both = « Redoublant » (not « Ajourné »); main session failed with the
+ * resit still to sit = « Ajourné » (`deliberationStatus`).
  */
-function juryDecisionLabel({ decision, mention }: { decision: string | null; mention: string | null }, isRedoublant = false): string {
-  const shown = decision ? deliberationStatus(decision as DeliberationDecision, isRedoublant) : null;
+function juryDecisionLabel({ decision, mention, failedResit }: { decision: string | null; mention: string | null; failedResit?: boolean }): string {
+  const shown = decision ? deliberationStatus(decision as DeliberationDecision, failedResit) : null;
   const label = shown ? (JURY_DECISION_LABEL[shown] ?? '') : '';
   // Feedback #716: an admitted student's decision carries the jury's mention (Passable, Assez Bien, Bien, Très Bien).
   return label && decision === 'admis' && mention ? `${label} – Mention ${mention}` : label;
@@ -922,38 +922,37 @@ export class DocumentsController {
    * line is COMPUTED (feedback #715: the whole class's PV, up to three times over, made Print take
    * 20 s), so it carries no classmate data. '' when there is no class, no mark or no answer.
    */
-  private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = [], session: ReleveSession = 'rattrapage', isRedoublant = false): Promise<string> {
-    return juryDecisionLabel(await this.juryOutcomeOf(studentId, classId, transcriptClassIds, session), isRedoublant);
+  private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<string> {
+    return juryDecisionLabel(await this.juryOutcomeOf(studentId, classId, transcriptClassIds));
   }
 
   /**
-   * The jury's decision on one student and its mention (see `juryDecisionOf`); nulls when unknown.
+   * The jury's FINAL decision on one student and its mention (see `juryDecisionOf`); nulls when unknown.
+   * Final = the progression outcome after both sessions: for an engineering student the main session did not
+   * admit, the resit's; `failedResit` = they sat it and failed (« Redoublant »). It is the same on the main
+   * and the resit relevé — the marks differ by session, the jury's decision on the student does not.
    * The class asked is the one the MARKS belong to — the transcript's latest class — before the student's
-   * current one: a student moved on to another class since the jury has no marks there, so the current
-   * class answered with nothing (or with someone else's year).
-   * `session: 'principale'` stops at the main session's decision; `'rattrapage'` (the default) is the FINAL
-   * decision, which for an engineering student the main session did not admit is the resit's.
+   * current one: a student moved on to another class since the jury has no marks there.
    */
   private async juryOutcomeOf(
     studentId: string,
     classId: unknown,
     transcriptClassIds: string[] = [],
-    session: ReleveSession = 'rattrapage',
-  ): Promise<{ decision: string | null; mention: string | null }> {
+  ): Promise<{ decision: string | null; mention: string | null; failedResit: boolean }> {
     const cls = [...transcriptClassIds].reverse().find(Boolean) || String(classId ?? '').trim();
-    if (!cls) return { decision: null, mention: null };
+    if (!cls) return { decision: null, mention: null, failedResit: false };
     const decisionIn = async (which: ReleveSession) => {
       const res = await this.call('deliberation', 'compute', { classId: cls, session: which, studentId }).catch(() => null);
-      const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null; mention?: string | null }> } } | null)?.deliberation;
+      const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null; mention?: string | null; failedResit?: boolean }> } } | null)?.deliberation;
       const own = (data?.results ?? []).find((r) => String(r.studentId) === studentId);
-      return { rules: data?.rules, decision: own?.decision ?? null, mention: own?.mention ?? null };
+      return { rules: data?.rules, decision: own?.decision ?? null, mention: own?.mention ?? null, failedResit: own?.failedResit === true };
     };
-    let { rules, decision, mention } = await decisionIn('principale');
-    if (session === 'rattrapage' && decision === 'ajourne' && rules === 'ingenieur') {
+    let { rules, decision, mention, failedResit } = await decisionIn('principale');
+    if (decision === 'ajourne' && rules === 'ingenieur') {
       const resit = await decisionIn('rattrapage');
-      if (resit.decision) ({ decision, mention } = resit);
+      if (resit.decision) ({ decision, mention, failedResit } = resit);
     }
-    return { decision, mention };
+    return { decision, mention, failedResit };
   }
 
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
@@ -2394,10 +2393,7 @@ export class DocumentsController {
             ...(await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header)),
             overallAverage: overallAverage == null ? '' : Number(overallAverage).toFixed(2),
           }, header.logoDataUri, outcome, undefined, {
-            juryDecision: async () => {
-              const full = await this.fullStudent(String(s.id), async () => s);
-              return this.juryDecisionOf(String(s.id), s.class_id, ((latest?.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')), 'rattrapage', full?.is_redoublant === true);
-            },
+            juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((latest?.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
           })) ??
           (await this.pdf.successAttestation(header, s, overallAverage));
         filename = `attestation-reussite-${s.id}.pdf`;
@@ -2450,9 +2446,8 @@ export class DocumentsController {
         // The relevé is the main session's or the resit's, never both (`releve-session.ts`).
         const releveSession = parseReleveSession(session);
         const allClassIds = ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''));
-        const repeating = (s as { is_redoublant?: unknown }).is_redoublant === true;
-        let juryLookup: Promise<{ decision: string | null; mention: string | null }> | null = null;
-        const jury = () => (juryLookup ??= this.juryOutcomeOf(String(s.id), s.class_id, allClassIds, releveSession));
+        let juryLookup: Promise<{ decision: string | null; mention: string | null; failedResit: boolean }> | null = null;
+        const jury = () => (juryLookup ??= this.juryOutcomeOf(String(s.id), s.class_id, allClassIds));
         let viewLookup: ReturnType<typeof releveForSession> | null = null;
         const releveView = () =>
           (viewLookup ??= marksGrid().then((grid) => releveForSession(grid, releveSession, snapshotAverage, async () => (await jury()).decision)));
@@ -2465,7 +2460,7 @@ export class DocumentsController {
             overallAverage: async () => gridOverallAverage((await releveView()).grid) ?? snapshotAverage ?? null,
             mainSessionAverage: async () => (await releveView()).main,
             resitAverage: async () => (await releveView()).resit,
-            juryDecision: async () => juryDecisionLabel(await jury(), repeating),
+            juryDecision: async () => juryDecisionLabel(await jury()),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id || s.id}.pdf`;

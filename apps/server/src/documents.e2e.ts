@@ -1526,11 +1526,14 @@ async function main(): Promise<void> {
     // the resit did prints the resit's « Admis ».
     const askedSessions: unknown[] = [];
     let resitDecision = 'admis';
+    let mainDecision = 'ajourne';
     const juryCompute = await bus.respond('deliberation', 'compute', 1, async (req) => {
       const session = (req.payload as { session?: unknown }).session;
       askedSessions.push(session);
-      const decision = session === 'rattrapage' ? resitDecision : 'ajourne';
-      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision, mention: decision === 'admis' ? 'Assez Bien' : null }] } });
+      const decision = session === 'rattrapage' ? resitDecision : mainDecision;
+      // failedResit = sat the resit (a retake mark exists) and the decision that counts it is still ajourné.
+      const failedResit = session === 'rattrapage' && decision === 'ajourne' && withRetake;
+      return reply(req, { deliberation: { rules: 'ingenieur', results: [{ studentId: String(ada.id), decision, mention: decision === 'admis' ? 'Assez Bien' : null, ...(failedResit ? { failedResit: true } : {}) }] } });
     });
     try {
       const zip = new PizZip();
@@ -1577,24 +1580,27 @@ async function main(): Promise<void> {
       );
 
       // The MAIN-session relevé (user request 2026-12-03): the main marks only — no retake column, no resit
-      // average — and the jury's MAIN-session decision, the resit is not even asked.
+      // average. Its decision is the student's final progression status: failed principale + passed
+      // rattrapage = « Admis » (rules of 2026-12-03, scenario 2).
       askedSessions.length = 0;
       const mainRelevé = await print('principale');
       check(
-        'main-session relevé: MOY_ANN is the main session\'s average (11.00), MOY_RATT empty, decision from the main session only',
-        mainRelevé.res.status === 200 && (mainRelevé.text === null || (/General : 11\.00 \|/.test(mainRelevé.text) && /Ratt : \|/.test(mainRelevé.text) && /Decision : Ajourné/.test(mainRelevé.text))),
+        'main-session relevé: MOY_ANN is the main session\'s average (11.00), MOY_RATT empty, status Admis (failed principale, passed rattrapage)',
+        mainRelevé.res.status === 200 && (mainRelevé.text === null || (/General : 11\.00 \|/.test(mainRelevé.text) && /Ratt : \|/.test(mainRelevé.text) && /Decision : Admis/.test(mainRelevé.text))),
       );
-      check('main-session relevé never asks for the resit decision', JSON.stringify(askedSessions) === '["principale"]');
       check('main-session relevé does not print the retake mark (16.00)', mainRelevé.text === null || !mainRelevé.text.includes('16.00'));
 
-      // Resit relevé, the student still not admitted after the resit: the resit fields stay EMPTY (user request
-      // 2026-12-03), the main session's average is kept.
+      // Scenario 3 — failed principale AND rattrapage: « Redoublant », not « Ajourné », on both relevés. The
+      // resit fields stay EMPTY (user request 2026-12-03) and the main session's average is kept.
       resitDecision = 'ajourne';
       const ajourne = await print();
       check(
-        'resit relevé, not admitted after the resit: MOY_ANN keeps 11.00, MOY_RATT stays empty, no retake mark printed',
-        ajourne.res.status === 200 && (ajourne.text === null || (/General : 11\.00 \|/.test(ajourne.text) && /Ratt : \|/.test(ajourne.text) && /Decision : Ajourné/.test(ajourne.text) && !ajourne.text.includes('16.00'))),
+        'scenario 3 (failed both), resit relevé: status Redoublant, MOY_ANN keeps 11.00, MOY_RATT empty, no retake mark printed',
+        ajourne.res.status === 200 && (ajourne.text === null || (/General : 11\.00 \|/.test(ajourne.text) && /Ratt : \|/.test(ajourne.text) && /Decision : Redoublant/.test(ajourne.text) && !ajourne.text.includes('16.00'))),
       );
+      const failedMain = await print('principale');
+      check('scenario 3 (failed both), main-session relevé: status Redoublant too, never « Ajourné »',
+        failedMain.res.status === 200 && (failedMain.text === null || (/Decision : Redoublant/.test(failedMain.text) && !/Ajourné/.test(failedMain.text))));
 
       // The form: the resit placeholder is listed LOCKED when the student did not pass it, and a typed value is dropped.
       const lockedFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&session=rattrapage`, acme);
@@ -1623,6 +1629,17 @@ async function main(): Promise<void> {
       check(
         'no retake mark: MOY_ANN is the main session\'s average (11.00) and MOY_RATT stays empty',
         noRetake.res.status === 200 && (noRetake.text === null || (/General : 11\.00 \|/.test(noRetake.text) && /Ratt : \|/.test(noRetake.text))),
+      );
+      // Failed the main session and the resit not sat yet: still « Ajourné » (it is not a failure of both).
+      check('failed principale, resit not sat yet: status Ajourné (not Redoublant)', noRetake.text === null || /Decision : Ajourné/.test(noRetake.text));
+
+      // Scenario 1 — passes the principale: « Admis » on both relevés, resit fields empty.
+      mainDecision = 'admis';
+      const passMain = await print('principale');
+      const passMainResit = await print('rattrapage');
+      check(
+        'scenario 1 (passes principale): status Admis, MOY_ANN 11.00, MOY_RATT empty — main and resit relevé alike',
+        [passMain, passMainResit].every((r) => r.res.status === 200 && (r.text === null || (/Decision : Admis/.test(r.text) && /General : 11\.00 \|/.test(r.text) && /Ratt : \|/.test(r.text)))),
       );
     } finally {
       await juryCompute.unsubscribe();
