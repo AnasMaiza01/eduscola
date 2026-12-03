@@ -7,7 +7,8 @@ import type { MarksGridModule } from './marks-grid';
  *  - session principale: the main examination's marks and average only. The « Rattrapage » column,
  *    « Note finale » (the whole « S. de Rattrapage » block) and MOY_RATT are left EMPTY (and locked: nothing to type there).
  *  - session rattrapage, student ADMITTED (the jury's final decision): the resit's marks and the resit
- *    average (MOY_RATT); the main session's average (MOY_ANN) is not repeated (2026-12-02 rule).
+ *    average (MOY_RATT) AND the main session's average (MOY_ANN) — the annual-average box has both cells
+ *    (2026-12-03: a student with a resit average necessarily has a main one).
  *  - session rattrapage, student NOT admitted (failed it, or never sat it): the resit fields stay EMPTY and
  *    locked — no retake mark, no resit average — and MOY_ANN keeps the main session's average.
  */
@@ -106,5 +107,5 @@ export async function releveForSession(
   const mainView: ReleveView = { grid: mainGrid, main: gridOverallAverage(mainGrid), resit: '', resitLocked: true };
   if (session === 'principale' || !satResit(grid)) return mainView;
   if ((await finalDecision()) !== 'admis') return mainView;
-  return { grid, main: '', resit: gridOverallAverage(grid), resitLocked: false };
+  return { grid, main: mainView.main, resit: gridOverallAverage(grid), resitLocked: false };
 }

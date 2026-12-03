@@ -50,7 +50,7 @@ const gridOf = (...subjects: ReturnType<typeof subject>[]): MarksGridModule[] =>
     check('main-session relevé keeps the main marks only: average 8.25, no retake, resit locked', main.main === 8.25 && main.resit === '' && main.resitLocked && main.grid[0].subjects[0].rattrapage === '' && main.grid[0].subjects[0].final === '');
     check('main-session relevé does not even ask for the resit decision', asked === 0);
     const resit = await releveForSession(failMainPassResit, 'rattrapage', null, async () => 'admis');
-    check('resit relevé (admitted): resit average 12.75 = the grid\'s final marks, main average not repeated', resit.resit === 12.75 && resit.main === '' && !resit.resitLocked);
+    check('resit relevé (admitted): resit average 12.75 = the grid\'s final marks, main average also printed (8.25)', resit.resit === 12.75 && resit.main === 8.25 && !resit.resitLocked);
     check('resit relevé (admitted): the retake mark is printed', resit.grid[0].subjects[0].rattrapage === '14.00' && resit.grid[0].subjects[0].final === '14.00');
     check('the two relevés are independent: building the resit one left the main grid intact', failMainPassResit[0].subjects[0].rattrapage === '14.00' && mainSessionGrid(failMainPassResit)[0].subjects[0].rattrapage === '');
   }
