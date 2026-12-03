@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
+import { deliberationStatus, type DeliberationDecision } from '@eduscola/contracts';
 
 /**
  * Server-side PDF rendering (pdfkit) — enrollment certificates, success
@@ -754,6 +755,8 @@ export class PdfService {
         finalAverage: number | null;
         decision: string | null;
         mention: string | null;
+        /** Repeating the year: a not-admitted student then reads « Redoublant » (see `deliberationStatus`). */
+        isRedoublant?: boolean;
         rank?: number | null;
         creditsOwed?: number;
         creditsCapitalized?: number;
@@ -789,7 +792,10 @@ export class PdfService {
     const sessionTitle = data.rules === 'ingenieur' ? (data.session === 'rattrapage' ? ' — SESSION DE RATTRAPAGE' : ' — SESSION PRINCIPALE') : '';
     const { doc, done } = this.start(header, `PROCÈS-VERBAL DE DÉLIBÉRATION${sessionTitle}`, year ? { landscape: true, margin: 28 } : {});
     this.classBlock(doc, meta, { omitEmptyCourse: true });
-    const decisionOf = (r: (typeof data.results)[number]) => (r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—');
+    const decisionOf = (r: (typeof data.results)[number]) => {
+      const status = deliberationStatus(r.decision as DeliberationDecision | null, r.isRedoublant);
+      return status ? PdfService.DECISION_LABEL[status] ?? status : '—';
+    };
 
     if (year && data.rules === 'ingenieur' && data.year?.semester === undefined) {
       const sessionLabel = data.session === 'rattrapage' ? 'SESSION DE RATTRAPAGE' : 'SESSION PRINCIPALE';

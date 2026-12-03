@@ -23,6 +23,7 @@ import {
   apiListRooms,
   apiOpenDocumentPdf,
   apiGetPdfTemplateFields,
+  type ReleveSession,
   apiOpenDocumentPdfWithValues,
   PdfTemplateFields,
   ClassItem,
@@ -421,6 +422,9 @@ function CertificatesPanel() {
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
   const [kind, setKind] = useState<DocumentPdfKind>('success-attestation');
+  // The relevé is the main session's or the resit's — two documents, never a mix (transcript only).
+  const [session, setSession] = useState<ReleveSession>('principale');
+  const sessionOf = kind === 'transcript' ? session : undefined;
   const [busy, setBusy] = useState(false);
   // The template's placeholders for this student and document (feedback: "set the
   // placeholders manually before printing"). Typed values are sent with the print
@@ -436,20 +440,20 @@ function CertificatesPanel() {
     if (!mayFill || !studentId) return;
     let live = true;
     setFieldsLoading(true);
-    apiGetPdfTemplateFields(kind, studentId)
+    apiGetPdfTemplateFields(kind, studentId, undefined, sessionOf)
       .then((f) => { if (live) setFields(f); })
       .catch(() => { if (live) setFields(null); })
       .finally(() => { if (live) setFieldsLoading(false); });
     return () => { live = false; };
-  }, [mayFill, studentId, kind]);
+  }, [mayFill, studentId, kind, sessionOf]);
 
   async function generate() {
     if (!studentId) return;
     setBusy(true);
     try {
       const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
-      if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues(kind, studentId, typed);
-      else await apiOpenDocumentPdf(kind, { studentId });
+      if (Object.keys(typed).length) await apiOpenDocumentPdfWithValues(kind, studentId, typed, undefined, sessionOf);
+      else await apiOpenDocumentPdf(kind, { studentId, ...(sessionOf ? { session: sessionOf } : {}) });
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -500,6 +504,25 @@ function CertificatesPanel() {
           })}
         </div>
       </div>
+      {kind === 'transcript' && (
+        <div>
+          <p className="mb-2 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Transcript session')}</p>
+          <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="radiogroup" aria-label={t('Transcript session')}>
+            {(['principale', 'rattrapage'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={session === v}
+                onClick={() => setSession(v)}
+                className={'rounded-md px-3 py-1.5 text-sm font-medium transition ' + (session === v ? 'bg-brand-600 text-white' : 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800')}
+              >
+                {v === 'principale' ? t('Main session') : t('Retake session')}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[220px] flex-1">
           <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Search students by name…')} />
@@ -513,7 +536,7 @@ function CertificatesPanel() {
           <p className="flex items-center gap-2 text-xs text-surface-400"><Loader2 size={13} className="animate-spin" /> {t('Loading the template placeholders…')}</p>
         ) : fields && (
           <div className="border-t border-surface-100 pt-3 dark:border-surface-800">
-            <PdfPlaceholderFields kind={kind} studentId={studentId} fields={fields} values={values} onChange={setValues} />
+            <PdfPlaceholderFields kind={kind} studentId={studentId} session={sessionOf} fields={fields} values={values} onChange={setValues} />
           </div>
         )
       )}

@@ -27,6 +27,8 @@ import {
   DocumentTemplateKind,
   DocumentTemplateSource,
   deliberationMention,
+  deliberationStatus,
+  DeliberationDecision,
   EnrolledStudent,
   formatTemplatePlaceholder,
   isStoredStudentPhoto,
@@ -53,6 +55,7 @@ import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from './pdf.service';
 import { TemplateRenderer } from './template-renderer.service';
 import type { MarksGridModule } from './marks-grid';
+import { gridOverallAverage, isResitPlaceholder, parseReleveSession, releveForSession, type ReleveSession } from './releve-session';
 import { GeneratedDocumentTemplateService } from './generated-document-template.service';
 
 /**
@@ -110,6 +113,8 @@ type TemplateOutcome = {
   /** Collect mode: record the chosen template and its data instead of rendering. */
   collect?: boolean;
   collected?: CollectedTemplate;
+  /** The relevé's resit fields are empty by rule (the student did not pass the resit): listed as locked, and a typed value for them is dropped. */
+  lockResit?: boolean;
 };
 
 /** The template a document would use, its placeholders, and the platform's data for it. */
@@ -119,6 +124,8 @@ interface CollectedTemplate {
   filename: string | null;
   placeholders: string[];
   data: Record<string, unknown>;
+  /** Placeholders the form shows read-only (see `TemplateOutcome.lockedPlaceholders`). */
+  locked: string[];
 }
 
 /** Thrown by tryTemplateOverride in collect mode; caught by the caller, never reaches HTTP. */
@@ -233,59 +240,16 @@ const JURY_DECISION_LABEL: Record<string, string> = {
   redoublant: 'Redoublant',
 };
 
-/** A jury decision as a student document prints it. */
-function juryDecisionLabel({ decision, mention }: { decision: string | null; mention: string | null }): string {
-  const label = decision ? (JURY_DECISION_LABEL[decision] ?? '') : '';
+/**
+ * A jury decision as a student document prints it. A student who is repeating the year and was not
+ * admitted reads « Redoublant » — their progression status — rather than « Ajourné » (an admitted
+ * redoublant stays « Admis »; `deliberationStatus`).
+ */
+function juryDecisionLabel({ decision, mention }: { decision: string | null; mention: string | null }, isRedoublant = false): string {
+  const shown = decision ? deliberationStatus(decision as DeliberationDecision, isRedoublant) : null;
+  const label = shown ? (JURY_DECISION_LABEL[shown] ?? '') : '';
   // Feedback #716: an admitted student's decision carries the jury's mention (Passable, Assez Bien, Bien, Très Bien).
   return label && decision === 'admis' && mention ? `${label} – Mention ${mention}` : label;
-}
-
-/**
- * The general average a relevé prints under its marks grid: the coefficient-weighted mean of
- * the subjects' final marks (« Note finale », else the session-principale average), a subject
- * with no coefficient weighing 1 — the PV's rule. The transcript snapshot's own figure is the
- * mean of every raw mark of a class (CC, exam and resit rows alike), which is not an average
- * a school recognises once the class holds several subjects. Null when the grid has no mark.
- */
-function gridOverallAverage(grid: MarksGridModule[]): number | null {
-  return gridAverage(grid, (subject) => (subject.final !== '' ? subject.final : subject.average));
-}
-
-/** Coefficient-weighted mean of one mark of each subject of the grid (no coefficient = 1); null with none. */
-function gridAverage(grid: MarksGridModule[], markOf: (subject: MarksGridModule['subjects'][number]) => string): number | null {
-  let sum = 0;
-  let den = 0;
-  for (const subject of grid.flatMap((m) => m.subjects)) {
-    const mark = markOf(subject);
-    const value = mark !== '' ? Number(mark) : NaN;
-    const weight = subject.coefficient !== '' ? Number(subject.coefficient) : 1;
-    if (!Number.isFinite(value) || !(weight > 0)) continue;
-    sum += value * weight;
-    den += weight;
-  }
-  return den > 0 ? Math.round((sum / den) * 100) / 100 : null;
-}
-
-/**
- * The two general averages a relevé prints, by the jury's final decision (user decision 2026-12-02):
- *  - no retake mark: the main session's average (MOY_ANN), no resit average (MOY_RATT empty);
- *  - sat the resit and admitted: the resit session's average alone (MOY_RATT), MOY_ANN empty;
- *  - sat the resit and not admitted: MOY_ANN keeps the main session's average (the subjects'
- *    « Moyenne », before any retake) and MOY_RATT is the new average with the retake marks.
- * The resit average is the grid's general average (each subject's « Note finale »). With an empty
- * grid nothing is known: `main` is the snapshot's figure, as before, and `resit` stays unfilled.
- * '' = printed empty on purpose; null = unknown. The jury is asked only when a retake mark exists.
- */
-async function releveSessionAverages(
-  grid: MarksGridModule[],
-  snapshotAverage: unknown,
-  finalDecision: () => Promise<string | null>,
-): Promise<{ main: unknown; resit: number | '' | null }> {
-  const retained = gridOverallAverage(grid);
-  if (retained === null) return { main: snapshotAverage ?? null, resit: null };
-  if (!grid.some((m) => m.subjects.some((x) => x.rattrapage !== ''))) return { main: retained, resit: '' };
-  if ((await finalDecision()) === 'admis') return { main: '', resit: retained };
-  return { main: gridAverage(grid, (x) => x.average), resit: retained };
 }
 
 /** Placeholders of `placeholders` that read `token`, directly or through a French alias. */
@@ -535,6 +499,7 @@ export class DocumentsController {
         filename: choice?.filename ?? null,
         placeholders: choice?.placeholders ?? [],
         data,
+        locked: outcome.lockResit ? choice?.placeholders.filter(isResitPlaceholder) ?? [] : [],
       };
       throw new TemplateCollected();
     }
@@ -544,7 +509,9 @@ export class DocumentsController {
     // platform's. They are merged into `data` as plain strings, so every
     // renderer escapes them exactly like any other value and never re-reads
     // them as template text (a value of `{token}` prints literally).
-    const fill = outcome?.fill;
+    const fill = outcome?.fill && outcome.lockResit
+      ? { ...outcome.fill, overrides: Object.fromEntries(Object.entries(outcome.fill.overrides).filter(([p]) => !isResitPlaceholder(p))) }
+      : outcome?.fill;
     const has = (p: string) => !!fill && Object.prototype.hasOwnProperty.call(fill.overrides, p);
     const missing = choice.placeholders.filter((p) => !has(p) && !templateTokenExists(data, p));
     if (fill) {
@@ -955,22 +922,34 @@ export class DocumentsController {
    * line is COMPUTED (feedback #715: the whole class's PV, up to three times over, made Print take
    * 20 s), so it carries no classmate data. '' when there is no class, no mark or no answer.
    */
-  private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<string> {
-    return juryDecisionLabel(await this.juryOutcomeOf(studentId, classId, transcriptClassIds));
+  private async juryDecisionOf(studentId: string, classId: unknown, transcriptClassIds: string[] = [], session: ReleveSession = 'rattrapage', isRedoublant = false): Promise<string> {
+    return juryDecisionLabel(await this.juryOutcomeOf(studentId, classId, transcriptClassIds, session), isRedoublant);
   }
 
-  /** The jury's final decision on one student and its mention (see `juryDecisionOf`); nulls when unknown. */
-  private async juryOutcomeOf(studentId: string, classId: unknown, transcriptClassIds: string[] = []): Promise<{ decision: string | null; mention: string | null }> {
-    const cls = String(classId ?? '').trim() || [...transcriptClassIds].reverse().find(Boolean) || '';
+  /**
+   * The jury's decision on one student and its mention (see `juryDecisionOf`); nulls when unknown.
+   * The class asked is the one the MARKS belong to — the transcript's latest class — before the student's
+   * current one: a student moved on to another class since the jury has no marks there, so the current
+   * class answered with nothing (or with someone else's year).
+   * `session: 'principale'` stops at the main session's decision; `'rattrapage'` (the default) is the FINAL
+   * decision, which for an engineering student the main session did not admit is the resit's.
+   */
+  private async juryOutcomeOf(
+    studentId: string,
+    classId: unknown,
+    transcriptClassIds: string[] = [],
+    session: ReleveSession = 'rattrapage',
+  ): Promise<{ decision: string | null; mention: string | null }> {
+    const cls = [...transcriptClassIds].reverse().find(Boolean) || String(classId ?? '').trim();
     if (!cls) return { decision: null, mention: null };
-    const decisionIn = async (session: 'principale' | 'rattrapage') => {
-      const res = await this.call('deliberation', 'compute', { classId: cls, session, studentId }).catch(() => null);
+    const decisionIn = async (which: ReleveSession) => {
+      const res = await this.call('deliberation', 'compute', { classId: cls, session: which, studentId }).catch(() => null);
       const data = (res as { deliberation?: { rules?: string; results?: Array<{ studentId?: unknown; decision?: string | null; mention?: string | null }> } } | null)?.deliberation;
       const own = (data?.results ?? []).find((r) => String(r.studentId) === studentId);
       return { rules: data?.rules, decision: own?.decision ?? null, mention: own?.mention ?? null };
     };
     let { rules, decision, mention } = await decisionIn('principale');
-    if (decision === 'ajourne' && rules === 'ingenieur') {
+    if (session === 'rattrapage' && decision === 'ajourne' && rules === 'ingenieur') {
       const resit = await decisionIn('rattrapage');
       if (resit.decision) ({ decision, mention } = resit);
     }
@@ -2129,10 +2108,11 @@ export class DocumentsController {
     @Param('kind') kind: string,
     @Query('studentId') studentId: string | undefined,
     @Query('transcriptId') transcriptId?: string,
+    @Query('session') session?: string,
   ) {
     if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document has no student template fields');
     if (!studentId) throw new BadRequestException('studentId is required');
-    const collected = await this.collectPdfTemplate(kind, String(studentId), transcriptId);
+    const collected = await this.collectPdfTemplate(kind, String(studentId), transcriptId, session);
     const ctx = this.context.get();
     const [enabled, tierAi, ai] = await Promise.all([
       this.aiFillEnabled(),
@@ -2143,22 +2123,32 @@ export class DocumentsController {
       template: { source: collected?.source ?? 'builtin', name: collected?.name ?? null, filename: collected?.filename ?? null },
       fields: (collected?.placeholders ?? []).map((placeholder) => {
         const exists = collected ? templateTokenExists(collected.data, placeholder) : false;
-        return { placeholder, autoValue: exists ? autoText(lookupTemplateValue(collected!.data, placeholder)) : null };
+        return {
+          placeholder,
+          autoValue: exists ? autoText(lookupTemplateValue(collected!.data, placeholder)) : null,
+          // Empty by rule (a relevé's resit field when the student did not pass the resit): read-only in the form.
+          ...(collected?.locked.includes(placeholder) ? { locked: true } : {}),
+        };
       }),
       ai: { enabled, available: tierAi && Boolean((ai as { configured?: boolean }).configured) },
     };
   }
 
   /** The template an on-demand student document prints from, with the platform's values (collect run — no PDF). */
-  private async collectPdfTemplate(kind: string, studentId: string, transcriptId?: string): Promise<CollectedTemplate | null> {
+  private async collectPdfTemplate(kind: string, studentId: string, transcriptId?: string, session?: string): Promise<CollectedTemplate | null> {
     const outcome: Omit<TemplateOutcome, 'source'> = { collect: true };
     try {
-      await this.renderDocument(kind, { studentId, ...this.transcriptPick(kind, transcriptId) }, null, outcome);
+      await this.renderDocument(kind, { studentId, ...this.transcriptPick(kind, transcriptId), ...this.sessionPick(kind, session) }, null, outcome);
     } catch (err) {
       if (!(err instanceof TemplateCollected)) throw err;
       return (outcome as TemplateOutcome).collected ?? null;
     }
     return null;
+  }
+
+  /** `session` picks WHICH relevé prints (main session or resit); it means nothing to the other kinds. */
+  private sessionPick(kind: string, session: unknown): { session?: string } {
+    return kind === 'transcript' ? { session: parseReleveSession(session) } : {};
   }
 
   /** `transcriptId` selects WHICH saved transcript prints; it means nothing to the other kinds. */
@@ -2180,7 +2170,7 @@ export class DocumentsController {
   @Post('pdf/:kind/fields/suggest')
   async suggestPdfFields(@Param('kind') kind: string, @Body() body: Record<string, unknown>, @Req() req: any) {
     if (!STUDENT_REQUEST_PDF_KINDS.has(kind)) throw new BadRequestException('this document has no student template fields');
-    const parsed = RenderPdfWithValuesSchema.safeParse({ studentId: body?.studentId, transcriptId: body?.transcriptId ?? undefined });
+    const parsed = RenderPdfWithValuesSchema.safeParse({ studentId: body?.studentId, transcriptId: body?.transcriptId ?? undefined, session: body?.session ?? undefined });
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'studentId is required');
     const ctx = this.context.get();
     if (!(await this.core.checkFeature(ctx.tenantId, 'ai'))) throw new ForbiddenException('Upgrade your subscription to access this feature');
@@ -2190,7 +2180,7 @@ export class DocumentsController {
 
     const { studentId } = parsed.data;
     const pick = this.transcriptPick(kind, parsed.data.transcriptId);
-    const collected = await this.collectPdfTemplate(kind, studentId, pick.transcriptId);
+    const collected = await this.collectPdfTemplate(kind, studentId, pick.transcriptId, parsed.data.session);
     const wanted = collected ? this.unresolvedPlaceholders(collected, {}) : [];
     if (!collected || !wanted.length) return { suggestions: [] };
 
@@ -2233,7 +2223,7 @@ export class DocumentsController {
     }
     await this.renderDocument(
       kind,
-      { studentId: parsed.data.studentId, ...this.transcriptPick(kind, parsed.data.transcriptId) },
+      { studentId: parsed.data.studentId, ...this.transcriptPick(kind, parsed.data.transcriptId), ...this.sessionPick(kind, parsed.data.session) },
       res,
       { fill: { overrides, strict: false } },
     );
@@ -2404,7 +2394,10 @@ export class DocumentsController {
             ...(await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header)),
             overallAverage: overallAverage == null ? '' : Number(overallAverage).toFixed(2),
           }, header.logoDataUri, outcome, undefined, {
-            juryDecision: () => this.juryDecisionOf(String(s.id), s.class_id, ((latest?.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''))),
+            juryDecision: async () => {
+              const full = await this.fullStudent(String(s.id), async () => s);
+              return this.juryDecisionOf(String(s.id), s.class_id, ((latest?.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? '')), 'rattrapage', full?.is_redoublant === true);
+            },
           })) ??
           (await this.pdf.successAttestation(header, s, overallAverage));
         filename = `attestation-reussite-${s.id}.pdf`;
@@ -2454,20 +2447,25 @@ export class DocumentsController {
         // A template's general average is the grid's own (see `gridOverallAverage`), not the snapshot's.
         const { overallAverage: snapshotAverage, ...templateData } = transcriptData as Record<string, unknown>;
         // One jury lookup serves {DECISION_JURY} and the choice of averages (MOY_ANN / MOY_RATT).
+        // The relevé is the main session's or the resit's, never both (`releve-session.ts`).
+        const releveSession = parseReleveSession(session);
         const allClassIds = ((transcript.data?.classes as Array<{ classId?: unknown }> | undefined) ?? []).map((c) => String(c.classId ?? ''));
+        const repeating = (s as { is_redoublant?: unknown }).is_redoublant === true;
         let juryLookup: Promise<{ decision: string | null; mention: string | null }> | null = null;
-        const jury = () => (juryLookup ??= this.juryOutcomeOf(String(s.id), s.class_id, allClassIds));
-        let sessionLookup: ReturnType<typeof releveSessionAverages> | null = null;
-        const sessionAverages = () =>
-          (sessionLookup ??= marksGrid().then((grid) => releveSessionAverages(grid, snapshotAverage, async () => (await jury()).decision)));
+        const jury = () => (juryLookup ??= this.juryOutcomeOf(String(s.id), s.class_id, allClassIds, releveSession));
+        let viewLookup: ReturnType<typeof releveForSession> | null = null;
+        const releveView = () =>
+          (viewLookup ??= marksGrid().then((grid) => releveForSession(grid, releveSession, snapshotAverage, async () => (await jury()).decision)));
+        // The form's fields: the resit's are empty by rule, so they are shown read-only and refuse a typed value.
+        if ((outcome.collect || outcome.fill) && (await releveView()).resitLocked) outcome.lockResit = true;
         buffer =
           (await this.tryTemplateOverride('transcript', templateData, header.logoDataUri, outcome, async () => ({
-            marksGrid: await marksGrid(),
+            marksGrid: (await releveView()).grid,
           }), {
-            overallAverage: async () => gridOverallAverage(await marksGrid()) ?? snapshotAverage ?? null,
-            mainSessionAverage: async () => (await sessionAverages()).main,
-            resitAverage: async () => (await sessionAverages()).resit,
-            juryDecision: async () => juryDecisionLabel(await jury()),
+            overallAverage: async () => gridOverallAverage((await releveView()).grid) ?? snapshotAverage ?? null,
+            mainSessionAverage: async () => (await releveView()).main,
+            resitAverage: async () => (await releveView()).resit,
+            juryDecision: async () => juryDecisionLabel(await jury(), repeating),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));
         filename = `releve-notes-${transcript.id || s.id}.pdf`;

@@ -125,6 +125,7 @@
     "e2e:finances": "ts-node -r tsconfig-paths/register apps/server/src/finances.e2e.ts",
     "e2e:documents": "ts-node -r tsconfig-paths/register apps/server/src/documents.e2e.ts",
     "e2e:teacher-sessions": "ts-node -r tsconfig-paths/register apps/server/src/teacher-sessions.e2e.ts",
+    "e2e:releve-sessions": "ts-node -r tsconfig-paths/register apps/server/src/releve-sessions.e2e.ts",
     "e2e:deliberation": "ts-node -r tsconfig-paths/register apps/server/src/deliberation.e2e.ts",
     "e2e:exam-seating": "ts-node -r tsconfig-paths/register apps/server/src/exam-seating.e2e.ts",
     "e2e:audit": "ts-node -r tsconfig-paths/register apps/server/src/audit.e2e.ts",

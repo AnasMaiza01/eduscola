@@ -11,6 +11,7 @@ import {
   apiGenerateTranscript,
   apiDeleteTranscript,
   apiOpenTemplatedTranscriptPdf,
+  type ReleveSession,
   Student,
   Transcript,
 } from '../api';
@@ -287,6 +288,8 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
 
   const toast = useToast();
   const [printing, setPrinting] = useState(false);
+  // Two relevés, never a mix: the main session's, or the resit's.
+  const [session, setSession] = useState<ReleveSession>('principale');
   /**
    * The school's own « Relevé de notes » template (Documents → generated PDFs) is the official
    * document when there is one (feedback #696); without one, the layout below is printed by the
@@ -297,7 +300,7 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
   async function print() {
     setPrinting(true);
     try {
-      if (!(await apiOpenTemplatedTranscriptPdf({ id: String(transcript.id ?? ''), studentId: String(transcript.studentId) }))) window.print();
+      if (!(await apiOpenTemplatedTranscriptPdf({ id: String(transcript.id ?? ''), studentId: String(transcript.studentId) }, session))) window.print();
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -332,6 +335,15 @@ export function TranscriptView({ transcript, onClose }: { transcript: Transcript
             <p className="text-xs text-surface-500">{t('Generated {date}', { date: formatDateTime(transcript.generatedAt) })}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <select
+              className="rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm text-surface-700"
+              value={session}
+              onChange={(e) => setSession(e.target.value as ReleveSession)}
+              aria-label={t('Transcript session')}
+            >
+              <option value="principale">{t('Main session')}</option>
+              <option value="rattrapage">{t('Retake session')}</option>
+            </select>
             <button
               className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
               disabled={printing}

@@ -392,6 +392,8 @@ export const RenderPdfWithValuesSchema = z.object({
   studentId: z.string().trim().min(1, 'studentId is required'),
   /** `transcript` only: the saved transcript to print (absent = the student's latest one). */
   transcriptId: z.string().trim().min(1).max(64).optional(),
+  /** `transcript` only: which relevé — the main session's (default) or the resit's. */
+  session: z.enum(['principale', 'rattrapage']).optional(),
   values: z
     .record(z.string(), z.string().max(REQUEST_FIELD_VALUE_MAX * 2, 'value is too long'))
     .default({})

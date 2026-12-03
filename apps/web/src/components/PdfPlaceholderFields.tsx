@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
-import { apiSuggestPdfTemplateFields, type DocumentPdfKind, type PdfTemplateFields } from '../api';
+import { apiSuggestPdfTemplateFields, type DocumentPdfKind, type PdfTemplateFields, type ReleveSession } from '../api';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 
@@ -15,6 +15,7 @@ export function PdfPlaceholderFields({
   kind,
   studentId,
   transcriptId,
+  session,
   fields,
   values,
   onChange,
@@ -22,6 +23,8 @@ export function PdfPlaceholderFields({
   kind: DocumentPdfKind;
   studentId: string;
   transcriptId?: string;
+  /** The relevé's session: the resit fields are locked when the student did not pass it. */
+  session?: ReleveSession;
   fields: PdfTemplateFields;
   values: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
@@ -33,7 +36,7 @@ export function PdfPlaceholderFields({
   const [suggested, setSuggested] = useState<Record<string, { value: string; reason: string }>>({});
 
   const templateName = fields.template.filename ?? fields.template.name ?? null;
-  const unfilled = fields.fields.filter((f) => f.autoValue === null && !values[f.placeholder]?.trim());
+  const unfilled = fields.fields.filter((f) => !f.locked && f.autoValue === null && !values[f.placeholder]?.trim());
   // The button is always shown when there are placeholders (feedback #701: it used to vanish
   // without a word whenever the platform filled every box, or the school's switch was off);
   // when it cannot run, it is disabled and the reason is written next to it.
@@ -48,12 +51,12 @@ export function PdfPlaceholderFields({
   async function suggest() {
     setSuggesting(true);
     try {
-      const suggestions = await apiSuggestPdfTemplateFields(kind, studentId, transcriptId);
+      const suggestions = await apiSuggestPdfTemplateFields(kind, studentId, transcriptId, session);
       const next = { ...values };
       const marks = { ...suggested };
       let filled = 0;
       for (const s of suggestions) {
-        if (next[s.placeholder]?.trim()) continue; // never over a value staff typed
+        if (next[s.placeholder]?.trim() || fields.fields.some((f) => f.locked && f.placeholder === s.placeholder)) continue; // never over a value staff typed, nor a locked field
         next[s.placeholder] = s.value;
         marks[s.placeholder] = { value: s.value, reason: s.reason };
         filled += 1;
@@ -102,18 +105,21 @@ export function PdfPlaceholderFields({
               <label key={f.placeholder} className="block">
                 <span className="mb-1 block text-xs font-medium text-surface-600 dark:text-surface-300" translate="no">{`{${f.placeholder}}`}</span>
                 <input
-                  className="field"
-                  value={value}
+                  className="field disabled:cursor-not-allowed disabled:opacity-60"
+                  value={f.locked ? '' : value}
                   maxLength={500}
+                  readOnly={f.locked}
+                  disabled={f.locked}
                   onChange={(e) => onChange({ ...values, [f.placeholder]: e.target.value })}
-                  placeholder={f.autoValue ?? t('No value — prints empty')}
+                  placeholder={f.locked ? '' : (f.autoValue ?? t('No value — prints empty'))}
                 />
+                {f.locked && <span className="mt-0.5 block text-[11px] text-surface-500">{t('Locked — this relevé has no resit result, so the field stays empty.')}</span>}
                 {fromAi ? (
                   <span className="mt-0.5 flex items-start gap-1 text-[11px] text-brand-700 dark:text-brand-300">
                     <Sparkles size={11} className="mt-0.5 shrink-0" />
                     <span>{t('AI suggestion — check it before printing.')}{fromAi.reason && <span translate="no"> {fromAi.reason}</span>}</span>
                   </span>
-                ) : f.autoValue === null && !value.trim() && (
+                ) : !f.locked && f.autoValue === null && !value.trim() && (
                   <span className="mt-0.5 block text-[11px] text-amber-600">{t('Nothing fills this placeholder.')}</span>
                 )}
               </label>

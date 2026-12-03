@@ -108,6 +108,8 @@ const grades = {
   'Publication': 'Publication',
   'Transcripts & certificates': 'Relevés & attestations',
   'Retake session created': 'Session de rattrapage créée',
+  'Transcript session': 'Session du relevé',
+  'Locked — this relevé has no resit result, so the field stays empty.': 'Verrouillé — ce relevé n’a pas de résultat de rattrapage, le champ reste vide.',
   'No saved PV yet for this class — compute and save one in “Annual PVs” first, then come back here.': 'Aucun PV enregistré pour cette classe — calculez-le et enregistrez-le d’abord dans « PV annuels », puis revenez ici.',
   'Eligible students, from PV #{id} ({date})': 'Étudiants concernés, d’après le PV n° {id} ({date})',
   'No students eligible for a retake in this class.': 'Aucun étudiant de cette classe n’est admis au rattrapage.',

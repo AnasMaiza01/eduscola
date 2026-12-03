@@ -75,6 +75,12 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null; // null when the student has no grades at all
   mention: DeliberationMention;
+  /**
+   * The student is repeating the year (`students__student.is_redoublant`) — their academic PROGRESSION
+   * status, kept apart from `decision` (the examination result, which still decides who sits the
+   * resit). Read it through `deliberationStatus`. Absent on older snapshots.
+   */
+  isRedoublant?: boolean;
   /** Final average of each module of the study year, by module id (null = no mark). Absent on older snapshots. */
   moduleAverages?: Record<string, number | null>;
   /** Per semester of the study year: each UE's average (by UE name) and the semester's, weighted by coefficient. */
@@ -197,6 +203,16 @@ export interface ModuleDebt {
  */
 export function deliberationDecision(avg: number): DeliberationDecision {
   return avg >= 10 ? 'admis' : 'ajourne';
+}
+
+/**
+ * What a student's line READS: the examination result, except that a student who is repeating the year
+ * and was not admitted is a « redoublant », not simply an « ajourné » (a redoublant who is admitted stays
+ * « admis »). `decision` itself is never changed — it drives the resit list and the counts.
+ */
+export function deliberationStatus(decision: DeliberationDecision | null | undefined, isRedoublant: boolean | null | undefined): DeliberationDecision | null {
+  if (!decision) return null;
+  return decision === 'ajourne' && isRedoublant === true ? 'redoublant' : decision;
 }
 
 /** Engineering cycle: no UE (group of modules) may average below this. */

@@ -7296,9 +7296,10 @@ export async function apiOpenClassDocumentsBundle(params: { classId: string; stu
  * printable layout (feedback #696 — the Transcripts page printed its browser layout even when
  * a « Relevé de notes » template was uploaded in Documents). A template that fails throws.
  */
-export async function apiOpenTemplatedTranscriptPdf(transcript: { id: string; studentId: string }): Promise<boolean> {
+export async function apiOpenTemplatedTranscriptPdf(transcript: { id: string; studentId: string }, session: ReleveSession = 'principale'): Promise<boolean> {
   // Transcripts are not saved: a generated one has no id, and the server computes it from the student's current marks.
   const qs = transcript.id ? new URLSearchParams({ transcriptId: transcript.id }) : new URLSearchParams({ studentId: transcript.studentId });
+  qs.set('session', session);
   const res = await fetch(`${BASE}/documents/pdf/transcript?${qs}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   if (res.headers.get('X-Document-Source') !== 'template') return false;
@@ -7318,13 +7319,15 @@ export async function apiOpenTemplatedTranscriptPdf(transcript: { id: string; st
 /** GET /documents/pdf/:kind/fields — the placeholders of the template a student document prints from (staff). */
 export interface PdfTemplateFields {
   template: { source: string; name: string | null; filename: string | null };
-  fields: Array<{ placeholder: string; autoValue: string | null }>;
+  /** `locked`: empty by rule (a relevé's resit field when the student did not pass the resit) — shown read-only, a typed value is refused. */
+  fields: Array<{ placeholder: string; autoValue: string | null; locked?: boolean }>;
   /** AI suggestions: the school's switch, and whether the plan and platform provide AI. */
   ai?: { enabled: boolean; available: boolean };
 }
 /** `transcriptId` (kind `transcript` only) picks a transcript saved by an older version; without it the transcript is computed from the current marks. */
-export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string): Promise<PdfTemplateFields> {
-  const qs = new URLSearchParams({ studentId, ...(transcriptId ? { transcriptId } : {}) });
+export type ReleveSession = 'principale' | 'rattrapage';
+export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string, session?: ReleveSession): Promise<PdfTemplateFields> {
+  const qs = new URLSearchParams({ studentId, ...(transcriptId ? { transcriptId } : {}), ...(session ? { session } : {}) });
   const res = await fetch(`${BASE}/documents/pdf/${kind}/fields?${qs}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to load the template placeholders'));
   return (await res.json()) as PdfTemplateFields;
@@ -7332,22 +7335,22 @@ export async function apiGetPdfTemplateFields(kind: DocumentPdfKind, studentId: 
 
 /** POST /documents/pdf/:kind/fields/suggest — AI values for the placeholders the platform does not fill (not stored). */
 export interface PdfFieldSuggestion { placeholder: string; value: string; confidence: number; reason: string }
-export async function apiSuggestPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string): Promise<PdfFieldSuggestion[]> {
+export async function apiSuggestPdfTemplateFields(kind: DocumentPdfKind, studentId: string, transcriptId?: string, session?: ReleveSession): Promise<PdfFieldSuggestion[]> {
   const res = await fetch(`${BASE}/documents/pdf/${kind}/fields/suggest`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ studentId, ...(transcriptId ? { transcriptId } : {}) }),
+    body: JSON.stringify({ studentId, ...(transcriptId ? { transcriptId } : {}), ...(session ? { session } : {}) }),
   });
   if (!res.ok) await documentError(res, msg('Failed to get AI suggestions'));
   return ((await res.json()).suggestions ?? []) as PdfFieldSuggestion[];
 }
 
 /** POST /documents/pdf/:kind — print a student document with typed placeholder values (not stored). */
-export async function apiOpenDocumentPdfWithValues(kind: DocumentPdfKind, studentId: string, values: Record<string, string>, transcriptId?: string): Promise<void> {
+export async function apiOpenDocumentPdfWithValues(kind: DocumentPdfKind, studentId: string, values: Record<string, string>, transcriptId?: string, session?: ReleveSession): Promise<void> {
   const res = await fetch(`${BASE}/documents/pdf/${kind}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ studentId, values, ...(transcriptId ? { transcriptId } : {}) }),
+    body: JSON.stringify({ studentId, values, ...(transcriptId ? { transcriptId } : {}), ...(session ? { session } : {}) }),
   });
   if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   const url = URL.createObjectURL(await res.blob());
@@ -7643,6 +7646,11 @@ export async function apiCalculateTeacherPaymentFromSessions(teacherId: string, 
 // --- Deliberation (jury) ---------------------------------------------------------
 
 export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne' | 'admis_credit' | 'redoublant';
+/** Mirror of the contracts' `deliberationStatus`: a repeating student who was not admitted reads « redoublant », not « ajourné ». */
+export function deliberationStatus(decision: DeliberationDecision | null | undefined, isRedoublant: boolean | null | undefined): DeliberationDecision | null {
+  if (!decision) return null;
+  return decision === 'ajourne' && isRedoublant === true ? 'redoublant' : decision;
+}
 /** Engineering cycle only (the other programmes ignore it): the first session, or the resit (CC/DS kept, better exam). */
 export type DeliberationSession = 'principale' | 'rattrapage';
 export interface DeliberationStudentResult {
@@ -7660,6 +7668,8 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null;
   mention: string | null;
+  /** Repeating the year: the progression status, apart from `decision` (see `deliberationStatus`). Absent on older saved PVs. */
+  isRedoublant?: boolean;
   /** Per module id over the study year; per semester its UE averages (by UE name) and average; absent on older saved PVs. */
   moduleAverages?: Record<string, number | null>;
   semesters?: Array<{ semester: number; unitAverages: Record<string, number | null>; average: number | null }>;

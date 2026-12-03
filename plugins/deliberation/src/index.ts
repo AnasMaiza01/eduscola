@@ -409,9 +409,12 @@ const deliberation: PluginModule = {
       // Program formula per student (program_id from students.list, deduped).
       const studentsRes = await ctx.request('students', 'getBasics', 1, { ids: roster.map((s) => s.id) });
       const programByStudent = new Map<string, string | null>();
+      // Students repeating the year: their progression status, apart from the examination result.
+      const repeating = new Set<string>();
       if (studentsRes.ok) {
-        for (const s of ((studentsRes.payload as { students?: Array<{ id: string; program_id?: string | null }> }).students ?? [])) {
+        for (const s of ((studentsRes.payload as { students?: Array<{ id: string; program_id?: string | null; is_redoublant?: boolean | null }> }).students ?? [])) {
           programByStudent.set(String(s.id), s.program_id ?? null);
+          if (s.is_redoublant === true) repeating.add(String(s.id));
         }
       }
       const formulaByProgram = new Map<string, string>();
@@ -453,6 +456,7 @@ const deliberation: PluginModule = {
           finalAverage: round2(final),
           decision: final === null ? null : deliberationDecision(final),
           mention: final === null ? null : deliberationMention(final),
+          ...(repeating.has(sid) ? { isRedoublant: true } : {}),
         };
       });
 

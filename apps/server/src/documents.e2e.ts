@@ -1542,8 +1542,8 @@ async function main(): Promise<void> {
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         dataBase64: (zip.generate({ type: 'nodebuffer' }) as Buffer).toString('base64'),
       });
-      const print = async () => {
-        const res = await fetch(`${B}/documents/pdf/transcript?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+      const print = async (session: 'principale' | 'rattrapage' = 'rattrapage') => {
+        const res = await fetch(`${B}/documents/pdf/transcript?studentId=${ada.id}&session=${session}`, { headers: { Authorization: `Bearer ${acme}` } });
         const bytes = Buffer.from(await res.arrayBuffer());
         let text: string | null = null;
         if (existsSync('/usr/bin/pdftotext')) {
@@ -1576,14 +1576,46 @@ async function main(): Promise<void> {
         pdfText === null || /Decision : Admis – Mention Assez Bien/.test(pdfText),
       );
 
-      // Still ajourné after the resit: the main session's average is kept — (13.5×3 + 9.5 + 8×2) / 6 = 11.00 —
-      // and the new average with the retake marks is printed beside it.
+      // The MAIN-session relevé (user request 2026-12-03): the main marks only — no retake column, no resit
+      // average — and the jury's MAIN-session decision, the resit is not even asked.
+      askedSessions.length = 0;
+      const mainRelevé = await print('principale');
+      check(
+        'main-session relevé: MOY_ANN is the main session\'s average (11.00), MOY_RATT empty, decision from the main session only',
+        mainRelevé.res.status === 200 && (mainRelevé.text === null || (/General : 11\.00 \|/.test(mainRelevé.text) && /Ratt : \|/.test(mainRelevé.text) && /Decision : Ajourné/.test(mainRelevé.text))),
+      );
+      check('main-session relevé never asks for the resit decision', JSON.stringify(askedSessions) === '["principale"]');
+      check('main-session relevé does not print the retake mark (16.00)', mainRelevé.text === null || !mainRelevé.text.includes('16.00'));
+
+      // Resit relevé, the student still not admitted after the resit: the resit fields stay EMPTY (user request
+      // 2026-12-03), the main session's average is kept.
       resitDecision = 'ajourne';
       const ajourne = await print();
       check(
-        'not admitted after the resit: MOY_ANN keeps the main session\'s average (11.00) and MOY_RATT prints the new one (13.67)',
-        ajourne.res.status === 200 && (ajourne.text === null || (/General : 11\.00 \|/.test(ajourne.text) && /Ratt : 13\.67 \|/.test(ajourne.text) && /Decision : Ajourné/.test(ajourne.text))),
+        'resit relevé, not admitted after the resit: MOY_ANN keeps 11.00, MOY_RATT stays empty, no retake mark printed',
+        ajourne.res.status === 200 && (ajourne.text === null || (/General : 11\.00 \|/.test(ajourne.text) && /Ratt : \|/.test(ajourne.text) && /Decision : Ajourné/.test(ajourne.text) && !ajourne.text.includes('16.00'))),
       );
+
+      // The form: the resit placeholder is listed LOCKED when the student did not pass it, and a typed value is dropped.
+      const lockedFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&session=rattrapage`, acme);
+      check('fields of a relevé not passed at the resit: MOY_RATT is locked', ((lockedFields.body.fields ?? []) as any[]).some((f) => f.placeholder === 'MOY_RATT' && f.locked === true));
+      check('…and MOY_ANN is not', ((lockedFields.body.fields ?? []) as any[]).every((f) => f.placeholder !== 'MOYENNE_GENERALE' || !f.locked));
+      const typed = await fetch(`${B}/documents/pdf/transcript`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${acme}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId: String(ada.id), session: 'rattrapage', values: { MOY_RATT: '99.99' } }),
+      });
+      let typedText: string | null = null;
+      if (existsSync('/usr/bin/pdftotext')) {
+        const pdfPath = join(process.cwd(), '.tmp-doc-render', `transcript-typed-${process.pid}.pdf`);
+        writeFileSync(pdfPath, Buffer.from(await typed.arrayBuffer()));
+        try { typedText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }); } finally { rmSync(pdfPath, { force: true }); }
+      }
+      check('a value typed over a locked resit field is refused: it still prints empty', typed.ok && (typedText === null || (/Ratt : \|/.test(typedText) && !typedText.includes('99.99'))));
+      resitDecision = 'admis';
+      const openFields = await send('GET', `/documents/pdf/transcript/fields?studentId=${ada.id}&session=rattrapage`, acme);
+      check('fields of a relevé passed at the resit: MOY_RATT is not locked', ((openFields.body.fields ?? []) as any[]).every((f) => f.placeholder !== 'MOY_RATT' || !f.locked));
+      resitDecision = 'ajourne';
 
       // No retake mark: the main session's average, no resit average.
       withRetake = false;

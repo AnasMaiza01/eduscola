@@ -20,6 +20,7 @@ import {
   DeliberationSession,
   DeliberationPdfKind,
   DeliberationYear,
+  deliberationStatus,
   ModuleDebt,
   PV_STATUSES,
   PvStatus,
@@ -232,7 +233,7 @@ function YearTable({ data, year, transcript }: { data: DeliberationData; year: D
               <td className={`${edge} px-2 py-2 text-center`}><Avg v={r.finalAverage} bold /></td>
               <td className="px-2 py-2">
                 {r.decision ? (
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${DECISION_CLS[r.decision]}`}>{DECISION_LABEL[r.decision] ? t(DECISION_LABEL[r.decision]) : r.decision}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${DECISION_CLS[deliberationStatus(r.decision, r.isRedoublant) as string]}`}>{DECISION_LABEL[deliberationStatus(r.decision, r.isRedoublant) as string] ? t(DECISION_LABEL[deliberationStatus(r.decision, r.isRedoublant) as string]) : r.decision}</span>
                 ) : (
                   <span className="text-xs text-surface-400">{t('no grades')}</span>
                 )}
@@ -587,7 +588,7 @@ function JuryTab() {
                     <td className="px-4 py-3 font-bold">{r.finalAverage !== null ? `${r.finalAverage}/20` : '—'}</td>
                     <td className="px-4 py-3">
                       {r.decision ? (
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${DECISION_CLS[r.decision]}`}>{DECISION_LABEL[r.decision] ? t(DECISION_LABEL[r.decision]) : r.decision}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${DECISION_CLS[deliberationStatus(r.decision, r.isRedoublant) as string]}`}>{DECISION_LABEL[deliberationStatus(r.decision, r.isRedoublant) as string] ? t(DECISION_LABEL[deliberationStatus(r.decision, r.isRedoublant) as string]) : r.decision}</span>
                       ) : (
                         <span className="text-xs text-surface-400">{t('no grades')}</span>
                       )}
