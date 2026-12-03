@@ -10,6 +10,7 @@ import {
   gridOverallAverage,
   isResitPlaceholder,
   mainSessionGrid,
+  modulesNotValidated,
   parseReleveSession,
   releveForSession,
 } from '../../gateway/src/documents/releve-session';
@@ -37,6 +38,8 @@ const gridOf = (...subjects: ReturnType<typeof subject>[]): MarksGridModule[] =>
     const resit = await releveForSession(grid, 'rattrapage', null, async () => 'admis');
     check('resit relevé of a student who never sat it: resit empty and locked, main average kept', resit.main === 11.5 && resit.resit === '' && resit.resitLocked);
     check('no retake mark printed on either relevé', [main, resit].every((v) => v.grid[0].subjects.every((x) => x.rattrapage === '')));
+    check('feedback #729: the « S. de Rattrapage » block — « Rattrapage » AND « Note finale » — is empty on the main relevé', [main, resit].every((v) => v.grid[0].subjects.every((x) => x.rattrapage === '' && x.final === '')));
+    check('the general average still reads the « Moyenne » column when « Note finale » is empty', gridOverallAverage(main.grid) === 11.5);
   }
 
   banner('Scenario B — fails the main session, passes the rattrapage');
@@ -44,7 +47,7 @@ const gridOf = (...subjects: ReturnType<typeof subject>[]): MarksGridModule[] =>
   {
     let asked = 0;
     const main = await releveForSession(failMainPassResit, 'principale', null, async () => { asked += 1; return 'admis'; });
-    check('main-session relevé keeps the main marks only: average 8.25, no retake, resit locked', main.main === 8.25 && main.resit === '' && main.resitLocked && main.grid[0].subjects[0].rattrapage === '' && main.grid[0].subjects[0].final === '8.00');
+    check('main-session relevé keeps the main marks only: average 8.25, no retake, resit locked', main.main === 8.25 && main.resit === '' && main.resitLocked && main.grid[0].subjects[0].rattrapage === '' && main.grid[0].subjects[0].final === '');
     check('main-session relevé does not even ask for the resit decision', asked === 0);
     const resit = await releveForSession(failMainPassResit, 'rattrapage', null, async () => 'admis');
     check('resit relevé (admitted): resit average 12.75 = the grid\'s final marks, main average not repeated', resit.resit === 12.75 && resit.main === '' && !resit.resitLocked);
@@ -57,8 +60,18 @@ const gridOf = (...subjects: ReturnType<typeof subject>[]): MarksGridModule[] =>
     const grid = gridOf(subject('Analyse', '3', '6.00', '7.00', '7.00'), subject('Algèbre', '1', '9.00', '', '9.00'));
     const resit = await releveForSession(grid, 'rattrapage', null, async () => 'ajourne');
     check('not admitted after the resit: resit average empty and locked', resit.resit === '' && resit.resitLocked);
-    check('not admitted after the resit: no retake mark and no resit-derived « Note finale »', resit.grid[0].subjects[0].rattrapage === '' && resit.grid[0].subjects[0].final === '6.00');
+    check('not admitted after the resit: no retake mark and no resit-derived « Note finale »', resit.grid[0].subjects[0].rattrapage === '' && resit.grid[0].subjects.every((x) => x.final === ''));
     check('not admitted after the resit: MOY_ANN keeps the main session\'s average (6.75)', resit.main === 6.75);
+  }
+
+  banner('« Modules non validés » (NB, feedback #729)');
+  {
+    const two = (name: string, ...avgs: string[]): MarksGridModule => ({ moduleName: name, moduleCoefficient: '', moduleAverage: '', subjects: avgs.map((a, i) => subject(`${name}-${i}`, '1', a, '', '')) });
+    const grid = [two('UE1', '12.00', '8.00'), two('UE2', '9.00', '10.00'), two('UE3', '5.00'), two('UE4', '14.00')];
+    check('counts the modules averaging under 10 (UE2 9.50 and UE3 5.00; UE1 10.00 validates)', modulesNotValidated(grid) === 2);
+    check('every module validated → 0, printed as « 0 »', modulesNotValidated([two('UE1', '11.00')]) === 0);
+    check('no module with a mark → null (the field stays for the office to type)', modulesNotValidated([]) === null && modulesNotValidated([{ moduleName: '', moduleCoefficient: '', moduleAverage: '', subjects: [subject('Libre', '1', '4.00', '', '')] }]) === null);
+    check('the resit relevé counts on the resit marks (« Note finale »)', modulesNotValidated(failMainPassResit.map((m) => ({ ...m, moduleName: 'UE1' }))) === 0 && modulesNotValidated(mainSessionGrid(failMainPassResit)) === 1);
   }
 
   banner('Resit fields: locked placeholders');

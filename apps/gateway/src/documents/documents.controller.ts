@@ -55,7 +55,7 @@ import { CoreClient } from '../core-client.service';
 import { PdfService, logoDataUriFor } from './pdf.service';
 import { TemplateRenderer } from './template-renderer.service';
 import type { MarksGridModule } from './marks-grid';
-import { gridOverallAverage, isResitPlaceholder, parseReleveSession, releveForSession, type ReleveSession } from './releve-session';
+import { gridOverallAverage, isResitPlaceholder, modulesNotValidated, parseReleveSession, releveForSession, type ReleveSession } from './releve-session';
 import { GeneratedDocumentTemplateService } from './generated-document-template.service';
 
 /**
@@ -219,6 +219,11 @@ const FRENCH_TEMPLATE_ALIASES: Record<string, FrenchAlias> = {
   MOY_RATT: { token: 'resitAverage', format: 'average', blankable: true },
   MOY_RATTRAPAGE: { token: 'resitAverage', format: 'average', blankable: true },
   MOYENNE_RATTRAPAGE: { token: 'resitAverage', format: 'average', blankable: true },
+  // #729: « Modules non validés » — counted from the marks the relevé prints (`modulesNotValidated`).
+  NB: { token: 'unvalidatedModules' },
+  NB_MODULES: { token: 'unvalidatedModules' },
+  NB_MODULES_NON_VALIDES: { token: 'unvalidatedModules' },
+  MODULES_NON_VALIDES: { token: 'unvalidatedModules' },
   CREDITS: { token: 'totalCredits' },
   // #710: the mention of the annual average, on the jury's scale (10–11.99 Passable, 12–13.99 Assez Bien,
   // 14–15.99 Bien, 16–20 Très Bien); below 10 there is none and the field stays empty.
@@ -294,7 +299,7 @@ const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceN
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
   'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'juryDecision'],
-  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'mainSessionAverage', 'resitAverage', 'totalCredits', 'juryDecision'],
+  transcript: [...IDENTITY_AUTO_TOKENS, 'overallAverage', 'mainSessionAverage', 'resitAverage', 'unvalidatedModules', 'totalCredits', 'juryDecision'],
   'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
   'grade-report': [...IDENTITY_AUTO_TOKENS, 'semesterAverage', 'overallAverage', 'semester'],
   'payment-certificate': PAYMENT_AUTO_TOKENS,
@@ -2460,6 +2465,10 @@ export class DocumentsController {
             overallAverage: async () => gridOverallAverage((await releveView()).grid) ?? snapshotAverage ?? null,
             mainSessionAverage: async () => (await releveView()).main,
             resitAverage: async () => (await releveView()).resit,
+            unvalidatedModules: async () => {
+              const n = modulesNotValidated((await releveView()).grid);
+              return n === null ? '' : String(n);
+            },
             juryDecision: async () => juryDecisionLabel(await jury()),
           })) ??
           (await this.pdf.transcript(header, transcriptData as any));

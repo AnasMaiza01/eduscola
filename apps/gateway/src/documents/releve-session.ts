@@ -5,7 +5,7 @@ import type { MarksGridModule } from './marks-grid';
  * its own document, never a mix of both. Pure rules (no I/O) so a suite can pin every scenario.
  *
  *  - session principale: the main examination's marks and average only. The « Rattrapage » column,
- *    MOY_RATT and the resit part of « Note finale » are left EMPTY (and locked: nothing to type there).
+ *    « Note finale » (the whole « S. de Rattrapage » block) and MOY_RATT are left EMPTY (and locked: nothing to type there).
  *  - session rattrapage, student ADMITTED (the jury's final decision): the resit's marks and the resit
  *    average (MOY_RATT); the main session's average (MOY_ANN) is not repeated (2026-12-02 rule).
  *  - session rattrapage, student NOT admitted (failed it, or never sat it): the resit fields stay EMPTY and
@@ -54,12 +54,29 @@ export function satResit(grid: MarksGridModule[]): boolean {
   return grid.some((m) => m.subjects.some((x) => x.rattrapage !== ''));
 }
 
-/** The grid as the MAIN session saw it: no retake column, « Note finale » = the main session's average where a retake existed. */
+/**
+ * The grid as the MAIN session saw it: the whole « S. de Rattrapage » block — « Rattrapage » AND « Note finale »
+ * — is empty (feedback #729); the general average and the module averages read the « Moyenne » column.
+ */
 export function mainSessionGrid(grid: MarksGridModule[]): MarksGridModule[] {
   return grid.map((m) => ({
     ...m,
-    subjects: m.subjects.map((x) => (x.rattrapage === '' ? x : { ...x, rattrapage: '', final: x.average })),
+    subjects: m.subjects.map((x) => (x.rattrapage === '' && x.final === '' ? x : { ...x, rattrapage: '', final: '' })),
   }));
+}
+
+/**
+ * « Modules non validés » (placeholder NB, feedback #729): how many modules of the grid — the school's
+ * « Modules » are the programme's UE — average under 10 on the marks the relevé prints (the resit's
+ * « Note finale » where there is one, else the « Moyenne »). A module with no mark is not counted; null
+ * when the grid has no module with a mark, so the field is left for the office to type.
+ */
+export function modulesNotValidated(grid: MarksGridModule[]): number | null {
+  const averages = grid
+    .filter((m) => m.moduleName !== '')
+    .map((m) => gridAverage([m], (subject) => (subject.final !== '' ? subject.final : subject.average)))
+    .filter((v): v is number => v !== null);
+  return averages.length ? averages.filter((v) => v < 10).length : null;
 }
 
 export interface ReleveView {

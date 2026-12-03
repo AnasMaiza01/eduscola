@@ -1539,7 +1539,7 @@ async function main(): Promise<void> {
       const zip = new PizZip();
       zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
       zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">General : {{MOYENNE_GENERALE}} |</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Ratt : {{MOY_RATT}} |</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body><w:p><w:r><w:t xml:space="preserve">Nom : {{NOM_PRENOM}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Decision : {{DECISION_JURY}}</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">General : {{MOYENNE_GENERALE}} |</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Ratt : {{MOY_RATT}} |</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Nonvalides : {{NB}} |</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>${header}${firstLine}${nextLine}${averageLine}</w:tbl><w:p/></w:body></w:document>`);
       const upload = await send('POST', '/documents/generated-templates/transcript', acme, {
         originalName: 'releve-grille-e2e.docx',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -1589,6 +1589,9 @@ async function main(): Promise<void> {
         mainRelevé.res.status === 200 && (mainRelevé.text === null || (/General : 11\.00 \|/.test(mainRelevé.text) && /Ratt : \|/.test(mainRelevé.text) && /Decision : Admis/.test(mainRelevé.text))),
       );
       check('main-session relevé does not print the retake mark (16.00)', mainRelevé.text === null || !mainRelevé.text.includes('16.00'));
+      // Feedback #729: « Modules non validés » ({{NB}}) is counted from the printed marks, never left to be typed.
+      // UE-700 averages 12.50 on the main marks (validated) → 0, printed as « 0 », on both relevés.
+      check('{{NB}} « Modules non validés » is filled automatically (0: the only module averages 12.50)', pdfText === null || (/Nonvalides : 0 \|/.test(pdfText) && (mainRelevé.text === null || /Nonvalides : 0 \|/.test(mainRelevé.text))));
 
       // Scenario 3 — failed principale AND rattrapage: « Redoublant », not « Ajourné », on both relevés. The
       // resit fields stay EMPTY (user request 2026-12-03) and the main session's average is kept.
