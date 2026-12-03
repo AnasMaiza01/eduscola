@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
-  apiApplyStagePreset,
   apiCreateStageType,
   apiDeleteStageType,
   apiListStageTypes,
@@ -38,19 +37,6 @@ export function TypesAdmin() {
   }, [toast]);
   useEffect(load, [load]);
 
-  async function applyPreset() {
-    setBusy(true);
-    try {
-      const r = await apiApplyStagePreset('tn-university');
-      toast(t('stage::{created} type(s) created, {skipped} already there.', { created: r.created.length, skipped: r.skipped.length }), 'success');
-      load();
-    } catch (e) {
-      toast(explainStageError((e as Error).message), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (!types) return <LoadingState />;
   return (
     <div className="flex flex-col gap-6">
@@ -59,16 +45,12 @@ export function TypesAdmin() {
           {t('stage::Each type opens to the students of one cycle and one year of study. A student requests only the type of their current year; the others stay locked.')}
         </p>
         <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={() => void applyPreset()} className="inline-flex items-center gap-2 rounded-lg border border-surface-300 px-3 py-2 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
-            title={t('stage::Licence and Ingénieur, years 1 to 3. Creates the missing types only.')}>
-            <Sparkles size={15} aria-hidden /> {t('stage::Apply the Tunisian university preset')}
-          </button>
           <button type="button" onClick={() => setEditing('new')} className="btn-primary inline-flex items-center gap-2"><Plus size={15} aria-hidden /> {t('stage::New type')}</button>
         </div>
       </div>
 
       {types.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-surface-300 p-6 text-center text-sm text-surface-500 dark:border-surface-700">{t('stage::No internship type yet. Apply the preset or create one.')}</p>
+        <p className="rounded-xl border border-dashed border-surface-300 p-6 text-center text-sm text-surface-500 dark:border-surface-700">{t('stage::No internship type yet. Create one.')}</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-surface-200 dark:border-surface-800">
           <table className="w-full text-sm">
