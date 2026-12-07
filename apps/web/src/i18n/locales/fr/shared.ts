@@ -204,6 +204,7 @@ const shared = {
   'Pre-enrollments': 'Pré-inscriptions',
   'Re-enrollments': 'Réinscriptions',
   'Administrative documents': 'Documents administratifs',
+  'Download an empty form or request a document filled with your information.': 'Téléchargez un formulaire vierge ou demandez un document rempli avec vos informations.',
   'Requests': 'Demandes',
   'Users & Roles': 'Utilisateurs & Rôles',
   'Archiving': 'Archivage',

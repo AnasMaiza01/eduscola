@@ -695,10 +695,15 @@ function RequestsTab() {
   const [filling, setFilling] = useState<{ request: DocumentRequest; initial?: RequestFields } | null>(null);
   const [suggestingId, setSuggestingId] = useState<string | null>(null);
   const [aiFill, setAiFill] = useState<AiFillSetting | null>(null);
+  const [types, setTypes] = useState<DocumentType[]>([]);
 
   useEffect(() => {
     if (mayManage) apiGetAiFillSetting().then(setAiFill).catch(() => setAiFill(null));
   }, [mayManage]);
+
+  useEffect(() => {
+    if (learner) apiListDocumentTypes().then((list) => setTypes(list.filter((type) => type.isActive))).catch(() => setTypes([]));
+  }, [learner]);
 
   async function suggestFor(r: DocumentRequest) {
     setSuggestingId(r.id);
@@ -862,6 +867,41 @@ function RequestsTab() {
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+
+      {learner && types.length > 0 && (
+        <section className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900" aria-label={t('Administrative documents')}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold"><FileDown size={17} className="text-brand-600" /> {t('Administrative documents')}</h2>
+              <p className="mt-1 text-xs text-surface-500">{t('Download an empty form or request a document filled with your information.')}</p>
+            </div>
+            {mayRequest && (
+              <button onClick={() => setCreating(true)} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+                <Plus size={16} /> {t('New request')}
+              </button>
+            )}
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {types.map((type) => (
+              <article key={type.id} className="flex items-center gap-3 rounded-lg border border-surface-200 px-3 py-2.5 dark:border-surface-800">
+                <FileText size={18} className="shrink-0 text-brand-600" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{documentTypeName(type.name)}</p>
+                  {type.description && <p className="truncate text-xs text-surface-500">{type.description}</p>}
+                </div>
+                {type.templateFilename && (
+                  <button type="button"
+                    onClick={() => apiDownloadDocumentTypeTemplate(type.id).catch((e) => setError((e as Error).message))}
+                    title={t('Download')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                    <Download size={14} /> {t('Download')}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {loading && !showArchived ? (
