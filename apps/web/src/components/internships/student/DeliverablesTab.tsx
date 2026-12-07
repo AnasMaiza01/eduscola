@@ -38,7 +38,7 @@ export function DeliverablesTab({ stage, type, onChanged }: { stage: Stage; type
     }
   }
   const view = (kind: StageDeliverable | 'agreement') =>
-    void (kind === 'agreement' ? apiOpenStageAgreement(stage.id) : apiOpenStageFile(stage.id, kind)).catch((e) => toast((e as Error).message, 'error'));
+    void (kind === 'agreement' ? apiOpenStageAgreement(stage.id) : apiOpenStageFile(stage.id, kind)).catch((e) => toast(explainStageError((e as Error).message), 'error'));
 
   const required = [!!stage.agreement, !!stage.report];
   const done = required.filter(Boolean).length;

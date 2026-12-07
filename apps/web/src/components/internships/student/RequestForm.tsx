@@ -195,7 +195,7 @@ export function RequestForm({ type, stage, onSaved, onSubmitted, onCancel }: {
               {file ? (
                 <button type="button" onClick={() => setFile(null)} aria-label={t('stage::Remove the file')} className="rounded p-1 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={15} /></button>
               ) : (
-                <button type="button" onClick={() => void apiOpenStageAgreement(current!.id).catch((e) => toast((e as Error).message, 'error'))}
+                <button type="button" onClick={() => void apiOpenStageAgreement(current!.id).catch((e) => toast(explainStageError((e as Error).message), 'error'))}
                   className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-200">
                   {t('stage::View')}
                 </button>

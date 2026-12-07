@@ -141,7 +141,7 @@ const auth = {
     'Nous vous avons envoyé une confirmation par e-mail. Notre service des admissions examinera votre pré-inscription et reviendra vers vous rapidement.',
   'Click to choose a different photo': 'Cliquez pour choisir une autre photo',
   // ---- Internships: the company supervisor's public page ----
-  'Internship — company supervisor': 'Stage — encadrant en entreprise',
+  'Internship — company supervisor': 'Stage — encadrant professionnel',
   'This link cannot be used': 'Ce lien ne peut pas être utilisé',
   'Evaluate the intern': 'Évaluer le stagiaire',
   'You can close this page.': 'Vous pouvez fermer cette page.',

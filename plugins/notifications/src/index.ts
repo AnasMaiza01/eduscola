@@ -367,13 +367,14 @@ const notifications: PluginModule = {
 
     // Only the OFFICE's moves are notified: the student made their own (submit / withdraw).
     internshipNote('internships.stage.status-changed', (p) => {
-      const what = clip(p.typeLabel, 120) || 'stage';
+      const label = clip(p.typeLabel, 120);
+      const of = label ? ` « ${label} »` : '';
       switch (String(p.action ?? '')) {
-        case 'validate': return { title: 'Stage validé', message: `Votre demande de ${what} est validée. Votre journal de stage est ouvert.` };
-        case 'return': return { title: 'Demande de stage à corriger', message: withReason(`Votre demande de ${what} vous est renvoyée pour correction.`, p.reason) };
-        case 'reject': return { title: 'Demande de stage refusée', message: withReason(`Votre demande de ${what} est refusée.`, p.reason) };
-        case 'cancel': return { title: 'Stage annulé', message: withReason(`Votre ${what} est annulé.`, p.reason) };
-        case 'complete': return { title: 'Stage terminé', message: `Votre ${what} est marqué comme terminé.` };
+        case 'validate': return { title: 'Stage validé', message: `Votre demande de stage${of} est validée. Vous pouvez maintenant tenir votre journal de stage.` };
+        case 'return': return { title: 'Demande de stage à corriger', message: withReason(`Le service des stages vous demande de corriger votre demande de stage${of}.`, p.reason) };
+        case 'reject': return { title: 'Demande de stage refusée', message: withReason(`Votre demande de stage${of} est refusée.`, p.reason) };
+        case 'cancel': return { title: 'Stage annulé', message: withReason(`Votre stage${of} est annulé.`, p.reason) };
+        case 'complete': return { title: 'Dossier de stage clôturé', message: `Le service des stages a clôturé votre dossier de stage${of}.` };
         default: return null;
       }
     });

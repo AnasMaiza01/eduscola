@@ -164,7 +164,7 @@ function Overview({ stage, viewer, onChanged, onContinue }: { stage: Stage; view
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Fact label={t('stage::Internship agreement')}>
           {stage.agreement ? (
-            <button type="button" onClick={() => void apiOpenStageAgreement(stage.id).catch((e) => toast((e as Error).message, 'error'))}
+            <button type="button" onClick={() => void apiOpenStageAgreement(stage.id).catch((e) => toast(explainStageError((e as Error).message), 'error'))}
               className="inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline dark:text-brand-300">
               <FileText size={15} aria-hidden /> {stage.agreement.filename}
             </button>
@@ -369,7 +369,7 @@ function DefenceForm({ stage, onChanged }: { stage: Stage; onChanged: (s: Stage)
       {canGrade ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-[8rem_1fr]">
           <label className="text-sm font-medium">{t('stage::Grade / 20')}<input inputMode="decimal" value={form.finalGrade} onChange={(e) => setForm({ ...form, finalGrade: e.target.value })} className={input} /></label>
-          <label className="text-sm font-medium">{t('stage::Comment')}<input value={form.gradeComment} onChange={(e) => setForm({ ...form, gradeComment: e.target.value })} className={input} /></label>
+          <label className="text-sm font-medium">{t('stage::The jury’s comment')}<input value={form.gradeComment} onChange={(e) => setForm({ ...form, gradeComment: e.target.value })} className={input} /></label>
         </div>
       ) : <p className="mt-3 text-xs text-surface-500">{t('stage::The grade is entered once the internship is validated.')}</p>}
       <button type="button" disabled={busy} onClick={() => void save()} className="btn-primary mt-3">{t('Save')}</button>

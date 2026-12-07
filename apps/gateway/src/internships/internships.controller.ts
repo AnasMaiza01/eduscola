@@ -31,6 +31,11 @@ import { downloadHeaders, validateUpload } from './upload-safety';
 import { assertUploadAllowed, scanUpload } from './upload-guard';
 
 const EMAIL = z.string().email();
+/** "2026-07-01" → "01/07/2026" for the French e-mails; anything else is left as is. */
+const frDate = (iso: unknown): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso ?? '');
+};
 
 /** Formats accepted for the internship agreement (a scan, a photo or the Word/PDF original). */
 const AGREEMENT_FORMATS = ['pdf', 'png', 'jpg', 'docx'] as const;
@@ -275,7 +280,7 @@ export class InternshipsController {
         await this.core.sendMail({
           to,
           subject: title,
-          text: [`Bonjour${name ? ` ${name}` : ''},`, '', message, '', `Retrouvez vos stages sur votre espace : ${url}`].join('\n'),
+          text: [`Bonjour${name ? ` ${name}` : ''},`, '', message, '', `Consultez vos stages dans votre espace étudiant : ${url}`].join('\n'),
           schoolCode,
           lang: 'fr',
         }).catch(() => false);
@@ -428,9 +433,9 @@ export class InternshipsController {
       text: [
         `Bonjour ${link.supervisorName ?? ''},`.trim(),
         '',
-        `${school} vous a désigné(e) comme encadrant(e) professionnel(le) du stage de ${student} (${stage.company} — « ${stage.subject} », du ${stage.startDate} au ${stage.endDate}).`,
+        `${school} vous a désigné(e) comme encadrant(e) professionnel(le) du stage de ${student} (${stage.company} — « ${stage.subject} », du ${frDate(stage.startDate)} au ${frDate(stage.endDate)}).`,
         '',
-        'Ce lien personnel vous permet de confirmer le stage puis, à son issue, d’évaluer le stagiaire (note sur 20 et appréciation). Aucun compte n’est nécessaire :',
+        'Le lien ci-dessous vous permet de confirmer le stage puis, à la fin du stage, d’évaluer l’étudiant (note sur 20 et appréciation). Vous n’avez pas besoin de créer un compte :',
         url,
         '',
         'Ce lien est personnel : merci de ne pas le transférer.',

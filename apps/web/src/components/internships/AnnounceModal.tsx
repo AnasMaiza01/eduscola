@@ -7,6 +7,7 @@ import { useToast } from '../../toast';
 import { Modal } from '../ui/Modal';
 import { LoadingState } from '../ui/States';
 import { StudentPicker } from '../StudentPicker';
+import { explainStageError } from './labels';
 
 /** Chips shown before « and N more »: a whole promotion is hundreds of names. */
 const SHOWN = 40;
@@ -51,7 +52,7 @@ export function AnnounceModal({ onClose }: { onClose: () => void }) {
       if (r.withoutEmail > 0) toast(plural(r.withoutEmail, { one: 'stage::{count} chosen student has no usable e-mail and was not notified.', other: 'stage::{count} chosen students have no usable e-mail and were not notified.' }), 'info');
       onClose();
     } catch (e) {
-      toast((e as Error).message, 'error');
+      toast(explainStageError((e as Error).message), 'error');
       setSending(false);
     }
   };

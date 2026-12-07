@@ -54,8 +54,8 @@ export function StudentPortal({ onOpen, onStart }: { onOpen: (s: Stage, tab?: st
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-white px-3 py-2 dark:border-surface-800 dark:bg-surface-900">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500">{t('stage::Legend')}</span>
-          <Pill tone="done">{t('stage::Validated')}</Pill>
-          <Pill tone="active">{t('stage::Under way')}</Pill>
+          <Pill tone="done">{t('stage::Completed')}</Pill>
+          <Pill tone="active">{t('stage::Validated')}</Pill>
           <Pill tone="todo">{t('stage::To come')}</Pill>
         </div>
       </header>
@@ -122,10 +122,10 @@ function Kpi({ icon, label, value, tone }: { icon: React.ReactNode; label: strin
 
 /** The status pill of a card. */
 function cardPill(t: ReturnType<typeof useI18n>['t'], stage: Stage | null, open: boolean): { tone: PillTone; text: string } {
-  if (stage?.status === 'completed') return { tone: 'done', text: t('stage::Validated') };
-  if (stage?.status === 'validated') return { tone: 'active', text: t('stage::Under way') };
+  if (stage?.status === 'completed') return { tone: 'done', text: statusText(t, 'completed') };
+  if (stage?.status === 'validated') return { tone: 'active', text: statusText(t, 'validated') };
   if (stage) return { tone: stage.status === 'returned' ? 'danger' : 'waiting', text: statusText(t, stage.status) };
-  return open ? { tone: 'active', text: t('stage::Open') } : { tone: 'todo', text: t('stage::To come') };
+  return open ? { tone: 'active', text: t('stage::Open now') } : { tone: 'todo', text: t('stage::To come') };
 }
 
 function PathCard({ index, type, stage, open, highlight, onOpen, onStart }: {

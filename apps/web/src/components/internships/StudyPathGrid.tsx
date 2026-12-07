@@ -122,7 +122,7 @@ export function StudyPathGrid({
           const body = (
             <>
               <span className="flex items-center gap-1.5 text-sm font-bold text-emerald-800 dark:text-emerald-300">
-                <Unlock size={16} aria-hidden /> {yearKnown ? t('stage::Open this year') : t('stage::Open')}
+                <Unlock size={16} aria-hidden /> {yearKnown ? t('stage::Open this year') : t('stage::Open now')}
               </span>
               {!preview && onStart && <span className="mt-1 text-sm text-emerald-900 dark:text-emerald-200">{t('stage::Start my request')}</span>}
               {facts}
