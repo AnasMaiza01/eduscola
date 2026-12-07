@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, FormEvent, PointerEvent } from 'react';
-import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Undo2, Wrench, X } from 'lucide-react';
+import { useEffect, useRef, useState, ClipboardEvent, FormEvent, PointerEvent } from 'react';
+import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Trash2, Undo2, Wrench, X } from 'lucide-react';
 import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useDockedWidgetOpen, useFloatingWidgetCoordination } from '../floatingWidgets';
@@ -12,7 +12,10 @@ import { msg, useI18n, type TranslationKey } from '../i18n';
  * Any authenticated user reports a PROBLEM — a bug, a display/layout issue, or
  * something else that's wrong — with an optional screenshot of the current page
  * (html2canvas → data URI), either the full page or a hand-drawn area (see
- * ScreenshotAreaSelector). This is a problem-report channel, NOT a request box
+ * ScreenshotAreaSelector). A clipboard image can be pasted in addition; the
+ * pasted image and the screenshot are independent and, when both are present,
+ * submitted stacked into the single screenshot the contract stores. This is a
+ * problem-report channel, NOT a request box
  * for changing the app. It's submit-only: reporters don't see a list of their
  * past reports here.
  *
@@ -62,26 +65,19 @@ function drawStrokes(
   }
 }
 
-async function createAnnotatedScreenshot(
-  original: string,
-  strokes: ScreenshotStroke[],
-  errorMessage: string,
-): Promise<string> {
-  const image = new Image();
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
+function loadImage(src: string, errorMessage: string): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
     image.onerror = () => reject(new Error(errorMessage));
-    image.src = original;
+    image.src = src;
   });
-  const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error(errorMessage);
-  context.drawImage(image, 0, 0);
-  drawStrokes(context, canvas.width, canvas.height, strokes);
+}
+
+/** Compress a canvas to a JPEG data URI under the contract's ~2MB cap. */
+function encodeCanvas(canvas: HTMLCanvasElement, errorMessage: string): string {
   let encodedCanvas = canvas;
-  for (let scale = 1; scale >= 0.5; scale *= 0.8) {
+  for (let scale = 1; scale >= 0.25; scale *= 0.8) {
     if (scale < 1) {
       const resized = document.createElement('canvas');
       resized.width = Math.round(canvas.width * scale);
@@ -97,6 +93,60 @@ async function createAnnotatedScreenshot(
     }
   }
   throw new Error(errorMessage);
+}
+
+async function createAnnotatedScreenshot(
+  original: string,
+  strokes: ScreenshotStroke[],
+  errorMessage: string,
+): Promise<string> {
+  const image = await loadImage(original, errorMessage);
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(errorMessage);
+  context.drawImage(image, 0, 0);
+  drawStrokes(context, canvas.width, canvas.height, strokes);
+  return encodeCanvas(canvas, errorMessage);
+}
+
+/**
+ * Stack several images vertically into one JPEG, since the feedback contract
+ * carries a single screenshot. This lets a report include the page/area
+ * screenshot AND a pasted image at the same time.
+ */
+async function combineImages(images: string[], errorMessage: string): Promise<string> {
+  if (images.length === 1) return images[0];
+  const loaded = await Promise.all(images.map((src) => loadImage(src, errorMessage)));
+  const width = Math.max(...loaded.map((image) => image.naturalWidth));
+  const gap = Math.max(8, Math.round(width * 0.02));
+  const heights = loaded.map((image) => Math.round((image.naturalHeight / image.naturalWidth) * width));
+  const totalHeight = heights.reduce((sum, height) => sum + height, 0) + gap * (loaded.length - 1);
+  const scale = Math.min(1, Math.sqrt(MAX_CANVAS_PIXELS / (width * totalHeight)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(totalHeight * scale);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(errorMessage);
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  let y = 0;
+  loaded.forEach((image, index) => {
+    const height = Math.round(heights[index] * scale);
+    context.drawImage(image, 0, y, canvas.width, height);
+    y += height + Math.round(gap * scale);
+  });
+  return encodeCanvas(canvas, errorMessage);
+}
+
+function readFileAsDataUrl(file: File, errorMessage: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(errorMessage));
+    reader.readAsDataURL(file);
+  });
 }
 
 // html2canvas renders the page's FULL SCROLL HEIGHT, not just the viewport —
@@ -144,8 +194,17 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   // drawn) so the preview below can show it, unlike 'full' page capture,
   // which stays lazy (happens at submit) exactly as it always has.
   const [areaImage, setAreaImage] = useState<string | null>(null);
-  const [annotations, setAnnotations] = useState<ScreenshotStroke[]>([]);
+  // A pasted clipboard image is an independent attachment: it can coexist with
+  // the page / selected-area screenshot, and both are sent together (stacked).
+  const [pastedImage, setPastedImage] = useState<string | null>(null);
+  const [areaAnnotations, setAreaAnnotations] = useState<ScreenshotStroke[]>([]);
+  const [pastedAnnotations, setPastedAnnotations] = useState<ScreenshotStroke[]>([]);
   const [annotating, setAnnotating] = useState(false);
+  // Which image the annotation overlay is editing; it edits that source's strokes.
+  const [annotatingSource, setAnnotatingSource] = useState<'area' | 'pasted' | null>(null);
+  const annotations = annotatingSource === 'pasted' ? pastedAnnotations : areaAnnotations;
+  const setAnnotations = annotatingSource === 'pasted' ? setPastedAnnotations : setAreaAnnotations;
+  const annotatingImage = annotatingSource === 'pasted' ? pastedImage : areaImage;
   const previewImageRef = useRef<HTMLImageElement>(null);
   const annotationCanvasRef = useRef<HTMLCanvasElement>(null);
   const activePointerId = useRef<number | null>(null);
@@ -186,7 +245,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     setScreenshotMode(mode);
     if (mode !== 'area') {
       setAreaImage(null);
-      setAnnotations([]);
+      setAreaAnnotations([]);
     }
   }
 
@@ -195,13 +254,48 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   }
   function onAreaCaptured(dataUrl: string) {
     setAreaImage(dataUrl);
-    setAnnotations([]);
+    setAreaAnnotations([]);
     setScreenshotMode('area');
     setSelecting(false);
     setOpen(true); // the selector portals above everything; make sure the panel is there to return to
   }
   function onSelectionCancelled() {
     setSelecting(false);
+  }
+
+  function startAnnotating(source: 'area' | 'pasted') {
+    setAnnotatingSource(source);
+    setAnnotating(true);
+  }
+
+  function removeArea() {
+    setAreaImage(null);
+    setAreaAnnotations([]);
+    setScreenshotMode('none');
+  }
+
+  function removePasted() {
+    setPastedImage(null);
+    setPastedAnnotations([]);
+  }
+
+  async function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const item = Array.from(event.clipboardData?.items ?? []).find(
+      (entry) => entry.kind === 'file' && entry.type.startsWith('image/'),
+    );
+    const file = item?.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    setError(null);
+    try {
+      const raw = await readFileAsDataUrl(file, t('Unable to prepare the pasted image'));
+      const compressed = await createAnnotatedScreenshot(raw, [], t('Unable to prepare the pasted image'));
+      setPastedImage(compressed);
+      setPastedAnnotations([]);
+      setToast(t('Pasted image attached. You can add a screenshot too.'));
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   function redrawAnnotations() {
@@ -226,7 +320,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     const observer = new ResizeObserver(redrawAnnotations);
     observer.observe(image);
     return () => observer.disconnect();
-  }, [areaImage, annotations, annotating]);
+  }, [annotating, annotatingImage, annotations]);
 
   function pointerPoint(event: PointerEvent<HTMLCanvasElement>): ScreenshotPoint {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -267,11 +361,11 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     setSending(true);
     setError(null);
     try {
-      let screenshotUrl: string | undefined;
+      const parts: string[] = [];
       if (screenshotMode === 'area' && areaImage) {
-        screenshotUrl = annotations.length
-          ? await createAnnotatedScreenshot(areaImage, annotations, t('Unable to prepare screenshot annotations'))
-          : areaImage;
+        parts.push(areaAnnotations.length
+          ? await createAnnotatedScreenshot(areaImage, areaAnnotations, t('Unable to prepare screenshot annotations'))
+          : areaImage);
       } else if (screenshotMode === 'full') {
         setCapturingShot(true);
         // html2canvas does its DOM-clone/style-compute work synchronously before
@@ -281,13 +375,19 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         // Two rAFs guarantee an actual paint happens first.
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         try {
-          screenshotUrl = await capturePage();
+          parts.push(await capturePage());
         } catch {
-          screenshotUrl = undefined; // capture is best-effort — submit without it
+          // capture is best-effort — submit without it
         } finally {
           setCapturingShot(false);
         }
       }
+      if (pastedImage) {
+        parts.push(pastedAnnotations.length
+          ? await createAnnotatedScreenshot(pastedImage, pastedAnnotations, t('Unable to prepare screenshot annotations'))
+          : pastedImage);
+      }
+      const screenshotUrl = parts.length ? await combineImages(parts, t('Unable to combine the images')) : undefined;
       await apiSubmitFeedback({
         type,
         description: description.trim(),
@@ -296,7 +396,10 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
       });
       setDescription('');
       setAreaImage(null);
-      setAnnotations([]);
+      setPastedImage(null);
+      setAreaAnnotations([]);
+      setPastedAnnotations([]);
+      setAnnotatingSource(null);
       setScreenshotMode('full');
       setToast(t('Thanks — your report was sent to the team.'));
     } catch (err) {
@@ -360,6 +463,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
               </div>
 
               <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+                onPaste={onPaste}
                 placeholder={t('What went wrong? What did you expect to happen? Where did you see it?')}
                 className="field w-full resize-none" />
 
@@ -390,23 +494,52 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
                     {t('screenshot::None')}
                   </button>
                 </div>
+                <p className="text-xs text-surface-500 dark:text-surface-400">
+                  {t('Paste an image (Ctrl+V) to attach it alongside the screenshot.')}
+                </p>
 
                 {screenshotMode === 'area' && areaImage && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs text-surface-500 dark:text-surface-400">
-                      <span>{t('Draw on screenshot')}</span>
+                      <span>{t('Screenshot')}</span>
                     </div>
                     <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
                       <img src={areaImage} alt={t('Selected area preview')}
                         className="block max-h-64 w-full bg-surface-50 object-contain dark:bg-surface-800" />
                       <div className="absolute right-2 top-2 flex gap-1.5">
-                        <button type="button" onClick={() => setAnnotating(true)}
+                        <button type="button" onClick={() => startAnnotating('area')}
                           className="rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
                           {t('Annotate')}
                         </button>
                         <button type="button" onClick={startSelection}
                           className="rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
                           {t('Reselect')}
+                        </button>
+                        <button type="button" onClick={removeArea}
+                          className="inline-flex items-center gap-1 rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
+                          <Trash2 size={12} /> {t('Remove')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {pastedImage && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-surface-500 dark:text-surface-400">
+                      <span>{t('Pasted image')}</span>
+                    </div>
+                    <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
+                      <img src={pastedImage} alt={t('Pasted image')}
+                        className="block max-h-64 w-full bg-surface-50 object-contain dark:bg-surface-800" />
+                      <div className="absolute right-2 top-2 flex gap-1.5">
+                        <button type="button" onClick={() => startAnnotating('pasted')}
+                          className="rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
+                          {t('Annotate')}
+                        </button>
+                        <button type="button" onClick={removePasted}
+                          className="inline-flex items-center gap-1 rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80">
+                          <Trash2 size={12} /> {t('Remove')}
                         </button>
                       </div>
                     </div>
@@ -425,7 +558,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         </>
       )}
 
-      {annotating && areaImage && (
+      {annotating && annotatingImage && (
         <div className="fixed inset-0 z-[80] flex flex-col bg-surface-950 p-3 text-white sm:p-5" data-feedback-widget>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -450,7 +583,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-black/30 p-2 sm:p-4">
             <div className="relative inline-block max-h-full max-w-full">
-              <img ref={previewImageRef} src={areaImage} alt={t('Selected area preview')}
+              <img ref={previewImageRef} src={annotatingImage} alt={t('Selected area preview')}
                 onLoad={redrawAnnotations}
                 className="block max-h-[calc(100vh-9rem)] max-w-full rounded object-contain" />
               <canvas ref={annotationCanvasRef} role="img" aria-label={t('Draw on screenshot')}
