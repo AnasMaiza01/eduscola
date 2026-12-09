@@ -8,6 +8,7 @@ import { json, urlencoded } from 'express';
 import { GatewayModule } from './gateway.module';
 import { AuthService } from './auth/auth.service';
 import { CoreClient } from './core-client.service';
+import { mobileCompatPolicy } from './mobile/mobile-compat';
 
 /**
  * Start the gateway SERVICE — the HTTP front door only. It owns no database and
@@ -48,7 +49,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat'],
   });
   // Raise the JSON limit above Express's 100 kB default so base64 branding
   // uploads fit (still bounded by the branding contract's per-asset size caps).
@@ -81,9 +82,12 @@ async function bootstrap(): Promise<void> {
   }
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
+  const mobile = mobileCompatPolicy();
   await app.listen(port);
   // eslint-disable-next-line no-console
   console.log(`\n✅ Gateway (front door) on http://localhost:${port}`);
+  // eslint-disable-next-line no-console
+  console.log(`   mobile app lock: ${mobile.enforce ? 'on' : 'off'} (stamp ${mobile.stamp.slice(0, 12)})`);
   // eslint-disable-next-line no-console
   console.log('   GET /health · POST /auth/login {"username":"admin","password":"admin"} · GET /me\n');
 }

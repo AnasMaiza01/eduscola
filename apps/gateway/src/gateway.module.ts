@@ -108,6 +108,8 @@ import { MarketplaceController } from './marketplace/marketplace.controller';
 import { HealthInternshipsController } from './health-internships/health-internships.controller';
 import { HealthPluginEnabledGuard } from './health-internships/health-plugin-enabled.guard';
 import { HealthEvaluationLinkController } from './health-internships/health-evaluation-link.controller';
+import { MobileAppController } from './mobile/mobile-app.controller';
+import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
 
 /**
  * The gateway service — the HTTP front door and NOTHING else. It holds no
@@ -120,6 +122,7 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
   imports: [BusModule, TenancyModule],
   controllers: [
     HealthController,
+    MobileAppController,
     MetricsController,
     AuthController,
     SsoController,
@@ -228,6 +231,7 @@ import { HealthEvaluationLinkController } from './health-internships/health-eval
     SessionService,
     SsoService,
     RateLimitMiddleware,
+    MobileAppMiddleware,
     CoreClient,
     ScopeService,
     AudienceService,
@@ -254,6 +258,10 @@ export class GatewayModule implements NestModule {
         MetricsMiddleware,
         cookieParser(),
         SecurityHeadersMiddleware,
+        // Before rate limiting, so an outdated phone always receives the store
+        // message rather than 429. No-op unless the client is the mobile app
+        // and the lock is on (production, unless MOBILE_APP_LOCK overrides).
+        MobileAppMiddleware,
         RateLimitMiddleware,
         OriginGuardMiddleware,
         SubdomainTenantResolver,
