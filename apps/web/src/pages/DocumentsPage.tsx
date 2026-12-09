@@ -6,7 +6,7 @@ import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useToast } from '../toast';
 import { modalHost, ConfirmModal, Modal } from '../components/ui/Modal';
-import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send, Sparkles, ListChecks, Copy } from 'lucide-react';
+import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye, Send, Sparkles, ListChecks, Copy, MoreHorizontal } from 'lucide-react';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { translate } from '../i18n/runtime';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -47,13 +47,13 @@ import {
   apiSuggestRequestFields,
   apiPreviewDocumentRequest,
   apiGetAiFillSetting,
+  apiParentSignDocument,
   apiSetAiFillSetting,
   AiFillSetting,
   DocumentTemplateSource,
   RequestField,
   RequestFields,
   DOCUMENT_TEMPLATE_CATEGORIES,
-  GENERATED_DOCUMENT_TEMPLATE_KINDS,
   DocumentPdfKind,
   DocumentRequest,
   DocumentRequestStatus,
@@ -234,12 +234,28 @@ async function buildDocxFromEditor(template: DocumentTemplateContent, title: str
 }
 
 /**
- * Documents administration (/dashboard/documents) — two tabs:
- *  - Requests: student document requests moving through requested → ready →
- *    delivered (or rejected), with per-request PDF generation when the type
- *    maps to a server-rendered template, and the parent e-signature state.
- *  - Types: the document-type catalogue (name, signature requirement, PDF template).
+ * Documents (/dashboard/documents).
+ * People ask for a document, staff prepare it, then the person downloads it.
+ * Staff also keep the catalogue (what can be asked for) and the print layouts
+ * used by the other modules. `?tab=` still opens one of those sections.
  */
+const PAGE_INTRO: Record<'staff' | 'student' | 'parent', TranslationKey> = {
+  staff: msg('Students ask for a document here. You prepare the file, then mark it ready so they can download it.'),
+  student: msg('Ask the school for a document. Download it here once the school marks it ready.'),
+  parent: msg('Ask for a document for your child, and sign it when the school needs your signature.'),
+};
+const LEARNER_STEPS: TranslationKey[] = [
+  msg('Choose a document'),
+  msg('The school prepares it'),
+  msg('Download it when it is ready'),
+];
+/** One sentence under the status chip, for the person who asked. */
+const LEARNER_STATUS_HINT: Record<DocumentRequestStatus, TranslationKey> = {
+  requested: msg('The school is preparing this document.'),
+  ready: msg('You can download it.'),
+  delivered: msg('The school has handed this document over. You can still download it.'),
+  rejected: msg('The school did not issue this document.'),
+};
 
 const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip', 'attendance-report', 'student-card'];
 const STUDENT_REQUEST_PDF_KINDS = new Set<DocumentPdfKind>([
@@ -310,6 +326,15 @@ const GENERATED_KIND_LABEL: Record<GeneratedDocumentTemplateKind, TranslationKey
   'internship-charte': msg('Internship charter'),
   'internship-cahier-charges': msg('Internship specifications'),
 };
+/** Print layouts, grouped the way a registrar looks for them. Every kind is listed once. */
+const GENERATED_GROUPS: { label: TranslationKey; kinds: GeneratedDocumentTemplateKind[] }[] = [
+  { label: msg('Enrollment'), kinds: ['enrollment-certificate'] },
+  { label: msg('Certificate'), kinds: ['success-attestation', 'attendance-report', 'student-card'] },
+  { label: msg('Studies and jury'), kinds: ['transcript', 'grade-report', 'class-grade-sheet', 'exam-convocation', 'module-sheet', 'course-sheet', 'deliberation-pv', 'deliberation-laureat', 'deliberation-rattrapage', 'deliberation-emargement'] },
+  { label: msg('Payment'), kinds: ['payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip', 'payment-sheet', 'student-invoice'] },
+  { label: msg('Timetable'), kinds: ['timetable'] },
+  { label: msg('Internship'), kinds: ['internship-convention', 'internship-demande', 'internship-attestation-assurance', 'internship-livret', 'internship-journal', 'internship-fiche-evaluation', 'internship-autorisation-pfe', 'internship-charte', 'internship-cahier-charges'] },
+];
 const CATEGORY_LABEL: Record<DocumentTemplateCategory, TranslationKey> = {
   payment: msg('Payment'),
   certificate: msg('Certificate'),
@@ -347,16 +372,18 @@ const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
 export function DocumentsPage() {
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
-  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
-  // student, "My Children's Courses" for a parent — one route, one page.
+  const audience = user?.role === 'Parent' ? 'parent' : isStaff ? 'staff' : 'student';
+  // Role-aware heading: "Documents" for staff, "My Documents" for a student,
+  // "My Children's Documents" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('documents');
   const { t } = useI18n();
   // ?tab= lets another page link straight to a section (Evaluations → Generated PDFs, feedback #640).
+  // With no param, everyone lands on the requests: that is the job of this page.
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<'requests' | 'types' | 'generated'>(() => {
     const wanted = searchParams.get('tab');
     if (wanted === 'requests' || wanted === 'types' || wanted === 'generated') return wanted;
-    return isStaff ? 'generated' : 'requests';
+    return 'requests';
   });
   const activeTab = isStaff ? tab : 'requests';
   const tabs = [
@@ -370,8 +397,18 @@ export function DocumentsPage() {
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-        <p className="text-sm text-surface-500">{t('Administrative documents — requests, delivery workflow, e-signatures and PDF generation.')}</p>
+        <p className="mt-1 max-w-2xl text-sm text-surface-500">{t(PAGE_INTRO[audience])}</p>
       </div>
+      {!isStaff && activeTab === 'requests' && (
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {LEARNER_STEPS.map((step, index) => (
+            <li key={step} className="flex items-center gap-3 rounded-xl border border-surface-200 bg-white px-3 py-2.5 text-sm dark:border-surface-800 dark:bg-surface-900">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">{index + 1}</span>
+              <span className="font-medium">{t(step)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       <PageTabs
         label={t('Document sections')}
         value={activeTab}
@@ -400,6 +437,7 @@ function GeneratedTemplatesTab() {
   const [allYears, setAllYears] = useState(false);
   const yearId = !allYears && browsedYear ? String(browsedYear.id) : undefined;
   const [copying, setCopying] = useState(false);
+  const [find, setFind] = useState('');
 
   async function reload() {
     setLoading(true);
@@ -455,11 +493,19 @@ function GeneratedTemplatesTab() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-surface-500">
-        {t('Configure the PDF generated by each module. Templates are stored separately for each school.')}
+        {t('These are the documents the school prints from other pages (receipts, transcripts, jury sheets). Upload a Word file only when you want to replace the built-in layout.')}
       </p>
-      <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs text-brand-800 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-200">
-        {t('Placeholders are written in single braces, e.g. {example}. DOCX templates support repeating tables with {open} and {close}. PDFs must contain named form fields and support fixed fields only.', { example: '{studentName}', open: '{#items}', close: '{/items}' })}
-      </div>
+      <details className="rounded-xl border border-surface-200 px-4 py-3 text-xs text-surface-600 dark:border-surface-800 dark:text-surface-300">
+        <summary className="cursor-pointer font-semibold">{t('How templates work')}</summary>
+        <p className="mt-2">{t('Placeholders are written in single braces, e.g. {example}. DOCX templates support repeating tables with {open} and {close}. PDFs must contain named form fields and support fixed fields only.', { example: '{studentName}', open: '{#items}', close: '{/items}' })}</p>
+      </details>
+      <input
+        value={find}
+        onChange={(e) => setFind(e.target.value)}
+        placeholder={t('Find a document')}
+        aria-label={t('Find a document')}
+        className="w-full rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+      />
       {browsedYear && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Templates for')}</span>
@@ -498,7 +544,15 @@ function GeneratedTemplatesTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {GENERATED_DOCUMENT_TEMPLATE_KINDS.map((kind) => {
+              {GENERATED_GROUPS.flatMap((group) => {
+                const needle = find.trim().toLowerCase();
+                const kinds = group.kinds.filter((kind) => !needle || t(GENERATED_KIND_LABEL[kind]).toLowerCase().includes(needle));
+                if (kinds.length === 0) return [];
+                return [
+                  <tr key={group.label} className="bg-surface-50 dark:bg-surface-800/50">
+                    <td colSpan={mayManage ? 4 : 3} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500">{t(group.label)}</td>
+                  </tr>,
+                  ...kinds.map((kind) => {
                 const entry = entryByKind.get(kind);
                 const template = entry?.template;
                 const legacyType = entry?.legacyType;
@@ -568,6 +622,8 @@ function GeneratedTemplatesTab() {
                     )}
                   </tr>
                 );
+                  }),
+                ];
               })}
             </tbody>
           </table>
@@ -665,9 +721,11 @@ function RequestsTab() {
   // POST /documents/requests passes FeatureGuard only for a role whose `write`
   // list holds `documents`; without this the button rendered and then 403'd
   // ("Your role has read-only access to this feature", feedback #601).
-  const mayRequest = user?.role !== 'Admin' && canWrite('documents');
+  const mayRequest = canWrite('documents');
+  const canSign = user?.role === 'Parent' && hasFeature('portal.parent.documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
+  const [query, setQuery] = useState('');
   const [archived, setArchived] = useState<DocumentRequest[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [archiving, setArchiving] = useState<DocumentRequest | null>(null);
@@ -680,6 +738,10 @@ function RequestsTab() {
   // dropped once read so a reload does not reopen the form.
   const [searchParams, setSearchParams] = useSearchParams();
   const [preferKind, setPreferKind] = useState<string | null>(null);
+  const [preferTypeId, setPreferTypeId] = useState<string | null>(null);
+  const [more, setMore] = useState<DocumentRequest | null>(null);
+  const [signing, setSigning] = useState<DocumentRequest | null>(null);
+  const [signBusy, setSignBusy] = useState(false);
   useEffect(() => {
     const kind = searchParams.get('request');
     if (!kind || subLoading) return;
@@ -721,7 +783,7 @@ function RequestsTab() {
     setLoading(true);
     setError(null);
     try {
-      setRequests(await apiListDocumentRequests(filter === 'all' ? undefined : { status: filter }));
+      setRequests(await apiListDocumentRequests());
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -730,7 +792,7 @@ function RequestsTab() {
   }
   useEffect(() => {
     reload();
-  }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (mayManage) apiListArchivedDocumentRequests().then(setArchived).catch(() => setArchived([]));
@@ -740,18 +802,6 @@ function RequestsTab() {
     const label = LEGACY_DOCUMENT_TYPE_LABEL[name];
     return label ? t(label) : name;
   };
-  const exportCsv = () => downloadCsv('document-requests', requests, [
-    { header: 'ID', value: (r) => r.id },
-    { header: 'Student', value: (r) => r.studentName ?? r.studentId },
-    { header: 'Document', value: (r) => documentTypeName(r.typeName) },
-    { header: 'Status', value: (r) => r.status },
-    { header: 'Requires signature', value: (r) => (r.requiresSignature ? 'yes' : 'no') },
-    { header: 'Signed by', value: (r) => r.signedBy },
-    { header: 'Signed at', value: (r) => r.signedAt },
-    { header: 'Requested', value: (r) => r.createdAt },
-    { header: 'Notes', value: (r) => r.notes },
-  ]);
-
   async function setStatus(r: DocumentRequest, status: DocumentRequestStatus) {
     try {
       await apiUpdateDocumentRequestStatus(r.id, status);
@@ -793,6 +843,27 @@ function RequestsTab() {
     }
   }
 
+  async function confirmSign() {
+    if (!signing) return;
+    setSignBusy(true);
+    try {
+      await apiParentSignDocument(signing.id);
+      setSigning(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setSigning(null);
+    } finally {
+      setSignBusy(false);
+    }
+  }
+
+  function askFor(typeId: string) {
+    setPreferKind(null);
+    setPreferTypeId(typeId);
+    setCreating(true);
+  }
+
   async function restore(r: DocumentRequest) {
     try {
       await apiRestoreDocumentRequest(r.id);
@@ -804,10 +875,32 @@ function RequestsTab() {
   }
 
   const rows = showArchived ? archived : requests;
-  const paged = usePaged(rows);
+  const needle = query.trim().toLowerCase();
+  const filtered = rows.filter((r) => {
+    if (!showArchived && filter !== 'all' && r.status !== filter) return false;
+    if (!needle) return true;
+    const hay = [r.studentName, r.studentId, r.typeName, documentTypeName(r.typeName), r.notes]
+      .filter((part): part is string => !!part)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(needle);
+  });
+  const paged = usePaged(filtered);
+  const statusCount = (status: DocumentRequestStatus) => requests.filter((r) => r.status === status).length;
+  const exportCsv = () => downloadCsv('document-requests', filtered, [
+    { header: 'ID', value: (r) => r.id },
+    { header: 'Student', value: (r) => r.studentName ?? r.studentId },
+    { header: 'Document', value: (r) => documentTypeName(r.typeName) },
+    { header: 'Status', value: (r) => r.status },
+    { header: 'Requires signature', value: (r) => (r.requiresSignature ? 'yes' : 'no') },
+    { header: 'Signed by', value: (r) => r.signedBy },
+    { header: 'Signed at', value: (r) => r.signedAt },
+    { header: 'Requested', value: (r) => r.createdAt },
+    { header: 'Notes', value: (r) => r.notes },
+  ]);
   useEffect(() => {
     paged.setPage(1);
-  }, [filter, showArchived, paged.setPage]);
+  }, [filter, showArchived, query, paged.setPage]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -825,6 +918,9 @@ function RequestsTab() {
               }
             >
               {t(STATUS_LABEL[s])}
+              {s !== 'all' && !showArchived && statusCount(s) > 0 && (
+                <span className={'ml-1.5 rounded-full px-1.5 text-[10px] font-bold ' + (filter === s ? 'bg-white/20' : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300')}>{statusCount(s)}</span>
+              )}
             </button>
           ))}
           {mayManage && (
@@ -866,21 +962,20 @@ function RequestsTab() {
         </div>
       </div>
 
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t('Search by name or document')}
+        aria-label={t('Search by name or document')}
+        className="w-full rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+      />
+
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {learner && types.length > 0 && (
-        <section className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900" aria-label={t('Administrative documents')}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold"><FileDown size={17} className="text-brand-600" /> {t('Administrative documents')}</h2>
-              <p className="mt-1 text-xs text-surface-500">{t('Download an empty form or request a document filled with your information.')}</p>
-            </div>
-            {mayRequest && (
-              <button onClick={() => setCreating(true)} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-                <Plus size={16} /> {t('New request')}
-              </button>
-            )}
-          </div>
+        <section className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900" aria-label={t('What would you like?')}>
+          <h2 className="text-base font-semibold">{t('What would you like?')}</h2>
+          <p className="mt-1 text-xs text-surface-500">{t('Pick a document. The school fills it in and tells you when it is ready.')}</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {types.map((type) => (
               <article key={type.id} className="flex items-center gap-3 rounded-lg border border-surface-200 px-3 py-2.5 dark:border-surface-800">
@@ -889,12 +984,17 @@ function RequestsTab() {
                   <p className="truncate text-sm font-medium">{documentTypeName(type.name)}</p>
                   {type.description && <p className="truncate text-xs text-surface-500">{type.description}</p>}
                 </div>
+                {mayRequest && (
+                  <button type="button" onClick={() => askFor(type.id)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700">
+                    <Plus size={14} /> {t('Ask for this')}
+                  </button>
+                )}
                 {type.templateFilename && (
                   <button type="button"
                     onClick={() => apiDownloadDocumentTypeTemplate(type.id).catch((e) => setError((e as Error).message))}
-                    title={t('Download')}
+                    title={t('Download the empty form')}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                    <Download size={14} /> {t('Download')}
+                    <Download size={14} /> {t('Empty form')}
                   </button>
                 )}
               </article>
@@ -906,9 +1006,9 @@ function RequestsTab() {
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {loading && !showArchived ? (
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
-        ) : rows.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><FileText size={16} /> {showArchived ? t('The archive is empty.') : t('No document requests')}</span>
+            <span className="flex items-center gap-2"><FileText size={16} /> {rows.length === 0 ? (showArchived ? t('The archive is empty.') : t('No document requests')) : t('No document matches.')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -940,6 +1040,12 @@ function RequestsTab() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[r.status]}`}>{STATUS_LABEL[r.status] ? t(STATUS_LABEL[r.status]) : r.status}</span>
+                    {learner && !showArchived && (
+                      <p className="mt-1 max-w-[16rem] text-xs text-surface-500">{t(LEARNER_STATUS_HINT[r.status])}</p>
+                    )}
+                    {learner && !showArchived && (r.status === 'ready' || r.status === 'delivered') && !(r.editedDocumentFilename || (r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind))) && (
+                      <p className="mt-1 max-w-[16rem] text-xs text-surface-500">{t('This document is ready at the school office. It cannot be downloaded.')}</p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {!r.requiresSignature ? (
@@ -947,7 +1053,14 @@ function RequestsTab() {
                     ) : r.signedBy ? (
                       <span className="flex items-center gap-1 font-medium text-emerald-600"><FileSignature size={13} /> {r.signedBy}</span>
                     ) : (
-                      <span className="font-medium text-amber-600">{t('awaiting parent signature')}</span>
+                      <span className="flex flex-col items-start gap-1">
+                        <span className="font-medium text-amber-600">{t('awaiting parent signature')}</span>
+                        {canSign && !showArchived && r.status !== 'rejected' && (
+                          <button type="button" onClick={() => setSigning(r)} className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700">
+                            {t('Sign')}
+                          </button>
+                        )}
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-surface-400">
@@ -969,59 +1082,6 @@ function RequestsTab() {
                         >
                           <FileDown size={13} /> {t('PDF')}
                         </button>
-                      )}
-                      {mayManage && !showArchived && r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind) && !['delivered', 'rejected'].includes(r.status) && (
-                        <>
-                          <button
-                            onClick={() => setFilling({ request: r })}
-                            title={t('Fill placeholders')}
-                            className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
-                          >
-                            <ListChecks size={13} /> {t('Fill placeholders')}
-                          </button>
-                          {aiFill?.enabled && aiFill.available && (
-                            <button
-                              onClick={() => void suggestFor(r)}
-                              disabled={suggestingId !== null}
-                              title={t('Suggest with AI')}
-                              className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
-                            >
-                              {suggestingId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {t('Suggest with AI')}
-                            </button>
-                          )}
-                        </>
-                      )}
-                      {mayManage && !showArchived && r.editedDocumentFilename && (
-                        <button
-                          onClick={() => apiDownloadEditedDocumentRequestPdf(r.id).catch((e) => setError((e as Error).message))}
-                          title={t('Download edited PDF')}
-                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
-                        >
-                          <FileDown size={13} /> {t('Edited PDF')}
-                        </button>
-                      )}
-                      {mayManage && !showArchived && !['delivered', 'rejected'].includes(r.status) && (
-                        <label
-                          title={t('Generate or download the PDF, edit it in your document editor, then upload the corrected PDF before marking ready.')}
-                          className="flex cursor-pointer items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
-                        >
-                          {uploadingRequestId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                          {uploadingRequestId === r.id
-                            ? t('Uploading…')
-                            : r.editedDocumentFilename
-                              ? t('Replace edited PDF')
-                              : t('Upload edited PDF')}
-                          <input
-                            type="file"
-                            accept="application/pdf,.pdf"
-                            className="hidden"
-                            disabled={uploadingRequestId !== null}
-                            onChange={(event) => {
-                              void uploadEditedPdf(r, event.target.files?.[0]);
-                              event.target.value = '';
-                            }}
-                          />
-                        </label>
                       )}
                       {/* Delivered too (feedback #503): handing the document over must not take it away — the download route serves ready AND delivered. */}
                       {!mayManage && !showArchived && (r.status === 'ready' || r.status === 'delivered') && (r.editedDocumentFilename || (r.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(r.pdfKind))) && (
@@ -1047,27 +1107,22 @@ function RequestsTab() {
                               rejected is registrar work: the backend enforces
                               @Roles('Admin','Manager') on PATCH requests/:id/status,
                               so these rendered for everyone and 403'd on click. */}
-                          {(mayManage ? NEXT_STATUS[r.status] : []).map((s) => (
+                          {(mayManage ? NEXT_STATUS[r.status] : []).filter((s) => s !== 'rejected').map((s) => (
                             <button
                               key={s}
                               onClick={() => setStatus(r, s)}
-                              className={
-                                'rounded-lg px-2.5 py-1 text-xs font-semibold ' +
-                                (s === 'rejected'
-                                  ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10'
-                                  : 'bg-brand-600 text-white hover:bg-brand-700')
-                              }
+                              className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
                             >
-                              {s === 'ready' ? t('Mark ready') : s === 'delivered' ? t('Mark delivered') : t('Reject')}
+                              {s === 'ready' ? t('Mark ready') : t('Mark delivered')}
                             </button>
                           ))}
                           {mayManage && (
                             <button
-                              onClick={() => setArchiving(r)}
-                              title={t('Archive')}
+                              type="button"
+                              onClick={() => setMore(r)}
                               className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
                             >
-                              <Archive size={13} /> {t('Archive')}
+                              <MoreHorizontal size={13} /> {t('More actions')}
                             </button>
                           )}
                         </>
@@ -1082,7 +1137,7 @@ function RequestsTab() {
         <Pager paged={paged} />
       </div>
 
-      {creating && <NewRequestModal preferKind={preferKind} onClose={() => { setCreating(false); setPreferKind(null); }} onSaved={() => { setCreating(false); setPreferKind(null); reload(); }} />}
+      {creating && <NewRequestModal preferKind={preferKind} initialTypeId={preferTypeId} onClose={() => { setCreating(false); setPreferKind(null); setPreferTypeId(null); }} onSaved={() => { setCreating(false); setPreferKind(null); setPreferTypeId(null); reload(); }} />}
       {sendingDoc && <GenerateSendModal onClose={() => setSendingDoc(false)} onSent={() => { setSendingDoc(false); reload(); }} />}
       {filling && (
         <FillPlaceholdersModal
@@ -1103,6 +1158,61 @@ function RequestsTab() {
           onConfirm={() => void confirmArchive()}
           onClose={() => setArchiving(null)}
         />
+      )}
+      {signing && (
+        <ConfirmModal
+          title={t('Sign « {document} »?', { document: documentTypeName(signing.typeName) })}
+          description={t('This records your name and the time. The school can then issue the document.')}
+          confirmLabel={t('Sign')}
+          cancelLabel={t('Cancel')}
+          destructive={false}
+          busy={signBusy}
+          onConfirm={() => void confirmSign()}
+          onClose={() => setSigning(null)}
+        />
+      )}
+      {more && (
+        <Modal
+          onClose={() => setMore(null)}
+          title={documentTypeName(more.typeName)}
+          description={more.studentName ?? more.studentId}
+          size="sm"
+        >
+          <div className="flex flex-col gap-2">
+            {more.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(more.pdfKind) && !['delivered', 'rejected'].includes(more.status) && (
+              <button type="button" onClick={() => { setFilling({ request: more }); setMore(null); }} className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                <ListChecks size={16} /> {t('Fill in the blank fields')}
+              </button>
+            )}
+            {aiFill?.enabled && aiFill.available && more.pdfKind && STUDENT_REQUEST_PDF_KINDS.has(more.pdfKind) && !['delivered', 'rejected'].includes(more.status) && (
+              <button type="button" disabled={suggestingId !== null} onClick={() => { const target = more; setMore(null); void suggestFor(target); }} className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                {suggestingId === more.id ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} {t('Suggest the blank fields')}
+              </button>
+            )}
+            {more.editedDocumentFilename && (
+              <button type="button" onClick={() => apiDownloadEditedDocumentRequestPdf(more.id).catch((e) => setError((e as Error).message))} className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                <FileDown size={16} /> {t('Edited PDF')}
+              </button>
+            )}
+            {!['delivered', 'rejected'].includes(more.status) && (
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                {uploadingRequestId === more.id ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                {uploadingRequestId === more.id ? t('Uploading…') : more.editedDocumentFilename ? t('Replace edited PDF') : t('Upload a corrected PDF')}
+                <input type="file" accept="application/pdf,.pdf" className="hidden" disabled={uploadingRequestId !== null}
+                  onChange={(event) => { const target = more; setMore(null); void uploadEditedPdf(target, event.target.files?.[0]); event.target.value = ''; }} />
+              </label>
+            )}
+            {NEXT_STATUS[more.status].includes('rejected') && (
+              <button type="button" onClick={() => { void setStatus(more, 'rejected'); setMore(null); }} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10">
+                {t('Reject')}
+              </button>
+            )}
+            <button type="button" onClick={() => { setArchiving(more); setMore(null); }} className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
+              <Archive size={16} /> {t('Archive')}
+            </button>
+            <p className="text-xs text-surface-500">{t('To correct a file: download the PDF, edit it, then upload it here before you mark the request ready.')}</p>
+          </div>
+        </Modal>
       )}
     </div>
   );
@@ -1295,7 +1405,7 @@ function FillPlaceholdersModal({
   );
 }
 
-function NewRequestModal({ preferKind, onClose, onSaved }: { preferKind?: string | null; onClose: () => void; onSaved: () => void }) {
+function NewRequestModal({ preferKind, initialTypeId, onClose, onSaved }: { preferKind?: string | null; initialTypeId?: string | null; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   // Staff request on a student's behalf and need the picker. Everyone else is
   // requesting for themselves (or, as a parent, for one of their children) —
@@ -1325,10 +1435,12 @@ function NewRequestModal({ preferKind, onClose, onSaved }: { preferKind?: string
       setTypes(active);
       // Only a single matching type is preselected; with none (the school has not
       // set one up) or several, the student picks from the list as usual.
+      const chosen = initialTypeId ? active.find((type) => type.id === initialTypeId) : undefined;
       const matching = preferKind ? active.filter((type) => type.pdfKind === preferKind) : [];
-      if (matching.length === 1) setTypeId(matching[0].id);
+      if (chosen) setTypeId(chosen.id);
+      else if (matching.length === 1) setTypeId(matching[0].id);
     }).catch(() => undefined);
-  }, [preferKind]);
+  }, [preferKind, initialTypeId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1543,12 +1655,16 @@ function TypesTab() {
           ink signing) is stored for reference/download only; generation keeps
           using the built-in layout for that kind, deliberately — filling a form
           that has no fill points would mean printing an unfilled copy. */}
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
-        {rich('Uploading a template here only changes generated PDFs once it contains {markers} merge fields (e.g. {example}). A file with “no fillable fields” below is kept for reference only — that document kind keeps using the app’s built-in layout.', {
-          markers: <code className="mx-1 rounded bg-white/60 px-1 font-mono dark:bg-black/20" translate="no">{'{ }'}</code>,
-          example: <code className="rounded bg-white/60 px-1 font-mono dark:bg-black/20" translate="no">{'{studentName}'}</code>,
-        })}
-      </div>
+      <p className="text-sm text-surface-500">{t('These are the documents people can ask for. Use a name they will recognise.')}</p>
+      <details className="rounded-xl border border-surface-200 px-4 py-3 text-xs text-surface-600 dark:border-surface-800 dark:text-surface-300">
+        <summary className="cursor-pointer font-semibold">{t('How templates work')}</summary>
+        <p className="mt-2">
+          {rich('Uploading a template here only changes generated PDFs once it contains {markers} merge fields (e.g. {example}). A file with “no fillable fields” below is kept for reference only — that document kind keeps using the app’s built-in layout.', {
+            markers: <code className="mx-1 rounded bg-surface-100 px-1 font-mono dark:bg-surface-800" translate="no">{'{ }'}</code>,
+            example: <code className="rounded bg-surface-100 px-1 font-mono dark:bg-surface-800" translate="no">{'{studentName}'}</code>,
+          })}
+        </p>
+      </details>
       {mayManage && (
         <p className="text-xs text-surface-400">
           {rich('Whether the organization logo appears on generated PDFs is controlled from <link>Settings</link> (“Show logo on generated documents”, under the logo uploader).', {
@@ -2016,8 +2132,9 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
   const toolBtn = 'rounded-md border border-surface-200 bg-white px-2 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-800 dark:hover:bg-surface-700';
   return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white shadow-xl dark:bg-surface-900">
+    // No backdrop dismiss: a click beside this editor used to throw the draft away.
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm">
+      <form onSubmit={onSubmit} className="max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white shadow-xl dark:bg-surface-900">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-200 bg-white px-6 py-4 dark:border-surface-800 dark:bg-surface-900">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-lg font-bold">{type ? t('Edit document type') : t('New document type')}</h2>
@@ -2028,15 +2145,15 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
         <div className="flex flex-col gap-4 p-6">
           {creationMode === 'choose' && !type && (
             <section className="space-y-3">
-              <p className="text-sm text-surface-500">{t('Choose how you want to create this document type.')}</p>
+              <p className="text-sm text-surface-500">{t('How do you want to add this document?')}</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <button type="button" onClick={() => setCreationMode('scratch')} className="rounded-xl border-2 border-brand-200 bg-brand-50/40 p-4 text-left transition hover:border-brand-400 hover:bg-brand-50 dark:border-brand-500/30 dark:bg-brand-500/5 dark:hover:border-brand-400">
-                  <span className="flex items-center gap-2 text-base font-semibold text-brand-700 dark:text-brand-300"><FileText size={18} /> {t('Create from scratch')}</span>
-                  <span className="mt-1 block text-sm text-surface-600 dark:text-surface-300">{t('Open a blank document editor to write your template now, then save it as a new document type.')}</span>
+                  <span className="flex items-center gap-2 text-base font-semibold text-brand-700 dark:text-brand-300"><FileText size={18} /> {t('Write it here')}</span>
+                  <span className="mt-1 block text-sm text-surface-600 dark:text-surface-300">{t('Start from a blank page. You can insert the student’s name and the date where they should appear.')}</span>
                 </button>
                 <button type="button" onClick={() => setCreationMode('standard')} className="rounded-xl border border-surface-200 p-4 text-left transition hover:border-surface-400 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                  <span className="flex items-center gap-2 text-base font-semibold"><Upload size={18} /> {t('Standard setup')}</span>
-                  <span className="mt-1 block text-sm text-surface-500">{t('Configure the type now and upload a file template or use the editor later.')}</span>
+                  <span className="flex items-center gap-2 text-base font-semibold"><Upload size={18} /> {t('I already have the file')}</span>
+                  <span className="mt-1 block text-sm text-surface-500">{t('Name the document now. You will upload your Word file on the list afterwards.')}</span>
                 </button>
               </div>
             </section>
@@ -2046,9 +2163,9 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="text-sm font-medium sm:col-span-2">{t('Name')}<input value={name} onChange={(e) => setName(e.target.value)} required placeholder={t('e.g. Certificat de scolarité')} className={input} /></label>
-                <label className="text-sm font-medium">{t('PDF template (optional — enables one-click generation)')}
+                <label className="text-sm font-medium">{t('What should the school print?')}
                   <select value={pdfKind} onChange={(e) => setPdfKind(e.target.value as DocumentPdfKind | '')} className={input}>
-                    <option value="">{t('manual document')}</option>
+                    <option value="">{t('Filled in by hand')}</option>
                     {PDF_KINDS.map((k) => <option key={k} value={k}>{t(PDF_KIND_LABEL[k])}</option>)}
                   </select>
                 </label>
