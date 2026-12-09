@@ -7,9 +7,9 @@ export type PortalRole = 'Student' | 'Teacher' | 'Parent';
  * account may belong to several schools (user_tenants, 0036), each with its own role. This enrols the account
  * here — and deliberately does nothing else:
  *
- *  - NEVER the password. It is one global credential, so letting this school's Admin set it would hand them a
- *    working login for the home school (CLAUDE.md: password-setting stays HOME-school-only). The person signs in
- *    here with the password they already have.
+ *  - NEVER the password. Enrolment must not change a credential the person already has. An Admin who needs
+ *    to set a new password for someone already in this school uses POST /auth/admin/reset-password. The person
+ *    signs in here with the password they already have.
  *  - Never re-roles an account that is already a member here: the role they hold in this school stays as it is.
  *
  * Returns whether a membership was created (false = already a member).

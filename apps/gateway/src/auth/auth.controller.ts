@@ -934,16 +934,20 @@ export class AuthController {
 
     const target = await this.core.getUserByEmail(parsed.data.email.trim());
     if (!target) throw new NotFoundException('No user with that email');
-    // Cross-tenant safety: never let one school's Admin reset another school's
-    // user. This compares the HOME school and must NOT be relaxed to a
-    // membership check (0036) — a password is one global credential, so setting
-    // it for a guest whose account lives elsewhere would hand this Admin a
-    // working login for that other school.
-    if (target.tenant_id !== caller.tenantId) {
+    // A password is one global credential. An Admin may set it for any MEMBER
+    // of their school, including an account homed elsewhere (owner decision,
+    // iteam-sante #47, 2026-12-09). Knowing an email is not enough: someone
+    // who is not a member is still refused. set-password and student
+    // provisioning still enrol a non-member without touching their password.
+    const member = await this.core.getUserForTenant(target.id, caller.tenantId);
+    if (!member) {
       throw new ForbiddenException('Cannot reset a user outside your school');
     }
     const hash = await this.auth.hashPassword(parsed.data.newPassword);
     await this.core.updateUserPassword(target.id, hash);
+    // The new password replaces the old one everywhere this account can sign
+    // in, so sessions issued before the reset must die too.
+    this.blacklist.bumpUser(target.id);
     // Best-effort: email the user their new password (never blocks the reset).
     const emailed = await this.emailNewPassword(target.email, parsed.data.newPassword, caller.tenantId).catch(() => false);
     return { ok: true, email: target.email, emailed };
@@ -977,11 +981,10 @@ export class AuthController {
     const caller = req.user as UserClaims;
     const email = parsed.data.email.trim().toLowerCase();
 
-    // HOME school only — see adminResetPassword above for why a membership
-    // check would be an escalation across tenants. An account that lives at
-    // another school is therefore never given a password here: it is ENROLLED
-    // in this school (own credentials kept) and told so, instead of refused —
-    // one person may legitimately belong to several schools.
+    // Adding someone is not the same as resetting a member. An account that
+    // lives at another school is ENROLLED here (own password kept) and told
+    // so, instead of refused. Resetting a member who is already here is
+    // POST /auth/admin/reset-password.
     const existing = await this.core.getUserByEmail(email);
     if (existing && existing.tenant_id !== caller.tenantId) {
       const added = await enrolExistingAccount(this.core, existing.id, caller.tenantId, parsed.data.role);

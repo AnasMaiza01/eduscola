@@ -937,11 +937,11 @@ export class ControlPlaneRpc implements OnModuleInit {
     // adminSuspendUser/adminUnsuspendUser above: those write super_admin_audit
     // (a PLATFORM action trail); this is ordinary tenant activity, already
     // covered by the gateway's AuditInterceptor on the /users route it sits
-    // behind. Home-tenant-only check mirrored from auth.controller.ts's
-    // admin/reset-password (0036): must NOT be relaxed to a membership check —
-    // suspension flips the account's one global is_suspended flag, so letting
-    // school B's Admin suspend a guest whose account lives at school A would
-    // lock that person out of school A too.
+    // behind. Home-tenant-only, and this one must NOT be relaxed to a membership
+    // check: suspension flips the account's one global is_suspended flag, so
+    // letting school B's Admin suspend a guest whose account lives at school A
+    // would lock that person out of school A too. Password reset is separate
+    // and may target any member.
     const toSuspendResult = (u: UserRow) => ({
       id: u.id,
       isSuspended: u.is_suspended,

@@ -222,7 +222,7 @@ export function UserProfilePage() {
                 {impersonating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <LogIn size={16} className="mr-1.5" />} {t('Log in as')}
               </button>
             )}
-            {!user.isGuest && !isSelf && (
+            {!isSelf && (
               <button className="btn-secondary" onClick={() => setResetting(true)}>
                 <KeyRound size={16} className="mr-1.5" /> {t('Reset password')}
               </button>

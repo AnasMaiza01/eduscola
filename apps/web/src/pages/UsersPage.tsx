@@ -345,11 +345,13 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           : { key: 'teams', label: u.teamsStatus === 'failed' ? t('Retry Teams provisioning') : t('Provision Teams account now'), icon: <RefreshCw size={15} />, onSelect: () => onRetry(u), disabled: busy || syncing },
       );
     }
-    // Home-school-only, like Suspend/Unsuspend: an added (guest) account's
-    // password belongs to its home school, and self-service password changes
-    // go through the normal "change my password" flow, not this admin action.
-    if (!u.isGuest && !isMe) {
+    // Any member of this school, including an account added from another
+    // school. Self-service password changes go through "change my password".
+    // Suspend stays home-school-only: it flips one global flag.
+    if (!isMe) {
       items.push({ key: 'reset', label: t('Reset password'), icon: <KeyRound size={15} />, onSelect: () => setDialog({ kind: 'reset', user: u }) });
+    }
+    if (!u.isGuest && !isMe) {
       items.push(
         u.isSuspended
           ? { key: 'suspend', label: t('Lift suspension'), icon: <ShieldCheck size={15} />, tone: 'success', onSelect: () => onUnsuspend(u), disabled: busy }

@@ -323,10 +323,10 @@ export class UsersController {
   }
 
   /**
-   * Suspend a user of THIS school. Home-tenant-only (mirrors auth.controller.ts's
-   * admin/reset-password, 0036): a guest whose account lives at another school
-   * cannot be suspended from here, because is_suspended is one global flag and
-   * suspending it here would lock them out of their home school too. Bumps the
+   * Suspend a user of THIS school. Home-tenant-only: a guest whose account lives
+   * at another school cannot be suspended from here, because is_suspended is one
+   * global flag and suspending it here would lock them out of their home school
+   * too. Password reset is the opposite (a member may be reset). Bumps the
    * blacklist so any already-issued token dies immediately, not just at next
    * login (mirrors AdminUsersController.suspend).
    */

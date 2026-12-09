@@ -27,8 +27,10 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  *    school the account does not belong to;
  *  - switching schools re-scopes the session, re-checking membership and the
  *    destination's suspension state;
- *  - a password stays one global credential, so an Admin may NOT set it for a
- *    guest whose account lives at another school (cross-tenant escalation);
+ *  - a password stays one global credential. An Admin MAY reset it for a member
+ *    of their school even when the account is homed elsewhere (iteam-sante #47).
+ *    set-password on someone who is not a member still enrols them and leaves
+ *    the password untouched;
  *  - the migration's backfill left every pre-existing account a member of its
  *    own school.
  */
@@ -194,7 +196,16 @@ async function main(): Promise<void> {
     check('…or says they are already a member, when they are', dupeHere.status === 409 && /already a member/i.test(String(dupeHere.body.message)));
 
     // ======================================================================
-    banner('8. A password is one global credential — never set cross-school, but never a refusal either');
+    banner('8. An Admin may reset a member whose account lives at another school');
+    const resetGuest = await send('POST', '/auth/admin/reset-password', tokenA, { email: SOLO, newPassword: 'GuestReset!chosen1' });
+    check('reset-password on a member added from another school → 200 (iteam-sante #47)', resetGuest.status === 200);
+    check('…the new password signs them into the school that set it', (await login(SOLO, 'GuestReset!chosen1', A)).ok);
+    check('…and into their home school (one password)', (await login(SOLO, 'GuestReset!chosen1', C)).ok);
+    check('…the previous password no longer works', (await login(SOLO, PASSWORD, C)).status === 401);
+    const restored = await send('POST', '/auth/admin/reset-password', tokenA, { email: SOLO, newPassword: PASSWORD });
+    check('restoring the original password → 200', restored.status === 200 && (await login(SOLO, PASSWORD, A)).ok);
+
+    banner('8b. set-password still enrols a known email without touching the password');
     const steal = await send('POST', '/auth/admin/set-password', tokenA, {
       email: SOLO, newPassword: 'Attacker!chosen1', role: 'Student',
     });
@@ -213,6 +224,9 @@ async function main(): Promise<void> {
     check('…and they can still sign in to their own school', (await login(SOLO, PASSWORD, C)).ok);
     check('removing a non-member → 404', (await send('DELETE', `/users/${soloId}/membership`, tokenA)).status === 404);
     check('an Admin cannot remove THEMSELVES from the school → 400', (await send('DELETE', `/users/${first.userId}/membership`, tokenA)).status === 400);
+    const outsider = await send('POST', '/auth/admin/reset-password', tokenA, { email: SOLO, newPassword: 'Nope!chosen99' });
+    check('reset-password for someone who is not a member here → 403', outsider.status === 403);
+    check('…and their password is unchanged', await auth.verifyPassword((await repo.getUserByEmail(SOLO))!.password_hash, PASSWORD));
 
     let lastSchoolRefused = false;
     await repo.removeMembership(soloId, C).catch(() => { lastSchoolRefused = true; });
