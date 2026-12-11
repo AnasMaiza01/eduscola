@@ -10,7 +10,6 @@ import {
   MyProfile, SchoolMembership,
 } from '../api';
 import { useAuth } from '../auth';
-import { StudentAvatar } from '../components/StudentAvatar';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { MfaCard } from '../components/MfaCard';
 import { AppInstallCard } from '../components/AppInstallCard';
@@ -20,8 +19,9 @@ import { Skeleton } from '../components/Skeleton';
 import { useI18n, msg, type TranslationKey } from '../i18n';
 import { BUILTIN_ROLE_LABEL } from './RolesPage';
 import {
-  HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, ProfileTab, ProfileTabs, SectionTitle,
+  HeaderFact, InfoSection, ProfileHeader, ProfileTab, ProfileTabs, SectionTitle,
 } from '../components/ProfileLayout';
+import { AccountPhotoControls, CoverControl, RemoveAccountPhoto, useAccountAppearance } from '../components/AccountAppearance';
 
 type ProfileTabId = 'info' | 'security' | 'app';
 /** The person RECORD behind the account (student/teacher/parent), best-effort. */
@@ -80,8 +80,9 @@ export function ProfilePage() {
       .catch((e) => setError((e as Error).message));
   }, [reloadKey]);
 
-  // A Student's own face. This is an ACCOUNT page, and an account has no photo
-  // — the student RECORD does, so it takes the same two hops the portals use:
+  // A Student's record photo is only the fallback. The account itself now has a
+  // photo and a cover (feedback #737), which win when they are set.
+  // The record still takes the same two hops the portals use:
   // resolve the record from the JWT email, then read its photo. Entirely
   // best-effort: /portal/student/me is enterprise-gated and the account may not
   // match a student row at all, and neither case is worth an error here.
@@ -126,6 +127,8 @@ export function ProfilePage() {
     return () => { live = false; };
   }, [user?.role]);
 
+  const look = useAccountAppearance(undefined, photo);
+
   if (error) {
     return (
       <div className="mx-auto max-w-4xl">
@@ -158,13 +161,13 @@ export function ProfilePage() {
           signed in — student, teacher, parent, manager or admin — sees their
           own profile laid out like the student record page. */}
       <ProfileHeader
+        cover={look.appearance?.cover}
+        coverAction={profile ? <CoverControl hasCover={!!look.appearance?.cover} onChanged={look.setAppearance} /> : undefined}
         avatar={
           !profile ? (
             <Skeleton className="h-20 w-20 rounded-full" />
-          ) : photo ? (
-            <StudentAvatar name={displayName} photo={photo} size="2xl" />
           ) : (
-            <InitialsAvatar name={profile.fullName || profile.email} />
+            <AccountPhotoControls name={displayName} photo={look.photo} canEdit onChanged={look.setAppearance} />
           )
         }
         title={profile ? displayName : <Skeleton className="h-7 w-48" />}
@@ -177,6 +180,7 @@ export function ProfilePage() {
             </>
           ) : null
         }
+        below={profile ? <RemoveAccountPhoto show={!!look.appearance?.avatar} onChanged={look.setAppearance} /> : undefined}
         actions={
           <>
             <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setChangingPassword(true)}>

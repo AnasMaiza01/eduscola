@@ -15,6 +15,7 @@ import { CompaniesAdmin } from '../components/internships/CompaniesAdmin';
 import { explainStageError } from '../components/internships/labels';
 import { StudentPortal } from '../components/internships/student/StudentPortal';
 import { StudentDossier } from '../components/internships/student/StudentDossier';
+import { StarterDocs } from '../components/internships/StarterDocs';
 
 /** Who is looking — the same split the API makes (ScopeService): the three portal roles, else the office. */
 function viewerOf(role: string | null | undefined): StageViewer {
@@ -56,7 +57,7 @@ export function InternshipsPage() {
 
   // Addresses of the old module (/internships/validations/queue, /internships/student/all, …) land on the home.
   // « companies » is the office's alone; anyone else lands on the home like any unknown address.
-  const section = id === 'types' ? 'types' : id === 'companies' && viewer === 'staff' ? 'companies' : null;
+  const section = id === 'types' ? 'types' : id === 'companies' && viewer === 'staff' ? 'companies' : id === 'documents' && viewer === 'staff' ? 'documents' : null;
   if (id && !section && !(id === 'new' && viewer === 'student' && tab) && !/^\d+$/.test(id)) return <Navigate to="/dashboard/internships" replace />;
 
   // The student's own screens are full pages of their own (header included).
@@ -86,6 +87,7 @@ export function InternshipsPage() {
       [null, '/dashboard/internships', t('stage::Internships')],
       ['types', '/dashboard/internships/types', t('stage::Internship types')],
       ['companies', '/dashboard/internships/companies', t('stage::Companies')],
+      ['documents', '/dashboard/internships/documents', t('stage::Documents')],
     ];
     body = (
       <div className="flex flex-col gap-5">
@@ -98,7 +100,7 @@ export function InternshipsPage() {
             </button>
           ))}
         </nav>
-        {section === 'types' ? <TypesAdmin /> : section === 'companies' ? <CompaniesAdmin onOpen={(s) => open(s)} /> : <StaffInternships onOpen={(s) => open(s)} />}
+        {section === 'types' ? <TypesAdmin /> : section === 'companies' ? <CompaniesAdmin onOpen={(s) => open(s)} /> : section === 'documents' ? <StarterDocs canWrite /> : <StaffInternships onOpen={(s) => open(s)} />}
       </div>
     );
   } else {

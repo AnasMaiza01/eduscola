@@ -2451,6 +2451,44 @@ export class ControlPlaneRepo {
     await this.db.controlQuery(`UPDATE users SET admin_profile = $2 WHERE id = $1`, [userId, profile]);
   }
 
+  /**
+   * Photo and cover, read on their own. They are absent from USER_COLUMNS on
+   * purpose: a list of accounts must not carry every portrait.
+   */
+  async getUserAppearance(userId: string): Promise<{ avatar: string | null; avatar_thumb: string | null; cover: string | null } | null> {
+    const rows = await this.db.controlQuery<{ avatar: string | null; avatar_thumb: string | null; cover: string | null }>(
+      `SELECT avatar, avatar_thumb, cover FROM users WHERE id = $1`,
+      [userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async setUserAppearance(
+    userId: string,
+    patch: { photo?: string | null; thumbnail?: string | null; cover?: string | null },
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: unknown[] = [userId];
+    if (patch.photo !== undefined) {
+      params.push(patch.photo);
+      sets.push(`avatar = $${params.length}`);
+    }
+    if (patch.thumbnail !== undefined) {
+      params.push(patch.thumbnail);
+      sets.push(`avatar_thumb = $${params.length}`);
+    }
+    if (patch.cover !== undefined) {
+      params.push(patch.cover);
+      sets.push(`cover = $${params.length}`);
+    }
+    if (!sets.length) return;
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $1 RETURNING id`,
+      params,
+    );
+    if (!rows[0]) throw new Error('user not found');
+  }
+
   async updateLead(id: string, patch: { status?: string; notes?: string | null }): Promise<LeadRow> {
     const rows = await this.db.controlQuery<LeadRow>(
       `UPDATE leads

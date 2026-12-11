@@ -14,7 +14,8 @@ import { useAuth } from '../auth';
 import { ResetPasswordModal } from './UsersPage';
 import { BUILTIN_ROLE_LABEL } from './RolesPage';
 import { useI18n } from '../i18n';
-import { HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, SectionTitle } from '../components/ProfileLayout';
+import { HeaderFact, InfoSection, ProfileHeader, SectionTitle } from '../components/ProfileLayout';
+import { AccountPhotoControls, CoverControl, RemoveAccountPhoto, useAccountAppearance } from '../components/AccountAppearance';
 
 /**
  * One account's full detail — reached from the Users list (every row links
@@ -137,6 +138,9 @@ export function UserProfilePage() {
     }
   }
 
+  const look = useAccountAppearance(id, null);
+  const canEditPhoto = me?.role === 'Admin';
+
   if (error) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
@@ -182,7 +186,10 @@ export function UserProfilePage() {
       {/* The same anatomy as every person record (ProfileLayout) — an Admin or
           Manager account looks like a student or teacher record. */}
       <ProfileHeader
-        avatar={<InitialsAvatar name={user.fullName ?? user.email} />}
+        cover={look.appearance?.cover}
+        coverAction={canEditPhoto ? <CoverControl userId={user.id} hasCover={!!look.appearance?.cover} onChanged={look.setAppearance} /> : undefined}
+        avatar={<AccountPhotoControls userId={user.id} name={user.fullName ?? user.email} photo={look.photo} canEdit={canEditPhoto} onChanged={look.setAppearance} />}
+        below={canEditPhoto ? <RemoveAccountPhoto show={!!look.appearance?.avatar} userId={user.id} onChanged={look.setAppearance} /> : undefined}
         title={user.fullName ?? user.email}
         badges={
           <>

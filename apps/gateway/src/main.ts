@@ -60,6 +60,8 @@ async function bootstrap(): Promise<void> {
   // base64: only that one route shape gets the big ceiling, before the general one below.
   app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
   app.use('/internships', json({ limit: '15mb' }));
+  // Teacher CVs and files (feedback #734) use the same 10 MB ceiling as an internship agreement.
+  app.use(/^\/teachers\/[^/]+\/files$/, json({ limit: '15mb' }));
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 

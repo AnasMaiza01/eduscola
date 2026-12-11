@@ -1432,4 +1432,15 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       -- The old module's plugin migrations (0001…0025) no longer exist in its manifest.
       DELETE FROM migration_ledger WHERE plugin_id = 'internships' AND left(migration_id, 3) <> 'v3_';`,
   },
+  {
+    /**
+     * Account photo and cover (feedback #737). Data URIs, kept off USER_COLUMNS so a
+     * user list never pulls them. Idempotent; twin: prisma/control 20261211120000_user_appearance.
+     */
+    id: '0061_user_appearance',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_thumb TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS cover TEXT;`,
+  },
 ];

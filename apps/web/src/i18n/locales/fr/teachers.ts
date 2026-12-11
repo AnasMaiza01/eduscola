@@ -153,6 +153,16 @@ const teachers = {
   // Archive a teacher (feedback #630)
   "Archive this teacher": "Archiver cet enseignant",
   "Restore this teacher to the active list": "Restaurer cet enseignant dans la liste active",
+  'The CV is the file other people should open first.': 'Le CV est le fichier à ouvrir en premier.',
+  'No file is linked to this teacher yet.': 'Aucun fichier n’est encore lié à cet enseignant.',
+  'File added.': 'Fichier ajouté.',
+  'CV': 'CV',
+  'Mark as CV': 'Marquer comme CV',
+  'Upload a PDF, Word, PNG or JPEG (max 10 MB).': 'Téléversez un PDF, un document Word, un PNG ou un JPEG (10 Mo maximum).',
+  'Add the CV': 'Ajouter le CV',
+  'Add a file': 'Ajouter un fichier',
+  'Remove this file?': 'Retirer ce fichier ?',
+  'File removed.': 'Fichier retiré.',
 } satisfies Record<string, string>;
 
 export default teachers;

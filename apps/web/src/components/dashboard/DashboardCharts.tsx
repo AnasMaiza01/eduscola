@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, BarChart3, BookMarked, CalendarCheck, Download, Globe2, Loader2, UserPlus } from 'lucide-react';
+import { BarChart3, BookMarked, CalendarCheck, Download, Globe2, Loader2, UserPlus } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { apiGetAnalytics, apiExportAnalyticsCsv, Analytics } from '../../api';
 import { useAcademicYear } from '../../academic-year';
@@ -110,13 +110,12 @@ export function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId
 }
 
 // ---------------------------------------------------------------------------
-// Analyses — the three charts that came over from the retired Analytics page.
+// Analyses — the charts that came over from the retired Analytics page.
 // Enterprise-only (`ai`), so the CALLER renders this only behind
 // hasFeature('ai'): mounting it is what fires GET /analytics, and on any other
 // tier that request would 403 on every dashboard load.
+// The grade-distribution donut was removed (feedback #738).
 // ---------------------------------------------------------------------------
-
-const GRADE_COLORS: Record<string, string> = { A: '#10b981', B: '#84cc16', C: '#f59e0b', D: '#f97316', F: '#ef4444' };
 
 /** '2025-08' → 'août 25' / 'Aug 25', in the UI language. */
 function monthTick(month: string, lang: Lang): string {
@@ -161,8 +160,6 @@ export function AnalyticsSection() {
   }
 
   const loading = !data && !failed;
-  const pie = data ? (Object.keys(data.grades.distribution) as Array<keyof Analytics['grades']['distribution']>).map((k) => ({ name: k, value: data.grades.distribution[k] })) : [];
-  const totalGrades = pie.reduce((s, p) => s + p.value, 0);
   const byClass = data ? data.attendance.byClass.slice(0, 8) : [];
   const newStudents = data?.trends.studentsOverTime ?? [];
 
@@ -178,34 +175,7 @@ export function AnalyticsSection() {
         </button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <ChartCard
-          icon={<Award size={16} />}
-          title={data && data.grades.averageGrade ? t('Grade distribution · avg {average}', { average: data.grades.averageGrade }) : t('Grade distribution')}
-        >
-          {!data || totalGrades === 0 ? <ChartPlaceholder loading={loading} /> : (
-            <div className="flex items-center gap-3">
-              <ResponsiveContainer width="55%" height={200}>
-                <PieChart>
-                  <Pie data={pie} dataKey="value" nameKey="name" innerRadius={42} outerRadius={75} paddingAngle={2}>
-                    {pie.map((p) => (<Cell key={p.name} fill={GRADE_COLORS[p.name]} />))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-              <ul className="flex-1 space-y-1.5 text-sm">
-                {pie.map((p) => (
-                  <li key={p.name} className="flex items-center gap-2">
-                    <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: GRADE_COLORS[p.name] }} />
-                    <span className="font-medium">{p.name}</span>
-                    <span className="ml-auto whitespace-nowrap text-surface-500">{p.value} ({Math.round((p.value / totalGrades) * 100)}%)</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </ChartCard>
-
+      <div className="grid gap-4 md:grid-cols-2">
         <ChartCard
           icon={<CalendarCheck size={16} />}
           title={data && byClass.length ? t('Attendance · {rate}% overall', { rate: Math.round(data.attendance.overallRate * 100) }) : t('Attendance')}
@@ -227,7 +197,7 @@ export function AnalyticsSection() {
           )}
         </ChartCard>
 
-        <ChartCard icon={<UserPlus size={16} />} title={t('New students over time')} className="md:col-span-2 xl:col-span-1">
+        <ChartCard icon={<UserPlus size={16} />} title={t('New students over time')}>
           {!data || newStudents.length === 0 ? <ChartPlaceholder loading={loading} /> : (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={newStudents} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>

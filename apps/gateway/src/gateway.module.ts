@@ -40,6 +40,7 @@ import { ModulesController } from './modules/modules.controller';
 import { AcademicsController } from './academics/academics.controller';
 import { RolesController } from './roles/roles.controller';
 import { UsersController } from './users/users.controller';
+import { UserAppearanceController } from './users/appearance.controller';
 import { BrandingController } from './branding/branding.controller';
 import { PublicBrandingController } from './branding/public-branding.controller';
 import { ThemeController } from './theme/theme.controller';
@@ -148,6 +149,7 @@ import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
     AcademicsController,
     RolesController,
     UsersController,
+    UserAppearanceController,
     BrandingController,
     PublicBrandingController,
     ThemeController,

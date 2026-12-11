@@ -119,9 +119,11 @@ export class ClassesController {
    * same membership rule the timetable reads use.
    */
   @Get('course-teachers')
-  async listAllCourseTeachers() {
+  async listAllCourseTeachers(@Query('courseId') courseId?: string) {
     const scope = await this.scope.resolve();
-    const res = await this.call('listCourseTeachers', {});
+    const payload: Record<string, unknown> = {};
+    if (courseId?.trim()) payload.courseId = courseId.trim();
+    const res = await this.call('listCourseTeachers', payload);
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
     const all = ((res.payload as { assignments?: Record<string, unknown>[] }).assignments ?? []);
     const assignments = scope.scoped

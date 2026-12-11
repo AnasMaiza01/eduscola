@@ -57,6 +57,7 @@ export * from './cash';
 export * from './notification';
 export * from './material';
 export * from './student-photo';
+export * from './user-appearance';
 export * from './security/field-cipher';
 export * from './security/password-policy';
 export * from './table-placement';

@@ -33,6 +33,8 @@ export function ProfileHeader({
   below,
   actions,
   facts,
+  cover,
+  coverAction,
 }: {
   /** The avatar itself (photo or initials) plus any overlay control, e.g. a camera button. */
   avatar: ReactNode;
@@ -45,10 +47,21 @@ export function ProfileHeader({
   actions?: ReactNode;
   /** `<HeaderFact>` elements — up to four read best. */
   facts?: ReactNode;
+  /** Account cover photo. Absent → the brand gradient. */
+  cover?: string | null;
+  /** Control drawn on the banner (change / remove the cover). */
+  coverAction?: ReactNode;
 }) {
   return (
     <div className="card relative overflow-hidden p-0">
-      <div aria-hidden="true" className="h-20 bg-gradient-to-r from-brand-600/90 via-brand-500/80 to-accent-500/70" />
+      <div className="relative h-20">
+        {cover ? (
+          <img src={cover} alt="" className="h-20 w-full object-cover" />
+        ) : (
+          <div aria-hidden="true" className="h-20 bg-gradient-to-r from-brand-600/90 via-brand-500/80 to-accent-500/70" />
+        )}
+        {coverAction && <div className="absolute right-3 top-3">{coverAction}</div>}
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-5">
         <div className="flex min-w-0 items-start gap-4">
           <div className="relative -mt-10 shrink-0 rounded-full border-4 border-white bg-white dark:border-surface-900 dark:bg-surface-900">

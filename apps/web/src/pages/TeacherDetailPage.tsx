@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, ArrowLeftRight, GraduationCap, Loader2, Pencil, Save, X, BookOpen, BookMarked, Clock, CalendarDays,
-  User, Contact, Info, Mail, Phone, Briefcase, Users, DoorOpen, LucideIcon,
+  User, Contact, Info, Mail, Phone, Briefcase, Users, DoorOpen, FileText, LucideIcon,
 } from 'lucide-react';
 import {
   apiGetTeacher,
@@ -23,6 +23,7 @@ import { splitFullName, sameWords } from '../utils/fullName';
 import { useAcademicYear } from '../academic-year';
 import { toDateInput, FieldDef } from '../components/RecordDetail';
 import { ProfileHeader, HeaderFact, ProfileTabs, InitialsAvatar, SectionTitle as ProfileSectionTitle } from '../components/ProfileLayout';
+import { TeacherFilesTab } from '../components/TeacherFilesTab';
 
 /**
  * The full record for one teacher, organised into tabs: the record itself
@@ -40,12 +41,13 @@ import { ProfileHeader, HeaderFact, ProfileTabs, InitialsAvatar, SectionTitle as
  * (the list renders `name`).
  */
 
-type Tab = 'info' | 'timetable' | 'courses' | 'hours';
+type Tab = 'info' | 'timetable' | 'courses' | 'hours' | 'files';
 const TABS: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> = [
   { id: 'info', label: msg('Information'), icon: Info },
   { id: 'timetable', label: msg('Timetable'), icon: CalendarDays },
   { id: 'courses', label: msg('Subjects'), icon: BookMarked },
   { id: 'hours', label: msg('Hours'), icon: Clock },
+  { id: 'files', label: msg('Files'), icon: FileText },
 ];
 
 const SECTION_ICON: Record<string, LucideIcon> = { Identity: User, Contact, Teaching: BookOpen };
@@ -540,6 +542,8 @@ export function TeacherDetailPage() {
         <TimetableTab timetable={timetable} teacherName={teacher.name} />
       ) : tab === 'courses' ? (
         <CoursesTab teacherId={teacher.id} teacherName={teacher.name} courses={courses} />
+      ) : tab === 'files' ? (
+        <TeacherFilesTab teacherId={teacher.id} mayWrite={mayWrite} />
       ) : (
         <HoursTab teacherId={teacher.id} teacherName={teacher.name} hours={hours} formatHours={(h) => formatNumber(h, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} />
       )}

@@ -15,6 +15,7 @@ import {
   SubscriptionRequestResponse,
   AppIconKind,
   isAppIconKind,
+  isStoredStudentPhoto,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
@@ -1386,7 +1387,40 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 96 });
+    // Account photo and cover (feedback #737). Read by name: a field this
+    // handler does not copy is dropped on the bus.
+    const stored = (value: unknown): string | null => (isStoredStudentPhoto(value) ? value.trim() : null);
+    await this.bus.respond('core', 'getUserAppearance', 1, (req) =>
+      this.handle(req, async (p) => {
+        const row = await this.repo.getUserAppearance(String(p.userId ?? ''));
+        if (!row) return { appearance: null };
+        return { appearance: { avatar: stored(row.avatar), avatarThumb: stored(row.avatar_thumb), cover: stored(row.cover) } };
+      }),
+    );
+    await this.bus.respond('core', 'setUserAppearance', 1, (req) =>
+      this.handle(req, async (p) => {
+        const userId = String(p.userId ?? '');
+        const patch: { photo?: string | null; thumbnail?: string | null; cover?: string | null } = {};
+        if (p.clearPhoto === true) {
+          patch.photo = null;
+          patch.thumbnail = null;
+        } else if (typeof p.photo === 'string' && typeof p.thumbnail === 'string') {
+          patch.photo = p.photo;
+          patch.thumbnail = p.thumbnail;
+        }
+        if (p.clearCover === true) patch.cover = null;
+        else if (typeof p.cover === 'string') patch.cover = p.cover;
+        await this.repo.setUserAppearance(userId, patch);
+        const row = await this.repo.getUserAppearance(userId);
+        return {
+          appearance: row
+            ? { avatar: stored(row.avatar), avatarThumb: stored(row.avatar_thumb), cover: stored(row.cover) }
+            : null,
+        };
+      }),
+    );
+
+    this.log.info('control-plane RPC responders registered', { operations: 98 });
   }
 
   /**

@@ -1158,6 +1158,11 @@ const classes: PluginModule = {
       // from the course-level teacher list, so being made responsible for a
       // subject *for one class* granted nothing — not even uploading its files.
       const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
+      // `courseId` is the course page's question ("who teaches THIS subject").
+      // Filtering here avoids downloading every assignment in the school and
+      // then dropping them in the browser — a large school was showing
+      // "no teacher" when that download failed (feedback #735).
+      const courseId = String((payload as { courseId?: unknown }).courseId ?? '').trim();
       const where: string[] = [];
       const params: string[] = [];
       if (classId) {
@@ -1167,6 +1172,10 @@ const classes: PluginModule = {
       if (teacherId) {
         params.push(teacherId);
         where.push(`teacher_id = $${params.length}`);
+      }
+      if (courseId) {
+        params.push(courseId);
+        where.push(`course_id = $${params.length}`);
       }
       const rows = await ctx.db.query<CourseTeacherRow>(
         `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at

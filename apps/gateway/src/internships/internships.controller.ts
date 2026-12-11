@@ -231,6 +231,41 @@ export class InternshipsController {
     return this.call('companies.delete', { id: companyId });
   }
 
+  // --- documents offered to students at the start of an internship (feedback #736) ---
+  // Declared before `:id`. Anyone who can open internships may download them; only the
+  // office publishes or removes one (students and teachers hold the internships grant).
+
+  @Get('starter-files')
+  async listStarterFiles() {
+    return this.call('starter.list', {});
+  }
+
+  @Post('starter-files')
+  async uploadStarterFile(@Req() req: unknown, @Body() body: { title?: unknown; filename?: unknown; base64?: unknown }) {
+    this.assertStaff(await this.scope.resolve());
+    const ctx = this.context.get();
+    assertUploadAllowed(req, ctx.tenantId, ctx.userId ?? null);
+    const title = String(body?.title ?? '').trim().slice(0, 200);
+    if (!title) throw new BadRequestException('a title is required');
+    const { buffer, filename, file } = validateUpload(body, AGREEMENT_FORMATS, STAGE_AGREEMENT_MAX_MB);
+    await scanUpload(buffer);
+    return this.call('starter.upload', { title, filename, mime: file.mime, base64: buffer.toString('base64') });
+  }
+
+  @Get('starter-files/:fileId')
+  async downloadStarterFile(@Param('fileId') fileId: string, @Res() res: { set(h: Record<string, string>): void; send(b: Buffer): void }) {
+    const { filename, base64 } = await this.call('starter.get', { id: fileId });
+    const buf = Buffer.from(String(base64), 'base64');
+    res.set(downloadHeaders(buf, filename));
+    res.send(buf);
+  }
+
+  @Delete('starter-files/:fileId')
+  async deleteStarterFile(@Param('fileId') fileId: string) {
+    this.assertStaff(await this.scope.resolve());
+    return this.call('starter.delete', { id: fileId });
+  }
+
   // --- lists ----------------------------------------------------------------------
 
   @Get('stats')

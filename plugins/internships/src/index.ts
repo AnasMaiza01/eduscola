@@ -479,6 +479,7 @@ const internships: PluginModule = {
       'journal.list', 'journal.create', 'journal.update', 'journal.delete', 'journal.note',
       'company.link', 'company.view', 'company.confirm', 'company.evaluate',
       'companies.list', 'companies.get', 'companies.update', 'companies.merge', 'companies.detach', 'companies.delete',
+      'starter.list', 'starter.upload', 'starter.get', 'starter.delete',
     ].map((operation) => ({ operation, version: 1 })),
     entitlement: 'internships',
     marketplace: {
@@ -672,6 +673,24 @@ const internships: PluginModule = {
           );
           CREATE INDEX IF NOT EXISTS internships__company_dir_stage_company_id_idx ON internships__company_dir_stage (company_id);`,
         down: `DROP TABLE IF EXISTS internships__company_dir_stage, internships__company_dir_contact, internships__company_dir;`,
+      },
+      {
+        // Documents the office offers every student at the start of an internship (feedback #736).
+        // New name: internships__document belonged to the dropped module. Shared, no FK.
+        // Twin: prisma/tenant 20261211131000_internship_starter_files. Version stays 0.1.0.
+        id: 'v3_0004_starter_files',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__starter_file (
+            id          BIGSERIAL PRIMARY KEY,
+            title       TEXT NOT NULL,
+            filename    TEXT NOT NULL,
+            mime        TEXT NOT NULL,
+            size        INTEGER NOT NULL DEFAULT 0,
+            data        BYTEA NOT NULL,
+            uploaded_by TEXT,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: `DROP TABLE IF EXISTS internships__starter_file;`,
       },
     ],
   },
@@ -1141,6 +1160,60 @@ const internships: PluginModule = {
     });
 
     // --- company supervisor link ------------------------------------------------------
+
+    // --- starter documents (office writes; anyone who can open internships may read) --
+
+    const STARTER_MAX = 10 * 1024 * 1024;
+    const STARTER_CAP = 40;
+
+    reg.onRequest('starter.list', 1, async (_payload, ctx) => {
+      const files = await ctx.db.allYears().query(
+        `SELECT id::text AS id, title, filename, mime, size, created_at AS "createdAt"
+           FROM internships__starter_file ORDER BY id DESC`,
+      );
+      return { files };
+    });
+
+    reg.onRequest('starter.upload', 1, async (payload, ctx) => {
+      const p = payload as { title?: unknown; filename?: unknown; mime?: unknown; base64?: unknown };
+      const title = String(p.title ?? '').trim().slice(0, 200);
+      const filename = String(p.filename ?? '').trim();
+      const mime = String(p.mime ?? '').trim();
+      const bytes = Buffer.from(String(p.base64 ?? ''), 'base64');
+      if (!title || !filename || !mime || !bytes.length) throw new Error('title, filename, mime and base64 are required');
+      if (bytes.length > STARTER_MAX) throw new Error('the file is larger than 10 MB');
+      const db = ctx.db.allYears();
+      const count = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM internships__starter_file`);
+      if ((count[0]?.n ?? 0) >= STARTER_CAP) throw new Error('the school already has the maximum number of documents');
+      const actor = actorOf(payload as Record<string, unknown>);
+      const rows = await db.query(
+        `INSERT INTO internships__starter_file (title, filename, mime, size, data, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id::text AS id, title, filename, mime, size, created_at AS "createdAt"`,
+        [title, filename, mime, bytes.length, bytes, actor.id],
+      );
+      return { file: rows[0] };
+    });
+
+    reg.onRequest('starter.get', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const rows = await ctx.db.allYears().query<{ filename: string; mime: string; data: Buffer }>(
+        `SELECT filename, mime, data FROM internships__starter_file WHERE id = $1`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('document not found');
+      return { filename: rows[0].filename, mime: rows[0].mime, base64: Buffer.from(rows[0].data).toString('base64') };
+    });
+
+    reg.onRequest('starter.delete', 1, async (payload, ctx) => {
+      const id = requireId((payload as { id?: unknown }).id);
+      const rows = await ctx.db.allYears().query<{ id: string }>(
+        `DELETE FROM internships__starter_file WHERE id = $1 RETURNING id::text AS id`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('document not found');
+      return { id: rows[0].id, deleted: true };
+    });
 
     // --- companies directory (office only; the gateway checks) ------------------------
 

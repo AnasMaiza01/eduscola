@@ -104,7 +104,11 @@ function StaffAcademicsPage() {
   const [collapsedSearchModules, setCollapsedSearchModules] = useState<Set<string>>(new Set());
 
   const [programModal, setProgramModal] = useState<{ program: Program | null } | null>(null);
-  const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; studyYear?: number; semester?: number; unit?: string } } | null>(null);
+  const [moduleModal, setModuleModal] = useState<{
+    module: Module | null;
+    intent?: 'module' | 'semester';
+    defaults?: { programId?: string; studyYear?: number; semester?: number; unit?: string };
+  } | null>(null);
   const [courseModal, setCourseModal] = useState<{ course: Course | null; defaults?: { programId?: string; moduleId?: string } } | null>(null);
   const [deleting, setDeleting] = useState<{ kind: 'program' | 'module' | 'course'; item: Program | Module | Course } | null>(null);
   // "Add Unit" action: an inline name field appears, then the module form opens pre-filled.
@@ -383,12 +387,17 @@ function StaffAcademicsPage() {
     }
   }
 
-  function openModule(position: { studyYear: number; semester: number } | undefined, unit: string | null) {
+  function openModule(
+    position: { studyYear: number; semester: number } | undefined,
+    unit: string | null,
+    intent: 'module' | 'semester' = 'module',
+  ) {
     const targetPosition = position ?? crumbSemester ?? nextSemester ?? semesters[0] ?? { studyYear: 1, semester: 1 };
     setCrumbSemester(targetPosition);
     setCrumbUnit(unit);
     setModuleModal({
       module: null,
+      intent,
       defaults: {
         programId: selectedId ?? undefined,
         studyYear: targetPosition.studyYear,
@@ -555,7 +564,7 @@ function StaffAcademicsPage() {
                         {t('All semesters created')} ({semesterCap})
                       </span>
                     ) : (
-                      <button className="btn-secondary" onClick={() => openModule(nextSemester, null)} title={t('Create the next semester and its first module')}>
+                      <button className="btn-secondary" onClick={() => openModule(nextSemester, null, 'semester')} title={t('Create the next semester and its first module')}>
                         <Plus size={14} className="mr-1.5" /> {t('Add Semester')} · {semesterLabel(nextSemester.studyYear, nextSemester.semester, lang)}
                       </button>
                     )}
@@ -829,6 +838,7 @@ function StaffAcademicsPage() {
           defaultUnit={moduleModal.defaults?.unit}
           defaultStudyYear={moduleModal.defaults?.studyYear != null ? String(moduleModal.defaults.studyYear) : undefined}
           defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
+          intent={moduleModal.intent}
           fixedPlacement
           onClose={() => setModuleModal(null)}
           onSaved={async () => {

@@ -349,6 +349,17 @@ export class CoreClient {
     await this.call('setAdminProfile', { userId, profile, ...actorPayload(actor) });
   }
 
+  async getUserAppearance(userId: string): Promise<{ avatar: string | null; avatarThumb: string | null; cover: string | null } | null> {
+    return ((await this.call('getUserAppearance', { userId })).appearance as { avatar: string | null; avatarThumb: string | null; cover: string | null } | null) ?? null;
+  }
+
+  async setUserAppearance(
+    userId: string,
+    patch: { photo?: string; thumbnail?: string; cover?: string; clearPhoto?: boolean; clearCover?: boolean },
+  ): Promise<{ avatar: string | null; avatarThumb: string | null; cover: string | null } | null> {
+    return ((await this.call('setUserAppearance', { userId, ...patch })).appearance as { avatar: string | null; avatarThumb: string | null; cover: string | null } | null) ?? null;
+  }
+
   // --- leads (0031) — the platform's own commercial pipeline ----------------
   // createLead is called from a PUBLIC route; the reads/writes below are
   // super-admin-only (AdminLeadsController) and audited by core.

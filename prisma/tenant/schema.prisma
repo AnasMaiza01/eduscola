@@ -1410,6 +1410,7 @@ model TeachersTeacher {
   program_id     String?
   deleted_at     DateTime? @db.Timestamptz(6)
   years          TeachersTeacherYear[]
+  files          TeachersFile[]
 
   @@map("teachers__teacher")
 }
@@ -1426,6 +1427,25 @@ model TeachersTeacherYear {
   @@id([teacher_id, academic_year_id])
   @@index([academic_year_id], map: "idx_teachers__teacher_year_year")
   @@map("teachers__teacher_year")
+}
+
+/// Files linked to a teacher, including the CV (feedback #734). Shared: the
+/// person is one row across years. `kind` is `cv` or `file`; at most one CV.
+model TeachersFile {
+  id          BigInt          @id @default(autoincrement())
+  teacher_id  BigInt
+  title       String?
+  kind        String          @default("file")
+  filename    String
+  mime        String
+  size        Int             @default(0)
+  data        Bytes
+  uploaded_by String?
+  created_at  DateTime        @default(now()) @db.Timestamptz(6)
+  teacher     TeachersTeacher @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "teachers__file_teacher_id_fkey")
+
+  @@index([teacher_id], map: "teachers__file_teacher_id_idx")
+  @@map("teachers__file")
 }
 
 // --- iteam-specific concepts with no eduscola2 equivalent -------------------
@@ -1937,6 +1957,22 @@ model InternshipsStageFile {
 
   @@index([stage_id], map: "internships__stage_file_stage_id_idx")
   @@map("internships__stage_file")
+}
+
+/// Documents the office offers every student at the start of an internship
+/// (feedback #736). School-wide, not tied to one internship. New name: the old
+/// module's internships__document was dropped and must never be reused.
+model InternshipsStarterFile {
+  id          BigInt   @id @default(autoincrement())
+  title       String
+  filename    String
+  mime        String
+  size        Int      @default(0)
+  data        Bytes
+  uploaded_by String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__starter_file")
 }
 
 /// The student's internship journal: one entry per week.

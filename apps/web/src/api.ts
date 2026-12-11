@@ -1562,6 +1562,66 @@ export interface TeacherDetail extends Teacher {
   deleted_at: string | null;
 }
 
+export interface TeacherFileMeta {
+  id: string;
+  title: string | null;
+  kind: 'cv' | 'file' | string;
+  filename: string;
+  mime: string;
+  size: number;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
+async function teacherFileError(res: Response): Promise<never> {
+  handleUnauthorized(res);
+  const b = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+  throw new Error((Array.isArray(b.message) ? b.message[0] : b.message) ?? translate('Failed to load file'));
+}
+
+/** GET /teachers/:id/files — CV and other files, without the bytes. */
+export async function apiListTeacherFiles(teacherId: string): Promise<TeacherFileMeta[]> {
+  const res = await fetch(`${BASE}/teachers/${encodeURIComponent(teacherId)}/files`, { headers: authHeader() });
+  if (!res.ok) return teacherFileError(res);
+  return ((await res.json()).files ?? []) as TeacherFileMeta[];
+}
+
+export async function apiAddTeacherFile(teacherId: string, input: { title: string; kind: 'cv' | 'file'; filename: string; base64: string }): Promise<TeacherFileMeta> {
+  const res = await fetch(`${BASE}/teachers/${encodeURIComponent(teacherId)}/files`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return teacherFileError(res);
+  return (await res.json()).file as TeacherFileMeta;
+}
+
+export async function apiSetTeacherFileKind(teacherId: string, fileId: string, kind: 'cv' | 'file'): Promise<TeacherFileMeta> {
+  const res = await fetch(`${BASE}/teachers/${encodeURIComponent(teacherId)}/files/${encodeURIComponent(fileId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ kind }),
+  });
+  if (!res.ok) return teacherFileError(res);
+  return (await res.json()).file as TeacherFileMeta;
+}
+
+export async function apiDeleteTeacherFile(teacherId: string, fileId: string): Promise<void> {
+  const res = await fetch(`${BASE}/teachers/${encodeURIComponent(teacherId)}/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) return teacherFileError(res);
+}
+
+export async function apiOpenTeacherFile(teacherId: string, fileId: string): Promise<void> {
+  const res = await fetch(`${BASE}/teachers/${encodeURIComponent(teacherId)}/files/${encodeURIComponent(fileId)}`, { headers: authHeader() });
+  if (!res.ok) return teacherFileError(res);
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** GET /teachers/:id — the full record for the detail page. */
 export async function apiGetTeacher(id: string): Promise<TeacherDetail> {
   const res = await fetch(`${BASE}/teachers/${id}`, { headers: authHeader() });
@@ -1890,8 +1950,9 @@ export interface CourseTeacherAssignment {
  * GET /classes/course-teachers — every course-teacher assignment in the school.
  * Scoped server-side; the per-class call below is the same data for one class.
  */
-export async function apiListAllCourseTeachers(): Promise<CourseTeacherAssignment[]> {
-  const res = await fetch(`${BASE}/classes/course-teachers`, { headers: authHeader() });
+export async function apiListAllCourseTeachers(courseId?: string): Promise<CourseTeacherAssignment[]> {
+  const q = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+  const res = await fetch(`${BASE}/classes/course-teachers${q}`, { headers: authHeader() });
   if (!res.ok) return classError(res, msg('Failed to load course assignments'));
   return (await res.json()).assignments as CourseTeacherAssignment[];
 }
@@ -3149,6 +3210,32 @@ export async function apiProfile(): Promise<MyProfile> {
   }
   return (await res.json()) as MyProfile;
 }
+
+export interface UserAppearance {
+  avatar: string | null;
+  avatarThumb: string | null;
+  cover: string | null;
+}
+
+async function appearanceCall(method: string, userId: string | undefined, body?: unknown): Promise<UserAppearance> {
+  const path = userId ? `/users/${encodeURIComponent(userId)}/appearance` : '/users/me/appearance';
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeader() },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const b = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+    throw new Error((Array.isArray(b.message) ? b.message[0] : b.message) ?? translate('Failed to load your profile'));
+  }
+  return ((await res.json()).appearance ?? { avatar: null, avatarThumb: null, cover: null }) as UserAppearance;
+}
+
+/** The account photo and cover. Omit userId for the signed-in person. */
+export const apiGetAppearance = (userId?: string) => appearanceCall('GET', userId);
+export const apiSetAppearance = (userId: string | undefined, body: { photo?: string; thumbnail?: string; cover?: string; clearPhoto?: boolean; clearCover?: boolean }) =>
+  appearanceCall('PUT', userId, body);
 
 // --- Users (admin user management + Teams provisioning) ---------------------
 
@@ -6786,6 +6873,31 @@ export const apiSetStageDefence = (id: string, input: { defenceDate?: string | n
   stagesCall<{ stage: Stage }>('PUT', `/${encodeURIComponent(id)}/defence`, input).then((r) => r.stage);
 /** E-mails the company supervisor their link; when no mail could be sent the URL comes back to copy. */
 export const apiSendStageCompanyLink = (id: string) => stagesCall<{ sent: boolean; url?: string }>('POST', `/${encodeURIComponent(id)}/company-link`);
+
+export interface StarterFile {
+  id: string;
+  title: string;
+  filename: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Documents the office offers every student at the start of an internship. */
+export const apiListStarterFiles = () => stagesCall<{ files: StarterFile[] }>('GET', '/starter-files').then((r) => r.files ?? []);
+export const apiUploadStarterFile = (input: { title: string; filename: string; base64: string }) =>
+  stagesCall<{ file: StarterFile }>('POST', '/starter-files', input).then((r) => r.file);
+export const apiDeleteStarterFile = (id: string) => stagesCall<{ deleted: boolean }>('DELETE', `/starter-files/${encodeURIComponent(id)}`);
+export async function apiOpenStarterFile(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/starter-files/${encodeURIComponent(id)}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(translate('Failed to load file'));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 /** The agreement, opened in a new tab (fetched with the session, never a bare link). */
 export async function apiOpenStageAgreement(id: string): Promise<void> {

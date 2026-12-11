@@ -8,6 +8,7 @@ import { StageList } from '../StageList';
 import { pathTypes } from '../StudyPathGrid';
 import { PERIOD_LABEL, durationText, explainStageError, statusText, yearText } from '../labels';
 import { Card, Eyebrow, Pill, readiness, stageOfType, weeksOf, type PillTone } from './parts';
+import { StarterDocs } from '../StarterDocs';
 
 /**
  * The student's internship home — « Choix du stage ».
@@ -74,6 +75,8 @@ export function StudentPortal({ onOpen, onStart }: { onOpen: (s: Stage, tab?: st
           <span className="rounded-md bg-white px-2 py-0.5 font-semibold dark:bg-surface-900">{standing.studyYear ? yearText(t, standing.studyYear) : t('stage::not on file')}</span>
         </span>
       </div>
+
+      <StarterDocs canWrite={false} />
 
       {path.length === 0 ? (
         <Card className="p-8 text-center text-sm text-surface-500">{t('stage::Your school has not set up the internships of your path yet.')}</Card>

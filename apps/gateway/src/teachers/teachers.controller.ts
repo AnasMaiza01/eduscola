@@ -11,6 +11,8 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -22,6 +24,11 @@ import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { tenantNameOrder } from '../branding/name-order';
 import { CoreClient } from '../core-client.service';
+import { downloadHeaders, validateUpload } from '../internships/upload-safety';
+import { assertUploadAllowed, scanUpload } from '../internships/upload-guard';
+
+const TEACHER_FILE_FORMATS = ['pdf', 'png', 'jpg', 'docx'] as const;
+const TEACHER_FILE_MAX_MB = 10;
 
 /**
  * Teachers routes. Like StudentsController, this contains NO business logic — it
@@ -184,5 +191,84 @@ export class TeachersController {
       throw new BadRequestException(msg);
     }
     return res.payload; // { id, deleted: true }
+  }
+
+  /**
+   * Files linked to this teacher, including the CV (feedback #734).
+   * `:id/files` is two segments, so it is not swallowed by `@Get(':id')`.
+   * Who may see the teacher is the same check as the profile; writing needs
+   * the teachers grant (FeatureGuard) plus that same row check.
+   */
+  @Get(':id/files')
+  async listFiles(@Param('id') id: string) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const res = await this.call('listFiles', { teacherId: id });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'lookup failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload;
+  }
+
+  @Post(':id/files')
+  async addFile(@Req() req: unknown, @Param('id') id: string, @Body() body: { title?: unknown; kind?: unknown; filename?: unknown; base64?: unknown }) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const ctx = this.context.get();
+    assertUploadAllowed(req, ctx.tenantId, ctx.userId ?? null);
+    const { buffer, filename, file } = validateUpload(body, TEACHER_FILE_FORMATS, TEACHER_FILE_MAX_MB);
+    await scanUpload(buffer);
+    const kind = body?.kind === 'cv' ? 'cv' : 'file';
+    const title = String(body?.title ?? '').trim().slice(0, 200);
+    const res = await this.call('addFile', {
+      teacherId: id, title, kind, filename, mime: file.mime, base64: buffer.toString('base64'), uploadedBy: ctx.userId ?? null,
+    });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'upload failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload;
+  }
+
+  @Get(':id/files/:fileId')
+  async downloadFile(@Param('id') id: string, @Param('fileId') fileId: string, @Res() res: { set(h: Record<string, string>): void; send(b: Buffer): void }) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const looked = await this.call('getFile', { teacherId: id, fileId });
+    if (!looked.ok) {
+      const msg = looked.error?.message ?? 'lookup failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    const { filename, base64 } = looked.payload as { filename: string; base64: string };
+    const buf = Buffer.from(String(base64), 'base64');
+    res.set(downloadHeaders(buf, filename));
+    res.send(buf);
+  }
+
+  @Patch(':id/files/:fileId')
+  async setFileKind(@Param('id') id: string, @Param('fileId') fileId: string, @Body() body: { kind?: unknown }) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const kind = body?.kind === 'cv' ? 'cv' : body?.kind === 'file' ? 'file' : '';
+    if (!kind) throw new BadRequestException('kind must be cv or file');
+    const res = await this.call('setFileKind', { teacherId: id, fileId, kind });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'update failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload;
+  }
+
+  @Delete(':id/files/:fileId')
+  async deleteFile(@Param('id') id: string, @Param('fileId') fileId: string) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const res = await this.call('deleteFile', { teacherId: id, fileId });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'delete failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload;
   }
 }

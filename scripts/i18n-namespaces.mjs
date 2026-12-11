@@ -83,7 +83,7 @@ export const RULES = [
     'components/(AddStudentModal|StudentPicker|StudentStatusBadge|StudentAvatar|StudentClassAssignment|StudentAbsences|StudentCoursesView)\\.tsx',
     'utils/(nationalities|studentNames|fullName|studentPhoto)\\.ts', 'hooks/useStudentPhotos\\.ts'),
   ...r('teachers',
-    'pages/(TeacherDetail|TeacherPortal|TeacherSessions)Page\\.tsx', 'components/(TeachersTab|TeacherCoursesView|TeacherStudentsView)\\.tsx'),
+    'pages/(TeacherDetail|TeacherPortal|TeacherSessions)Page\\.tsx', 'components/(TeachersTab|TeacherCoursesView|TeacherStudentsView|TeacherFilesTab)\\.tsx'),
   ...r('academics',
     'pages/(Academics|Programs|ProgramDetail|Modules|ModuleDetail|Courses|CourseDetail|Pedagogiques|Competencies|Iso|Elearning)Page\\.tsx',
     'pages/health/.*',
@@ -101,7 +101,7 @@ export const RULES = [
     'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'components/internships/.*', 'utils/html2canvas\\.ts'),
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
-    'components/(MfaCard|AssistedImport|ImportArchive|ChangePasswordModal|SetPasswordModal|ProfileLayout|CreateSchoolModal|AppInstallCard|AppStatus)\\.tsx',
+    'components/(MfaCard|AssistedImport|ImportArchive|ChangePasswordModal|SetPasswordModal|ProfileLayout|AccountAppearance|CreateSchoolModal|AppInstallCard|AppStatus)\\.tsx',
     'pwa/.*',
     'utils/(exportCsv|generatePassword)\\.ts'),
 ];

@@ -31,6 +31,7 @@ export function ModuleModal({
   defaultSemester,
   fixedProgram = false,
   fixedPlacement = false,
+  intent = 'module',
   onClose,
   onSaved,
 }: {
@@ -43,6 +44,10 @@ export function ModuleModal({
   defaultSemester?: string;
   fixedProgram?: boolean;
   fixedPlacement?: boolean;
+  /** Academics "Add Semester" opens this same form, because a semester is the
+   *  first module that sits in that (year, semester). The dialog must say so
+   *  and show the placement — hiding it made the button look like the wrong modal. */
+  intent?: 'module' | 'semester';
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -114,6 +119,10 @@ export function ModuleModal({
     setOwnFormula(formatFormula(w));
   };
   const yearOptions = yearMax ? Array.from({ length: yearMax }, (_, i) => i + 1) : null;
+  // "Add Semester" is not a second copy of "Add Module": the title names the
+  // semester, and the year / semester stay visible even when the page pins placement.
+  const addingSemester = !module && intent === 'semester';
+  const showPlacement = !fixedPlacement || addingSemester;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -160,7 +169,7 @@ export function ModuleModal({
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
-      title={module ? t('Edit module') : t('Add module')}
+      title={module ? t('Edit module') : addingSemester ? t('Add Semester') : t('Add module')}
       footer={
         <>
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
@@ -168,15 +177,20 @@ export function ModuleModal({
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? t('Saving…') : module ? t('Save changes') : t('Create module')}
+            {saving ? t('Saving…') : module ? t('Save changes') : addingSemester ? t('Create the semester') : t('Create module')}
           </button>
         </>
       }
     >
+      {addingSemester && (
+        <p className="mb-4 text-sm text-surface-500">
+          {t('A semester is added with its first module. Choose the year and semester, then enter that module.')}
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        {!fixedPlacement && (
+        {showPlacement && (
           <>
-            {!fixedProgram && (
+            {!fixedProgram && !fixedPlacement && (
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
                 <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>

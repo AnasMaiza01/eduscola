@@ -108,6 +108,11 @@ const teachers: PluginModule = {
       { operation: 'unenrollFromYear', version: 1 },
       { operation: 'statsByYear', version: 1 },
       { operation: 'statsMeta', version: 1 },
+      { operation: 'listFiles', version: 1 },
+      { operation: 'addFile', version: 1 },
+      { operation: 'getFile', version: 1 },
+      { operation: 'deleteFile', version: 1 },
+      { operation: 'setFileKind', version: 1 },
     ],
     entitlement: 'teachers',
     migrations: [
@@ -194,6 +199,36 @@ const teachers: PluginModule = {
               CASE WHEN has_deleted THEN 'AND deleted_at IS NULL' ELSE '' END);
           END $$;`,
         down: `DROP TABLE IF EXISTS teachers__teacher_year;`,
+      },
+      {
+        // Files linked to a teacher, including the CV (feedback #734). Shared table.
+        // Twin: prisma/tenant 20261211130000_teacher_files.
+        id: '0004_teacher_files',
+        up: `
+          CREATE TABLE IF NOT EXISTS teachers__file (
+            id          BIGSERIAL PRIMARY KEY,
+            teacher_id  BIGINT NOT NULL,
+            title       TEXT,
+            kind        TEXT NOT NULL DEFAULT 'file',
+            filename    TEXT NOT NULL,
+            mime        TEXT NOT NULL,
+            size        INTEGER NOT NULL DEFAULT 0,
+            data        BYTEA NOT NULL,
+            uploaded_by TEXT,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS teachers__file_teacher_id_idx ON teachers__file (teacher_id);
+          DO $$ BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conname = 'teachers__file_teacher_id_fkey' AND connamespace = current_schema()::regnamespace
+            ) THEN
+              ALTER TABLE teachers__file
+                ADD CONSTRAINT teachers__file_teacher_id_fkey
+                FOREIGN KEY (teacher_id) REFERENCES teachers__teacher (id) ON DELETE CASCADE ON UPDATE NO ACTION;
+            END IF;
+          END $$;`,
+        down: `DROP TABLE IF EXISTS teachers__file;`,
       },
     ],
   },
@@ -480,6 +515,98 @@ const teachers: PluginModule = {
       });
       ctx.logger.info('teacher deleted', { id: deletedId });
       return { id: deletedId, deleted: true };
+    });
+
+    // Files linked to the teacher (CV and others). Bytes stay out of the list.
+    const FILE_MAX = 10 * 1024 * 1024;
+    const FILE_CAP = 30;
+    const teacherFileId = (payload: { teacherId?: unknown; fileId?: unknown }) => {
+      const teacherId = String(payload.teacherId ?? '').trim();
+      const fileId = String(payload.fileId ?? '').trim();
+      if (!/^\d+$/.test(teacherId)) throw new Error('teacherId is required');
+      return { teacherId, fileId };
+    };
+
+    reg.onRequest('listFiles', 1, async (payload, ctx) => {
+      const { teacherId } = teacherFileId(payload as { teacherId?: unknown });
+      const exists = await ctx.db.query<{ id: string }>(`SELECT id::text AS id FROM teachers__teacher WHERE id = $1`, [teacherId]);
+      if (!exists[0]) throw new Error('teacher not found');
+      const files = await ctx.db.query(
+        `SELECT id::text AS id, title, kind, filename, mime, size, uploaded_by AS "uploadedBy", created_at AS "createdAt"
+           FROM teachers__file WHERE teacher_id = $1
+          ORDER BY (kind = 'cv') DESC, id DESC`,
+        [teacherId],
+      );
+      return { files };
+    });
+
+    reg.onRequest('addFile', 1, async (payload, ctx) => {
+      const p = payload as { teacherId?: unknown; title?: unknown; kind?: unknown; filename?: unknown; mime?: unknown; base64?: unknown; uploadedBy?: unknown };
+      const { teacherId } = teacherFileId(p);
+      const kind = p.kind === 'cv' ? 'cv' : 'file';
+      const filename = String(p.filename ?? '').trim();
+      const mime = String(p.mime ?? '').trim();
+      const title = String(p.title ?? '').trim().slice(0, 200) || null;
+      const bytes = Buffer.from(String(p.base64 ?? ''), 'base64');
+      if (!filename || !mime || !bytes.length) throw new Error('filename, mime and base64 are required');
+      if (bytes.length > FILE_MAX) throw new Error('the file is larger than 10 MB');
+      const exists = await ctx.db.query<{ id: string }>(`SELECT id::text AS id FROM teachers__teacher WHERE id = $1`, [teacherId]);
+      if (!exists[0]) throw new Error('teacher not found');
+      const count = await ctx.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM teachers__file WHERE teacher_id = $1`, [teacherId]);
+      if ((count[0]?.n ?? 0) >= FILE_CAP) throw new Error('this teacher already has the maximum number of files');
+      const uploadedBy = p.uploadedBy == null ? null : String(p.uploadedBy);
+      const file = await ctx.tx(async (t) => {
+        if (kind === 'cv') await t.query(`UPDATE teachers__file SET kind = 'file' WHERE teacher_id = $1 AND kind = 'cv'`, [teacherId]);
+        const rows = await t.query(
+          `INSERT INTO teachers__file (teacher_id, title, kind, filename, mime, size, data, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id::text AS id, title, kind, filename, mime, size, uploaded_by AS "uploadedBy", created_at AS "createdAt"`,
+          [teacherId, title, kind, filename, mime, bytes.length, bytes, uploadedBy],
+        );
+        return rows[0];
+      });
+      return { file };
+    });
+
+    reg.onRequest('getFile', 1, async (payload, ctx) => {
+      const { teacherId, fileId } = teacherFileId(payload as { teacherId?: unknown; fileId?: unknown });
+      if (!/^\d+$/.test(fileId)) throw new Error('file not found');
+      const rows = await ctx.db.query<{ filename: string; mime: string; data: Buffer }>(
+        `SELECT filename, mime, data FROM teachers__file WHERE id = $1 AND teacher_id = $2`,
+        [fileId, teacherId],
+      );
+      if (!rows[0]) throw new Error('file not found');
+      return { filename: rows[0].filename, mime: rows[0].mime, base64: Buffer.from(rows[0].data).toString('base64') };
+    });
+
+    reg.onRequest('deleteFile', 1, async (payload, ctx) => {
+      const { teacherId, fileId } = teacherFileId(payload as { teacherId?: unknown; fileId?: unknown });
+      if (!/^\d+$/.test(fileId)) throw new Error('file not found');
+      const rows = await ctx.db.query<{ id: string }>(
+        `DELETE FROM teachers__file WHERE id = $1 AND teacher_id = $2 RETURNING id::text AS id`,
+        [fileId, teacherId],
+      );
+      if (!rows[0]) throw new Error('file not found');
+      return { id: rows[0].id, deleted: true };
+    });
+
+    reg.onRequest('setFileKind', 1, async (payload, ctx) => {
+      const p = payload as { teacherId?: unknown; fileId?: unknown; kind?: unknown };
+      const { teacherId, fileId } = teacherFileId(p);
+      if (!/^\d+$/.test(fileId)) throw new Error('file not found');
+      const kind = p.kind === 'cv' ? 'cv' : p.kind === 'file' ? 'file' : '';
+      if (!kind) throw new Error('kind must be cv or file');
+      const file = await ctx.tx(async (t) => {
+        if (kind === 'cv') await t.query(`UPDATE teachers__file SET kind = 'file' WHERE teacher_id = $1 AND kind = 'cv' AND id <> $2`, [teacherId, fileId]);
+        const rows = await t.query(
+          `UPDATE teachers__file SET kind = $3 WHERE id = $1 AND teacher_id = $2
+           RETURNING id::text AS id, title, kind, filename, mime, size, uploaded_by AS "uploadedBy", created_at AS "createdAt"`,
+          [fileId, teacherId, kind],
+        );
+        if (!rows[0]) throw new Error('file not found');
+        return rows[0];
+      });
+      return { file };
     });
 
     // Consume our own created event — proof the backbone delivers it (like Students).

@@ -79,6 +79,8 @@ export const SHARED_TABLES: readonly string[] = [
   // is a cross-year question by nature, and splitting it would make every teacher list stitch
   // the membership back together. Its only foreign key points at teachers__teacher (shared).
   'teachers__teacher_year',
+  // A teacher's own files (CV and others). The row is the person, not the year.
+  'teachers__file',
   'parents__parent',
   'parents__student_parent',
   'programs__program',
@@ -110,6 +112,8 @@ export const SHARED_TABLES: readonly string[] = [
   'internships__stage_type',
   // Keyed by a (per-year) internship's id with no FK, so a request in any year reaches them.
   'internships__stage_file',
+  // Documents the office publishes for every student at the start of an internship.
+  'internships__starter_file',
   'internships__journal_entry',
   'internships__journal_note',
   'internships__stage_log',

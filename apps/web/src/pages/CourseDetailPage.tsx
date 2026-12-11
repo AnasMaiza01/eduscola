@@ -62,6 +62,7 @@ export function CourseDetailPage() {
   // has one without the other, so both must be shown or the page misreports
   // the school's state (same reasoning as PedagogiquesPage's Affectation tab).
   const [classAssignments, setClassAssignments] = useState<CourseTeacherAssignment[]>([]);
+  const [assignmentsError, setAssignmentsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,9 +90,10 @@ export function CourseDetailPage() {
       .then((c) => { if (live) { setCourse(c); } })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
-    apiListAllCourseTeachers()
+    setAssignmentsError(false);
+    apiListAllCourseTeachers(id)
       .then((all) => { if (live) setClassAssignments(all.filter((a) => String(a.courseId) === id)); })
-      .catch(() => undefined);
+      .catch(() => { if (live) setAssignmentsError(true); });
     return () => { live = false; };
   }, [id]);
 
@@ -208,7 +210,7 @@ export function CourseDetailPage() {
         */}
         <div className="card space-y-4">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-            {t('Teachers (all classes)')}{course.teachers.length > 1 ? ` · ${course.teachers.length}` : ''}
+            {t('Teachers of this subject')}
           </h2>
           {course.teachers.length > 0 ? (
             <ul className="space-y-2">
@@ -239,6 +241,8 @@ export function CourseDetailPage() {
             <p className="text-sm text-surface-500">
               {t('No default teacher for all classes — but it is assigned per class below.')}
             </p>
+          ) : assignmentsError ? (
+            <p className="text-sm text-surface-500">{t('The class assignments could not be loaded.')}</p>
           ) : (
             <p className="text-sm text-surface-500">{t('This course has no assigned teacher.')}</p>
           )}

@@ -661,6 +661,14 @@ const administration = {
   "Turn off": "Désactiver",
   "Turn on": "Activer",
   "You are offline.": "Vous êtes hors ligne.",
+  'Change photo': 'Changer la photo',
+  'Remove photo': 'Supprimer la photo',
+  'Profile photo updated.': 'Photo de profil mise à jour.',
+  'Photo removed.': 'Photo supprimée.',
+  'Change cover photo': 'Changer la photo de couverture',
+  'Remove cover photo': 'Retirer la photo de couverture',
+  'Cover photo updated.': 'Photo de couverture mise à jour.',
+  'Cover photo removed.': 'Photo de couverture retirée.',
 } satisfies Record<string, string>;
 
 export default administration;
