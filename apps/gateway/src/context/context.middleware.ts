@@ -86,6 +86,7 @@ export class ContextMiddleware implements NestMiddleware {
       // un-stamped so AuthGuard answers 401.
       const bad =
         !claims ||
+        claims.scope !== undefined || // backstop: a single-purpose token is never a session
         this.blacklist.isRevoked(claims.jti) ||
         this.blacklist.isStale(claims.userId, claims.iat) ||
         (fingerprintingEnabled() &&

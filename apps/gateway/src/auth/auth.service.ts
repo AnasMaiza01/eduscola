@@ -41,6 +41,10 @@ export interface UserClaims {
   // account-security endpoints and the audit trail records the real actor.
   impersonatorId?: string;
   impersonatorEmail?: string;
+  // NEVER set on a session token. Only single-purpose tokens (MFA challenge,
+  // SSO state) carry a scope, and verifyToken refuses them; declared so the
+  // middleware and the guard can assert its absence.
+  scope?: unknown;
   exp: number; // expiry, seconds since epoch (JWT standard)
   iat?: number; // issued-at, seconds since epoch
 }
@@ -164,7 +168,7 @@ export class AuthService {
 
   /**
    * Mint a short-lived pre-auth token for the MFA step. It carries scope:'mfa'
-   * and cannot be used as a session token (the guard only accepts full tokens).
+   * and cannot be used as a session token (verifyToken refuses any scoped token).
    */
   issueMfaChallenge(userId: string, tenantId: string): string {
     return jwt.sign({ userId, tenantId, scope: 'mfa' }, this.secret, {
@@ -209,7 +213,11 @@ export class AuthService {
     }
   }
 
-  /** Read a JWT back and confirm it's genuine, well-formed, and not expired. */
+  /**
+   * Read a SESSION JWT back and confirm it's genuine, well-formed, and not expired.
+   * All our tokens share one secret, so a valid signature alone does not make a
+   * session: anything carrying a `scope` is a single-purpose token and is refused.
+   */
   verifyToken(token: string): UserClaims | null {
     try {
       // Pin the algorithm: only HS256 is accepted (blocks alg-confusion / "none").
@@ -217,6 +225,7 @@ export class AuthService {
       const decoded = jwt.verify(token, this.secret, { algorithms: [JWT_ALG] });
       if (typeof decoded !== 'object' || decoded === null) return null;
       const claims = decoded as UserClaims;
+      if (claims.scope !== undefined) return null; // MFA challenge / SSO state, not a session
       if (!claims.userId || !claims.tenantId) return null; // missing routing claims
       return claims;
     } catch {

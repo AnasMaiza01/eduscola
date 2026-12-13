@@ -43,6 +43,7 @@
     "e2e:students": "ts-node -r tsconfig-paths/register apps/server/src/students.e2e.ts",
     "e2e:reenrollment": "ts-node -r tsconfig-paths/register apps/server/src/reenrollment.e2e.ts",
     "e2e:auth": "ts-node -r tsconfig-paths/register apps/server/src/auth.e2e.ts",
+    "e2e:auth:mfa-scope": "ts-node -r tsconfig-paths/register apps/server/src/auth.mfa-scope.e2e.ts",
     "e2e:teachers": "ts-node -r tsconfig-paths/register apps/server/src/teachers.e2e.ts",
     "e2e:courses": "ts-node -r tsconfig-paths/register apps/server/src/courses.e2e.ts",
     "e2e:classes": "ts-node -r tsconfig-paths/register apps/server/src/classes.e2e.ts",

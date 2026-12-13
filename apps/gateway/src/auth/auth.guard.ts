@@ -49,7 +49,9 @@ export class AuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest();
-    if (!req.user) {
+    // `scope` backstop: verifyToken already refuses single-purpose tokens (MFA
+    // challenge, SSO state); one that still got here is not a session.
+    if (!req.user || req.user.scope !== undefined) {
       throw new UnauthorizedException('Missing or invalid token');
     }
     // Email-verification gate (defense in depth). Login already refuses unverified

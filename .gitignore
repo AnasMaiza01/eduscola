@@ -68,3 +68,5 @@ test-output/
 template-backups/
 
 screenshots/
+
+files_to_import/

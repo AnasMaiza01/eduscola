@@ -421,12 +421,27 @@ export class AuthController {
 
   // ── MFA (Phase 2) ─────────────────────────────────────────────────────────
 
-  /** Begin MFA enrolment: generate + persist a TOTP secret, return the QR + secret. */
+  /**
+   * Begin MFA enrolment: generate + persist a TOTP secret, return the QR + secret.
+   * An account that ALREADY has MFA must send its current OTP, because this
+   * replaces the live secret. Read from the database: the token's `mfaEnabled`
+   * is a snapshot, still false in the session that did the enrolling.
+   */
   @UseGuards(AuthGuard)
   @Post('mfa/setup')
   @HttpCode(200)
-  async mfaSetup(@Req() req: { user?: UserClaims }) {
+  async mfaSetup(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
     const u = req.user as UserClaims;
+    const account = await this.core.getUserById(u.userId);
+    if (!account) throw new UnauthorizedException('account unavailable');
+    if (account.mfa_enabled) {
+      const parsed = MfaVerifySchema.safeParse(body);
+      if (!parsed.success) {
+        throw new BadRequestException('MFA is already active: enter your current 6-digit code to set it up again');
+      }
+      const current = await this.core.getMfaSecret(u.userId);
+      if (!current || !this.mfa.verifyTotp(current, parsed.data.otp)) throw new UnauthorizedException('Invalid code');
+    }
     const { base32, otpauthUrl } = this.mfa.generateSecret(u.email);
     await this.core.setMfaSecret(u.userId, base32);
     return { qrDataUrl: await this.mfa.qrDataUrl(otpauthUrl), secret: base32, otpauthUrl };

@@ -1,31 +1,20 @@
 name: CI
 
-# Quality gates on every push / PR: typecheck, architectural boundaries, and the
-# end-to-end suites (in-memory bus, throwaway Postgres). Must be green to merge.
+# Quality gates on every push / PR: typecheck, architectural boundaries, and every
+# backend end-to-end suite (in-memory bus, throwaway Postgres), split into shards.
+# Must be green to merge: require the `gates` and `e2e-summary` checks.
 on:
   push:
     branches: [main, master]
   pull_request:
 
+env:
+  # Number of e2e shards: the only knob to turn.
+  E2E_SHARDS: 6
+
 jobs:
   gates:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: eduscola2_user
-          POSTGRES_PASSWORD: eduscola2_pass
-          POSTGRES_DB: eduscola2
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U eduscola2_user -d eduscola2"
-          --health-interval 10s --health-timeout 5s --health-retries 5
-    env:
-      DATABASE_URL: postgres://eduscola2_user:eduscola2_pass@localhost:5432/eduscola2
-      AUTH_SECRET: ci-test-secret-not-for-production
-      EVENT_TRANSPORT: memory
-      ANTHROPIC_API_KEY: test-mock
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,12 +32,92 @@ jobs:
           npx tsc -p apps/web/tsconfig.json
       - name: Architecture boundaries
         run: npm run boundaries
-      - name: E2E — foundation + representative suites
+
+  # Dependency advisories (DEP-01 and others). Informational for now: it reports
+  # high + critical npm advisories and never blocks a merge until they are triaged.
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: npm audit (high and critical)
+        run: npm audit --audit-level=high --json > audit.json || true
+      - name: Summary
+        run: node scripts/format-audit.mjs audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-audit
+          path: audit.json
+          if-no-files-found: warn
+
+  # The matrix is built from E2E_SHARDS (`env` is not readable in `strategy`).
+  e2e-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      total: ${{ steps.plan.outputs.total }}
+    steps:
+      - id: plan
         run: |
-          npm run e2e
-          npm run e2e:auth
-          npm run e2e:rbac
-          npm run e2e:subscription
-          npm run e2e:subdomain
-          npm run e2e:iso-competency
-          npm run e2e:ai-assistant
+          echo "shards=$(seq 1 "$E2E_SHARDS" | jq -cs .)" >> "$GITHUB_OUTPUT"
+          echo "total=$E2E_SHARDS" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: e2e-plan
+    name: e2e (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.e2e-plan.outputs.shards) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eduscola2_user
+          POSTGRES_PASSWORD: eduscola2_pass
+          POSTGRES_DB: eduscola2
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U eduscola2_user -d eduscola2"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgres://eduscola2_user:eduscola2_pass@localhost:5432/eduscola2
+      AUTH_SECRET: ci-test-secret-not-for-production
+      EVENT_TRANSPORT: memory
+      ANTHROPIC_API_KEY: test-mock
+      E2E_CHROMIUM: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Document rendering and PDF text checks.
+      - name: System tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils ghostscript
+      - name: E2E shard
+        run: node scripts/ci-e2e-shard.mjs ${{ matrix.shard }} ${{ needs.e2e-plan.outputs.total }}
+
+  # A matrix has no single result to require: this job is that result. always() +
+  # explicit check, because a skipped required check counts as passed.
+  e2e-summary:
+    needs: [e2e-plan, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every shard passed
+        env:
+          PLAN: ${{ needs.e2e-plan.result }}
+          SHARDS: ${{ needs.e2e.result }}
+        run: |
+          echo "plan=$PLAN shards=$SHARDS"
+          [ "$PLAN" = success ] && [ "$SHARDS" = success ]
