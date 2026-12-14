@@ -32,11 +32,13 @@ Monorepo: `packages/{contracts,bus}` (shared leaves), `apps/core` (platform libr
 - Do not modify files outside the ones named in the prompt.
 - Fix + test + verification command in one session.
 - Commit/push only when asked. Never deploy to production (144.91.111.53) without explicit confirmation.
+- These rules apply to audit-finding sessions. The user-feedback workflow is separate — iterate across files until feedback is resolved.
 
 ## Audit reference
 
 - Findings: `docs/enterprise-audit/FINDINGS.md`. Reference by ID (`SEC-01`, `OPS-01`, `DATA-01`). Never restate a finding.
 - Closure evidence: `docs/enterprise-audit/evidence/<ID>.md`.
+- Where CLAUDE.md conflicts with docs/claude-spec.md, CLAUDE.md wins.
 
 ## Gates and commands
 
