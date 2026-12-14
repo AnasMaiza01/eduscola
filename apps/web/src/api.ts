@@ -8337,6 +8337,52 @@ export async function apiGetBackupStatus(): Promise<{ configured: boolean; backu
   return res.json();
 }
 
+/** Mirrors DataExport in contracts/data-export.ts. */
+export interface DataExport {
+  id: string;
+  status: 'queued' | 'running' | 'ready' | 'failed';
+  tablesDone: number;
+  tablesTotal: number;
+  rows: number;
+  files: number;
+  sizeBytes: number | null;
+  filename: string;
+  requestedAt: string;
+  expiresAt: string | null;
+}
+/** GET /administration/export — the caller's latest full export of the school's database. */
+export async function apiGetDataExport(): Promise<DataExport | null> {
+  const res = await fetch(`${BASE}/administration/export`, { headers: authHeader() });
+  if (!res.ok) return administrationError(res, msg('The export could not be loaded'));
+  return ((await res.json()) as { export: DataExport | null }).export;
+}
+/** POST /administration/export — starts it in the background; the password is asked again. */
+export async function apiStartDataExport(password: string): Promise<DataExport> {
+  const res = await fetch(`${BASE}/administration/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ password }),
+  });
+  if (res.status === 429) throw new Error(translate(msg('Too many attempts. Try again in 15 minutes.')));
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message === 'Current password is incorrect' ? translate(msg('This password is not correct.')) : translate(msg('Sign in with your own Admin account to export the database.')));
+  }
+  if (!res.ok) return administrationError(res, msg('The export could not be started'));
+  return ((await res.json()) as { export: DataExport }).export;
+}
+export async function apiDownloadDataExport(item: DataExport): Promise<void> {
+  const res = await fetch(`${BASE}/administration/export/${encodeURIComponent(item.id)}/download`, { headers: authHeader() });
+  if (res.status === 404) throw new Error(translate(msg('This export is no longer available. Prepare a new one.')));
+  if (!res.ok) return administrationError(res, msg('The export could not be downloaded'));
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = item.filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /* ============================== Planning (séances) ========================= */
 
 /**

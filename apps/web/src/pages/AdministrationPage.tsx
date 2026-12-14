@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Database, Users as UsersIcon, Archive, HardDrive, FileSpreadsheet, Loader2,
+  Database, Users as UsersIcon, Archive, FileArchive, HardDrive, FileSpreadsheet, Loader2,
   CheckCircle2, XCircle, RotateCcw, ServerCrash, ShieldAlert, HardDriveDownload, ShieldCheck,
   Package, Search, RefreshCw, ExternalLink,
 } from 'lucide-react';
 import { UsersPage } from './UsersPage';
 import { RolesPage } from './RolesPage';
 import { ImportPage } from './ImportPage';
+import { DataExportTab } from './DataExportTab';
 import {
   apiGetTenantDatabaseStatus, TenantDatabaseStatus,
   apiGetBackupStatus, BackupStatus,
@@ -26,19 +27,20 @@ import { formatNumber } from '../i18n/runtime';
 /**
  * Administration — deliberately narrow scope, see CLAUDE.md's "Administration"
  * phase notes: no SQL runner, no self-service backup/restore, no migration
- * run/rollback UI. Every tab is either read-only introspection scoped to the
+ * run/rollback UI. The one export is the school's own data (DataExportTab). Every tab is either read-only introspection scoped to the
  * caller's own tenant schema, or a thin extension of something that already
  * exists (Users/Roles pages, the documents archive, the import wizard) — never
  * a parallel system. Reused pages are embedded directly rather than re-built.
  */
 
-type Tab = 'database' | 'users' | 'archive' | 'backups' | 'migration' | 'marketplace';
+type Tab = 'database' | 'users' | 'archive' | 'backups' | 'export' | 'migration' | 'marketplace';
 
 const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = [
   { key: 'database', label: msg('Database'), icon: <Database size={16} /> },
   { key: 'users', label: msg('Users & Roles'), icon: <UsersIcon size={16} /> },
   { key: 'archive', label: msg('Archiving'), icon: <Archive size={16} /> },
   { key: 'backups', label: msg('Backups'), icon: <HardDrive size={16} /> },
+  { key: 'export', label: msg('Export my data'), icon: <FileArchive size={16} /> },
   { key: 'migration', label: msg('Migration'), icon: <FileSpreadsheet size={16} /> },
   { key: 'marketplace', label: msg('Marketplace'), icon: <Package size={16} /> },
 ];
@@ -64,6 +66,7 @@ export function AdministrationPage() {
         {tab === 'users' && <UsersRolesTab />}
         {tab === 'archive' && <ArchiveTab />}
         {tab === 'backups' && <BackupsTab />}
+        {tab === 'export' && <DataExportTab formatBytes={formatBytes} />}
         {tab === 'migration' && <ImportPage />}
         {tab === 'marketplace' && <MarketplaceTab />}
       </PageTabs>

@@ -19,7 +19,8 @@ interface BackupStatus {
  * read-only tenant-scoped introspection only. Deliberately does NOT expose a
  * SQL runner, a backup trigger/restore, or a migration run/rollback — those
  * would each be exploitable or destructive in a schema-per-tenant-in-one-
- * shared-Postgres-instance architecture. Sits OUTSIDE /admin (Super-Admin
+ * shared-Postgres-instance architecture. The one export of data is the school's
+ * own, read-only, in data-export.controller.ts. Sits OUTSIDE /admin (Super-Admin
  * backoffice) — this is ordinary tenant-Admin territory.
  */
 @Controller('administration')

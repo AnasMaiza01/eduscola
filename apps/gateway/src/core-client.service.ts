@@ -26,6 +26,7 @@ import {
   SiteAnalyticsSummary,
   SubscriptionRequestResponse,
   PluginMarketplacePlugin,
+  DataExport,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -843,6 +844,18 @@ export class CoreClient {
   /** Read-only database status (tables/sizes/rows) for the tenant's own schema. */
   async getTenantDatabaseStatus(tenantId: string): Promise<TenantDatabaseStatus> {
     return (await this.callTenant('getTenantDatabaseStatus', tenantId, {})).status as TenantDatabaseStatus;
+  }
+
+  // --- full data export — the school is the envelope's tenant, the file belongs to who asked ---
+  async startDataExport(tenantId: string, userId: string): Promise<DataExport> {
+    return (await this.callTenant('startDataExport', tenantId, { userId })).export as DataExport;
+  }
+  async getDataExport(tenantId: string, userId: string): Promise<DataExport | null> {
+    return ((await this.callTenant('getDataExport', tenantId, { userId })).export as DataExport | null) ?? null;
+  }
+  async readDataExport(tenantId: string, userId: string, id: string, offset: number): Promise<{ data: Buffer; done: boolean }> {
+    const part = await this.callTenant('readDataExport', tenantId, { userId, id, offset });
+    return { data: Buffer.from(String(part.data ?? ''), 'base64'), done: part.done === true };
   }
 
   // --- branding (white-label) — tenant-scoped ------------------------------

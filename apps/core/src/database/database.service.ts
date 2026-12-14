@@ -356,6 +356,28 @@ export class Database implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Read-only view of ONE tenant frozen at one instant, for a full export: its base
+   * schema only, whose per-year tables are the parents of every year's table, so the
+   * rows of every year are read. The control schema is not on the path, and Postgres
+   * itself refuses any write.
+   */
+  async withTenantSnapshot<T>(
+    tenantId: string,
+    fn: (query: TenantTransaction['query']) => Promise<T>,
+  ): Promise<T> {
+    this.assertTenantContext(tenantId);
+    const client = await this.connectFor(tenantId);
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await this.setTenantSearchPathForTenant(client, tenantId, ALL_YEARS, { local: true });
+      return await fn((sql, params = []) => this.queryTenantTransactionForTenant(client, tenantId, sql, params, ALL_YEARS, false));
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
   /** Run a tenant transaction using only the authenticated ambient tenant/year context. */
   async withTenantTxFromContext<T>(
     fn: (tx: TenantTransaction) => Promise<T>,

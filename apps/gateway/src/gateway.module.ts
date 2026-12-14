@@ -85,6 +85,7 @@ import { AssistedImportController } from './import/assisted-import.controller';
 import { ImportArchiveController } from './import/import-archive.controller';
 import { AssistedImportService } from './import/assisted-import.service';
 import { AdministrationController } from './administration/administration.controller';
+import { DataExportController } from './administration/data-export.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 import { AdminSystemController } from './admin/admin-system.controller';
@@ -194,6 +195,7 @@ import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
     AssistedImportController,
     ImportArchiveController,
     AdministrationController,
+    DataExportController,
     MarketplaceController,
     HealthEvaluationLinkController,
     HealthInternshipsController,
