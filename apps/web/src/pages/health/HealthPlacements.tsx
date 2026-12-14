@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import {
+  apiAssignHealthPlacement,
   apiCancelMyHealthPlacement,
   apiDecideHealthPlacement,
   apiListHealthPlacements,
   apiUpdateHealthPlacement,
+  apiListStudents,
+  HealthHospital,
   HealthPlacement,
+  Student,
 } from '../../api';
+import { EntityPicker } from '../../components/EntityPicker';
+import { StudentPicker } from '../../components/StudentPicker';
 import { ConfirmModal, Modal } from '../../components/ui/Modal';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
-import { ErrorNote, PlacementStatusPill } from './healthShared';
+import { ErrorNote, healthErrorText, PlacementStatusPill } from './healthShared';
 
 /** The student's place (or older pending request), above the hospital catalogue. */
 export function MyPlacementCard({ placement, onChanged }: { placement: HealthPlacement; onChanged: () => void }) {
@@ -251,6 +257,126 @@ function DecisionModal({
         <div>
           <label className="label" htmlFor="health-decision-note">{accept ? t('Message to the student (optional)') : t('Reason given to the student')}</label>
           <textarea id="health-decision-note" className="field" rows={3} maxLength={1000} required={!accept} value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The office places a student in a department of any hospital (feedback #52).
+ * The server applies the same gates as for a student's own choice; the ones
+ * this listing already shows as open are explained here before submitting.
+ */
+export function AssignPlacementModal({
+  hospitals,
+  initial,
+  onClose,
+  onDone,
+}: {
+  hospitals: HealthHospital[];
+  initial?: { hospitalId: string; departmentId: string };
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentId, setStudentId] = useState('');
+  const [hospitalId, setHospitalId] = useState(initial?.hospitalId ?? '');
+  const [departmentId, setDepartmentId] = useState(initial?.departmentId ?? '');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { apiListStudents().then(setStudents).catch((e) => setError((e as Error).message)); }, []);
+
+  const hospital = hospitals.find((item) => item.id === hospitalId);
+  const department = hospital?.departments.find((item) => item.id === departmentId);
+  const freePlaces = (item: { maxQuota: number; currentEnrolled: number }) => Math.max(0, item.maxQuota - item.currentEnrolled);
+  const blockers = hospital && department
+    ? [
+        ...(hospital.conventionDocFilename ? [] : [t('Hospital framework convention missing')]),
+        ...(department.isChefApproved && department.authorizationDocFilename ? [] : [t('Head of department approval pending')]),
+        ...(freePlaces(department) > 0 ? [] : [t('Department quota reached')]),
+      ]
+    : [];
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (startDate && endDate && startDate > endDate) {
+      setError(t('The end date must not be before the start date.'));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await apiAssignHealthPlacement({
+        studentId, hospitalId, departmentId, note: note.trim() || null, startDate: startDate || null, endDate: endDate || null,
+      });
+      toast(t('Student assigned'), 'success');
+      onDone();
+    } catch (err) {
+      setError(healthErrorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={submit}
+      title={t('Assign a student')}
+      description={t('The student takes one place in the chosen department at once.')}
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving || !studentId || !department || blockers.length > 0}>{t('Assign')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Name, e-mail or code…')} required />
+        <EntityPicker
+          options={hospitals.map((item) => ({ id: item.id, label: item.nameFr, hint: item.region }))}
+          value={hospitalId}
+          onChange={(id) => { setHospitalId(id); setDepartmentId(''); }}
+          label={t('Hospital')}
+          required
+        />
+        <div>
+          <label className="label" htmlFor="health-assign-department">{t('Hospital department')}</label>
+          <select id="health-assign-department" className="field" required disabled={!hospital} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+            <option value="">{t('Choose a department')}</option>
+            {hospital?.departments.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} — {freePlaces(item) > 0 ? t('{n} place(s) left', { n: freePlaces(item) }) : t('Full')}
+              </option>
+            ))}
+          </select>
+        </div>
+        {blockers.length > 0 && (
+          <div role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            <p className="font-medium">{t('No student can be assigned to this department yet:')}</p>
+            <ul className="mt-1 list-disc pl-5">{blockers.map((item) => <li key={item}>{item}</li>)}</ul>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="health-assign-start">{t('Start date')}</label>
+            <input id="health-assign-start" type="date" className="field" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </div>
+          <div>
+            <label className="label" htmlFor="health-assign-end">{t('End date')}</label>
+            <input id="health-assign-end" type="date" className="field" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="health-assign-note">{t('Message to the student (optional)')}</label>
+          <textarea id="health-assign-note" className="field" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
         {error && <ErrorNote>{error}</ErrorNote>}
       </div>

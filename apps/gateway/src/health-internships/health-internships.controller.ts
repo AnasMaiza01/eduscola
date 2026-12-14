@@ -352,6 +352,17 @@ export class HealthInternshipsController {
     });
   }
 
+  /** The office places a student (feedback #52); the student's own route above never reads a student id. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('placements/assign')
+  assignPlacement(@Body() body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.call('placements.assign', {
+      studentId: body.studentId, hospitalId: body.hospitalId, departmentId: body.departmentId,
+      note: body.note, startDate: body.startDate, endDate: body.endDate,
+    });
+  }
+
   @Post('placements/:id/cancel')
   async cancelMyPlacement(@Param('id') id: string): Promise<Record<string, unknown>> {
     return this.call('placements.cancelMine', { id, studentId: await this.ownStudentId() });

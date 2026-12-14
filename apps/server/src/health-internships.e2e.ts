@@ -14,6 +14,7 @@ import studentsPlugin from '@eduscola/plugin-students';
 import healthPlugin from '@eduscola/plugin-health-internships';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
+import { applyBodyLimits } from '../../gateway/src/body-limits';
 
 /* eslint-disable no-console */
 /**
@@ -57,7 +58,8 @@ async function main(): Promise<void> {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the health-internships e2e');
 
-  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
+  applyBodyLimits(app);
   const repo = app.get(ControlPlaneRepo);
   const runtime = app.get(PluginRuntime);
   const db = app.get(Database);
@@ -122,6 +124,25 @@ async function main(): Promise<void> {
     const dept = hospital.departments[0];
     await send('PUT', `/hospitals/${hospital.id}/convention-document`, admin, doc('convention.pdf'));
     await send('PUT', `/hospitals/${hospital.id}/departments/${dept.id}/authorization-document`, admin, doc('accord.pdf'));
+    await send('PATCH', `/hospitals/${hospital.id}/departments/${dept.id}`, admin, { isChefApproved: true });
+
+    // ========================================================================
+    banner('0a. Scanned documents of several MB (feedback #49)');
+    const scan = (bytes: number, filename = 'convention scannée.pdf') => ({ filename, dataBase64: Buffer.alloc(bytes, 'a').toString('base64') });
+    const MB = 1024 * 1024;
+    const conventionPath = `/hospitals/${hospital.id}/convention-document`;
+    const authorizationPath = `/hospitals/${hospital.id}/departments/${dept.id}/authorization-document`;
+    const bigConvention = await send('PUT', conventionPath, admin, scan(3.5 * MB));
+    check('a 3.5 MB convention is accepted', bigConvention.ok && bigConvention.body.hospital.conventionDocFilename === 'convention scannée.pdf');
+    check('a 10 MB convention is accepted', (await send('PUT', conventionPath, admin, scan(10 * MB))).ok);
+    const readBack = await fetch(`${B}${conventionPath}`, { headers: { Authorization: `Bearer ${admin}` } });
+    check('…and is downloaded whole', (await readBack.arrayBuffer()).byteLength === 10 * MB);
+    const tooBig = await send('PUT', conventionPath, admin, scan(10 * MB + 3));
+    check('a larger one → 400 naming the size limit', tooBig.status === 400 && /larger than 10MB/.test(String(tooBig.body.message)));
+    const wrongType = await send('PUT', conventionPath, admin, scan(10, 'convention.zip'));
+    check('an unsupported type → 400 naming the type', wrongType.status === 400 && /type is not supported/.test(String(wrongType.body.message)));
+    check('a 10 MB department authorization is accepted', (await send('PUT', authorizationPath, admin, scan(10 * MB))).ok);
+    // A new authorization document withdraws the head's approval: give it again for the sections below.
     await send('PATCH', `/hospitals/${hospital.id}/departments/${dept.id}`, admin, { isChefApproved: true });
 
     // ========================================================================
@@ -289,6 +310,26 @@ async function main(): Promise<void> {
     const bobApply = await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id });
     check('the freed place can be taken', bobApply.ok && bobApply.body.placement.status === 'accepted');
     check('student gives back their own place', (await send('POST', `/placements/${bobApply.body.placement.id}/cancel`, bobTok)).ok && (await deptOf()).currentEnrolled === 0);
+
+    // ========================================================================
+    banner('5. The office places a student (feedback #52)');
+    const assign = (tok: string, body: Record<string, unknown>) => send('POST', '/placements/assign', tok, { hospitalId: hospital.id, departmentId: dept.id, ...body });
+    check('student cannot assign a place', (await assign(adaTok, { studentId: String(ada.id) })).status === 403);
+    check('teacher cannot assign a place', (await assign(teacherTok, { studentId: String(bob.id) })).status === 403);
+    check('unknown student → 404', (await assign(admin, { studentId: '999999999' })).status === 404);
+    check('end before start → 400', (await assign(admin, { studentId: String(bob.id), startDate: '2099-03-01', endDate: '2099-02-01' })).status === 400);
+    const assigned = await assign(admin, { studentId: String(bob.id), note: 'Décision du bureau', startDate: '2099-02-01', endDate: '2099-03-01' });
+    check('the office places a student, with the dates', assigned.ok && assigned.body.placement.status === 'accepted'
+      && assigned.body.placement.studentName === 'Bob Health' && assigned.body.placement.startDate === '2099-02-01' && assigned.body.placement.endDate === '2099-03-01');
+    check('it uses one place', (await deptOf()).currentEnrolled === 1);
+    check('the student sees the placement', ((await send('GET', '/placements/mine', bobTok)).body.placements as any[]).some((p) => p.id === assigned.body.placement?.id && p.status === 'accepted'));
+    check('a student who holds a place is not placed twice → 400', (await assign(admin, { studentId: String(bob.id) })).status === 400);
+    check('a full department → 400', (await assign(admin, { studentId: String(ada.id) })).status === 400);
+    const closed = (await send('POST', '/hospitals', admin, { nameFr: `CHU sans convention ${stamp}`, type: 'CHU', region: 'Tunis', departments: [{ name: 'Pédiatrie', maxQuota: 2 }] })).body.hospital;
+    const refusedGate = await send('POST', '/placements/assign', admin, { studentId: String(ada.id), hospitalId: closed.id, departmentId: closed.departments[0].id });
+    check('a hospital without a convention → 400 saying so', refusedGate.status === 400 && /Convention/.test(String(refusedGate.body.message)));
+    check('the office releases the place', (await send('PATCH', `/placements/${assigned.body.placement.id}`, admin, { status: 'cancelled' })).ok && (await deptOf()).currentEnrolled === 0);
+
     // Requests made before feedback #45 are still `pending` and decided by the office.
     const legacy = await db.tenantQueryForTenant<{ id: string }>('acme',
       `INSERT INTO health_internships__placement (student_id, hospital_id, department_id, hospital_name, department_name) VALUES ($1, $2, $3, 'H', 'D') RETURNING id`,

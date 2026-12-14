@@ -7,7 +7,7 @@ import {
   ShieldAlert, Crown, Info, ArrowUpDown, LogIn,
 } from 'lucide-react';
 import {
-  apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
+  AccountExistsError, apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
   apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
   apiImpersonateUser, startImpersonation, impersonatorSession,
 } from '../api';
@@ -1192,10 +1192,16 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
   const [form, setForm] = useState({ fullName: '', email: '', password: '', roleId: roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '' });
   const [reveal, setReveal] = useState(true);
   const [busy, setBusy] = useState(false);
+  // The address already has an account at another school: offer to add it here instead (feedback #50).
+  const [existing, setExisting] = useState(false);
   const roleName = roles.find((r) => r.id === form.roleId)?.name;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (existing) {
+      await addExisting();
+      return;
+    }
     if (!form.email.trim() || !form.password || !form.roleId) {
       toast(t('Email, password and role are required.'), 'error');
       return;
@@ -1215,6 +1221,20 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
       }
       await onCreated();
     } catch (err) {
+      if (err instanceof AccountExistsError) setExisting(true);
+      else toast((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addExisting() {
+    setBusy(true);
+    try {
+      const { user } = await apiAddExistingUser(form.email.trim(), form.roleId);
+      toast(t('{email} was added to your school.', { email: user?.email ?? form.email.trim() }), 'success');
+      await onCreated();
+    } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
       setBusy(false);
@@ -1231,8 +1251,8 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
-            {t('Create user')}
+            {busy ? <Loader2 size={16} className="animate-spin" /> : existing ? <Link2 size={16} /> : <UserPlus size={16} />}
+            {existing ? t('Add to my school') : t('Create user')}
           </button>
         </>
       }
@@ -1250,10 +1270,16 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
           type="email"
           autoComplete="off"
           value={form.email}
-          onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+          onChange={(e) => { setExisting(false); setForm((f) => ({ ...f, email: e.target.value })); }}
           required
         />
-        <PasswordField
+        {existing && (
+          <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200">
+            <p className="font-medium">{t('This person already has an EduScola account at another school.')}</p>
+            <p className="mt-1">{t('You can add it to your school with the role chosen below. They keep their own name and password, and their other schools do not change.')}</p>
+          </div>
+        )}
+        {!existing && <PasswordField
           label={t('Temporary password')}
           value={form.password}
           onChange={(v) => setForm((f) => ({ ...f, password: v }))}
@@ -1261,7 +1287,7 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
           onToggleReveal={() => setReveal((v) => !v)}
           onGenerate={() => { setForm((f) => ({ ...f, password: generatePassword() })); setReveal(true); }}
           hint={t('Share it with them securely — they can change it once signed in.')}
-        />
+        />}
         <SelectField
           label={t('Role')}
           value={form.roleId}

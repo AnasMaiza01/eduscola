@@ -47,7 +47,7 @@ import notifications from '@eduscola/plugin-notifications';
 import materials from '@eduscola/plugin-materials';
 import planning from '@eduscola/plugin-planning';
 import { v4 as uuid } from 'uuid';
-import { json, urlencoded } from 'express';
+import { applyBodyLimits } from '../../gateway/src/body-limits';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { AuthService } from '../../gateway/src/auth/auth.service';
 
@@ -113,18 +113,7 @@ async function bootstrap(): Promise<void> {
     credentials: true,
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
   });
-  // Branding uploads carry base64 image data URIs, which blow past Express's
-  // default 100 kB JSON limit — raise it (the payloads are still bounded by the
-  // per-asset size checks in the branding contract).
-  // Internship paperwork travels as base64 JSON and a school may allow files up to
-  // 10 MB (settings.uploads.defaultMaxMb), i.e. ~13.4 MB of base64: these routes get a
-  // larger ceiling; the per-document-type limit is then enforced by the plugin.
-  // The final report and the slides may reach 30 MB (STAGE_DELIVERABLE_MAX_MB), i.e. ~40 MB of
-  // base64: only that one route shape gets the big ceiling, before the general one below.
-  app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
-  app.use('/internships', json({ limit: '15mb' }));
-  app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  applyBodyLimits(app);
 
   // Schemas and tenant plugins are migrated explicitly before startup.
   const repo = app.get(ControlPlaneRepo);

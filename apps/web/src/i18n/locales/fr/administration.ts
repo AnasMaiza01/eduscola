@@ -669,6 +669,8 @@ const administration = {
   'Remove cover photo': 'Retirer la photo de couverture',
   'Cover photo updated.': 'Photo de couverture mise à jour.',
   'Cover photo removed.': 'Photo de couverture retirée.',
+  "This person already has an EduScola account at another school.": "Cette personne a déjà un compte EduScola dans un autre établissement.",
+  "You can add it to your school with the role chosen below. They keep their own name and password, and their other schools do not change.": "Vous pouvez l’ajouter à votre établissement avec le rôle choisi ci-dessous. Elle conserve son nom et son mot de passe, et rien ne change dans ses autres établissements.",
 } satisfies Record<string, string>;
 
 export default administration;

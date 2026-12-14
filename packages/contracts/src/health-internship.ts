@@ -44,11 +44,16 @@ export function healthApprovalDocumentMimeType(filename: string): string | undef
   return HEALTH_APPROVAL_DOCUMENT_MIME_TYPES[extension];
 }
 
+/** Scanned conventions are often several MB: same 10 MB ceiling as an internship agreement (feedback #49). */
+export const HEALTH_APPROVAL_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+
 export const HealthApprovalDocumentSchema = z.object({
   filename: z.string().trim().min(1).max(255)
     .refine((value) => !/[\\/\u0000-\u001f]/.test(value), 'filename is invalid')
     .refine((value) => healthApprovalDocumentMimeType(value) !== undefined, 'document type is not supported'),
-  dataBase64: z.string().min(1).max(4_194_304).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'document data must be base64'),
+  dataBase64: z.string().min(1, 'document file is empty')
+    .max(Math.ceil(HEALTH_APPROVAL_DOCUMENT_MAX_BYTES / 3) * 4, 'document file is larger than 10MB')
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'document data must be base64'),
 });
 
 export const HealthDepartmentInputSchema = z.object({
@@ -272,6 +277,16 @@ export const ApplyHealthPlacementSchema = z.object({
   departmentId: HealthIdSchema,
   motivation: z.string().trim().max(2000).nullable().optional(),
 });
+
+/** The office places a student itself (feedback #52); the student's id comes from the staff route only. */
+export const AssignHealthPlacementSchema = z.object({
+  studentId: z.string().trim().min(1).max(64),
+  hospitalId: HealthIdSchema,
+  departmentId: HealthIdSchema,
+  note: z.string().trim().max(1000).nullable().optional(),
+  startDate: HealthDayOnlySchema.nullable().optional(),
+  endDate: HealthDayOnlySchema.nullable().optional(),
+}).refine((v) => !v.startDate || !v.endDate || v.startDate <= v.endDate, { message: 'end date must not be before the start date' });
 
 export const DecideHealthPlacementSchema = z.object({
   decision: z.enum(['accept', 'refuse']),

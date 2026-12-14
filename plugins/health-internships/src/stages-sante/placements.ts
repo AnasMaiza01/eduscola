@@ -1,4 +1,5 @@
 import {
+  AssignHealthPlacementSchema,
   ApplyHealthPlacementSchema,
   DecideHealthPlacementSchema,
   HEALTH_PLACEMENT_STATUSES,
@@ -116,6 +117,63 @@ async function readPlacement(ctx: PluginExecutionContext, id: string): Promise<H
   return placementResponse(rows[0], names.get(rows[0].student_id) ?? null);
 }
 
+interface PlaceRequest {
+  studentId: string;
+  hospitalId: string;
+  departmentId: string;
+  motivation?: string | null;
+  note?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  decidedBy?: string | null;
+}
+
+/** Puts a student in a department: the one write path, whether the student or the office asks for it. */
+async function takePlace(ctx: PluginExecutionContext, request: PlaceRequest): Promise<string> {
+  const { studentId, hospitalId, departmentId } = request;
+  const eligibility = await checkDepartmentAvailability(ctx, studentId, hospitalId, departmentId);
+  if (!eligibility.isEligible) {
+    throw new Error(`application is invalid: ${eligibility.missingClearances.join('; ')}`);
+  }
+  return ctx.tx(async (tx) => {
+    await lockStudent(tx, ctx.tenantId, studentId);
+    const active = await tx.query(
+      `SELECT 1 FROM health_internships__placement WHERE student_id = $1 AND status IN ('pending', 'accepted') LIMIT 1`,
+      [studentId],
+    );
+    if (active.length) throw new Error('an active application already exists for this student');
+    const names = await tx.query<{ hospital_name: string; department_name: string }>(
+      `SELECT h.name_fr AS hospital_name, d.name AS department_name
+         FROM health_internships__hospital_department d
+         JOIN health_internships__hospital h ON h.id = d.hospital_id
+        WHERE d.id = $1 AND h.id = $2`,
+      [departmentId, hospitalId],
+    );
+    if (!names[0]) throw new Error('department not found');
+    // The place is taken here, atomically: two students after the last
+    // place cannot both get it.
+    const taken = await tx.query(
+      `UPDATE health_internships__hospital_department
+          SET current_enrolled = current_enrolled + 1, updated_at = now()
+        WHERE id = $1 AND hospital_id = $2 AND current_enrolled < max_quota RETURNING id`,
+      [departmentId, hospitalId],
+    );
+    if (!taken.length) throw new Error('department quota is reached');
+    const rows = await tx.query<{ id: string }>(
+      `INSERT INTO health_internships__placement
+         (student_id, hospital_id, department_id, hospital_name, department_name, motivation, status,
+          decided_at, decided_by, decision_note, start_date, end_date)
+       VALUES ($1, $2, $3, $4, $5, $6, 'accepted', now(), $7, $8, $9::date, $10::date) RETURNING id`,
+      [
+        studentId, hospitalId, departmentId, names[0].hospital_name, names[0].department_name,
+        request.motivation ?? null, request.decidedBy ?? null, request.note ?? null,
+        request.startDate ?? null, request.endDate ?? null,
+      ],
+    );
+    return String(rows[0].id);
+  });
+}
+
 export function registerPlacements(reg: PluginRegistration): void {
   reg.onRequest('placements.apply', 1, async (payload, ctx) => {
     const input = (payload ?? {}) as Record<string, unknown>;
@@ -123,43 +181,23 @@ export function registerPlacements(reg: PluginRegistration): void {
     const parsed = ApplyHealthPlacementSchema.safeParse(input);
     if (!parsed.success) throw new Error('hospital and department are required');
     const { hospitalId, departmentId } = parsed.data;
-    const eligibility = await checkDepartmentAvailability(ctx, studentId, hospitalId, departmentId);
-    if (!eligibility.isEligible) {
-      throw new Error(`application is invalid: ${eligibility.missingClearances.join('; ')}`);
-    }
-    const id = await ctx.tx(async (tx) => {
-      await lockStudent(tx, ctx.tenantId, studentId);
-      const active = await tx.query(
-        `SELECT 1 FROM health_internships__placement WHERE student_id = $1 AND status IN ('pending', 'accepted') LIMIT 1`,
-        [studentId],
-      );
-      if (active.length) throw new Error('an active application already exists for this student');
-      const names = await tx.query<{ hospital_name: string; department_name: string }>(
-        `SELECT h.name_fr AS hospital_name, d.name AS department_name
-           FROM health_internships__hospital_department d
-           JOIN health_internships__hospital h ON h.id = d.hospital_id
-          WHERE d.id = $1 AND h.id = $2`,
-        [departmentId, hospitalId],
-      );
-      if (!names[0]) throw new Error('department not found');
-      // The place is taken here, atomically: two students after the last
-      // place cannot both get it.
-      const taken = await tx.query(
-        `UPDATE health_internships__hospital_department
-            SET current_enrolled = current_enrolled + 1, updated_at = now()
-          WHERE id = $1 AND hospital_id = $2 AND current_enrolled < max_quota RETURNING id`,
-        [departmentId, hospitalId],
-      );
-      if (!taken.length) throw new Error('department quota is reached');
-      const rows = await tx.query<{ id: string }>(
-        `INSERT INTO health_internships__placement
-           (student_id, hospital_id, department_id, hospital_name, department_name, motivation, status, decided_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'accepted', now()) RETURNING id`,
-        [studentId, hospitalId, departmentId, names[0].hospital_name, names[0].department_name, parsed.data.motivation || null],
-      );
-      return String(rows[0].id);
-    });
+    const id = await takePlace(ctx, { studentId, hospitalId, departmentId, motivation: parsed.data.motivation || null });
     ctx.logger.info('health placement taken', { id, studentId, departmentId });
+    return { placement: await readPlacement(ctx, id) };
+  });
+
+  // The office places a student in any hospital's department (feedback #52),
+  // behind the same gates and the same place counter as a student's own choice.
+  reg.onRequest('placements.assign', 1, async (payload, ctx) => {
+    const parsed = AssignHealthPlacementSchema.safeParse(payload ?? {});
+    if (!parsed.success) throw new Error(`assignment is invalid: ${parsed.error.issues[0]?.message ?? 'check the fields'}`);
+    const input = parsed.data;
+    const found = await ctx.request('students', 'getBasics', 1, { ids: [input.studentId] });
+    if (!found.ok) throw new Error('students are unavailable, try again');
+    const students = ((found.payload as { students?: unknown } | undefined)?.students ?? []) as Array<{ id?: unknown }>;
+    if (!students.some((student) => String(student.id) === input.studentId)) throw new Error('student not found');
+    const id = await takePlace(ctx, { ...input, note: input.note || null, decidedBy: actorOf(payload).id });
+    ctx.logger.info('health placement assigned', { id, studentId: input.studentId, departmentId: input.departmentId });
     return { placement: await readPlacement(ctx, id) };
   });
 

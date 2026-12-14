@@ -192,6 +192,7 @@ async function main(): Promise<void> {
     const dupe = await send('POST', '/users', tokenB, { email: SOLO, password: PASSWORD, roleId: (await repo.getRoleByName(B, 'Teacher'))!.id });
     check('POST /users with an existing email → 409', dupe.status === 409);
     check('…and the message points at "Add an existing account"', /existing account/i.test(String(dupe.body.message)));
+    check('…and carries the code the form uses to offer the enrolment (feedback #50)', dupe.body.code === 'account_exists');
     const dupeHere = await send('POST', '/users', tokenA, { email: SOLO, password: PASSWORD, roleId: teacherRole!.id });
     check('…or says they are already a member, when they are', dupeHere.status === 409 && /already a member/i.test(String(dupeHere.body.message)));
 

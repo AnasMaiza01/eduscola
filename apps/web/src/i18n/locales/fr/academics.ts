@@ -565,6 +565,24 @@ const academics = {
   "Release this place?": "Libérer cette place ?",
   "Place released": "Place libérée",
   "{student} loses the place in {department} and it becomes free again.": "{student} perd sa place dans {department}, qui redevient libre.",
+  // iteam-sante feedback #49, #51, #52: documents, number of places, assignment by the office.
+  "This file is larger than 10 MB.": "Ce fichier dépasse 10 Mo.",
+  "This file type is not accepted.": "Ce type de fichier n’est pas accepté.",
+  "This file is empty.": "Ce fichier est vide.",
+  "One place fewer": "Une place de moins",
+  "One place more": "Une place de plus",
+  "Places saved": "Nombre de places enregistré",
+  "{taken} taken, {free} free": "{taken} prise(s), {free} libre(s)",
+  "Set the DRS regional cap of {region} first (section “DRS regional caps” above).": "Définissez d’abord le plafond régional DRS de {region} (rubrique « Plafonds régionaux de la DRS » plus haut).",
+  "This exceeds the DRS regional cap of {region}: {used} places assigned out of {cap}.": "Cela dépasse le plafond régional DRS de {region} : {used} places attribuées sur {cap}.",
+  "This student already holds a place or has an application in progress.": "Cet étudiant a déjà une place ou une candidature en cours.",
+  "Assign a student": "Affecter un étudiant",
+  "Student assigned": "Étudiant affecté",
+  "The student takes one place in the chosen department at once.": "L’étudiant occupe immédiatement une place dans le service choisi.",
+  "Hospital": "Hôpital",
+  "Hospital department": "Service hospitalier",
+  "Choose a department": "Choisir un service",
+  "No student can be assigned to this department yet:": "Aucun étudiant ne peut encore être affecté à ce service :",
 } satisfies Record<string, string>;
 
 export default academics;

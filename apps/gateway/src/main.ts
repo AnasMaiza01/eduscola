@@ -4,7 +4,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { loadDotenv, initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
 import { SentryExceptionFilter } from './sentry/sentry-exception.filter';
 import { v4 as uuid } from 'uuid';
-import { json, urlencoded } from 'express';
+import { applyBodyLimits } from './body-limits';
 import { GatewayModule } from './gateway.module';
 import { AuthService } from './auth/auth.service';
 import { CoreClient } from './core-client.service';
@@ -51,19 +51,7 @@ async function bootstrap(): Promise<void> {
     credentials: true,
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat'],
   });
-  // Raise the JSON limit above Express's 100 kB default so base64 branding
-  // uploads fit (still bounded by the branding contract's per-asset size caps).
-  // Internship paperwork travels as base64 JSON and a school may allow files up to
-  // 10 MB (settings.uploads.defaultMaxMb), i.e. ~13.4 MB of base64: these routes get a
-  // larger ceiling; the per-document-type limit is then enforced by the plugin.
-  // The final report and the slides may reach 30 MB (STAGE_DELIVERABLE_MAX_MB), i.e. ~40 MB of
-  // base64: only that one route shape gets the big ceiling, before the general one below.
-  app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
-  app.use('/internships', json({ limit: '15mb' }));
-  // Teacher CVs and files (feedback #734) use the same 10 MB ceiling as an internship agreement.
-  app.use(/^\/teachers\/[^/]+\/files$/, json({ limit: '15mb' }));
-  app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  applyBodyLimits(app);
 
   // Seed the demo admin so the existing login (admin/admin) works out of the box.
   // Password hashing is auth logic and stays here; the row is written through the

@@ -1,5 +1,6 @@
 import {
   CreateHealthHospitalSchema,
+  HEALTH_APPROVAL_DOCUMENT_MAX_BYTES,
   HealthApprovalDocumentSchema,
   HealthDepartment,
   HealthDepartmentInputSchema,
@@ -145,6 +146,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
       { operation: 'clearance.submit', version: 1 },
       { operation: 'clearance.review', version: 1 },
       { operation: 'placements.apply', version: 1 },
+      { operation: 'placements.assign', version: 1 },
       { operation: 'placements.mine', version: 1 },
       { operation: 'placements.cancelMine', version: 1 },
       { operation: 'placements.list', version: 1 },
@@ -530,7 +532,8 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const input = (payload ?? {}) as Record<string, unknown>;
       const hospitalId = String(input.hospitalId ?? '').trim();
       const parsed = HealthApprovalDocumentSchema.safeParse(input);
-      if (!hospitalId || !parsed.success) throw new Error('valid hospital id and convention document are required');
+      if (!hospitalId) throw new Error('hospital id is required');
+      if (!parsed.success) throw new Error(`convention document is invalid: ${parsed.error.issues[0]?.message ?? 'check the file'}`);
       const buffer = approvalDocumentBuffer(parsed.data.dataBase64);
       const mimeType = healthApprovalDocumentMimeType(parsed.data.filename);
       if (!mimeType) throw new Error('document type is not supported');
@@ -711,9 +714,8 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const hospitalId = String(input.hospitalId ?? '').trim();
       const departmentId = String(input.departmentId ?? '').trim();
       const parsed = HealthApprovalDocumentSchema.safeParse(input);
-      if (!hospitalId || !departmentId || !parsed.success) {
-        throw new Error('valid hospital, department and authorization document are required');
-      }
+      if (!hospitalId || !departmentId) throw new Error('hospital and department ids are required');
+      if (!parsed.success) throw new Error(`authorization document is invalid: ${parsed.error.issues[0]?.message ?? 'check the file'}`);
       const buffer = approvalDocumentBuffer(parsed.data.dataBase64);
       const mimeType = healthApprovalDocumentMimeType(parsed.data.filename);
       if (!mimeType) throw new Error('document type is not supported');
@@ -969,6 +971,6 @@ function approvalDocumentBuffer(dataBase64: string): Buffer {
   if (!buffer.length || buffer.toString('base64') !== dataBase64) {
     throw new Error('document data is invalid');
   }
-  if (buffer.length > 3 * 1024 * 1024) throw new Error('document file is invalid: larger than 3MB');
+  if (buffer.length > HEALTH_APPROVAL_DOCUMENT_MAX_BYTES) throw new Error('document file is invalid: larger than 10MB');
   return buffer;
 }

@@ -5,6 +5,8 @@
  * in common.ts, which the public site loads.
  */
 const errors = {
+  'This file is too large to be sent.': 'Ce fichier est trop volumineux pour être envoyé.',
+  'This account is already a member of your school.': 'Ce compte est déjà membre de votre établissement.',
   'Failed to load hospitals': 'Impossible de charger les hôpitaux',
   'Failed to save hospital': 'Impossible d’enregistrer l’hôpital',
   'Failed to save department': 'Impossible d’enregistrer le service',

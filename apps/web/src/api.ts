@@ -3303,6 +3303,9 @@ export interface CreateUserInput {
   roleId: string;
   fullName?: string;
 }
+/** The address already has an EduScola account at another school: it can be added here, not created again. */
+export class AccountExistsError extends Error {}
+
 export async function apiCreateUser(
   input: CreateUserInput,
 ): Promise<{ user: UserAccount | null; verificationSent: boolean }> {
@@ -3311,6 +3314,11 @@ export async function apiCreateUser(
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),
   });
+  if (res.status === 409) {
+    const conflict = await res.clone().json().catch(() => ({}));
+    if (conflict.code === 'account_exists') throw new AccountExistsError(conflict.message);
+    if (conflict.code === 'already_member') throw new Error(translate(msg('This account is already a member of your school.')));
+  }
   if (!res.ok) return roleError(res, msg('Failed to create user'));
   const body = (await res.json()) as { user: UserAccount | null; verificationSent: boolean };
   return { user: body.user ?? null, verificationSent: Boolean(body.verificationSent) };
@@ -6440,6 +6448,8 @@ export interface HealthApprovalDocumentInput {
 
 async function healthInternshipsError(res: Response, fallback: TranslationKey): Promise<never> {
   handleUnauthorized(res);
+  // Refused by the web server before the application: the body is an HTML page, not our JSON.
+  if (res.status === 413) throw new Error(translate(msg('This file is too large to be sent.')));
   const body = await res.json().catch(() => ({}));
   throw new Error(body.message ?? translate(fallback));
 }
@@ -8769,6 +8779,12 @@ export async function apiListHealthPlacements(): Promise<HealthPlacement[]> {
 }
 export async function apiApplyHealthPlacement(input: { hospitalId: string; departmentId: string; motivation?: string | null }): Promise<HealthPlacement> {
   return (await healthJson<{ placement: HealthPlacement }>('/placements', msg('Failed to send the application'), 'POST', input)).placement;
+}
+/** Staff: put a student in any hospital's department (same gates and place counter as a student's own choice). */
+export async function apiAssignHealthPlacement(
+  input: { studentId: string; hospitalId: string; departmentId: string; note?: string | null; startDate?: string | null; endDate?: string | null },
+): Promise<HealthPlacement> {
+  return (await healthJson<{ placement: HealthPlacement }>('/placements/assign', msg('Failed to save the placement'), 'POST', input)).placement;
 }
 export async function apiCancelMyHealthPlacement(id: string): Promise<HealthPlacement> {
   return (await healthJson<{ placement: HealthPlacement }>(`/placements/${seg(id)}/cancel`, msg('Failed to save the placement'), 'POST')).placement;

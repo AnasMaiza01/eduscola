@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
@@ -28,11 +28,11 @@ import {
 } from '../../api';
 import { ConfirmModal, modalHost } from '../../components/ui/Modal';
 import { Pager, usePaged } from '../../components/ui/Pager';
-import { msg, useI18n, type TranslationKey } from '../../i18n';
-import { translate } from '../../i18n/runtime';
+import { useI18n } from '../../i18n';
 import { useAuth } from '../../auth';
 import { HealthPluginLayout } from './HealthPluginLayout';
-import { MyPlacementCard, PendingApplicationsPanel } from './HealthPlacements';
+import { AssignPlacementModal, MyPlacementCard, PendingApplicationsPanel } from './HealthPlacements';
+import { approvalDocumentInput, clearanceLabel, HEALTH_APPROVAL_ACCEPT, healthErrorText, PlacesInput } from './healthShared';
 import { useToast } from '../../toast';
 import { Modal } from '../../components/ui/Modal';
 
@@ -48,6 +48,8 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [assigning, setAssigning] = useState<{ hospitalId: string; departmentId: string } | 'any' | null>(null);
+  const [placementsVersion, setPlacementsVersion] = useState(0);
   const [seeding, setSeeding] = useState(false);
   const [search, setSearch] = useState('');
   const [specialityFilter, setSpecialityFilter] = useState('all');
@@ -91,8 +93,8 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
 
   const pagedHospitals = usePaged(filteredHospitals, 10);
 
+  // `loading` is only the first load: hiding the list on every save closed the hospital being edited.
   async function reload() {
-    setLoading(true);
     setError(null);
     try {
       setHospitals(await apiListHealthHospitals());
@@ -124,12 +126,17 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
           <h2 className="text-lg font-semibold">{t('Hospital management')}</h2>
           <p className="mt-1 text-sm text-surface-500">{t('Hospitals and departments remain unavailable until each clearance gate is approved.')}</p>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>
-          <Plus size={16} /> {t('Add hospital')}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary" disabled={hospitals.length === 0} onClick={() => setAssigning('any')}>
+            <UserPlus size={16} /> {t('Assign a student')}
+          </button>
+          <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>
+            <Plus size={16} /> {t('Add hospital')}
+          </button>
+        </div>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-      <PendingApplicationsPanel onChanged={() => { void apiListHealthHospitals().then(setHospitals).catch(() => undefined); }} />
+      <PendingApplicationsPanel key={placementsVersion} onChanged={() => { void apiListHealthHospitals().then(setHospitals).catch(() => undefined); }} />
       {hospitals.length > 0 && (
         <RegionalQuotaManager
           regions={[...new Set(hospitals.map((hospital) => hospital.region))].sort()}
@@ -228,10 +235,19 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
               activeSearch={search}
               activeSpeciality={specialityFilter}
               onChanged={reload}
+              onAssign={(departmentId) => setAssigning({ hospitalId: hospital.id, departmentId })}
             />
           ))}
           <Pager paged={pagedHospitals} />
         </div>
+      )}
+      {assigning && (
+        <AssignPlacementModal
+          hospitals={hospitals}
+          initial={assigning === 'any' ? undefined : assigning}
+          onClose={() => setAssigning(null)}
+          onDone={() => { setAssigning(null); setPlacementsVersion((n) => n + 1); void reload(); }}
+        />
       )}
       {showCreate && <CreateHospitalModal onClose={() => setShowCreate(false)} onCreated={async () => { setShowCreate(false); await reload(); }} />}
     </section>
@@ -346,13 +362,16 @@ function HospitalAdminCard({
   activeSearch,
   activeSpeciality,
   onChanged,
+  onAssign,
 }: {
   hospital: HealthHospital;
   activeSearch?: string;
   activeSpeciality?: string;
   onChanged: () => Promise<void>;
+  onAssign: (departmentId: string) => void;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [departmentName, setDepartmentName] = useState('');
   const [departmentQuota, setDepartmentQuota] = useState('0');
@@ -380,9 +399,12 @@ function HospitalAdminCard({
     setError(null);
     try {
       await apiUpdateHealthDepartment(hospital.id, department.id, patch);
+      if (patch.maxQuota !== undefined) toast(t('Places saved'), 'success');
       await onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      // Also a toast: in a long hospital the note at the top of the card is off screen.
+      setError(healthErrorText(e));
+      toast(healthErrorText(e), 'error');
     } finally {
       setBusy(false);
     }
@@ -415,7 +437,7 @@ function HospitalAdminCard({
       setDepartmentQuota('0');
       await onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(healthErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -430,7 +452,7 @@ function HospitalAdminCard({
       await apiUploadHealthHospitalConvention(hospital.id, await approvalDocumentInput(file));
       await onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(healthErrorText(e));
     } finally {
       setUploadingConvention(false);
     }
@@ -447,7 +469,7 @@ function HospitalAdminCard({
       );
       await onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(healthErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -530,7 +552,7 @@ function HospitalAdminCard({
               {uploadingConvention ? t('Uploading…') : hospital.conventionDocFilename ? t('Replace document') : t('Upload convention document')}
               <input
                 type="file"
-                accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.csv,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.jpg,.jpeg,.png,.gif,.webp,.tif,.tiff,.bmp,.heic,.heif"
+                accept={HEALTH_APPROVAL_ACCEPT}
                 className="hidden"
                 disabled={uploadingConvention}
                 onChange={(event) => { void uploadConvention(event.target.files?.[0]); event.target.value = ''; }}
@@ -553,11 +575,15 @@ function HospitalAdminCard({
               onDownload={() => downloadDepartmentAuthorization(department)}
               onDelete={() => deleteDepartment(department)}
               onChanged={onChanged}
+              onAssign={() => onAssign(department.id)}
             />
           ))}
-          <form onSubmit={(event) => void addDepartment(event)} className="flex flex-wrap gap-2">
+          <form onSubmit={(event) => void addDepartment(event)} className="flex flex-wrap items-center gap-2">
             <input className="field min-w-48 flex-1" value={departmentName} onChange={(event) => setDepartmentName(event.target.value)} placeholder={t('Department name')} />
-            <input className="field w-28" type="number" min="0" value={departmentQuota} onChange={(event) => setDepartmentQuota(event.target.value)} aria-label={t('Max places')} />
+            <span className="flex items-center gap-2 text-sm">
+              {t('Max places')}
+              <PlacesInput value={departmentQuota} onChange={setDepartmentQuota} label={t('Max places')} disabled={busy} />
+            </span>
             <button type="submit" className="btn-secondary" disabled={busy || !departmentName.trim()}><Plus size={15} /> {t('Add department')}</button>
           </form>
         </div>
@@ -599,6 +625,7 @@ function DepartmentAdminRow({
   onDownload,
   onDelete,
   onChanged,
+  onAssign,
 }: {
   department: HealthDepartment;
   highlight?: boolean;
@@ -608,6 +635,7 @@ function DepartmentAdminRow({
   onDownload: () => Promise<void>;
   onDelete: () => Promise<boolean>;
   onChanged: () => Promise<void>;
+  onAssign: () => void;
 }) {
   const { t } = useI18n();
   const [quota, setQuota] = useState(String(department.maxQuota));
@@ -615,9 +643,10 @@ function DepartmentAdminRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => setQuota(String(department.maxQuota)), [department.maxQuota]);
 
-  async function saveQuota() {
-    const value = Number(quota);
-    if (Number.isInteger(value) && value >= 0 && value !== department.maxQuota) await onUpdate({ maxQuota: value });
+  const quotaChanged = quota !== '' && Number(quota) !== department.maxQuota;
+  async function saveQuota(event: FormEvent) {
+    event.preventDefault();
+    if (quotaChanged) await onUpdate({ maxQuota: Number(quota) });
   }
 
   async function upload(file: File | undefined) {
@@ -651,20 +680,20 @@ function DepartmentAdminRow({
       </summary>
     <div className="grid gap-3 border-t border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-[1fr_auto_auto] sm:items-center">
       <DepartmentSupervisors department={department} onChanged={onChanged} />
-      <label className="flex items-center gap-2 text-sm">
-        <span>{t('Max places')}</span>
-        <input
-          className="field w-24"
-          type="number"
-          min="0"
-          value={quota}
-          disabled={busy}
-          onChange={(event) => setQuota(event.target.value)}
-          onBlur={() => void saveQuota()}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void saveQuota(); } }}
-          aria-label={`${t('Max places')}: ${department.name}`}
-        />
-      </label>
+      <form className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={(event) => void saveQuota(event)}>
+        <span className="font-medium">{t('Max places')}</span>
+        <PlacesInput value={quota} onChange={setQuota} label={`${t('Max places')}: ${department.name}`} disabled={busy} />
+        {quotaChanged ? (
+          <>
+            <button type="submit" className="btn-primary" disabled={busy}>{t('Save')}</button>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setQuota(String(department.maxQuota))}>{t('Cancel')}</button>
+          </>
+        ) : (
+          <span className="text-surface-500">
+            {t('{taken} taken, {free} free', { taken: department.currentEnrolled, free: Math.max(0, department.maxQuota - department.currentEnrolled) })}
+          </span>
+        )}
+      </form>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={department.isChefApproved} disabled={busy || !department.authorizationDocFilename} onChange={(event) => void onUpdate({ isChefApproved: event.target.checked })} />
         {t('Head approval')}
@@ -680,6 +709,7 @@ function DepartmentAdminRow({
         <Trash2 size={14} /> {t('Remove department')}
       </button>
       <div className="flex flex-wrap items-center gap-2 text-sm sm:col-span-3">
+        <button type="button" className="btn-secondary" onClick={onAssign}><UserPlus size={15} /> {t('Assign a student')}</button>
         {department.authorizationDocFilename ? (
           <button type="button" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline" onClick={() => void onDownload()}>
             <Download size={13} /> {t('Download document')}
@@ -689,7 +719,7 @@ function DepartmentAdminRow({
           <Upload size={13} /> {uploading ? t('Uploading…') : department.authorizationDocFilename ? t('Replace document') : t('Upload authorization document')}
           <input
             type="file"
-            accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.csv,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.jpg,.jpeg,.png,.gif,.webp,.tif,.tiff,.bmp,.heic,.heif"
+            accept={HEALTH_APPROVAL_ACCEPT}
             className="hidden"
             disabled={busy || uploading}
             onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ''; }}
@@ -1347,13 +1377,6 @@ function ApplyModal({
   );
 }
 
-function clearanceLabel(item: string): TranslationKey {
-  if (item.includes('Convention Hospitalière')) return msg('Hospital framework convention missing');
-  if (item.includes('Accord Chef de Service')) return msg('Head of department approval pending');
-  if (item.includes('Quota DRS')) return msg('DRS regional quota missing or exceeded');
-  return msg('Department quota reached');
-}
-
 function StatusPill({
   good,
   label,
@@ -1378,23 +1401,4 @@ function StatusPill({
       {label}
     </span>
   );
-}
-
-async function approvalDocumentInput(file: File) {
-  return {
-    filename: file.name,
-    dataBase64: await readAsBase64(file),
-  };
-}
-
-function readAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      resolve(result.includes(',') ? result.split(',')[1] : result);
-    };
-    reader.onerror = () => reject(new Error(translate(msg('Failed to read file'))));
-    reader.readAsDataURL(file);
-  });
 }

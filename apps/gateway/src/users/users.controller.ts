@@ -163,10 +163,15 @@ export class UsersController {
     const clash = await this.core.getUserByEmail(email);
     if (clash) {
       const here = await this.core.getUserForTenant(clash.id, tenantId);
+      // `code` lets the form offer the enrolment on the spot (feedback #50).
       throw new ConflictException(
         here
-          ? 'That account is already a member of this school'
-          : 'An account with that email already exists — use "Add an existing account" to enrol it in this school',
+          ? { statusCode: 409, code: 'already_member', message: 'That account is already a member of this school' }
+          : {
+              statusCode: 409,
+              code: 'account_exists',
+              message: 'An account with that email already exists — use "Add an existing account" to enrol it in this school',
+            },
       );
     }
 

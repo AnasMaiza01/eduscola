@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Minus, Plus } from 'lucide-react';
 import type {
   HealthClearanceDocumentKind,
   HealthClearanceMissing,
@@ -105,6 +105,72 @@ export function readFileInput(file: File): Promise<{ filename: string; dataBase6
   });
 }
 
+/** Label of a clearance the server reports as missing (its wording is French and fixed). */
+export function clearanceLabel(item: string): TranslationKey {
+  if (item.includes('Convention Hospitalière')) return msg('Hospital framework convention missing');
+  if (item.includes('Accord Chef de Service')) return msg('Head of department approval pending');
+  if (item.includes('Quota DRS')) return msg('DRS regional quota missing or exceeded');
+  return msg('Department quota reached');
+}
+
+/** The refusals staff meet while setting places, uploading or assigning, in the user's language. */
+export function healthErrorText(error: unknown): string {
+  const message = (error as Error).message;
+  const unset = /^DRS regional quota for (.+) must be configured/.exec(message);
+  if (unset) return translate(msg('Set the DRS regional cap of {region} first (section “DRS regional caps” above).'), { region: unset[1] });
+  const over = /^department quotas exceed the DRS regional quota for (.+) \((\d+)\/(\d+)\)/.exec(message);
+  if (over) {
+    return translate(msg('This exceeds the DRS regional cap of {region}: {used} places assigned out of {cap}.'), { region: over[1], used: over[2], cap: over[3] });
+  }
+  const gates = /^application is invalid: (.+)$/.exec(message);
+  if (gates) return gates[1].split('; ').map((item) => translate(clearanceLabel(item))).join(' · ');
+  if (message.includes('active application already exists')) return translate(msg('This student already holds a place or has an application in progress.'));
+  if (message.includes('department quota is reached')) return translate(msg('Department quota reached'));
+  if (message.includes('larger than 10MB')) return translate(msg('This file is larger than 10 MB.'));
+  if (message.includes('type is not supported')) return translate(msg('This file type is not accepted.'));
+  return message;
+}
+
+/** Number of places: − / + around a field that can still be typed in. The caller saves. */
+export function PlacesInput({ value, onChange, label, disabled }: { value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {
+  const { t } = useI18n();
+  const current = /^\d+$/.test(value) ? Number(value) : 0;
+  const button = 'grid w-10 place-items-center text-surface-600 hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-surface-300 dark:hover:bg-surface-800';
+  return (
+    <span className="inline-flex h-10 overflow-hidden rounded-lg border border-surface-300 bg-white focus-within:ring-2 focus-within:ring-brand-500 dark:border-surface-700 dark:bg-surface-900">
+      <button type="button" className={button} disabled={disabled || current <= 0} onClick={() => onChange(String(current - 1))} aria-label={`${t('One place fewer')}: ${label}`}>
+        <Minus size={15} />
+      </button>
+      <input
+        className="w-16 border-x border-surface-300 bg-transparent text-center text-base font-semibold tabular-nums outline-none dark:border-surface-700"
+        type="text"
+        inputMode="numeric"
+        value={value}
+        disabled={disabled}
+        onFocus={(event) => event.target.select()}
+        onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
+        aria-label={label}
+      />
+      <button type="button" className={button} disabled={disabled} onClick={() => onChange(String(current + 1))} aria-label={`${t('One place more')}: ${label}`}>
+        <Plus size={15} />
+      </button>
+    </span>
+  );
+}
+
 /** Same list the gateway accepts (contracts/health-internship.ts); larger files are refused server-side at 3 MB. */
 export const HEALTH_DOCUMENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.odt';
 export const HEALTH_DOCUMENT_MAX_BYTES = 3 * 1024 * 1024;
+
+/** Conventions and authorizations are often long scans (feedback #49); same ceiling as HEALTH_APPROVAL_DOCUMENT_MAX_BYTES. */
+export const HEALTH_APPROVAL_ACCEPT = '.pdf,.doc,.docx,.odt,.rtf,.txt,.csv,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.jpg,.jpeg,.png,.gif,.webp,.tif,.tiff,.bmp,.heic,.heif';
+const HEALTH_APPROVAL_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Reads an approval document, refusing at once what the server would refuse after a long upload. */
+export async function approvalDocumentInput(file: File): Promise<{ filename: string; dataBase64: string }> {
+  const extension = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
+  if (!HEALTH_APPROVAL_ACCEPT.split(',').includes(extension)) throw new Error(translate(msg('This file type is not accepted.')));
+  if (file.size > HEALTH_APPROVAL_MAX_BYTES) throw new Error(translate(msg('This file is larger than 10 MB.')));
+  if (file.size === 0) throw new Error(translate(msg('This file is empty.')));
+  return readFileInput(file);
+}
