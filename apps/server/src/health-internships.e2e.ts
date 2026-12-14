@@ -178,6 +178,23 @@ async function main(): Promise<void> {
     check('deleting a department removes its supervisors', Number(orphans[0].n) === 0);
 
     // ========================================================================
+    banner('0b. Number of places can be locked (feedback #54)');
+    const deptPath = `/hospitals/${hospital.id}/departments/${dept.id}`;
+    const locked = await send('PATCH', deptPath, admin, { placesLocked: true });
+    check('a department is locked, its total unchanged', locked.ok && locked.body.department.placesLocked === true && locked.body.department.maxQuota === 1);
+    const refused = await send('PATCH', deptPath, admin, { maxQuota: 2 });
+    check('a locked number of places cannot be changed → 400', refused.status === 400 && /quota is locked/.test(String(refused.body.message)));
+    check('…nor unlocked and changed in one request', !(await send('PATCH', deptPath, admin, { maxQuota: 2, placesLocked: false })).ok);
+    const stillLocked = ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id).departments[0];
+    check('the refused changes left it locked at 1 place', stillLocked.placesLocked === true && stillLocked.maxQuota === 1);
+    check('a student cannot unlock it', (await send('PATCH', deptPath, adaTok, { placesLocked: false })).status === 403);
+    await send('PATCH', deptPath, admin, { placesLocked: false });
+    check('once unlocked the number can change', (await send('PATCH', deptPath, admin, { maxQuota: 2 })).body.department?.maxQuota === 2);
+    await send('PATCH', deptPath, admin, { maxQuota: 1 });
+    // Locked for the rest of the suite: a lock freezes the total, students still take and give back places.
+    check('locked again for the placements below', (await send('PATCH', deptPath, admin, { placesLocked: true })).body.department?.placesLocked === true);
+
+    // ========================================================================
     banner('1. Dossier sanitaire');
     const empty = await send('GET', '/health-file/mine', adaTok);
     check('student reads an empty draft file listing what is missing', empty.ok && empty.body.file.status === 'draft' && empty.body.file.missing.length === 5);

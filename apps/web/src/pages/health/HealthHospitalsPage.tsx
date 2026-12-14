@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Lock, LockOpen, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
@@ -394,17 +394,19 @@ function HospitalAdminCard({
     }
   }
 
-  async function updateDepartment(department: HealthDepartment, patch: { isChefApproved?: boolean; maxQuota?: number }) {
+  async function updateDepartment(department: HealthDepartment, patch: { isChefApproved?: boolean; maxQuota?: number; placesLocked?: boolean }): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       await apiUpdateHealthDepartment(hospital.id, department.id, patch);
       if (patch.maxQuota !== undefined) toast(t('Places saved'), 'success');
       await onChanged();
+      return true;
     } catch (e) {
       // Also a toast: in a long hospital the note at the top of the card is off screen.
       setError(healthErrorText(e));
       toast(healthErrorText(e), 'error');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -630,7 +632,7 @@ function DepartmentAdminRow({
   department: HealthDepartment;
   highlight?: boolean;
   busy: boolean;
-  onUpdate: (patch: { isChefApproved?: boolean; maxQuota?: number }) => Promise<void>;
+  onUpdate: (patch: { isChefApproved?: boolean; maxQuota?: number; placesLocked?: boolean }) => Promise<boolean>;
   onUpload: (file: File) => Promise<void>;
   onDownload: () => Promise<void>;
   onDelete: () => Promise<boolean>;
@@ -638,16 +640,11 @@ function DepartmentAdminRow({
   onAssign: () => void;
 }) {
   const { t } = useI18n();
-  const [quota, setQuota] = useState(String(department.maxQuota));
+  const [editingPlaces, setEditingPlaces] = useState(false);
+  const [confirmUnlock, setConfirmUnlock] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => setQuota(String(department.maxQuota)), [department.maxQuota]);
-
-  const quotaChanged = quota !== '' && Number(quota) !== department.maxQuota;
-  async function saveQuota(event: FormEvent) {
-    event.preventDefault();
-    if (quotaChanged) await onUpdate({ maxQuota: Number(quota) });
-  }
+  const freePlaces = Math.max(0, department.maxQuota - department.currentEnrolled);
 
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -680,20 +677,24 @@ function DepartmentAdminRow({
       </summary>
     <div className="grid gap-3 border-t border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-[1fr_auto_auto] sm:items-center">
       <DepartmentSupervisors department={department} onChanged={onChanged} />
-      <form className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={(event) => void saveQuota(event)}>
-        <span className="font-medium">{t('Max places')}</span>
-        <PlacesInput value={quota} onChange={setQuota} label={`${t('Max places')}: ${department.name}`} disabled={busy} />
-        {quotaChanged ? (
-          <>
-            <button type="submit" className="btn-primary" disabled={busy}>{t('Save')}</button>
-            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setQuota(String(department.maxQuota))}>{t('Cancel')}</button>
-          </>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <span>{t('Total places')} <strong className="tabular-nums">{department.maxQuota}</strong></span>
+        <span className="text-surface-500">{t('{taken} taken, {free} free', { taken: department.currentEnrolled, free: freePlaces })}</span>
+        {department.placesLocked ? (
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirmUnlock(true)} aria-label={`${t('Unlock')}: ${department.name}`}>
+            <Lock size={14} /> {t('Locked')}
+          </button>
         ) : (
-          <span className="text-surface-500">
-            {t('{taken} taken, {free} free', { taken: department.currentEnrolled, free: Math.max(0, department.maxQuota - department.currentEnrolled) })}
-          </span>
+          <>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setEditingPlaces(true)} aria-label={`${t('Change the number of places')}: ${department.name}`}>
+              <Pencil size={14} /> {t('Edit')}
+            </button>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => void onUpdate({ placesLocked: true })} aria-label={`${t('Lock')}: ${department.name}`}>
+              <LockOpen size={14} /> {t('Lock')}
+            </button>
+          </>
         )}
-      </form>
+      </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={department.isChefApproved} disabled={busy || !department.authorizationDocFilename} onChange={(event) => void onUpdate({ isChefApproved: event.target.checked })} />
         {t('Head approval')}
@@ -728,6 +729,25 @@ function DepartmentAdminRow({
       </div>
     </div>
     </details>
+    {editingPlaces && (
+      <DepartmentPlacesModal
+        department={department}
+        busy={busy}
+        onClose={() => setEditingPlaces(false)}
+        onSave={async (maxQuota) => { if (await onUpdate({ maxQuota })) setEditingPlaces(false); }}
+      />
+    )}
+    {confirmUnlock && (
+      <ConfirmModal
+        title={t('Unlock the number of places?')}
+        description={t('The number of places of {name} can be changed again until it is locked.', { name: department.name })}
+        confirmLabel={t('Unlock')}
+        destructive={false}
+        busy={busy}
+        onClose={() => setConfirmUnlock(false)}
+        onConfirm={async () => { if (await onUpdate({ placesLocked: false })) setConfirmUnlock(false); }}
+      />
+    )}
     {confirmDelete && (
       <ConfirmModal
         title={t('Remove department?')}
@@ -741,6 +761,40 @@ function DepartmentAdminRow({
       />
     )}
     </>
+  );
+}
+
+/** Changing the number of places is a deliberate step, never a click in the list (feedback #54). */
+function DepartmentPlacesModal({ department, busy, onClose, onSave }: {
+  department: HealthDepartment;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (maxQuota: number) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [quota, setQuota] = useState(String(department.maxQuota));
+  const changed = quota !== '' && Number(quota) !== department.maxQuota;
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={(event) => { event.preventDefault(); if (changed) void onSave(Number(quota)); }}
+      title={t('Change the number of places')}
+      description={department.name}
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={busy || !changed}>{t('Save')}</button>
+        </>
+      )}
+    >
+      <div className="space-y-2 text-sm">
+        <p className="label">{t('Total places')}</p>
+        <PlacesInput value={quota} onChange={setQuota} label={`${t('Total places')}: ${department.name}`} disabled={busy} />
+        <p className="text-surface-500">
+          {t('{taken} taken, {free} free', { taken: department.currentEnrolled, free: Math.max(0, Number(quota) - department.currentEnrolled) })}
+        </p>
+      </div>
+    </Modal>
   );
 }
 

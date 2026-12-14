@@ -180,7 +180,9 @@ export async function seedTunisianHospitals(ctx: PluginExecutionContext): Promis
            VALUES ($1, $2, $3, $4)
            ON CONFLICT (hospital_id, name) DO UPDATE
              SET name_ar = EXCLUDED.name_ar,
-                 max_quota = EXCLUDED.max_quota,
+                 max_quota = CASE WHEN health_internships__hospital_department.places_locked
+                                  THEN health_internships__hospital_department.max_quota
+                                  ELSE EXCLUDED.max_quota END,
                  updated_at = now()`,
           [hospitalId, department.nameFr, department.nameAr, department.maxQuota],
         );

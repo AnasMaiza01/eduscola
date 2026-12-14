@@ -98,6 +98,8 @@ export const UpdateHealthDepartmentSchema = z.object({
   chefDeServiceName: z.string().trim().max(160).nullable().optional(),
   maxQuota: z.number().int().min(0).max(100_000).optional(),
   isChefApproved: z.boolean().optional(),
+  /** Locked: `maxQuota` is refused until the department is unlocked (iteam-sante #54). */
+  placesLocked: z.boolean().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), {
   message: 'at least one field is required',
 });
@@ -123,6 +125,7 @@ export interface HealthDepartment {
   maxQuota: number;
   currentEnrolled: number;
   isChefApproved: boolean;
+  placesLocked: boolean;
   authorizationDocFilename: string | null;
   isAvailableForApply?: boolean;
   missingClearances?: string[];

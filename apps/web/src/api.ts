@@ -6368,6 +6368,8 @@ export interface HealthDepartment {
   maxQuota: number;
   currentEnrolled: number;
   isChefApproved: boolean;
+  /** Locked: the server refuses a new `maxQuota` until it is unlocked. */
+  placesLocked: boolean;
   authorizationDocFilename: string | null;
   isAvailableForApply?: boolean;
   missingClearances?: string[];
@@ -6439,6 +6441,7 @@ export interface HealthDepartmentPatch {
   chefDeServiceName?: string | null;
   maxQuota?: number;
   isChefApproved?: boolean;
+  placesLocked?: boolean;
 }
 
 export interface HealthApprovalDocumentInput {

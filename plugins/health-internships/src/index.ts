@@ -57,6 +57,7 @@ interface DepartmentRow {
   max_quota: number;
   current_enrolled: number;
   is_chef_approved: boolean;
+  places_locked: boolean;
   authorization_doc_filename: string | null;
 }
 
@@ -89,6 +90,7 @@ function departmentResponse(row: DepartmentRow): HealthDepartment {
     maxQuota: Number(row.max_quota),
     currentEnrolled: Number(row.current_enrolled),
     isChefApproved: row.is_chef_approved,
+    placesLocked: row.places_locked,
     authorizationDocFilename: row.authorization_doc_filename,
   };
 }
@@ -275,6 +277,13 @@ const HealthUniversityInternshipsModule: PluginModule = {
       },
       { id: '0006_placements_carnet_suivi', up: MIGRATION_0006_PLACEMENTS },
       { id: '0007_department_supervisors', up: MIGRATION_0007_DEPARTMENT_SUPERVISORS },
+      {
+        id: '0008_department_places_locked',
+        up: `
+          ALTER TABLE health_internships__hospital_department
+            ADD COLUMN IF NOT EXISTS places_locked BOOLEAN NOT NULL DEFAULT FALSE;
+        `,
+      },
     ],
   },
 
@@ -355,7 +364,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const departmentRows = await ctx.db.query<DepartmentRow>(
         `SELECT id, hospital_id, name, name_ar, chef_de_service_name, max_quota,
                 authorization_doc_filename,
-                current_enrolled, is_chef_approved
+                current_enrolled, is_chef_approved, places_locked
            FROM health_internships__hospital_department
           ORDER BY name`,
       );
@@ -623,6 +632,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const fields: Array<[keyof typeof parsed.data, string]> = [
         ['name', 'name'], ['nameAr', 'name_ar'], ['chefDeServiceName', 'chef_de_service_name'],
         ['maxQuota', 'max_quota'], ['isChefApproved', 'is_chef_approved'],
+        ['placesLocked', 'places_locked'],
       ];
       const assignments: string[] = [];
       const params: unknown[] = [hospitalId, departmentId];
@@ -650,8 +660,9 @@ const HealthUniversityInternshipsModule: PluginModule = {
             const currentRows = await tx.query<{
               region: string;
               max_quota: number;
+              places_locked: boolean;
             }>(
-              `SELECT h.region, d.max_quota
+              `SELECT h.region, d.max_quota, d.places_locked
                  FROM health_internships__hospital h
                  JOIN health_internships__hospital_department d ON d.hospital_id = h.id
                 WHERE h.id = $1 AND d.id = $2
@@ -660,6 +671,10 @@ const HealthUniversityInternshipsModule: PluginModule = {
             );
             const current = currentRows[0];
             if (!current) throw new Error('department not found');
+            // Unlocking is a step of its own: one request never unlocks and changes the number.
+            if (current.places_locked && parsed.data.maxQuota !== Number(current.max_quota)) {
+              throw new Error('the department quota is locked: unlock it first');
+            }
             await lockRegionalQuota(tx, ctx.tenantId, current.region);
             const total = await regionalQuotaTotal(tx, current.region);
             const regionalCap = await regionalQuotaCap(ctx, tx, current.region);
@@ -863,7 +878,7 @@ async function readHospital(ctx: PluginExecutionContext, id: string): Promise<He
   const departments = await ctx.db.query<DepartmentRow>(
     `SELECT id, hospital_id, name, name_ar, chef_de_service_name, max_quota,
             authorization_doc_filename,
-            current_enrolled, is_chef_approved
+            current_enrolled, is_chef_approved, places_locked
        FROM health_internships__hospital_department
       WHERE hospital_id = $1
       ORDER BY name`,
@@ -894,7 +909,7 @@ async function readDepartment(ctx: PluginExecutionContext, id: string): Promise<
   const rows = await ctx.db.query<DepartmentRow>(
     `SELECT id, hospital_id, name, name_ar, chef_de_service_name, max_quota,
             authorization_doc_filename,
-            current_enrolled, is_chef_approved
+            current_enrolled, is_chef_approved, places_locked
        FROM health_internships__hospital_department
       WHERE id = $1`,
     [id],
