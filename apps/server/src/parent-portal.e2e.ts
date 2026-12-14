@@ -53,7 +53,8 @@ async function main(): Promise<void> {
   const tokenFor = (tenantId: string, email: string, role = 'Manager') =>
     jwt.sign({ userId: `u-${email}`, email, tenantId, role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const setup = tokenFor('acme', 'admin@acme.test', 'Admin');
-  const pat = tokenFor('acme', 'pat@acme.test');
+  const pat = tokenFor('acme', 'pat@acme.test', 'Parent');
+  const ada = tokenFor('acme', 'ada@acme.test', 'Teacher');
   const gsetup = tokenFor('globex', 'admin@globex.test', 'Admin');
   const gparent = tokenFor('globex', 'gparent@globex.test');
 
@@ -102,6 +103,8 @@ async function main(): Promise<void> {
   check('me resolves the parent by JWT email', me.ok && me.body.parent.email === 'pat@acme.test');
   const children = (await send('GET', '/portal/parent/children', pat)).body.children as any[];
   check('children → [Sam]', children.length === 1 && String(children[0].id) === String(samS.id));
+  // Parents only see PUBLISHED results: Ada publishes the class she teaches.
+  await send('POST', '/grades/publish', ada, { classId: String(classA.id), published: true });
   check('child grades → Sam\'s grades', ((await send('GET', `/portal/parent/child/${samS.id}/grades`, pat)).body.grades as any[]).length === 1);
   check('child attendance → Sam\'s sessions', ((await send('GET', `/portal/parent/child/${samS.id}/attendance`, pat)).body.sessions as any[]).length === 1);
   check('child payments → Sam\'s payments', ((await send('GET', `/portal/parent/child/${samS.id}/payments`, pat)).body.payments as any[]).length === 1);

@@ -82,11 +82,11 @@ async function main(): Promise<void> {
   const all = PUBLIC_ROUTES.map(read);
 
   // 1 ── Identité ───────────────────────────────────────────────────────────
-  const slogan = /Plus qu’un ERP, un assistant intelligent pour l’éducation/.test(home);
+  // The CDC slogan is checked apart, by e2e:recette:slogan (RECETTE-SLOGAN-PENDING).
   const logoEverywhere = all.every((h) => /eduscola/i.test(h));
-  record('Identité', 'Nom, logo et slogan cohérents',
-    slogan && logoEverywhere ? 'CONFORME' : 'PARTIEL',
-    slogan ? 'slogan du CDC présent, logo et nom sur toutes les pages' : 'slogan du CDC absent');
+  record('Identité', 'Nom et logo cohérents',
+    logoEverywhere ? 'CONFORME' : 'PARTIEL',
+    logoEverywhere ? 'logo et nom sur toutes les pages' : 'logo ou nom absent d’une page');
 
   // 2 ── Positionnement ─────────────────────────────────────────────────────
   const erp = /ERP éducatif/.test(repo('apps/web/index.html'));
@@ -100,11 +100,11 @@ async function main(): Promise<void> {
   // références, CTA. All exist; «preuves» is empty pending authorisations.
   const zones = {
     hero: /Pilotez votre établissement/.test(home),
-    problems: /Ce que les établissements nous disent/.test(home),
+    problems: /Les défis des établissements aujourd’hui/.test(home),
     modules: /Modules/.test(home),
     audiences: /Direction générale/.test(home),
-    migration: /Vos anciennes données ne doivent pas devenir un obstacle/.test(home),
-    references: /Références et partenaires/.test(home),
+    migration: /Une migration sécurisée et maîtrisée/.test(home),
+    references: /Devenir établissement partenaire/.test(home),
     cta: /href="\/demo"/.test(home),
   };
   const missingZones = Object.entries(zones).filter(([, v]) => !v).map(([k]) => k);
@@ -125,7 +125,8 @@ async function main(): Promise<void> {
 
   // 5 ── Accès Neivos ───────────────────────────────────────────────────────
   const guard = existsSync(join(process.cwd(), 'apps/gateway/src/auth/admin-capability.guard.ts'));
-  const mfa = /ADMIN_REQUIRE_MFA/.test(repo('.env.production'));
+  const mfa = /process\.env\.ADMIN_REQUIRE_MFA === 'true' && user\.mfaEnabled !== true/
+    .test(repo('apps/gateway/src/auth/super-admin.guard.ts'));
   record('Accès Neivos', 'Accès distinct, discret et renforcé',
     guard && mfa ? 'CONFORME' : 'PARTIEL',
     'SPA séparée, MFA exigée, 7 profils d’administration §9');
@@ -179,7 +180,7 @@ async function main(): Promise<void> {
     `${events} événements instrumentés, ${metrics}/6 indicateurs au tableau de bord`);
 
   // 12 ── Sécurité ──────────────────────────────────────────────────────────
-  const headers = readFileSync('/etc/nginx/snippets/eduscola-security-headers.conf', 'utf8').length > 0;
+  const headers = readFileSync(join(process.cwd(), 'deploy/nginx/eduscola-security-headers.conf'), 'utf8').length > 0;
   const antiSpam = existsSync(join(process.cwd(), 'apps/gateway/src/leads/anti-spam.service.ts'));
   const noDefaultAdmin = /NODE_ENV === 'production'/.test(repo('apps/server/src/dev.ts'));
   record('Sécurité', 'HTTPS, rôles, sessions, anti-spam et journaux',

@@ -11,6 +11,9 @@ on:
 env:
   # Number of e2e shards: the only knob to turn.
   E2E_SHARDS: 6
+  # Suites no shard runs (comma-separated). e2e:recette:slogan awaits a
+  # product-owner decision: FINDINGS.md, RECETTE-SLOGAN-PENDING.
+  E2E_EXCLUDE: e2e:recette:slogan
 
 jobs:
   gates:

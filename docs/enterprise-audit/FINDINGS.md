@@ -289,14 +289,22 @@ The other documents in `docs/enterprise-audit/` cite these IDs and do not duplic
 ### MAINT-02 — No ESLint / static analysis / dependency & secret scanning
 No ESLint config; CI has no SAST/`npm audit`/secret scan/container scan. See OPS-03. **Medium.**
 
-### DEP-01 — `xlsx@0.18.5` has known unfixed vulnerabilities
-`package.json` pins `xlsx ^0.18.5` (npm build is unmaintained; known prototype-pollution and ReDoS advisories in the 0.18.x line). It parses untrusted import files. Migrate to the maintained distribution (`xlsx` from SheetJS CDN, or a supported fork) or isolate parsing. **High / Verified dependency; advisory applicability to these code paths should be confirmed with `npm audit` in CI.**
+### DEP-01 — 23 packages with high/critical advisories
+23 packages with high/critical advisories (1 critical, 22 high, 79 advisory entries); `xlsx` unpatched (GHSA-4r6h-8v6p-xvw6, GHSA-5pgg-2g8v-p4x9); others need triage. **High / Verified dependency.**
 
 ### OPS-04 — Backups unencrypted at rest, off-site optional, no restore drill
 `scripts/backup.sh` gzips a plain `pg_dump`; `S3_BUCKET` upload is optional and unset in the seen prod env; no automated restore verification. **Medium / Verified.**
 
 ### OPS-05 — Monitoring/alerting largely disabled in production
 Prod env: `PROMETHEUS_ENABLED=false`; no `SENTRY_DSN`. Only stdout logs (`LOG_LEVEL=info`) and a `/health` probe exist. No DB/queue/disk/backup alerts, no paging. **Medium / Verified config.**
+
+---
+
+### RECETTE-SLOGAN-PENDING — CDC slogan not rendered
+Slogan asserted by `e2e:recette:slogan` is not rendered in current frontend. Orphaned i18n key at `apps/web/src/i18n/locales/fr/marketing.ts:67` suggests accidental removal. Product-owner decision pending. Not in CI until resolved. **Low.**
+
+### SEC-01-FOLLOWUP — `mfa/setup` uses the authenticated rate-limit bucket
+`mfa/setup` rate-limited under authenticated bucket (~100/min) not login bucket; a stolen session could brute-force OTP. Deferred to SEC-03 session (`rate-limit.middleware.ts` rewrite). **Low–Medium.**
 
 ---
 
@@ -307,8 +315,8 @@ Prod env: `PROMETHEUS_ENABLED=false`; no `SENTRY_DSN`. Only stdout logs (`LOG_LE
 | Critical | 1 | SEC-01 |
 | High | 7 | SEC-02, SEC-03, SEC-04, SEC-05, OPS-01, DATA-01, DEP-01 |
 | Medium | 16 | SEC-06, SEC-07, SEC-08, SEC-09, SEC-10, REL-01, REL-02, OPS-02, OPS-03, OPS-04, OPS-05, PERF-01, MAINT-01, MAINT-02, COMP-01, COMP-02 |
-| Low | 5 | SEC-11, SEC-12, SEC-13, TEN-01, FUNC-01 |
-| **Total** | **29** | — |
+| Low | 7 | SEC-11, SEC-12, SEC-13, TEN-01, FUNC-01, RECETTE-SLOGAN-PENDING, SEC-01-FOLLOWUP (Low–Medium) |
+| **Total** | **31** | — |
 
 ---
 

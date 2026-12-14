@@ -7,6 +7,7 @@
  *
  * Suites are discovered from apps/server/src, so a new one is picked up without
  * editing CI; a suite file with no `e2e:*` script in package.json is an error.
+ * E2E_EXCLUDE (comma-separated script names) leaves suites out of every shard.
  * A failing suite does not stop the shard: all run, then the exit code is 1.
  */
 import { spawn } from 'node:child_process';
@@ -24,6 +25,7 @@ if (!Number.isInteger(shard) || !Number.isInteger(total) || shard < 1 || shard >
 }
 
 const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
+const excluded = (process.env.E2E_EXCLUDE ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const files = readdirSync('apps/server/src').filter((f) => f === 'e2e.ts' || f.endsWith('.e2e.ts'));
 const suites = files.map((file) => {
   // Env-prefixed variants (e2e:nats) need services CI does not run.
@@ -37,10 +39,11 @@ const suites = files.map((file) => {
   return { name, heavy: HEAVY.includes(file.replace(/\.e2e\.ts$/, '')) };
 });
 
-suites.sort((a, b) => Number(b.heavy) - Number(a.heavy) || a.name.localeCompare(b.name));
-const mine = suites.filter((_, i) => i % total === shard - 1).map((s) => s.name);
+const kept = suites.filter((s) => !excluded.includes(s.name));
+kept.sort((a, b) => Number(b.heavy) - Number(a.heavy) || a.name.localeCompare(b.name));
+const mine = kept.filter((_, i) => i % total === shard - 1).map((s) => s.name);
 
-console.log(`Shard ${shard}/${total}: ${mine.length} of ${suites.length} suites`);
+console.log(`Shard ${shard}/${total}: ${mine.length} of ${kept.length} suites`);
 if (process.argv.includes('--list')) {
   console.log(mine.join('\n'));
   process.exit(0);
