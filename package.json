@@ -28,6 +28,8 @@
     "test:ui:headed": "playwright test --headed",
     "test:ui:debug": "playwright test --debug",
     "test:ui:report": "playwright show-report",
+    "test:unit": "node --test scripts/*.test.mjs && npm run test:internships-rules && npm run test:health-availability && npm run test:mobile-compat && npm run e2e:offers",
+    "test:mobile-compat": "ts-node -r tsconfig-paths/register apps/gateway/src/mobile/mobile-compat.test.ts",
     "test:template-generation": "node scripts/test-template-generation.mjs",
     "test:internships-rules": "ts-node -r tsconfig-paths/register plugins/internships/src/services/path.test.ts && ts-node -r tsconfig-paths/register plugins/internships/src/services/companies.test.ts",
     "test:health-availability": "ts-node -r tsconfig-paths/register plugins/health-internships/src/stages-sante/availability.test.ts",

@@ -12,11 +12,22 @@
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 
 const SUITE_TIMEOUT_MS = Number(process.env.E2E_SUITE_TIMEOUT_MS ?? 15 * 60_000);
 // Slow suites (they build the web app or render documents): dealt out first so
 // they spread across shards instead of piling up in one.
 const HEAVY = ['cookie', 'documents', 'frontend-sso', 'frontend-teams', 'legal', 'pages', 'recette', 'seo', 'website'];
+
+// Settings a suite needs and does not set itself (a developer's .env used to hide it).
+const SUITE_ENV = {
+  // Puts its tenants on a tier with PUT /subscription, which is off by default.
+  'e2e:marketing': { SELF_SERVICE_TIER_CHANGE: 'true' },
+  // Asserts links to the tenant's own host, which are only built when subdomains are live.
+  'e2e:password-reset': { TENANT_SUBDOMAINS: 'true' },
+};
+// Suites asserting that a mail was really handed to a server, not only logged.
+const NEEDS_SMTP = ['e2e:admin-activation'];
 
 const [shard, total] = process.argv.slice(2, 4).map(Number);
 if (!Number.isInteger(shard) || !Number.isInteger(total) || shard < 1 || shard > total) {
@@ -49,10 +60,55 @@ if (process.argv.includes('--list')) {
   process.exit(0);
 }
 
-function run(name) {
+/** A local SMTP server that accepts every message and discards it. */
+function smtpSink() {
+  const server = createServer((socket) => {
+    let inData = false;
+    let buffer = '';
+    socket.on('error', () => {});
+    socket.write('220 sink\r\n');
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      let end;
+      while ((end = buffer.indexOf('\r\n')) >= 0) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (inData) {
+          if (line !== '.') continue;
+          inData = false;
+          socket.write('250 ok\r\n');
+        } else if (/^DATA$/i.test(line)) {
+          inData = true;
+          socket.write('354 go\r\n');
+        } else if (/^QUIT$/i.test(line)) {
+          socket.end('221 bye\r\n');
+        } else {
+          socket.write('250 ok\r\n');
+        }
+      }
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+async function run(name) {
+  const env = { ...process.env, ...SUITE_ENV[name] };
+  const smtp = NEEDS_SMTP.includes(name) ? await smtpSink() : null;
+  if (smtp) Object.assign(env, { MAIL_HOST: '127.0.0.1', MAIL_PORT: String(smtp.address().port) });
+  try {
+    return await spawnSuite(name, env);
+  } finally {
+    smtp?.close();
+  }
+}
+
+function spawnSuite(name, env) {
   return new Promise((resolve) => {
     // Own process group, so a timeout also stops ts-node and what it spawned.
-    const child = spawn('npm', ['run', name], { stdio: 'inherit', detached: true });
+    const child = spawn('npm', ['run', name], { stdio: 'inherit', detached: true, env });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

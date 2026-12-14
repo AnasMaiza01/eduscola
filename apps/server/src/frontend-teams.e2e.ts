@@ -195,8 +195,9 @@ async function main(): Promise<void> {
       body: (await res.json().catch(() => ({}))) as { teams?: { configured?: boolean; status?: string; error?: string | null } },
     };
   };
+  // The app opens in French; these checks read the English source texts.
   const profileUrl = (s: { token: string; user: Record<string, unknown> }) =>
-    `http://localhost:${SPA_PORT}/dashboard/profile#session=${encodeURIComponent(JSON.stringify({ token: s.token, user: s.user }))}`;
+    `http://localhost:${SPA_PORT}/dashboard/profile?lang=en#session=${encodeURIComponent(JSON.stringify({ token: s.token, user: s.user }))}`;
 
   // ==========================================================================
   banner('1. NOT CONFIGURED — profile API + page degrade gracefully');

@@ -8,7 +8,9 @@ import {
   ProvisioningService,
   ControlPlaneRepo,
   Database,
+  PluginRuntime,
 } from '@eduscola/core';
+import studentsPlugin from '@eduscola/plugin-students';
 import * as jwt from 'jsonwebtoken';
 import { v4 as uuid } from 'uuid';
 import { GatewayModule } from '../../gateway/src/gateway.module';
@@ -61,6 +63,15 @@ async function main(): Promise<void> {
     ['globex', 'Globex Academy'],
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
+    // Suites share these two schools and do not all name them alike.
+    await db.controlQuery('UPDATE tenants SET name=$2 WHERE id=$1', [id, name]);
+  }
+  // A school with no plugin has no table, hence a database size of 0.
+  const runtime = app.get(PluginRuntime);
+  await runtime.register(studentsPlugin);
+  for (const id of ['acme', 'globex']) {
+    await repo.grantEntitlement(id, studentsPlugin.manifest.entitlement);
+    await runtime.enableForTenant(id, studentsPlugin.manifest.id);
   }
   // Make sure we start from a clean, un-suspended baseline (a prior aborted run
   // could have left them suspended).

@@ -106,7 +106,7 @@ export const MARKETING_OFFERS = [
       { label: msg('Courses'), requires: ['courses'] },
       { label: msg('Student fees, receipts and invoices'), requires: ['student-payments'] },
     ],
-    themes: 3,
+    themes: 4,
     cta: { label: msg('Start your institution'), to: '/register' },
   },
   {
@@ -129,7 +129,7 @@ export const MARKETING_OFFERS = [
       // advertised from there rather than on the Essential card.
       { label: msg('Jury deliberation, decisions and printable PV'), requires: ['grades'] },
     ],
-    themes: 5,
+    themes: 6,
     cta: { label: msg('Request a proposal'), to: '/demo' },
     highlight: true,
   },
@@ -156,7 +156,7 @@ export const MARKETING_OFFERS = [
       { label: msg('Institution blog'), requires: ['blog'] },
       { label: msg('Public contact inbox'), requires: ['contact'] },
     ],
-    themes: 8,
+    themes: 9,
     // Not a product feature — a service level, and the only bullet on any card
     // that is deliberately backed by no feature key.
     inclusions: [msg('Reinforced support and accompaniment')],

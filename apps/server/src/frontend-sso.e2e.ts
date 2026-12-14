@@ -156,7 +156,8 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('1. Flags ON — both SSO buttons render on /login with correct targets');
-  const domOn = await renderDom(`http://localhost:${SPA_ON_PORT}/login`, profileDir);
+  // The app opens in French; these checks read the English source texts.
+  const domOn = await renderDom(`http://localhost:${SPA_ON_PORT}/login?lang=en`, profileDir);
   check('"Sign in with Google" button renders', domOn.includes('Sign in with Google'));
   check('"Sign in with Microsoft" button renders', domOn.includes('Sign in with Microsoft'));
   check('the "or continue with" divider renders', /or continue with/i.test(domOn));
@@ -168,7 +169,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('2. Flags OFF — the buttons are hidden');
-  const domOff = await renderDom(`http://localhost:${SPA_OFF_PORT}/login`, profileDir);
+  const domOff = await renderDom(`http://localhost:${SPA_OFF_PORT}/login?lang=en`, profileDir);
   check('login form still renders (password field present)', domOff.includes('type="password"'));
   check('no "Sign in with Google" button', !domOff.includes('Sign in with Google'));
   check('no "Sign in with Microsoft" button', !domOff.includes('Sign in with Microsoft'));

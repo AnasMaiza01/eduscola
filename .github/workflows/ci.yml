@@ -1,12 +1,17 @@
 name: CI
 
-# Quality gates on every push / PR: typecheck, architectural boundaries, and every
+# PAUSED (owner decision, 2026-12-14): runs only when started by hand (Actions > CI >
+# Run workflow, or `gh workflow run CI --ref <branch>`). The day-to-day gate is
+# `npm run test:unit`. To resume, restore the push / pull_request triggers below.
+#
+# Quality gates: typecheck, unit tests, architectural boundaries, and every
 # backend end-to-end suite (in-memory bus, throwaway Postgres), split into shards.
 # Must be green to merge: require the `gates` and `e2e-summary` checks.
 on:
-  push:
-    branches: [main, master]
-  pull_request:
+  workflow_dispatch:
+  # push:
+  #   branches: [main, master]
+  # pull_request:
 
 env:
   # Number of e2e shards: the only knob to turn.
@@ -26,8 +31,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Deploy preflight checks
-        run: npm run test:deploy-preflight
+      - name: Unit tests
+        run: npm run test:unit
       - name: Typecheck (backend + web)
         run: |
           npm run typecheck
@@ -104,6 +109,8 @@ jobs:
       # Document rendering and PDF text checks.
       - name: System tools
         run: |
+          # Nothing here comes from Microsoft's repository, and an outage there (403) failed the job.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils ghostscript
       - name: E2E shard

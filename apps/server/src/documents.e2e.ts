@@ -1561,10 +1561,11 @@ async function main(): Promise<void> {
       // Asked twice by one print: when the transcript is computed (its averages, feedback #717; nothing is saved) and for the grid.
       check('the marks lookup is limited to the transcript\'s own classes', askedClasses.length === 2 && askedClasses.every((c) => JSON.stringify(c) === '["c-700"]'));
       // (13.5×3 + 9.5×1 + 16×2) / 6 — the snapshot's own figure (13.50, the mean of the raw marks) is not printed.
-      // Admitted after the resit (user decision 2026-12-02): the resit session's average alone, the main one left empty.
+      // Admitted after the resit: the annual-average box has both cells, the resit's average AND the main session's
+      // (user decision 2026-12-03, releve-session.ts; it replaced the 2026-12-02 « resit alone » rule).
       check(
-        'admitted after the resit: MOY_RATT is the average with the retake marks (13.67), the main session\'s average is not printed',
-        pdfText === null || (/Ratt : 13\.67 \|/.test(pdfText) && /General : \|/.test(pdfText)),
+        'admitted after the resit: MOY_RATT is the average with the retake marks (13.67), MOY_ANN the main session\'s average (11.00)',
+        pdfText === null || (/Ratt : 13\.67 \|/.test(pdfText) && /General : 11\.00 \|/.test(pdfText)),
       );
       check(
         'the printed grid carries the module, its subjects, their marks and the weighted module average (12.50)',

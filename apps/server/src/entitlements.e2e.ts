@@ -91,6 +91,8 @@ const PROBES: Probe[] = [
   { feature: 'programs', path: '/programs', label: 'GET /programs' },
   { feature: 'modules', path: '/modules', label: 'GET /modules' },
   { feature: 'student-payments', path: '/payments', label: 'GET /payments' },
+  // On every tier by product decision (contracts/subscription.ts): an unknown job is a 404, never a 403.
+  { feature: 'ai-import', path: '/import/assist/unknown', label: 'GET /import/assist/:id' },
   // professional
   { feature: 'grades', path: '/grades/class/1', label: 'GET /grades/class/1' },
   { feature: 'exams', path: '/exams', label: 'GET /exams' },
