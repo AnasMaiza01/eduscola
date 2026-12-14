@@ -927,8 +927,14 @@ export class AuthController {
     // Force logout EVERYWHERE on password change: bump the user's session epoch
     // (invalidates all existing tokens) and revoke this jti. A new login is
     // required. Defends against a leaked old token on any device.
-    this.blacklist.bumpUser(user.id);
+    //
+    // `iat` has one-second resolution, so with a cut-off at "now" a session opened
+    // in this same second would survive. The cut-off is therefore the NEXT second,
+    // and the answer waits for it (< 1 s): a login made after it is always valid.
+    const cutoff = Math.floor(Date.now() / 1000) + 1;
+    this.blacklist.bumpUser(user.id, cutoff);
     this.blacklist.revoke(claims.jti, claims.exp);
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, cutoff * 1000 - Date.now())));
     return { ok: true };
   }
 
