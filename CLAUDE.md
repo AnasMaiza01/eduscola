@@ -4,11 +4,65 @@ Monorepo: `packages/{contracts,bus}` (shared leaves), `apps/core` (platform libr
 
 **Detailed per-feature specs live in `docs/claude-spec.md`** (phases 15–40 + dated feedback decisions) — NOT loaded by default. Before changing an area below, `grep -n "<keyword>" docs/claude-spec.md` and read that section. Also see `docs/architecture/*`, `prisma/README.md`, `DEPLOYMENT.md`, `SECURITY.md`, `NAVIGATION.md`, `apps/web/tests/README.md`.
 
+## Project map
+
+- `packages/contracts` — shared types, zod schemas, bus contracts, tiers (leaf).
+- `packages/bus` — event/RPC transport, metrics, Sentry init (leaf).
+- `apps/core` — platform library: tenancy, database, control plane, plugin runtime.
+- `apps/server` — core host + e2e suites. **`src/dev.ts` is the PRODUCTION entrypoint** despite the name (PM2 runs `npm run dev:server`).
+- `apps/gateway` — HTTP front door; DB-free.
+- `apps/web` — React + Vite school app and public site.
+- `apps/admin` — super-admin SPA.
+- `plugins/` — 36 business plugins; depend only on `@eduscola/contracts`; gateway and core never import them.
+- `prisma/control` — `control_plane` schema (leads, CMS, plan requests, super_admin_audit, memberships).
+- `prisma/tenant` — template for every `t_<tenantId>` schema.
+- `automation/` — AI Fixer watcher, Dev Editor.
+
+## Evidence rules (non-negotiable)
+
+- Every fix includes a test or artifact that would have caught it. No "should work."
+- A finding closes only when fix + test are green in CI.
+- Never modify a test to make it pass. If a test fails, stop and report.
+- Never assume a file was modified or a command ran. Verify and paste output.
+- Report exact commands and pass/fail. No narrative.
+
+## Session discipline
+
+- One finding per session. Do not bundle.
+- Do not modify files outside the ones named in the prompt.
+- Fix + test + verification command in one session.
+- Commit/push only when asked. Never deploy to production (144.91.111.53) without explicit confirmation.
+
+## Audit reference
+
+- Findings: `docs/enterprise-audit/FINDINGS.md`. Reference by ID (`SEC-01`, `OPS-01`, `DATA-01`). Never restate a finding.
+- Closure evidence: `docs/enterprise-audit/evidence/<ID>.md`.
+
 ## Gates and commands
 
 All must stay green: `npm run build` (typecheck), `npm run boundaries` (plugins depend only on `@eduscola/contracts`; gateway and core never import plugins), the relevant `npm run e2e:<suite>`, plus `admin:typecheck` / `test:ui:typecheck` when touching those, and `web:typecheck` + `i18n:check` + `test:i18n` when touching `apps/web`. Run: `npm run core` + `npm run gateway` (+ `cd apps/web && npm run dev`); dev combined server = `npm run dev:server`.
 
 Prisma is the schema source of truth (`prisma/control` = control_plane, `prisma/tenant` = template for each `t_<tenantId>`): `npm run prisma:migrate` / `prisma:drift` / `prisma:generate` (clients into gitignored `prisma/generated/`; plugins must never import them). Never edit an applied migration — append a new one.
+
+## Test commands
+
+- `npm run build` — db-boundaries + typecheck; fails on unused imports/locals/params.
+- `npm run boundaries`
+- `npm run i18n:check` and `npm run test:i18n`
+- `npm run prisma:drift`
+- `npm run e2e:auth` · `e2e:auth:mfa-scope` · `e2e:parent-portal` · `e2e:recette` (suites need Postgres via `DATABASE_URL`, and `AUTH_SECRET`)
+- `node scripts/ci-e2e-shard.mjs N 6` — one CI shard (`--list` prints it).
+- Full matrix = 95 suites; CI runs it. **Never run the full matrix locally during a fix.**
+- Also when touched: `web:typecheck` (apps/web), `admin:typecheck` (apps/admin), `test:ui:typecheck` (web tests), and the area's `e2e:<suite>`. Do not run Playwright in the verify loop.
+- A new `apps/server/src/*.e2e.ts` needs an `e2e:*` script in `package.json`, else CI errors.
+- Run stack: `npm run core` + `npm run gateway` (+ `cd apps/web && npm run dev`); combined: `npm run dev:server`.
+
+## Coding conventions
+
+- Do not add dependencies without asking.
+- Do not modify `apps/web` or `apps/gateway` production code when fixing a test. If a fix requires a production change, STOP — that's a real regression, not a stale test.
+- Tenant isolation: `search_path` pinned and verified; parameterized SQL only (`$1`); no schema-qualified names (never hand-build one; cross-year = `ctx.db.allYears()`).
+- Bus: typed contracts in `packages/contracts`; gateway is DB-free.
 
 ## Invariants that keep biting (details in the spec)
 
@@ -28,7 +82,6 @@ Prisma is the schema source of truth (`prisma/control` = control_plane, `prisma/
 - **Dev stack**: dev 4010/5180 are loopback-only (SSH tunnel); Playwright suite has its own stack/DB (4310/5280/`eduscola2_e2e_ui`); gateway allows 5 sign-ins/IP/15 min — reuse sessions. Do not run Playwright in the verify loop; use backend `e2e:*`. Feedback AI Fixer: `AUTO_FIX=false` by default; Dev Editor is dev-only and separate from the Fixer.
 - **Deploy preflight**: prod's `PUBLIC_DOMAIN`/`TENANT_SUBDOMAINS` come from `/root/eduscola2-prod.config.cjs` (PM2), never `.env` (dev's, empty on purpose); `scripts/check-deploy-config.mjs` + `scripts/check-node-runtime.mjs` gate `deploy.sh` (`npm run test:deploy-preflight`). Node target 24 LTS (`.nvmrc`); dev and prod share one `node_modules`, so a Node upgrade moves both together. See DEPLOYMENT.md "Production configuration" / "Node.js".
 
-
 ## Code hygiene (enforced, not aspirational)
 
 - `tsconfig.base.json` sets **`noUnusedLocals` + `noUnusedParameters`**, so `npm run build` FAILS on an unused import or variable across backend, and `apps/web`/`apps/admin` set the same in their own configs. Use the `_payload`/`_ctx` underscore prefix for intentionally-ignored arguments.
@@ -36,6 +89,13 @@ Prisma is the schema source of truth (`prisma/control` = control_plane, `prisma/
 - `console.*` is CORRECT in `apps/server/src/*.e2e.ts` (the suites' `check()` output IS console.log), in `scripts/`, `automation/`, and the gateway's `main.ts` startup banner. Application code (`apps/web`, `apps/admin`, `apps/core`, `plugins/*`) has **zero** console statements — keep it that way; plugins log via `ctx.logger`.
 - Every SQL statement in production code is parameterised (`$1`). The only template-literal interpolation is in e2e cleanup loops over hardcoded table-name arrays. Never interpolate a value into SQL.
 - Scripts take credentials from the environment with **no defaults** (`ADMIN_PASSWORD`, `DEMO_PASSWORD`) — a literal fallback is a working credential for live accounts.
+
+## Known gotchas
+
+- `EVENT_TRANSPORT=memory` in prod → single process; no horizontal scale without Redis.
+- Two migration mechanisms (runtime + Prisma); DATA-01 pending. Runtime `control-plane.migrations.ts` never reaches prod: every entry needs a `prisma/control/migrations` twin.
+- `e2e:recette:slogan` excluded from CI pending product decision (RECETTE-SLOGAN-PENDING).
+- Rate limiter and token blacklist are in-memory (SEC-03 pending).
 
 ## User Feedback Management (AI Fixer)
 
@@ -77,4 +137,3 @@ Notes:
 **Feedback is a PROBLEM-REPORT channel, not a "change the app" request box.** By design, end users report problems (types are `bug`/`display`/`other` — no "feature"/"improvement"); the widget is "Report a problem". A user's feedback must never be treated as a directive to modify the multi-tenant system — only genuine bug reports are ever eligible for the AI Fixer, and feature/redesign requests are refused (the agent prompt enforces this). Do not re-add feature-request types or auto-apply user change requests.
 
 **Security (feedback is untrusted input to a code-writing agent — see `SECURITY.md`):** feedback is available on every tier, but its text feeds the AI Fixer, so it is hardened in depth — strict input validation (`packages/contracts/src/feedback.ts`: control-char-free description, root-relative `pageUrl`, inline-image-only `screenshotUrl`), a nonce-fenced prompt with a security preamble + non-image-screenshot drop + secret-env scrubbing (`automation/src/feedback-watcher.js`), deny-listed agent tools (`automation/claude-settings.json`), a per-user open-item cap, and **`AUTO_FIX=false` by default** (a tenant Admin must click "Fix Now"; a human reviews the text before the agent runs). Never set `AUTO_FIX=true` / `REDEPLOY=true` in a shared-secret environment without sandboxing the watcher.
-
