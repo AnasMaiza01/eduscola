@@ -268,8 +268,8 @@ function DecisionModal({
  * The office places a student in a department of any hospital (feedback #52).
  * The server applies the same gates as for a student's own choice; the ones
  * this listing already shows as open are explained here before submitting.
- * Opened from a department (`initial`), that department is the answer: only the
- * student is asked (feedback #53). Dates are set later on the placement.
+ * Opened from a department (`initial`), the hospital and department are already
+ * answered and are not asked again (feedback #53); the dates and message still are (#56).
  */
 export function AssignPlacementModal({
   hospitals,
@@ -368,7 +368,7 @@ export function AssignPlacementModal({
             <ul className="mt-1 list-disc pl-5">{blockers.map((item) => <li key={item}>{item}</li>)}</ul>
           </div>
         )}
-        {!initial && <><div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="health-assign-start">{t('Start date')}</label>
             <input id="health-assign-start" type="date" className="field" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -381,7 +381,7 @@ export function AssignPlacementModal({
         <div>
           <label className="label" htmlFor="health-assign-note">{t('Message to the student (optional)')}</label>
           <textarea id="health-assign-note" className="field" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-        </div></>}
+        </div>
         {error && <ErrorNote>{error}</ErrorNote>}
       </div>
     </Modal>
