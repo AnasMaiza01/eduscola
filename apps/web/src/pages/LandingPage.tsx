@@ -148,6 +148,10 @@ function Hero() {
             accent: (c) => <span className="text-brand-600">{c}</span>,
           })}
         </h1>
+        {/* The cahier des charges' own slogan (on its cover; Annexe A "Identité"). */}
+        <p className="mt-2.5 text-balance font-display text-[0.95rem] font-medium text-brand-600">
+          {t('More than an ERP, an intelligent assistant for education')}
+        </p>
         <p className="mb-[18px] mt-3 max-w-[470px] text-[0.9rem] text-navy-700">
           {t('Student administration, teaching, online course materials, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
         </p>

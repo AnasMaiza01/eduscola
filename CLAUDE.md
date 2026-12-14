@@ -96,7 +96,6 @@ Prisma is the schema source of truth (`prisma/control` = control_plane, `prisma/
 
 - `EVENT_TRANSPORT=memory` in prod → single process; no horizontal scale without Redis.
 - Two migration mechanisms (runtime + Prisma); DATA-01 pending. Runtime `control-plane.migrations.ts` never reaches prod: every entry needs a `prisma/control/migrations` twin.
-- `e2e:recette:slogan` excluded from CI pending product decision (RECETTE-SLOGAN-PENDING).
 - Rate limiter and token blacklist are in-memory (SEC-03 pending).
 
 ## User Feedback Management (AI Fixer)

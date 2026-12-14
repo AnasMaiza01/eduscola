@@ -301,7 +301,7 @@ Prod env: `PROMETHEUS_ENABLED=false`; no `SENTRY_DSN`. Only stdout logs (`LOG_LE
 ---
 
 ### RECETTE-SLOGAN-PENDING — CDC slogan not rendered
-Slogan asserted by `e2e:recette:slogan` is not rendered in current frontend. Orphaned i18n key at `apps/web/src/i18n/locales/fr/marketing.ts:67` suggests accidental removal. Product-owner decision pending. Not in CI until resolved. **Low.**
+**Status: Closed.** Closed by product-owner decision (2026-12-14): slogan restored to home page. e2e:recette:slogan now runs in CI. Evidence: `evidence/RECETTE-SLOGAN-PENDING.md`. **Low.**
 
 ### SEC-01-FOLLOWUP — `mfa/setup` uses the authenticated rate-limit bucket
 `mfa/setup` rate-limited under authenticated bucket (~100/min) not login bucket; a stolen session could brute-force OTP. Deferred to SEC-03 session (`rate-limit.middleware.ts` rewrite). **Low–Medium.**
@@ -315,8 +315,8 @@ Slogan asserted by `e2e:recette:slogan` is not rendered in current frontend. Orp
 | Critical | 1 | SEC-01 |
 | High | 7 | SEC-02, SEC-03, SEC-04, SEC-05, OPS-01, DATA-01, DEP-01 |
 | Medium | 16 | SEC-06, SEC-07, SEC-08, SEC-09, SEC-10, REL-01, REL-02, OPS-02, OPS-03, OPS-04, OPS-05, PERF-01, MAINT-01, MAINT-02, COMP-01, COMP-02 |
-| Low | 7 | SEC-11, SEC-12, SEC-13, TEN-01, FUNC-01, RECETTE-SLOGAN-PENDING, SEC-01-FOLLOWUP (Low–Medium) |
-| **Total** | **31** | — |
+| Low | 6 | SEC-11, SEC-12, SEC-13, TEN-01, FUNC-01, SEC-01-FOLLOWUP (Low–Medium) |
+| **Total** | **30** | — |
 
 ---
 
