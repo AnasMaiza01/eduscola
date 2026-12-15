@@ -30,6 +30,7 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<'form' | 'done' | 'expired' | 'invalid'>(token ? 'form' : 'invalid');
@@ -147,15 +148,26 @@ export function ResetPasswordPage() {
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
             {t('Confirm new password')}
           </label>
-          <input
-            className="field"
-            type={show ? 'text' : 'password'}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-            placeholder="••••••••"
-            required
-          />
+          <div className="relative">
+            <input
+              className="field pe-11"
+              type={showConfirm ? 'text' : 'password'}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              placeholder="••••••••"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirm((v) => !v)}
+              aria-label={showConfirm ? t('Hide password') : t('Show password')}
+              aria-pressed={showConfirm}
+              className="absolute inset-y-0 end-0 grid w-11 place-items-center text-surface-400 transition hover:text-surface-600 dark:hover:text-surface-200"
+            >
+              {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
         </div>
         {error && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/10 dark:bg-red-500/10 dark:text-red-300">

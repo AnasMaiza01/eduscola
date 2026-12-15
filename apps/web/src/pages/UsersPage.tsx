@@ -1142,7 +1142,10 @@ export function ResetPasswordModal({
   const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // Each field has its own eye. One shared flag used to unmask the confirmation
+  // whenever the admin revealed the new password (iteam-sante #58).
   const [reveal, setReveal] = useState(false);
+  const [revealConfirm, setRevealConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ emailed: boolean } | null>(null);
@@ -1211,16 +1214,27 @@ export function ResetPasswordModal({
           />
           <Field label={t('Confirm password')} required error={error}>
             {(a11y) => (
-              <input
-                {...a11y}
-                className="field font-mono"
-                type={reveal ? 'text' : 'password'}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={8}
-              />
+              <div className="relative">
+                <input
+                  {...a11y}
+                  className="field pr-11 font-mono"
+                  type={revealConfirm ? 'text' : 'password'}
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                />
+                <button
+                  type="button"
+                  onClick={() => setRevealConfirm((v) => !v)}
+                  className="btn-icon absolute right-1.5 top-1/2 h-8 w-8 -translate-y-1/2"
+                  aria-label={revealConfirm ? t('Hide password') : t('Show password')}
+                  title={revealConfirm ? t('Hide') : t('Show')}
+                >
+                  {revealConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             )}
           </Field>
           <p className="text-xs text-surface-400">{t('Any existing sessions for this account are signed out immediately.')}</p>

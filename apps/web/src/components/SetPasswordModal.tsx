@@ -32,7 +32,9 @@ export function SetPasswordModal({
   const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // The Show control belongs to the new-password field only (iteam-sante #58).
   const [reveal, setReveal] = useState(false);
+  const [revealConfirm, setRevealConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ created: boolean; emailed: boolean } | null>(null);
@@ -47,8 +49,8 @@ export function SetPasswordModal({
     };
   }, []);
 
-  // Fill BOTH fields with a strong password and reveal it so the admin can copy
-  // it (the confirm field is a typo guard, so a generated pair always matches).
+  // Fill BOTH fields with a strong password and reveal the first, so the admin
+  // can copy it. The confirm field stays masked until its own eye is used.
   function generate() {
     const pw = generatePassword();
     setPassword(pw);
@@ -137,15 +139,25 @@ export function SetPasswordModal({
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Confirm password')}</label>
-              <input
-                className="field font-mono"
-                type={reveal ? 'text' : 'password'}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={8}
-              />
+              <div className="relative">
+                <input
+                  className="field pr-11 font-mono"
+                  type={revealConfirm ? 'text' : 'password'}
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                />
+                <button
+                  type="button"
+                  onClick={() => setRevealConfirm((v) => !v)}
+                  className="btn-icon absolute right-1.5 top-1/2 h-8 w-8 -translate-y-1/2"
+                  aria-label={revealConfirm ? t('Hide password') : t('Show password')}
+                >
+                  {revealConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
             {error && (
               <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
