@@ -105,10 +105,13 @@ export class SsoController {
       return this.fail(res, 'exchange_failed');
     }
 
-    // Resolve the account: by external id → by email (link) → auto-create.
-    let user = await this.core.getUserBySso(provider, profile.sub);
+    // Resolve the account IN THE SCHOOL the sign-in started from (one account per
+    // school), or the person's first one on the main site: by external id → by email
+    // (link) → auto-create.
+    const school = parsedState.tenant ?? null;
+    let user = await this.core.getUserBySso(provider, profile.sub, school);
     if (!user) {
-      const byEmail = await this.core.getUserByEmail(profile.email);
+      const byEmail = school ? await this.core.getAccount(profile.email, school) : ((await this.core.listAccountsByEmail(profile.email))[0] ?? null);
       if (byEmail) {
         await this.core.setSsoId(byEmail.id, provider, profile.sub).catch(() => undefined);
         user = byEmail;

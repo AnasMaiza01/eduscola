@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck,
-  Users, KeyRound, Building2, Home, ArrowRightLeft, CalendarDays, Settings, Lock, Info, Mail, GraduationCap, Briefcase,
+  UserRound, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck,
+  Users, KeyRound, Building2, CalendarDays, Settings, Lock, Info, Mail, GraduationCap, Briefcase,
   LucideIcon, Smartphone,
 } from 'lucide-react';
 import {
-  apiProfile, apiStudentMe, apiTeacherMe, apiParentMe, apiGetStudentPhoto, apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch,
-  MyProfile, SchoolMembership,
+  apiProfile, apiStudentMe, apiTeacherMe, apiParentMe, apiGetStudentPhoto,
+  MyProfile,
 } from '../api';
 import { useAuth } from '../auth';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
@@ -36,8 +36,7 @@ const ROLE_TONES: Record<string, BadgeTone> = {
 /**
  * My Profile — every authenticated role. The account's identity, its security
  * (password + two-factor, which used to live on the Admin-only Settings page,
- * leaving every other role with no way to enrol 2FA), the schools this account
- * belongs to, and the Microsoft Teams provisioning state. When the platform
+ * leaving every other role with no way to enrol 2FA) and the Microsoft Teams provisioning state. When the platform
  * integration is not configured the Teams card degrades to a "Not configured"
  * note.
  */
@@ -214,7 +213,6 @@ export function ProfilePage() {
           {record && record.rows.some((r) => r.value) && (
             <InfoSection title={t(record.title)} icon={record.icon} rows={record.rows.map((r) => ({ label: t(r.label), value: r.value }))} />
           )}
-          <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
           <TeamsCard profile={profile} />
         </div>
       ) : tab === 'app' ? (
@@ -239,109 +237,6 @@ export function ProfilePage() {
 
       {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </div>
-  );
-}
-
-/**
- * The schools this account belongs to (one account, several schools). The
- * header already has a switcher, but it is a bare <select> that only appears
- * with 2+ schools; here each school is spelled out with the role held THERE,
- * which differs from school to school.
- */
-function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) {
-  const { t } = useI18n();
-  const roleLabel = useRoleLabel();
-  const [memberships, setMemberships] = useState<SchoolMembership[] | null>(null);
-  const [current, setCurrent] = useState<string>(currentTenantId ?? '');
-  const [switching, setSwitching] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    apiListMyMemberships()
-      .then(({ current, memberships }) => { if (live) { setMemberships(memberships); if (current) setCurrent(current); } })
-      .catch(() => { if (live) setMemberships([]); });
-    return () => { live = false; };
-  }, []);
-
-  async function switchTo(m: SchoolMembership) {
-    if (switching || m.tenantId === current || !m.available) return;
-    setSwitching(m.tenantId);
-    setError(null);
-    try {
-      // The new session is already stored, so the handoff picks it up. This MUST
-      // change host when we are on a school's subdomain — the new token would be
-      // refused by the old one's guard.
-      landAfterSchoolSwitch(await apiSwitchSchool(m.tenantId), '/dashboard/profile');
-    } catch (e) {
-      setError((e as Error).message);
-      setSwitching(null);
-    }
-  }
-
-  return (
-    <section className="card space-y-4">
-      <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
-          <Building2 size={20} />
-        </span>
-        <div>
-          <h2 className="text-lg font-semibold leading-tight">{t('My schools')}</h2>
-          <p className="text-sm text-surface-500">{t('One account, and the role you hold in each school.')}</p>
-        </div>
-      </div>
-
-      {memberships === null ? (
-        <div className="space-y-2">
-          <Skeleton className="h-12 w-full rounded-xl" />
-          <Skeleton className="h-12 w-full rounded-xl" />
-        </div>
-      ) : memberships.length === 0 ? (
-        <p className="text-sm text-surface-500">{t('Your memberships could not be listed right now.')}</p>
-      ) : (
-        <ul className="space-y-2">
-          {memberships.map((m) => {
-            const isCurrent = m.tenantId === current;
-            return (
-              <li
-                key={m.tenantId}
-                className={
-                  'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 '
-                  + (isCurrent
-                    ? 'border-brand-300 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10'
-                    : 'border-surface-200 dark:border-surface-700')
-                }
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-sm font-medium" translate="no">{m.name}</span>
-                    {isCurrent && <Badge tone="info">{t('school::Current')}</Badge>}
-                    {m.isHome && (
-                      <Badge tone="neutral">
-                        <span title={t('Where a sign-in on the main site lands')} className="inline-flex items-center gap-1"><Home size={11} /> {t('school::Home')}</span>
-                      </Badge>
-                    )}
-                    {!m.available && <Badge tone="danger">{t('Unavailable')}</Badge>}
-                  </div>
-                  <div className="text-xs text-surface-500">{m.role ? roleLabel(m.role) : t('No role')}</div>
-                </div>
-                {!isCurrent && m.available && (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                    onClick={() => switchTo(m)}
-                    disabled={switching !== null}
-                  >
-                    {switching === m.tenantId ? <Loader2 size={13} className="animate-spin" /> : <ArrowRightLeft size={13} />} {t('Switch')}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-    </section>
   );
 }
 

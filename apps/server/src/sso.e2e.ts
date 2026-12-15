@@ -140,8 +140,10 @@ async function main(): Promise<void> {
     body: JSON.stringify({ email: 'linkme@sso.test', password: 'linkpw-123', tenantName: 'ssolink', tenantCode: 'ssolink' }),
   });
   const preId = ((await reg.json()) as { user?: { userId?: string } }).user?.userId ?? '';
+  // One account per school: the flow must start from the school that holds the account.
+  const linkState = new URL(loc(await getNoFollow('/auth/sso/google?tenant=ssolink'))).searchParams.get('state') ?? '';
   mockProfile = { email: 'linkme@sso.test', sub: 'google-sub-2' };
-  const cb2 = await getNoFollow(`/auth/sso/google/callback?code=abc&state=${encodeURIComponent(state)}`);
+  const cb2 = await getNoFollow(`/auth/sso/google/callback?code=abc&state=${encodeURIComponent(linkState)}`);
   const sess2 = sessionFromHash(loc(cb2));
   check('SSO on an existing email logs into THAT account', sess2?.user?.userId === preId && !!preId);
   const linked = await repo.getUserBySso('google', 'google-sub-2');
@@ -151,7 +153,7 @@ async function main(): Promise<void> {
   banner('5. MFA-enabled account → SSO requires the OTP step');
   await repo.setMfaSecret(preId, 'JBSWY3DPEHPK3PXP');
   await repo.enableMfa(preId, []);
-  const cb3 = await getNoFollow(`/auth/sso/google/callback?code=abc&state=${encodeURIComponent(state)}`);
+  const cb3 = await getNoFollow(`/auth/sso/google/callback?code=abc&state=${encodeURIComponent(linkState)}`);
   const cb3Loc = loc(cb3);
   check('MFA account → 302 to /login#sso_mfa= (no session yet)', cb3.status === 302 && cb3Loc.startsWith('http://web.test/login#sso_mfa=') && !sessionFromHash(cb3Loc));
 

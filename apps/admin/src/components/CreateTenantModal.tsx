@@ -111,46 +111,26 @@ export function CreateTenantModal({
             </p>
           </div>
 
-          {/* Null only when the account already existed AND rotating its password
-              failed: it keeps its old one, so a temporary one here would not work. */}
-          {result.temporaryPassword === null ? (
-            <div className="rounded-xl border border-navy-200 bg-navy-50 p-3">
-              <p className="text-sm font-medium text-navy-800">
-                This address already had an EduScola account — it was added to the new school as its Admin, but its password could not be reset.
-              </p>
-              <p className="mt-1 text-sm text-navy-700">
-                They sign in with the one they already use (the email links them to "Forgot password" if they don't remember it), then pick{' '}
-                <span className="font-semibold">{result.name}</span> from the school switcher in the header.
-                {result.emailed ? ' They have been emailed to that effect.' : ' The email failed, so tell them yourself.'}
-              </p>
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
+            <p className="mb-2 text-sm font-medium text-amber-800">
+              Temporary password — shown only once. {result.emailed ? 'It was also emailed to the prospect.' : 'The email failed, so share it manually.'}
+            </p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 break-all rounded bg-white px-2 py-1.5 font-mono text-sm">{result.temporaryPassword}</code>
+              <button
+                className="btn-secondary shrink-0"
+                onClick={() => {
+                  navigator.clipboard.writeText(result.temporaryPassword).catch(() => {});
+                  setCopied(true);
+                }}
+              >
+                {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy'}
+              </button>
             </div>
-          ) : (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
-              {result.attachedExisting && (
-                <p className="mb-2 text-sm text-amber-800">
-                  This address already had an EduScola account: this password <span className="font-semibold">replaces its previous one</span> for all their schools.
-                </p>
-              )}
-              <p className="mb-2 text-sm font-medium text-amber-800">
-                Temporary password — shown only once. {result.emailed ? 'It was also emailed to the prospect.' : 'The email failed, so share it manually.'}
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 break-all rounded bg-white px-2 py-1.5 font-mono text-sm">{result.temporaryPassword}</code>
-                <button
-                  className="btn-secondary shrink-0"
-                  onClick={() => {
-                    navigator.clipboard.writeText(result.temporaryPassword ?? '').catch(() => {});
-                    setCopied(true);
-                  }}
-                >
-                  {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <p className="mt-2 text-xs text-amber-700">
-                The prospect signs in at <code>{schoolCode(result.code)}.&lt;domain&gt;/login</code> and should change it immediately.
-              </p>
-            </div>
-          )}
+            <p className="mt-2 text-xs text-amber-700">
+              The prospect signs in at <code>{schoolCode(result.code)}.&lt;domain&gt;/login</code> and should change it immediately.
+            </p>
+          </div>
 
           <div className="mt-5 flex justify-end">
             <button className="btn-primary" onClick={onClose}>

@@ -10,7 +10,7 @@ import { MailService } from './mail.service';
  * Self-service password reset (cahier des charges §8 "Mot de passe oublié"),
  * control-plane, over the bus so the DB-free gateway can drive it.
  *
- *   core.requestPasswordReset({ email, appUrl, schoolName }) → { issued, throttled }
+ *   core.requestPasswordReset({ userId, appUrl, schoolName }) → { issued, throttled }
  *   core.resetPasswordWithToken({ token, passwordHash })      → { result, userId, email }
  *   core.issuePasswordSetupLink({ userId, tenantId, appUrl, ttlHours }) → { link } (no mail sent)
  *
@@ -58,7 +58,7 @@ export class PasswordResetRpc implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     await this.bus.respond('core', 'requestPasswordReset', 1, (req) =>
       this.handle(req, async (p) =>
-        this.request(String(p.email ?? ''), String(p.appUrl ?? ''), p.schoolName ? String(p.schoolName) : null, p.schoolCode ? String(p.schoolCode) : null),
+        this.request(String(p.userId ?? ''), String(p.appUrl ?? ''), p.schoolName ? String(p.schoolName) : null, p.schoolCode ? String(p.schoolCode) : null),
       ),
     );
     await this.bus.respond('core', 'resetPasswordWithToken', 1, (req) =>
@@ -78,12 +78,12 @@ export class PasswordResetRpc implements OnModuleInit {
   }
 
   private async request(
-    email: string,
+    userId: string,
     appUrl: string,
     schoolName: string | null,
     schoolCode: string | null = null,
   ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
-    const user = await this.repo.getUserByEmail(email.trim().toLowerCase());
+    const user = userId ? await this.repo.getUserById(userId) : null;
     if (!user) return { issued: false, throttled: false, sent: false };
     if (user.is_suspended) {
       // Deliberately silent: telling the caller "your account is suspended"

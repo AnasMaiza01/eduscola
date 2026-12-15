@@ -503,17 +503,10 @@ export interface CreateTenantResult {
   code: string;
   name: string;
   adminEmail: string;
-  /**
-   * NULL when `attachedExisting` — the address already had an EduScola account,
-   * which was enrolled as this school's Admin with its OWN password intact. No
-   * password was set, so there is none to show; printing one would hand the
-   * operator a credential that does not work.
-   */
-  temporaryPassword: string | null;
+  /** The password of the account created for this school, shown once. */
+  temporaryPassword: string;
   /** Where the Admin signs in. */
   loginUrl: string;
-  /** The Admin is an existing account that now also belongs to this school. */
-  attachedExisting: boolean;
   emailed: boolean;
 }
 export function createTenant(input: CreateTenantInput): Promise<CreateTenantResult> {

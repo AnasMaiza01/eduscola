@@ -242,9 +242,10 @@ model SubscriptionRequest {
   @@map("subscription_requests")
 }
 
+/// One account in ONE school (0062): the same address may have an account in each.
 model User {
   id                            String    @id @db.Uuid
-  email                         String    @unique
+  email                         String
   password_hash                 String
   created_at                    DateTime  @default(now()) @db.Timestamptz(6)
   tenant_id                     String?
@@ -259,8 +260,8 @@ model User {
   mfa_recovery_codes            String[]
   trusted_devices               Json      @default("[]")
   sessions_valid_after          DateTime? @db.Timestamptz(6)
-  google_id                     String?   @unique
-  microsoft_id                  String?   @unique
+  google_id                     String?
+  microsoft_id                  String?
   teams_status                  String    @default("pending")
   teams_aad_id                  String?
   teams_error                   String?
@@ -289,15 +290,15 @@ model User {
   memberships                   UserTenant[]
   pushSubscriptions             PushSubscription[]
 
+  @@unique([email, tenant_id], map: "users_email_tenant_key")
+  @@unique([google_id, tenant_id], map: "users_google_id_tenant_key")
+  @@unique([microsoft_id, tenant_id], map: "users_microsoft_id_tenant_key")
   @@map("users")
 }
 
-/// School memberships (0036): which tenants an account belongs to, and with
-/// which role in each. Identity stays single (users.email is UNIQUE) so SSO,
-/// Teams provisioning and password reset keep working off one account per
-/// person; only MEMBERSHIP is a set. users.tenant_id/role_id remain the HOME
-/// school — the one an apex login lands on — and are mirrored here by the
-/// migration's backfill, so this table is the complete member list.
+/// The school an account belongs to and the role it holds there (0036). One row
+/// per account since 0062 (user_tenants_one_school_key): a person in two schools
+/// has two accounts. Mirrors users.tenant_id/role_id; the member reads use it.
 model UserTenant {
   user_id    String   @db.Uuid
   tenant_id  String
@@ -308,6 +309,7 @@ model UserTenant {
   roles      Role?    @relation(fields: [role_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@id([user_id, tenant_id])
+  @@unique([user_id], map: "user_tenants_one_school_key")
   @@index([tenant_id], map: "user_tenants_tenant_idx")
   @@map("user_tenants")
 }

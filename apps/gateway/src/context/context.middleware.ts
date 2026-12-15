@@ -38,13 +38,9 @@ function clientIp(req: any): string {
  * leaving the account permanently unable to sign in on this host until the
  * cookie expires or is cleared by hand. None of login/mfa-login/mfa-recovery
  * read req.user, so letting a stale token ride through unstamped costs
- * nothing — and switch-school/memberships already re-check membership and
- * suspension server-side, so exempting the lot grants nothing either: a token
- * for school A still cannot READ school B through any of these doors.
+ * nothing: a token for school A still cannot READ school B through any of these doors.
  */
 const SUBDOMAIN_GUARD_EXEMPT_PATHS = [
-  '/auth/memberships',
-  '/auth/switch-school',
   '/auth/login',
   '/auth/mfa/login',
   '/auth/mfa/recovery',

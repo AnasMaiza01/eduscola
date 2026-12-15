@@ -122,23 +122,6 @@ export interface UserRow {
   admin_profile: string | null;
 }
 
-/**
- * One school an account belongs to (0036). `role`/`role_id` are the role IN
- * THAT SCHOOL — the same person can be Admin of one and Teacher at another.
- * `is_home` marks users.tenant_id, the school an apex login lands on.
- */
-export interface MembershipRow {
-  tenant_id: string;
-  tenant_name: string;
-  role_id: string | null;
-  role: string | null;
-  is_home: boolean;
-  /** Suspension/soft-delete of the SCHOOL, so a picker can grey it out. */
-  is_suspended: boolean;
-  deleted_at: string | null;
-  created_at: string;
-}
-
 /** A row of the cross-tenant super-admin audit trail (control_plane, 0022). */
 export interface SuperAdminAuditRow {
   /** BIGSERIAL — pg returns bigint as a string. */
@@ -864,10 +847,11 @@ export class ControlPlaneRepo {
     return rows.map((r) => r.tenant_id);
   }
 
-  // --- users (global identity, Phase 3) ------------------------------------
-  // Accounts live in the control plane. Identity is global (email is UNIQUE);
-  // MEMBERSHIP is a set (user_tenants, 0036). tenant_id is the account's HOME
-  // school — where an apex login lands — and is mirrored as a membership row.
+  // --- users (one account per school, 0062) ---------------------------------
+  // Accounts live in the control plane, and each belongs to ONE school
+  // (tenant_id, mirrored by its single user_tenants row). The same e-mail may
+  // have an account in every school: an e-mail alone names nobody, so a lookup
+  // by e-mail always says in which school.
   async insertUser(
     id: string,
     email: string,
@@ -880,14 +864,11 @@ export class ControlPlaneRepo {
     // callers writing a NULL name exactly as before.
     const rows = await this.db.controlQuery<{ id: string }>(
       `INSERT INTO users (id, email, password_hash, tenant_id, full_name) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (email) DO NOTHING
+       ON CONFLICT (email, tenant_id) DO NOTHING
        RETURNING id`,
       [id, email, passwordHash, tenantId, fullName ? encryptField(fullName) : null],
     );
-    // The email was already taken → nothing was inserted, so there is no new
-    // account to enrol. Callers that want to attach an EXISTING account to a
-    // school call addMembership() instead; silently enrolling here would let a
-    // conflicting insert quietly grant access to someone else's account.
+    // The address already has an account in this school → nothing was inserted.
     if (rows.length === 0) return;
     await this.addMembership(id, tenantId, null);
   }
@@ -932,9 +913,29 @@ export class ControlPlaneRepo {
       phone: (decryptField(row.phone) as string | null) ?? null,
     };
   }
-  async getUserByEmail(email: string): Promise<UserRow | null> {
-    const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.email=$1`, [email]);
+  /** The account an address has IN ONE SCHOOL. Null when it has none there, whatever it has elsewhere. */
+  async getAccount(email: string, tenantId: string): Promise<UserRow | null> {
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.MEMBER_SELECT} WHERE u.email=$1 AND m.tenant_id=$2`,
+      [email, tenantId],
+    );
     return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
+  }
+  /**
+   * Every account of an address, in all schools: only for a request that names no
+   * school (a sign-in or forgotten password on the main site). The platform owner's
+   * account first, then the oldest. Never show the result to a school.
+   */
+  async listAccountsByEmail(email: string): Promise<UserRow[]> {
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.USER_SELECT} WHERE u.email=$1 ORDER BY u.is_super_admin DESC, u.created_at, u.id LIMIT 20`,
+      [email],
+    );
+    return rows.map((r) => ControlPlaneRepo.mapUser(r));
+  }
+  /** First of listAccountsByEmail: for scripts and test suites, where an address has one account. */
+  async getUserByEmail(email: string): Promise<UserRow | null> {
+    return (await this.listAccountsByEmail(email))[0] ?? null;
   }
   async getUserById(id: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.id=$1`, [id]);
@@ -962,10 +963,7 @@ export class ControlPlaneRepo {
     return rows.map((r) => ControlPlaneRepo.mapUser(r));
   }
 
-  // --- school memberships (0036) -------------------------------------------
-  // A person may own or be enrolled in several schools. These are the only
-  // methods that decide "does this account belong to this tenant?" — the answer
-  // is a membership row, NEVER users.tenant_id, which is just the home school.
+  // --- the school an account belongs to (0036, one per account since 0062) ---
 
   /**
    * Read an account AS A MEMBER of one school: the user columns with the role
@@ -980,22 +978,6 @@ export class ControlPlaneRepo {
     return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
   }
 
-  /** Every school an account belongs to, home school first, then oldest first. */
-  async listMembershipsForUser(userId: string): Promise<MembershipRow[]> {
-    return this.db.controlQuery<MembershipRow>(
-      `SELECT m.tenant_id, t.name AS tenant_name, m.role_id, r.name AS role,
-              (t.id = u.tenant_id) AS is_home,
-              t.is_suspended, t.deleted_at, m.created_at
-         FROM user_tenants m
-         JOIN users u   ON u.id = m.user_id
-         JOIN tenants t ON t.id = m.tenant_id
-         LEFT JOIN roles r ON r.id = m.role_id
-        WHERE m.user_id = $1
-        ORDER BY is_home DESC, m.created_at ASC`,
-      [userId],
-    );
-  }
-
   /** Is this account a member of this school? (fail-closed membership check) */
   async isMember(userId: string, tenantId: string): Promise<boolean> {
     const rows = await this.db.controlQuery<{ user_id: string }>(
@@ -1006,10 +988,9 @@ export class ControlPlaneRepo {
   }
 
   /**
-   * Enrol an account in a school (idempotent). A role may only be granted from
-   * THAT school's roles, so an Admin of school A can never hand out a role in
-   * school B. Re-adding an existing member updates their role, which is what
-   * "change this member's role" needs.
+   * Write an account's membership row: its school and the role held there. A role
+   * may only come from THAT school's roles. Naming a school other than the
+   * account's own fails on user_tenants_one_school_key: an account is never shared.
    */
   async addMembership(userId: string, tenantId: string, roleId: string | null): Promise<void> {
     if (roleId !== null) {
@@ -1032,28 +1013,22 @@ export class ControlPlaneRepo {
   }
 
   /**
-   * Remove an account from a school. Detaching the HOME school moves home to the
-   * oldest remaining membership — leaving users.tenant_id pointing at a school
-   * they no longer belong to would strand the account at an apex login. The last
-   * membership cannot be removed: an account with no school could never sign in,
-   * so that case is a user DELETION, which the caller must ask for explicitly.
+   * A separate account for the same person in a school they are creating: they start
+   * with the password, two-step sign-in and profile they have now, and from then on
+   * the two accounts have nothing in common. Never the platform-owner flag.
    */
-  async removeMembership(userId: string, tenantId: string): Promise<void> {
-    const memberships = await this.listMembershipsForUser(userId);
-    if (!memberships.some((m) => m.tenant_id === tenantId)) throw new Error('user is not a member of this school');
-    if (memberships.length === 1) {
-      throw new Error('this is the account\'s only school — delete the account instead');
-    }
-    await this.db.controlQuery(`DELETE FROM user_tenants WHERE user_id=$1 AND tenant_id=$2`, [userId, tenantId]);
-    const wasHome = memberships.find((m) => m.tenant_id === tenantId)?.is_home === true;
-    if (wasHome) {
-      const next = memberships.find((m) => m.tenant_id !== tenantId)!;
-      await this.db.controlQuery(`UPDATE users SET tenant_id=$1, role_id=$2 WHERE id=$3`, [
-        next.tenant_id,
-        next.role_id,
-        userId,
-      ]);
-    }
+  async copyAccountToSchool(sourceId: string, id: string, tenantId: string): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO users (id, tenant_id, email, password_hash, full_name, phone, email_verified, email_verified_at,
+                          mfa_secret, mfa_enabled, mfa_recovery_codes, terms_accepted_at, privacy_accepted_at,
+                          avatar, avatar_thumb, cover)
+       SELECT $2, $3, email, password_hash, full_name, phone, email_verified, email_verified_at,
+              mfa_secret, mfa_enabled, mfa_recovery_codes, terms_accepted_at, privacy_accepted_at,
+              avatar, avatar_thumb, cover
+         FROM users WHERE id = $1`,
+      [sourceId, id, tenantId],
+    );
+    await this.addMembership(id, tenantId, null);
   }
 
   // --- Super Admin backoffice (0022) ---------------------------------------
@@ -1741,14 +1716,15 @@ export class ControlPlaneRepo {
     throw new Error(`unknown SSO provider: ${provider}`);
   }
 
-  /** Find the account linked to a provider's external id, if any. */
-  async getUserBySso(provider: string, ssoId: string): Promise<UserRow | null> {
+  /** The account linked to a provider's external id in one school; with no school named, the first one (see listAccountsByEmail). */
+  async getUserBySso(provider: string, ssoId: string, tenantId: string | null = null): Promise<UserRow | null> {
     const col = ControlPlaneRepo.ssoColumn(provider);
     const rows = await this.db.controlQuery<UserRow>(
-      `${ControlPlaneRepo.USER_SELECT} WHERE u.${col} = $1`,
-      [ssoId],
+      `${ControlPlaneRepo.USER_SELECT} WHERE u.${col} = $1 AND ($2::text IS NULL OR u.tenant_id = $2)
+       ORDER BY u.is_super_admin DESC, u.created_at, u.id LIMIT 1`,
+      [ssoId, tenantId],
     );
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
   }
 
   /** Link a provider's external id onto an existing account. */
@@ -1774,9 +1750,10 @@ export class ControlPlaneRepo {
     await this.db.controlQuery(
       `INSERT INTO users (id, email, password_hash, tenant_id, email_verified, email_verified_at, ${col})
        VALUES ($1,$2,$3,$4,true,now(),$5)
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (email, tenant_id) DO NOTHING`,
       [id, email, passwordHash, tenantId, ssoId],
     );
+    if (await this.getUserById(id)) await this.addMembership(id, tenantId, null);
   }
 
   // --- roles (RBAC) --------------------------------------------------------

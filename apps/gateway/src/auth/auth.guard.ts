@@ -19,7 +19,6 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 const IMPERSONATION_BLOCKED_PREFIXES = [
   '/auth/change-password',
   '/auth/mfa',
-  '/auth/switch-school',
   '/auth/schools',
   '/auth/admin',
   '/auth/resend-verification',

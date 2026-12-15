@@ -139,11 +139,11 @@ async function bootstrap(): Promise<void> {
   } else if (process.env.NODE_ENV === 'production') {
     console.warn('[dev.ts] NODE_ENV=production — demo admin seed skipped (no default credentials).');
   } else {
-    if (!(await repo.getUserByEmail('admin'))) {
+    if (!(await repo.getAccount('admin', 'acme'))) {
       const passwordHash = await app.get(AuthService).hashPassword(process.env.DEV_ADMIN_PASSWORD ?? 'admin');
       await repo.insertUser(uuid(), 'admin', passwordHash, 'acme');
     }
-    const admin = await repo.getUserByEmail('admin');
+    const admin = await repo.getAccount('admin', 'acme');
     if (admin && !admin.role) await repo.assignRoleByName('acme', admin.id, 'Admin');
   }
 

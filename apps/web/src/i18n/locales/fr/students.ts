@@ -96,7 +96,6 @@ const students = {
   'No matching class yet: assign in Class assignment': 'Aucune classe correspondante : à affecter dans Affectation aux classes',
   'Register & create login': 'Inscrire et créer l\'identifiant',
   'Registered.': 'Inscrit.',
-  'This email already has an account at another school. The student now has access here and signs in with their existing password.': 'Cette adresse e-mail a déjà un compte dans une autre école. L’étudiant a désormais accès ici et se connecte avec son mot de passe existant.',
   'Save student': 'Enregistrer l\'étudiant',
   'Search name or email…': 'Rechercher un nom ou un e-mail…',
   'Select a payment': 'Sélectionner un paiement',

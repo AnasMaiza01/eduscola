@@ -123,11 +123,12 @@ async function main(): Promise<void> {
     check('and is its Admin', made.body.role === 'Admin');
     check('the organization really exists', Boolean(await repo.getTenant(MADE)));
     check('it starts on the starter plan', (await repo.getTenant(MADE))?.subscription_tier === 'starter');
-    check('the creator is a member of it', await repo.isMember(owner!.id, MADE));
-
-    const memberships = await send('GET', '/auth/memberships', ownerToken);
-    check('it appears in the account\'s schools', (memberships.body.memberships ?? []).some((m: any) => m.tenantId === MADE));
-    check('the HOME school is unchanged', (await repo.getUserByEmail(OWNER))?.tenant_id === HOME);
+    const mineThere = await repo.getAccount(OWNER, MADE);
+    check('the creator has a SEPARATE account there', Boolean(mineThere) && mineThere!.id !== owner!.id && mineThere!.role === 'Admin');
+    check('…starting with the same password', await auth.verifyPassword(mineThere!.password_hash, PASSWORD));
+    check('the answer carries a session for that account',
+      made.body.session?.user?.userId === mineThere!.id && made.body.session?.user?.tenantId === MADE && Boolean(made.body.session?.token));
+    check('the account they were signed in with is unchanged', (await repo.getUserById(owner!.id))?.tenant_id === HOME);
 
     check('a duplicate code → 409', (await send('POST', '/auth/schools', ownerToken, { tenantName: 'Again', tenantCode: MADE })).status === 409);
     check('an invalid code → 400', (await send('POST', '/auth/schools', ownerToken, { tenantName: 'Bad', tenantCode: '1 not valid' })).status === 400);
@@ -136,7 +137,7 @@ async function main(): Promise<void> {
     // The account is taken from the VERIFIED TOKEN. A body naming someone else
     // must not attach the new school to them.
     const hijack = await send('POST', '/auth/schools', ownerToken, { tenantName: 'Third', tenantCode: EXTRA, userId: teacherId, email: TEACHER });
-    check('a userId in the body is ignored (school attaches to the caller)', hijack.ok && (await repo.isMember(owner!.id, EXTRA)) && !(await repo.isMember(teacherId, EXTRA)));
+    check('a userId in the body is ignored (school attaches to the caller)', hijack.ok && Boolean(await repo.getAccount(OWNER, EXTRA)) && !(await repo.getAccount(TEACHER, EXTRA)));
 
     // Any role may do it: the same person can create unlimited organizations
     // from the public signup form anyway, so a role gate here would only make
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
     check('and no session is issued for that account', !takeover.body.token);
     check('and no organization is created for the attacker', !(await repo.getTenant('selfsvcx')));
     check("and the victim's password is untouched",
-      await auth.verifyPassword((await repo.getUserByEmail(OWNER))!.password_hash, PASSWORD));
+      await auth.verifyPassword((await repo.getAccount(OWNER, HOME))!.password_hash, PASSWORD));
     check('a FRESH email still registers normally',
       (await send('POST', '/auth/register', undefined, { email: 'selfsvc-new@platform.test', password: PASSWORD, tenantName: 'Fresh', tenantCode: EXTRA })).status === 409);
     // (EXTRA is already taken above, so that 409 is the duplicate-code path —

@@ -59,12 +59,12 @@ async function bootstrap(): Promise<void> {
   // it's a warning, not a crash — a later request (or restart) will seed it.
   const core = app.get(CoreClient);
   try {
-    if (!(await core.getUserByEmail('admin'))) {
+    if (!(await core.getAccount('admin', 'acme'))) {
       const passwordHash = await app.get(AuthService).hashPassword('admin');
       await core.insertUser(uuid(), 'admin', passwordHash, 'acme');
     }
     // Give the demo admin the Admin role (roles are seeded by the core service).
-    const admin = await core.getUserByEmail('admin');
+    const admin = await core.getAccount('admin', 'acme');
     if (admin && !admin.role) await core.assignRoleByName('acme', admin.id, 'Admin');
   } catch (err) {
     // eslint-disable-next-line no-console

@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState, CSSProperties, FormEvent, ReactNo
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
-  Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, UserPlus, Wand2, Link2, UserMinus,
+  Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, UserPlus, Wand2,
   ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog, Search, X, MoreHorizontal, ChevronLeft, ChevronRight,
   ShieldAlert, Crown, Info, ArrowUpDown, LogIn,
 } from 'lucide-react';
 import {
-  AccountExistsError, apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
+  apiListUsers, apiListRoles, apiCreateUser,
   apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
   apiImpersonateUser, startImpersonation, impersonatorSession,
 } from '../api';
@@ -34,17 +34,15 @@ import { BUILTIN_ROLE_LABEL } from './RolesPage';
 /** Rows per page. The full list is fetched; only a slice is rendered (mirrors ParentsPage). */
 const PAGE_SIZE = 25;
 
-type StatusFilter = 'all' | 'active' | 'suspended' | 'pending' | 'guest';
+type StatusFilter = 'all' | 'active' | 'suspended' | 'pending';
 type SortKey = 'name' | 'newest' | 'oldest';
 
 /** Every dialog the page can show, as one value: two cannot be open at once. */
 type Dialog =
   | { kind: 'create' }
-  | { kind: 'add' }
   | { kind: 'role'; user: UserAccount }
   | { kind: 'reset'; user: UserAccount }
-  | { kind: 'suspend'; user: UserAccount }
-  | { kind: 'remove'; user: UserAccount };
+  | { kind: 'suspend'; user: UserAccount };
 
 const ROLE_TONES: Record<string, BadgeTone> = {
   Admin: 'accent',
@@ -125,30 +123,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     void reload();
   }, []);
 
-  /**
-   * Un-enrol someone from THIS school. Deliberately worded as removing access
-   * here, not deleting the person: their account and any other school they
-   * belong to are untouched.
-   */
-  async function onRemoveFromSchool(u: UserAccount) {
-    setBusyId(u.id);
-    try {
-      await apiRemoveUserFromSchool(u.id);
-      toast(t('{email} no longer has access to this school.', { email: u.email }), 'success');
-      setDialog(null);
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  /**
-   * Suspend a user of THIS school. Home-tenant-only server-side (a guest whose
-   * account lives at another school cannot be suspended from here — is_suspended
-   * is one global flag, so this would lock them out of their home school too).
-   */
+  /** Suspend an account of this school. One the person has elsewhere is separate and unaffected. */
   async function onSuspend(u: UserAccount, reason: string) {
     setBusyId(u.id);
     try {
@@ -229,7 +204,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     admins: users.filter((u) => u.role === 'Admin').length,
     suspended: users.filter((u) => u.isSuspended).length,
     pending: users.filter(isPendingActivation).length,
-    guests: users.filter((u) => u.isGuest).length,
     teamsActive: users.filter((u) => u.teamsStatus === 'active').length,
     teamsFailed: users.filter((u) => u.teamsStatus === 'failed').length,
   }), [users]);
@@ -245,7 +219,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       switch (statusFilter) {
         case 'suspended': if (!u.isSuspended) return false; break;
         case 'pending': if (!isPendingActivation(u)) return false; break;
-        case 'guest': if (!u.isGuest) return false; break;
         case 'active': if (u.isSuspended || isPendingActivation(u)) return false; break;
       }
       if (!q) return true;
@@ -345,24 +318,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           : { key: 'teams', label: u.teamsStatus === 'failed' ? t('Retry Teams provisioning') : t('Provision Teams account now'), icon: <RefreshCw size={15} />, onSelect: () => onRetry(u), disabled: busy || syncing },
       );
     }
-    // Any member of this school, including an account added from another
-    // school. Self-service password changes go through "change my password".
-    // Suspend stays home-school-only: it flips one global flag.
+    // Self-service password changes go through "change my password".
     if (!isMe) {
       items.push({ key: 'reset', label: t('Reset password'), icon: <KeyRound size={15} />, onSelect: () => setDialog({ kind: 'reset', user: u }) });
     }
-    if (!u.isGuest && !isMe) {
+    if (!isMe) {
       items.push(
         u.isSuspended
           ? { key: 'suspend', label: t('Lift suspension'), icon: <ShieldCheck size={15} />, tone: 'success', onSelect: () => onUnsuspend(u), disabled: busy }
           : { key: 'suspend', label: t('Suspend account'), icon: <ShieldOff size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'suspend', user: u }), disabled: busy },
       );
-    }
-    // Offered only for added accounts: for a school's own members this
-    // endpoint would move their home school, which is a different (and rarer)
-    // decision.
-    if (u.isGuest) {
-      items.push({ key: 'remove', label: t('Remove from this school'), icon: <UserMinus size={15} />, tone: 'danger', onSelect: () => setDialog({ kind: 'remove', user: u }), disabled: busy });
     }
     return <RowMenu label={t('Actions for {email}', { email: u.email })} items={items} busy={busy} />;
   }
@@ -377,9 +342,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           {t('Sync all to Teams')}
         </button>
       )}
-      <button className="btn-secondary whitespace-nowrap" onClick={() => setDialog({ kind: 'add' })} disabled={loading || roles.length === 0}>
-        <Link2 size={16} /> {t('Add an existing account')}
-      </button>
       <button className="btn-primary whitespace-nowrap" onClick={() => setDialog({ kind: 'create' })} disabled={loading || roles.length === 0}>
         <UserPlus size={16} /> {t('New User')}
       </button>
@@ -424,7 +386,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         <StatCard
           label={t('Accounts')}
           value={stats.total}
-          hint={stats.guests > 0 ? t('{count} from other schools', { count: stats.guests }) : t('in this school')}
+          hint={t('in this school')}
           icon={<Users size={20} />}
           tone="brand"
           onClick={resetFilters}
@@ -492,7 +454,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               <option value="active">{t('Active')}</option>
               <option value="suspended">{t('Suspended')}</option>
               <option value="pending">{t('Pending activation')}</option>
-              {stats.guests > 0 && <option value="guest">{t('Added from another school')}</option>}
             </select>
             <label className="sr-only" htmlFor="users-sort">{t('Sort')}</label>
             <div className="relative">
@@ -606,16 +567,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                                 {displayName(u)}
                               </Link>
                               {isMe && <Badge tone="info">{t('You')}</Badge>}
-                              {/* Their account lives at another school — say so, because
-                                  "Remove" here un-enrols rather than deletes, and their
-                                  name and password are not this school's to edit. */}
-                              {u.isGuest && (
-                                <Badge tone="neutral">
-                                  <span title={t('This account belongs to another school and was added here')} className="inline-flex items-center gap-1">
-                                    <Link2 size={11} /> {t('Added account')}
-                                  </span>
-                                </Badge>
-                              )}
                             </div>
                             {u.fullName && <div className="truncate text-xs text-surface-500">{u.email}</div>}
                           </div>
@@ -628,9 +579,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                           ) : (
                             <Badge tone="neutral" className="text-surface-400">{t('No role')}</Badge>
                           )}
-                          {/* The role a member holds is per-school (Phase 28
-                              memberships), so this is safe for guests too: it
-                              changes what they may do HERE and nowhere else. */}
                           <button
                             className="btn-icon h-7 w-7"
                             onClick={() => setDialog({ kind: 'role', user: u })}
@@ -724,35 +672,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           onClose={() => setDialog(null)}
           onConfirm={(reason) => onSuspend(dialog.user, reason)}
         />
-      )}
-
-      {dialog?.kind === 'remove' && (
-        <Modal
-          onClose={() => setDialog(null)}
-          title={t('Remove from this school')}
-          description={displayName(dialog.user) !== dialog.user.email ? `${displayName(dialog.user)} · ${dialog.user.email}` : dialog.user.email}
-          size="sm"
-          footer={
-            <>
-              <button type="button" className="btn-secondary" onClick={() => setDialog(null)} disabled={busyId === dialog.user.id}>{t('Cancel')}</button>
-              <button type="button" className="btn-danger" onClick={() => onRemoveFromSchool(dialog.user)} disabled={busyId === dialog.user.id}>
-                {busyId === dialog.user.id ? <Loader2 size={16} className="animate-spin" /> : <UserMinus size={16} />}
-                {t('Remove from school')}
-              </button>
-            </>
-          }
-        >
-          <p className="text-sm text-surface-600 dark:text-surface-300">
-            {t('They lose access to this school only.')}{' '}
-            {rich('Their account is <b>not deleted</b> — they keep their password and any other school they belong to.', {
-              b: (c) => <span className="font-medium">{c}</span>,
-            })}
-          </p>
-        </Modal>
-      )}
-
-      {dialog?.kind === 'add' && (
-        <AddExistingModal roles={roles} onClose={() => setDialog(null)} onAdded={async () => { setDialog(null); await reload(); }} />
       )}
 
       {dialog?.kind === 'create' && (
@@ -1109,82 +1028,6 @@ function SuspendModal({
   );
 }
 
-/** Enrol an existing account here. Nothing about the person is created or changed. */
-function AddExistingModal({ roles, onClose, onAdded }: { roles: Role[]; onClose: () => void; onAdded: () => Promise<void> }) {
-  const toast = useToast();
-  const { t, rich } = useI18n();
-  const roleLabel = useRoleLabel();
-  const [email, setEmail] = useState('');
-  const [roleId, setRoleId] = useState(roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '');
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!email.trim() || !roleId) {
-      toast(t('Email and role are required.'), 'error');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { user, alreadyMember } = await apiAddExistingUser(email.trim(), roleId);
-      toast(
-        alreadyMember
-          ? t('{email} was already a member — role updated.', { email: user?.email ?? email.trim() })
-          : t('{email} was added to your school.', { email: user?.email ?? email.trim() }),
-        'success',
-      );
-      await onAdded();
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      onClose={onClose}
-      onSubmit={onSubmit}
-      title={t('Add an existing account')}
-      description={`${t('Give someone who already has an EduScola account access to your school.')} ${t('They keep their own password — nothing about their account changes.')}`}
-      footer={
-        <>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Link2 size={16} />}
-            {t('Add to my school')}
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <InputField
-          label={t('Email')}
-          type="email"
-          autoComplete="off"
-          placeholder="their.address@example.com"
-          translate="no"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          hint={rich('No account with this address yet? Use <b>New User</b> instead.', { b: (c) => <span className="font-medium">{c}</span> })}
-        />
-        <SelectField
-          label={t('Role in your school')}
-          value={roleId}
-          onChange={(e) => setRoleId(e.target.value)}
-          hint={t('This role applies here only — it does not change what they can do at any other school.')}
-          required
-        >
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
-          ))}
-        </SelectField>
-      </div>
-    </Modal>
-  );
-}
-
 function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose: () => void; onCreated: () => Promise<void> }) {
   const toast = useToast();
   const { t } = useI18n();
@@ -1192,16 +1035,10 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
   const [form, setForm] = useState({ fullName: '', email: '', password: '', roleId: roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '' });
   const [reveal, setReveal] = useState(true);
   const [busy, setBusy] = useState(false);
-  // The address already has an account at another school: offer to add it here instead (feedback #50).
-  const [existing, setExisting] = useState(false);
   const roleName = roles.find((r) => r.id === form.roleId)?.name;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (existing) {
-      await addExisting();
-      return;
-    }
     if (!form.email.trim() || !form.password || !form.roleId) {
       toast(t('Email, password and role are required.'), 'error');
       return;
@@ -1221,20 +1058,6 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
       }
       await onCreated();
     } catch (err) {
-      if (err instanceof AccountExistsError) setExisting(true);
-      else toast((err as Error).message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function addExisting() {
-    setBusy(true);
-    try {
-      const { user } = await apiAddExistingUser(form.email.trim(), form.roleId);
-      toast(t('{email} was added to your school.', { email: user?.email ?? form.email.trim() }), 'success');
-      await onCreated();
-    } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
       setBusy(false);
@@ -1251,8 +1074,8 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : existing ? <Link2 size={16} /> : <UserPlus size={16} />}
-            {existing ? t('Add to my school') : t('Create user')}
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
+            {t('Create user')}
           </button>
         </>
       }
@@ -1270,16 +1093,10 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
           type="email"
           autoComplete="off"
           value={form.email}
-          onChange={(e) => { setExisting(false); setForm((f) => ({ ...f, email: e.target.value })); }}
+          onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
           required
         />
-        {existing && (
-          <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200">
-            <p className="font-medium">{t('This person already has an EduScola account at another school.')}</p>
-            <p className="mt-1">{t('You can add it to your school with the role chosen below. They keep their own name and password, and their other schools do not change.')}</p>
-          </div>
-        )}
-        {!existing && <PasswordField
+        <PasswordField
           label={t('Temporary password')}
           value={form.password}
           onChange={(v) => setForm((f) => ({ ...f, password: v }))}
@@ -1287,7 +1104,7 @@ function CreateUserModal({ roles, onClose, onCreated }: { roles: Role[]; onClose
           onToggleReveal={() => setReveal((v) => !v)}
           onGenerate={() => { setForm((f) => ({ ...f, password: generatePassword() })); setReveal(true); }}
           hint={t('Share it with them securely — they can change it once signed in.')}
-        />}
+        />
         <SelectField
           label={t('Role')}
           value={form.roleId}

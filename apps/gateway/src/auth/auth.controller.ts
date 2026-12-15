@@ -31,11 +31,10 @@ import {
   MfaDisableSchema,
   MfaLoginSchema,
   MfaRecoverySchema,
-  SwitchSchoolSchema,
   validatePassword,
   normalizeRolePermissions,
 } from '@eduscola/contracts';
-import { enrolExistingAccount, sendEnrolledEmail } from './enroll-existing-account';
+import { accountForCredentials, setSchoolPassword } from './school-account';
 import { tenantAppUrl } from './tenant-app-url';
 import { CoreClient, UserRecord } from '../core-client.service';
 import { AuthService, UserClaims } from './auth.service';
@@ -162,38 +161,19 @@ export class AuthController {
   }
 
   /**
+   * The school a public request is about: the code typed in the form, else the
+   * school whose address it came from, else none (the main site).
+   */
+  private requestedSchool(bodyCode: string | undefined, req?: unknown): string | null {
+    return normaliseTenantCode(bodyCode ?? '') || this.tenants.resolveFromRequest((req ?? {}) as { headers?: Record<string, string> }) || null;
+  }
+
+  /**
    * Issue a full session for an authenticated user: compute the (optional) device
    * fingerprint + MFA-grace claims, mint the JWT, set the cookie, record the
    * trusted device, and return the token + user summary. Shared by login,
    * mfa/login, mfa/recovery, and register.
    */
-  /**
-   * Decide which school a sign-in is for and return the account AS A MEMBER of
-   * it (0036) — the record whose tenant_id/role the JWT is minted from.
-   *
-   * Order: an explicit tenantCode (the school picker) beats the subdomain the
-   * request arrived on, and both beat the account's home school. Membership is
-   * checked against user_tenants and FAILS CLOSED: signing in on a school you
-   * do not belong to is refused here, with a message that says so, rather than
-   * silently issuing a home-school token that then 403s on every subsequent
-   * call in ContextMiddleware.
-   */
-  private async resolveLoginSchool(
-    account: UserRecord,
-    bodyCode: string | undefined,
-    req?: { headers?: Record<string, string> },
-  ): Promise<UserRecord> {
-    const requested =
-      normaliseTenantCode(bodyCode ?? '') || this.tenants.resolveFromRequest(req ?? {}) || null;
-    if (!requested || requested === account.tenant_id) return account;
-    const member = await this.core.getUserForTenant(account.id, requested);
-    if (!member) {
-      this.log.warn(`AUTH_WRONG_SCHOOL ip=${clientIpOf(req)} id=${account.id} school=${requested}`);
-      throw new ForbiddenException('This account does not belong to this school.');
-    }
-    return member;
-  }
-
   private async issueSession(
     user: UserRecord,
     school: string,
@@ -267,22 +247,10 @@ export class AuthController {
     } = parsed.data;
     this.enforcePasswordPolicy(password);
 
-    // An email that ALREADY has an account cannot create a school from here.
-    //
-    // Core happily enrols a known email as the new school's Admin (0036, so a
-    // returning customer can own a second school), and that is right for the
-    // paths where the person is already authenticated: POST /auth/schools
-    // below, and the super admin creating a tenant on someone's behalf. It is
-    // NOT right for this route, which is public and unauthenticated. Anyone who
-    // knew a customer's address could register a throwaway school, be handed a
-    // session for THAT PERSON'S account (register issues one on success), and
-    // then walk into their real school through POST /auth/switch-school — a
-    // full takeover from a public endpoint, no password involved. Enforcing
-    // email verification would have blocked it, but it is off by default.
-    //
-    // So the answer is the same one the product now gives everywhere else: sign
-    // in, then create the school from inside the app.
-    if (await this.core.getUserByEmail(email)) {
+    // An address that already has an account creates its next school from inside the
+    // app (POST /auth/schools), where the person has proved who they are. This route
+    // is public, so it answers 409 instead.
+    if ((await this.core.listAccountsByEmail(email)).length > 0) {
       throw new ConflictException(
         'An account with this email already exists. Sign in and create your organisation from your dashboard.',
       );
@@ -361,21 +329,24 @@ export class AuthController {
     const identifier = (body.email ?? body.username ?? '').trim();
     const password = body.password ?? '';
 
-    const account = await this.core.getUserByEmail(identifier);
-    // A missing user or a wrong password both yield the same 401 (no user enumeration).
-    if (!account || !(await this.auth.verifyPassword(account.password_hash, password))) {
+    // One account per school: on {code}.<domain> (or with a code typed) only THAT
+    // school's account counts; on the main site, the one this password opens.
+    const user = await accountForCredentials(
+      this.core,
+      (hash, plain) => this.auth.verifyPassword(hash, plain),
+      identifier,
+      password,
+      this.requestedSchool(body.tenantCode, req),
+    );
+    // No account in this school and a wrong password yield the same 401: a school's
+    // sign-in page never tells that the address exists somewhere else.
+    if (!user) {
       // Structured, greppable audit line so fail2ban (deploy/security) can ban a
       // brute-forcing IP. Never logs the password; the identifier aids triage.
       this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=${identifier || '-'}`);
       throw new UnauthorizedException('Wrong username or password');
     }
-    if (!account.tenant_id) throw new UnauthorizedException('User is not assigned to a school');
-
-    // Which school is this sign-in FOR? (0036) On {code}.<domain> the subdomain
-    // names it; otherwise the account's home school. Everything below — the
-    // suspension checks, the JWT's tenantId and role — is about THAT school, so
-    // an account that belongs to several signs into the one it asked for.
-    const user = await this.resolveLoginSchool(account, body.tenantCode, req);
+    if (!user.tenant_id) throw new UnauthorizedException('User is not assigned to a school');
 
     const tenant = await this.core.getTenant(user.tenant_id as string);
     if (!tenant) throw new UnauthorizedException(`School "${user.tenant_id}" is not set up`);
@@ -401,7 +372,7 @@ export class AuthController {
     // re-send a fresh activation link on the attempt so a stale/expired one is
     // never a dead end, then answer 403 with a clear, actionable message.
     if (mustVerifyEmail(user.role) && !user.email_verified) {
-      await this.core.resendVerification(user.email).catch(() => undefined);
+      await this.core.requestEmailVerification(user.id).catch(() => undefined);
       throw new ForbiddenException(
         'Please verify your email before signing in. We just sent you a new verification link.',
       );
@@ -411,8 +382,6 @@ export class AuthController {
     // earns a short-lived challenge token — the real session is issued after the
     // OTP step (POST /auth/mfa/login or /auth/mfa/recovery).
     if (user.mfa_enabled) {
-      // The challenge carries the school resolved above, so the OTP step lands
-      // in the school the sign-in was for, not the account's home one.
       return { mfaRequired: true, mfaToken: this.auth.issueMfaChallenge(user.id, user.tenant_id as string) };
     }
 
@@ -528,51 +497,17 @@ export class AuthController {
     return this.completeChallengeSession(challenge, req, res, parsed.data.deviceId);
   }
 
-  /**
-   * Shared tail for mfa/login + mfa/recovery: load the user and issue the
-   * session. The school comes from the CHALLENGE, which the password step
-   * already resolved and membership-checked (0036) — reloading by id alone
-   * would drop someone who signed in on their second school back into their
-   * home one after passing the OTP.
-   */
+  /** Shared tail for mfa/login + mfa/recovery: load the account the password step opened and issue its session. */
   private async completeChallengeSession(
     challenge: { userId: string; tenantId: string },
     req: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } } | undefined,
     res: Response | undefined,
     deviceId?: string,
   ) {
-    const user =
-      (await this.core.getUserForTenant(challenge.userId, challenge.tenantId)) ??
-      (await this.core.getUserById(challenge.userId));
+    const user = await this.core.getUserForTenant(challenge.userId, challenge.tenantId);
     if (!user || !user.tenant_id) throw new UnauthorizedException('account unavailable');
     const tenant = await this.core.getTenant(user.tenant_id);
     return this.issueSession(user, tenant?.name ?? '', req, res, deviceId);
-  }
-
-  // --- school memberships (0036) --------------------------------------------
-
-  /**
-   * The schools this account belongs to. Drives the header switcher, so it is
-   * available to EVERY authenticated role — it only ever reveals the caller's
-   * own memberships.
-   */
-  @UseGuards(AuthGuard)
-  @Get('memberships')
-  async memberships(@Req() req: { user?: UserClaims }) {
-    const u = req.user as UserClaims;
-    const rows = await this.core.listMemberships(u.userId);
-    return {
-      current: u.tenantId,
-      memberships: rows.map((m) => ({
-        tenantId: m.tenant_id,
-        name: m.tenant_name,
-        role: m.role,
-        isHome: m.is_home,
-        // A suspended or soft-deleted school is still a membership, but signing
-        // into it would be refused — say so instead of offering a dead door.
-        available: !m.is_suspended && !m.deleted_at,
-      })),
-    };
   }
 
   /**
@@ -598,6 +533,7 @@ export class AuthController {
   async createSchool(
     @Body() body: unknown,
     @Req() req: { user?: UserClaims; headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Res({ passthrough: true }) res?: Response,
   ) {
     const u = req.user as UserClaims;
 
@@ -621,11 +557,10 @@ export class AuthController {
       throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid organisation details');
     }
 
-    let created: { tenantId: string; role: string };
+    let created: { tenantId: string; userId: string; role: string };
     try {
       created = await this.core.createSchoolForUser({
-        // From the verified token, never the body — the body has no say in
-        // whose account this school is attached to.
+        // From the verified token, never the body.
         userId: u.userId,
         tenantName: parsed.data.tenantName,
         tenantCode: parsed.data.tenantCode,
@@ -641,48 +576,16 @@ export class AuthController {
     }
 
     this.log.log(`school ${created.tenantId} created by ${u.email}`);
-    // The session still names the OLD school — a JWT names exactly one. The SPA
-    // follows this with POST /auth/switch-school to move into the new one,
-    // rather than being handed a token it did not ask for.
-    return { tenantId: created.tenantId, role: created.role };
-  }
-
-  /**
-   * Re-scope the CURRENT session to another school this account belongs to.
-   *
-   * A JWT names exactly one tenant, so switching means minting a new one. The
-   * password was already proven for this session and MFA (if any) already
-   * passed — this is the same account, so there is no second challenge; what
-   * IS re-checked is membership and the destination school's suspension state,
-   * both fail-closed. The SPA then hands the new token to that school's
-   * subdomain, because the subdomain guard binds a token to its host.
-   */
-  @UseGuards(AuthGuard)
-  @Post('switch-school')
-  @HttpCode(200)
-  async switchSchool(
-    @Req() req: { user?: UserClaims; headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
-    @Body() body: unknown,
-    @Res({ passthrough: true }) res?: Response,
-  ) {
-    const parsed = SwitchSchoolSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
-    const u = req.user as UserClaims;
-    const code = parsed.data.tenantCode.trim().toLowerCase();
-
-    const member = await this.core.getUserForTenant(u.userId, code);
-    if (!member) throw new ForbiddenException('This account does not belong to that school.');
-    if (member.is_suspended) throw new ForbiddenException('This account has been suspended.');
-
-    const tenant = await this.core.getTenant(code);
-    if (!tenant) throw new UnauthorizedException(`School "${code}" is not set up`);
-    if (tenant.deleted_at && !member.is_super_admin) {
-      throw new ForbiddenException('This school has been deleted. Please contact your administrator.');
-    }
-    if (tenant.is_suspended && !member.is_super_admin) {
-      throw new ForbiddenException('This organization has been suspended. Contact the platform administrator.');
-    }
-    return this.issueSession(member, tenant.name, req, res);
+    // The new school has its own account for this person: answer with a session for it,
+    // and the app moves there. The cookie is replaced only on the main site: a school's
+    // address keeps its own session.
+    const [account, school] = await Promise.all([
+      this.core.getUserForTenant(created.userId, created.tenantId),
+      this.core.getTenant(created.tenantId),
+    ]);
+    if (!account) throw new BadRequestException('The organisation was created. Sign in at its address.');
+    const session = await this.issueSession(account, school?.name ?? parsed.data.tenantName, req, this.requestedSchool(undefined, req) ? undefined : res);
+    return { tenantId: created.tenantId, role: created.role, session };
   }
 
   @UseGuards(AuthGuard)
@@ -765,10 +668,10 @@ export class AuthController {
    */
   @Post('resend-verification')
   @HttpCode(200)
-  async resendVerification(@Body() body: unknown) {
+  async resendVerification(@Body() body: unknown, @Req() req?: unknown) {
     const parsed = ResendVerificationSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid email');
-    await this.core.resendVerification(parsed.data.email.trim()).catch(() => undefined);
+    await this.core.resendVerification(parsed.data.email.trim(), this.requestedSchool(undefined, req)).catch(() => undefined);
     return { ok: true };
   }
 
@@ -803,21 +706,16 @@ export class AuthController {
     }
 
     try {
-      const target = await this.core.getUserByEmail(email);
-      // Point the link (and the school named in the mail) at the school the
-      // person asked from, not blindly at their HOME school: an account that
-      // belongs to several schools would otherwise get a link to the wrong one.
-      // Only a school the account is really a member of qualifies, so the
-      // request's tenant context cannot steer the link anywhere else; otherwise
-      // fall back to the home school, as before.
-      let tenantId = target?.tenant_id ?? null;
-      const asked = this.tenants.resolveFromRequest((req ?? {}) as { headers?: Record<string, unknown> });
-      if (target && asked && asked !== tenantId) {
-        const memberships = await this.core.listMemberships(target.id).catch(() => []);
-        if (memberships.some((m) => m.tenant_id === asked && !m.deleted_at)) tenantId = asked;
+      // Asked on a school's address: that school's account. On the main site: each
+      // account of this address, one link per school (the mail names the school).
+      const asked = this.requestedSchool(undefined, req);
+      const accounts = asked ? [await this.core.getAccount(email, asked)] : (await this.core.listAccountsByEmail(email)).slice(0, 5);
+      for (const account of accounts) {
+        if (!account?.tenant_id) continue;
+        const tenant = await this.core.getTenant(account.tenant_id).catch(() => null);
+        if (!tenant || tenant.deleted_at) continue;
+        await this.core.requestPasswordReset(account.id, this.resetLinkBase(account.tenant_id), tenant.name, account.tenant_id);
       }
-      const tenant = tenantId ? await this.core.getTenant(tenantId).catch(() => null) : null;
-      await this.core.requestPasswordReset(email, this.resetLinkBase(tenantId), tenant?.name ?? null, tenant ? tenantId : null);
     } catch (e) {
       // A core/mail failure must not become a signal either.
       this.log.warn(`password reset request failed: ${(e as Error).message}`);
@@ -953,17 +851,9 @@ export class AuthController {
     this.enforcePasswordPolicy(parsed.data.newPassword);
     const caller = req.user as UserClaims;
 
-    const target = await this.core.getUserByEmail(parsed.data.email.trim());
-    if (!target) throw new NotFoundException('No user with that email');
-    // A password is one global credential. An Admin may set it for any MEMBER
-    // of their school, including an account homed elsewhere (owner decision,
-    // iteam-sante #47, 2026-12-09). Knowing an email is not enough: someone
-    // who is not a member is still refused. set-password and student
-    // provisioning still enrol a non-member without touching their password.
-    const member = await this.core.getUserForTenant(target.id, caller.tenantId);
-    if (!member) {
-      throw new ForbiddenException('Cannot reset a user outside your school');
-    }
+    // The account of this address IN THIS SCHOOL: its password opens nothing else.
+    const target = await this.core.getAccount(parsed.data.email.trim(), caller.tenantId);
+    if (!target) throw new NotFoundException('No user with that email in your school');
     const hash = await this.auth.hashPassword(parsed.data.newPassword);
     await this.core.updateUserPassword(target.id, hash);
     // The new password replaces the old one everywhere this account can sign
@@ -983,9 +873,8 @@ export class AuthController {
    * what the "Set password" action on the Students/Teachers/Parents pages needs.
    *
    * Guard rails:
-   *  - Admin-only, and the target must be in the CALLER's tenant. An email that
-   *    already exists in ANOTHER tenant is refused (emails are globally unique,
-   *    so creating would collide and resetting would cross a tenant boundary).
+   *  - Admin-only, and only the account of this address IN THE CALLER'S SCHOOL is
+   *    read, created or changed; what the address has elsewhere is never looked at.
    *  - `role` applies ONLY when creating. An existing user's role is never
    *    changed, so this cannot escalate anyone to Admin.
    *  - The role row is created on demand: assignRoleByName silently no-ops when
@@ -1002,32 +891,11 @@ export class AuthController {
     const caller = req.user as UserClaims;
     const email = parsed.data.email.trim().toLowerCase();
 
-    // Adding someone is not the same as resetting a member. An account that
-    // lives at another school is ENROLLED here (own password kept) and told
-    // so, instead of refused. Resetting a member who is already here is
-    // POST /auth/admin/reset-password.
-    const existing = await this.core.getUserByEmail(email);
-    if (existing && existing.tenant_id !== caller.tenantId) {
-      const added = await enrolExistingAccount(this.core, existing.id, caller.tenantId, parsed.data.role);
-      const emailed = added ? await sendEnrolledEmail(this.core, email, caller.tenantId, '').catch(() => false) : false;
-      return { ok: true, email, created: false, emailed, linked: true };
-    }
-
     const hash = await this.auth.hashPassword(parsed.data.newPassword);
-    let created = false;
-    if (existing) {
-      await this.core.updateUserPassword(existing.id, hash);
-      // Existing sessions must die: the point of setting a password is often to
-      // lock out whoever had the old one.
-      this.blacklist.bumpUser(existing.id);
-    } else {
-      const id = uuid();
-      await this.core.insertUser(id, email, hash, caller.tenantId);
-      const role = await this.core.getRoleByName(caller.tenantId, parsed.data.role);
-      if (!role) await this.core.createRole(caller.tenantId, parsed.data.role, `${parsed.data.role} portal access`);
-      await this.core.assignRoleByName(caller.tenantId, id, parsed.data.role);
-      created = true;
-    }
+    const { userId, created } = await setSchoolPassword(this.core, { tenantId: caller.tenantId, email, passwordHash: hash, role: parsed.data.role });
+    // Existing sessions must die: the point of setting a password is often to
+    // lock out whoever had the old one.
+    if (!created) this.blacklist.bumpUser(userId);
 
     const emailed = await this.emailNewPassword(email, parsed.data.newPassword, caller.tenantId).catch(() => false);
     return { ok: true, email, created, emailed };

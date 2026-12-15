@@ -5,7 +5,6 @@ import { AdminCreateTenantSchema, AdminCreateTenantResult, DeleteTenantResult, L
 import { AuthGuard } from '../auth/auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { AuthService } from '../auth/auth.service';
-import { TokenBlacklistService } from '../auth/token-blacklist.service';
 import { CoreClient } from '../core-client.service';
 import { actorOf, firstIssue, mapCoreError, RequestWithUser } from './admin.util';
 
@@ -24,7 +23,6 @@ export class AdminTenantsController {
   constructor(
     private readonly core: CoreClient,
     private readonly auth: AuthService,
-    private readonly blacklist: TokenBlacklistService,
   ) {}
 
   @Get()
@@ -51,7 +49,7 @@ export class AdminTenantsController {
 
     const temporaryPassword = randomBytes(18).toString('base64url');
     const passwordHash = await this.auth.hashPassword(temporaryPassword);
-    let result: { tenantId: string; userId: string; role: string; attachedExisting: boolean };
+    let result: { tenantId: string; userId: string; role: string };
     try {
       result = await this.core.adminCreateTenant(
         {
@@ -66,26 +64,6 @@ export class AdminTenantsController {
       throw new BadRequestException(msg);
     }
 
-    // The email already had an account and was ENROLLED as this school's Admin
-    // (0036), which leaves its password alone. The platform owner wants every
-    // new school's owner to receive working credentials, so the account gets the
-    // freshly minted password too (same path as POST /admin/users/:id/reset-password,
-    // which rotates the hash and kills the account's existing sessions). If that
-    // rotation fails the account keeps its old password, so we must not hand out
-    // the new one — fall back to the "use your usual password" mail.
-    const attached = result.attachedExisting;
-    let passwordApplied = !attached;
-    if (attached) {
-      try {
-        const reset = await this.core.adminResetUserPassword(result.userId, passwordHash, actorOf(req));
-        if (reset.ok) {
-          this.blacklist.bumpUser(result.userId);
-          passwordApplied = true;
-        }
-      } catch {
-        passwordApplied = false;
-      }
-    }
     const { url: loginUrl, needsCode } = this.loginUrlFor(result.tenantId);
     const where =
       `Sign in at: ${loginUrl}\n` +
@@ -95,23 +73,13 @@ export class AdminTenantsController {
       emailed = await this.core.sendMail({
         to: email,
         subject: 'Your EduScola account is ready',
-        text: passwordApplied
-          ? `A platform administrator created your organisation on EduScola.\n\n` +
-            `Organisation: ${tenantName}\n` +
-            `${where}\n` +
-            `Email: ${email}\n` +
-            `Temporary password: ${temporaryPassword}\n\n` +
-            (attached
-              ? `This email already had an EduScola account, so this password replaces the ` +
-                `previous one for all your schools.\n\n`
-              : '') +
-            `Please sign in and change it immediately.`
-          : `A platform administrator created a new organisation for you on EduScola.\n\n` +
-            `Organisation: ${tenantName}\n\n` +
-            `It has been added to your existing account (${email}) — sign in with your ` +
-            `usual password and pick "${tenantName}" from the school switcher.\n\n` +
-            where + '\n' +
-            `Don't remember your password? Set a new one here: ${loginUrl.replace(/\/login$/, '/forgot-password')}`,
+        text:
+          `A platform administrator created your organisation on EduScola.\n\n` +
+          `Organisation: ${tenantName}\n` +
+          `${where}\n` +
+          `Email: ${email}\n` +
+          `Temporary password: ${temporaryPassword}\n\n` +
+          `Please sign in and change it immediately.`,
         lang: 'en',
       });
     } catch {
@@ -123,9 +91,8 @@ export class AdminTenantsController {
       code: result.tenantId,
       name: tenantName,
       adminEmail: email,
-      temporaryPassword: passwordApplied ? temporaryPassword : null,
+      temporaryPassword: temporaryPassword,
       loginUrl,
-      attachedExisting: attached,
       emailed,
     };
   }

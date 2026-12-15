@@ -130,7 +130,7 @@ async function bootstrap(): Promise<void> {
   }
   // If the demo admin already exists (seeded by the gateway over RPC), make sure
   // it carries the Admin role. Best-effort — harmless if the user isn't there yet.
-  const admin = await repo.getUserByEmail('admin');
+  const admin = await repo.getAccount('admin', 'acme');
   if (admin && admin.tenant_id && !admin.role) await repo.assignRoleByName(admin.tenant_id, admin.id, 'Admin');
 
   // Outbox relay: drain once on boot (recover pre-crash events) then on a timer.

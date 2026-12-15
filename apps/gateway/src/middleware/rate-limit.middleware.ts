@@ -122,12 +122,11 @@ export class RateLimitMiddleware implements NestMiddleware {
        */
       const uid = this.verifiedUserId(req);
       retry = uid ? this.overAuthed(uid, ip, now) : this.over(`login:${ip}`, this.num(process.env.RATE_LIMIT_LOGIN, 5), 15 * 60_000, now);
-    } else if (req.method === 'POST' && /^\/auth\/(logout|switch-school)(\/|\?|$)/.test(path) && this.verifiedUserId(req)) {
+    } else if (req.method === 'POST' && /^\/auth\/logout(\/|\?|$)/.test(path) && this.verifiedUserId(req)) {
       /**
-       * Signing OUT and switching school guess no secret and need a valid
-       * session. In the strict 5-per-15-min sign-in bucket, a user who logged
-       * out and back in a couple of times (or switched schools) was then told
-       * "Too many requests" on the NEXT real login.
+       * Signing OUT guesses no secret and needs a valid session. In the strict
+       * 5-per-15-min sign-in bucket, a user who logged out and back in a couple
+       * of times was then told "Too many requests" on the NEXT real login.
        */
       retry = this.overAuthed(this.verifiedUserId(req) as string, ip, now);
     } else if (req.method === 'POST' && path.startsWith('/auth/')) {

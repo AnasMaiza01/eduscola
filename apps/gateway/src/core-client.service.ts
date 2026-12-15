@@ -106,22 +106,6 @@ export interface UserRecord {
   suspended_reason?: string | null;
 }
 
-/**
- * One school an account belongs to (mirrors core's MembershipRow, 0036).
- * `role` is the role held in THAT school; `is_home` marks users.tenant_id — the
- * school an apex login lands on.
- */
-export interface MembershipRecord {
-  tenant_id: string;
-  tenant_name: string;
-  role_id: string | null;
-  role: string | null;
-  is_home: boolean;
-  is_suspended: boolean;
-  deleted_at: string | null;
-  created_at: string;
-}
-
 /** Outcome of a single Teams provisioning attempt (mirrors core's ProvisionResult). */
 export interface TeamsProvisionResult {
   status: 'active' | 'failed' | 'not_configured';
@@ -205,8 +189,13 @@ export class CoreClient {
     return res.payload ?? {};
   }
 
-  async getUserByEmail(email: string): Promise<UserRecord | null> {
-    return ((await this.call('getUserByEmail', { email })).user as UserRecord | null) ?? null;
+  /** The account an address has IN ONE SCHOOL (one account per school — see auth/school-account.ts). */
+  async getAccount(email: string, tenantId: string): Promise<UserRecord | null> {
+    return ((await this.call('getAccount', { email, tenantId })).user as UserRecord | null) ?? null;
+  }
+  /** The accounts of an address in ALL schools, for a request that names none. Never show the result. */
+  async listAccountsByEmail(email: string): Promise<UserRecord[]> {
+    return ((await this.call('listAccountsByEmail', { email })).users as UserRecord[]) ?? [];
   }
   async getUserById(id: string): Promise<UserRecord | null> {
     return ((await this.call('getUserById', { id })).user as UserRecord | null) ?? null;
@@ -228,11 +217,6 @@ export class CoreClient {
     return Boolean((await this.call('updateUserPassword', { id, passwordHash })).updated);
   }
 
-  // --- school memberships (0036) --------------------------------------------
-  // An account may own or be enrolled in several schools. These are the only
-  // calls that answer "does this account belong to that school, and as what?" —
-  // never compare user.tenant_id, which is merely the HOME school.
-
   /**
    * Read an account as a member of ONE school: same record, but `role` is the
    * role held THERE. Null when they are not a member, so a caller that forgets
@@ -240,20 +224,6 @@ export class CoreClient {
    */
   async getUserForTenant(userId: string, tenantId: string): Promise<UserRecord | null> {
     return ((await this.call('getUserForTenant', { userId, tenantId })).user as UserRecord | null) ?? null;
-  }
-  /** Every school this account belongs to (home first) — powers the school picker. */
-  async listMemberships(userId: string): Promise<MembershipRecord[]> {
-    return ((await this.call('listMemberships', { userId })).memberships as MembershipRecord[]) ?? [];
-  }
-  /** Enrol an account in a school with a role from THAT school (idempotent). */
-  async addMembership(userId: string, tenantId: string, roleId: string | null): Promise<MembershipRecord[]> {
-    return (
-      ((await this.call('addMembership', { userId, tenantId, roleId })).memberships as MembershipRecord[]) ?? []
-    );
-  }
-  /** Remove an account from a school. Refuses on the last one (see core). */
-  async removeMembership(userId: string, tenantId: string): Promise<MembershipRecord[]> {
-    return ((await this.call('removeMembership', { userId, tenantId })).memberships as MembershipRecord[]) ?? [];
   }
   async marketplacePlugins(tenantId: string): Promise<PluginMarketplacePlugin[]> {
     return ((await this.callTenant('marketplaceList', tenantId, {})).plugins as PluginMarketplacePlugin[]) ?? [];
@@ -443,10 +413,10 @@ export class CoreClient {
       contactPerson?: string;
     },
     actor: AdminActor,
-  ): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
+  ): Promise<{ tenantId: string; userId: string; role: string }> {
     return (await this.call('adminCreateTenant', {
       ...input, actorUserId: actor.userId, actorEmail: actor.email,
-    })) as unknown as { tenantId: string; userId: string; role: string; attachedExisting: boolean };
+    })) as unknown as { tenantId: string; userId: string; role: string };
   }
   async adminGetTenantUsage(id: string): Promise<TenantUsageResponse> {
     return (await this.call('adminGetTenantUsage', { id })).usage as TenantUsageResponse;
@@ -565,8 +535,8 @@ export class CoreClient {
     };
   }
   /** Rotate + re-send a verification link (silent for unknown/verified accounts). */
-  async resendVerification(email: string): Promise<{ sent: boolean; alreadyVerified: boolean }> {
-    return (await this.call('resendVerification', { email })) as { sent: boolean; alreadyVerified: boolean };
+  async resendVerification(email: string, tenantId: string | null): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+    return (await this.call('resendVerification', { email, tenantId })) as { sent: boolean; alreadyVerified: boolean };
   }
 
   // --- self-service password reset (0032) ----------------------------------
@@ -576,12 +546,12 @@ export class CoreClient {
 
   /** Mint + email a reset link. `appUrl` is the origin the link must land on. */
   async requestPasswordReset(
-    email: string,
+    userId: string,
     appUrl: string,
     schoolName?: string | null,
     schoolCode?: string | null,
   ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
-    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null, schoolCode: schoolCode ?? null })) as {
+    return (await this.call('requestPasswordReset', { userId, appUrl, schoolName: schoolName ?? null, schoolCode: schoolCode ?? null })) as {
       issued: boolean;
       throttled: boolean;
       sent: boolean;
@@ -639,8 +609,8 @@ export class CoreClient {
   }
 
   // --- SSO identity (Phase 3) ----------------------------------------------
-  async getUserBySso(provider: string, ssoId: string): Promise<UserRecord | null> {
-    return ((await this.call('getUserBySso', { provider, ssoId })).user as UserRecord | null) ?? null;
+  async getUserBySso(provider: string, ssoId: string, tenantId: string | null): Promise<UserRecord | null> {
+    return ((await this.call('getUserBySso', { provider, ssoId, tenantId })).user as UserRecord | null) ?? null;
   }
   async setSsoId(userId: string, provider: string, ssoId: string): Promise<void> {
     await this.call('setSsoId', { userId, provider, ssoId });
@@ -673,17 +643,15 @@ export class CoreClient {
     contactPerson?: string;
     termsAcceptedAt?: string;
     privacyAcceptedAt?: string;
-    /** True when `email` already had an account and was ENROLLED here (0036)
-     *  instead of a new one being created — so no password was set for them. */
-  }): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
     const res = await this.call('createTenantWithAdmin', { ...params });
-    return res as { tenantId: string; userId: string; role: string; attachedExisting: boolean };
+    return res as { tenantId: string; userId: string; role: string };
   }
 
   /**
    * In-app self-service: a SIGNED-IN account stands up another school and
-   * becomes its Admin. The account is named by id — proved by the caller's
-   * JWT — so no email lookup and no password are involved.
+   * becomes its Admin, with a separate account there (`userId` in the answer).
+   * The caller is named by id — proved by their JWT.
    */
   async createSchoolForUser(params: {
     userId: string;
@@ -693,9 +661,10 @@ export class CoreClient {
     country?: string;
     language?: string;
     timezone?: string;
-  }): Promise<{ tenantId: string; role: string }> {
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
     return (await this.call('createSchoolForUser', { ...params })) as unknown as {
       tenantId: string;
+      userId: string;
       role: string;
     };
   }

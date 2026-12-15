@@ -15,7 +15,7 @@ import { MailService } from './mail.service';
  *       email the activation link (used right after self-service registration).
  *   core.verifyEmail({ token })                → { result, email } : redeem a
  *       token — 'verified' | 'expired' | 'invalid'.
- *   core.resendVerification({ email })         → { sent, alreadyVerified } :
+ *   core.resendVerification({ email, tenantId? }) → { sent, alreadyVerified } :
  *       rotate the token + re-send. Answers generically (no user enumeration).
  *
  * The token is 32 random bytes (crypto), stored hex-encoded and single-use.
@@ -44,7 +44,7 @@ export class EmailVerificationRpc implements OnModuleInit {
       this.handle(req, async (p) => this.repo.verifyEmailByToken(String(p.token))),
     );
     await this.bus.respond('core', 'resendVerification', 1, (req) =>
-      this.handle(req, async (p) => this.resend(String(p.email))),
+      this.handle(req, async (p) => this.resend(String(p.email), p.tenantId != null ? String(p.tenantId) : null)),
     );
     this.log.info('email-verification RPC responders registered', { operations: 3 });
   }
@@ -60,11 +60,15 @@ export class EmailVerificationRpc implements OnModuleInit {
   }
 
   /** Resend flow: silent no-op for unknown/already-verified accounts. */
-  private async resend(email: string): Promise<{ sent: boolean; alreadyVerified: boolean }> {
-    const user = await this.repo.getUserByEmail(email.trim());
-    if (!user) return { sent: false, alreadyVerified: false };
-    if (user.email_verified) return { sent: false, alreadyVerified: true };
-    return { sent: await this.issueAndSend(user.id), alreadyVerified: false };
+  private async resend(email: string, tenantId: string | null): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+    // An address has one account per school: the one of the school asked from, else (main site) each of them.
+    const accounts = tenantId
+      ? [await this.repo.getAccount(email.trim(), tenantId)].filter((u) => u !== null)
+      : await this.repo.listAccountsByEmail(email.trim());
+    const pending = accounts.filter((u) => !u.email_verified).slice(0, 5);
+    let sent = false;
+    for (const user of pending) sent = (await this.issueAndSend(user.id)) || sent;
+    return { sent, alreadyVerified: accounts.length > 0 && pending.length === 0 };
   }
 
   /** Best-effort display name for the greeting (falls back to the email). */

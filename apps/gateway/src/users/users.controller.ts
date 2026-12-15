@@ -3,7 +3,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -15,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
-import { AttachMemberSchema, CreateUserSchema, SuspendUserSchema, validatePassword } from '@eduscola/contracts';
+import { CreateUserSchema, SuspendUserSchema, validatePassword } from '@eduscola/contracts';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { randomBytes } from 'crypto';
 import { AuthGuard } from '../auth/auth.guard';
@@ -48,12 +47,6 @@ export interface UserResponse {
   teamsAadId: string | null;
   teamsError: string | null;
   teamsProvisionedAt: string | null;
-  /**
-   * True when this person's HOME school is a different one (0036) — they were
-   * enrolled here. Worth showing, because removing them from this school does
-   * not delete their account, and their profile is not this school's to edit.
-   */
-  isGuest: boolean;
   isSuspended: boolean;
   suspendedAt: string | null;
   suspendedReason: string | null;
@@ -89,9 +82,6 @@ export class UsersController {
       teamsAadId: u.teams_aad_id,
       teamsError: u.teams_error,
       teamsProvisionedAt: u.teams_provisioned_at,
-      // home_tenant_id is absent on records minted before 0036 — fall back to
-      // tenant_id, which reads as "this is their home school" (the old truth).
-      isGuest: (u.home_tenant_id ?? u.tenant_id) !== this.tenant(),
       isSuspended: u.is_suspended ?? false,
       suspendedAt: u.suspended_at ?? null,
       suspendedReason: u.suspended_reason ?? null,
@@ -156,23 +146,10 @@ export class UsersController {
     const role = (await this.core.listRoles(tenantId)).find((r) => r.id === parsed.data.roleId);
     if (!role) throw new BadRequestException('Unknown role for this school');
 
-    // Still a conflict — this endpoint CREATES an account, and the address is
-    // taken. Since 0036 that is no longer a dead end: point at the enrolment
-    // path, which adds the existing person to this school without touching
-    // their credentials. Say which case it is, so the message is actionable.
-    const clash = await this.core.getUserByEmail(email);
-    if (clash) {
-      const here = await this.core.getUserForTenant(clash.id, tenantId);
-      // `code` lets the form offer the enrolment on the spot (feedback #50).
-      throw new ConflictException(
-        here
-          ? { statusCode: 409, code: 'already_member', message: 'That account is already a member of this school' }
-          : {
-              statusCode: 409,
-              code: 'account_exists',
-              message: 'An account with that email already exists — use "Add an existing account" to enrol it in this school',
-            },
-      );
+    // One account per address in each school. Whether the address has an account in
+    // ANOTHER school is none of this school's business, and is not looked up (#57).
+    if (await this.core.getAccount(email, tenantId)) {
+      throw new ConflictException({ statusCode: 409, code: 'already_member', message: 'That account is already a member of this school' });
     }
 
     const id = uuid();
@@ -189,63 +166,6 @@ export class UsersController {
 
     const created = await this.core.getUserById(id);
     return { user: created ? this.toResponse(created) : null, verificationSent };
-  }
-
-  /**
-   * Enrol an EXISTING account in this school (0036) — the "one person, several
-   * schools" path. Nothing about the person is created or changed: no password,
-   * no name, no consent. They keep their credentials and their other schools;
-   * they simply also belong here now, with a role from THIS school's roles.
-   *
-   * Admin-only, and the role is looked up in the caller's own tenant, so this
-   * cannot grant anything anywhere else. Unknown address → 404 (an Admin can
-   * already enumerate their own users, and a silent success would look like a
-   * delivered invitation that never arrives).
-   */
-  @Post('members')
-  @HttpCode(201)
-  async attachMember(@Body() body: unknown): Promise<{ user: UserResponse | null; alreadyMember: boolean }> {
-    const parsed = AttachMemberSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
-    const tenantId = this.tenant();
-    const { email, roleId } = parsed.data;
-
-    const role = (await this.core.listRoles(tenantId)).find((r) => r.id === roleId);
-    if (!role) throw new BadRequestException('Unknown role for this school');
-
-    const target = await this.core.getUserByEmail(email);
-    if (!target) throw new NotFoundException('No account with that email. Create a new user instead.');
-
-    const alreadyMember = Boolean(await this.core.getUserForTenant(target.id, tenantId));
-    await this.core.addMembership(target.id, tenantId, roleId);
-    const member = await this.core.getUserForTenant(target.id, tenantId);
-    return { user: member ? this.toResponse(member) : null, alreadyMember };
-  }
-
-  /**
-   * Remove someone from THIS school. Their account, credentials and other
-   * schools are untouched — this is an un-enrolment, not a deletion, and core
-   * refuses it outright when this is their only school (an account with no
-   * school could never sign in again).
-   *
-   * Removing YOURSELF is refused: an Admin who did that would lose the school
-   * they are administering, with no way back in from inside the app.
-   */
-  @Delete(':userId/membership')
-  @HttpCode(204)
-  async detachMember(@Param('userId') userId: string): Promise<void> {
-    const tenantId = this.tenant();
-    if (userId === this.context.get().userId) {
-      throw new BadRequestException('You cannot remove yourself from this school');
-    }
-    if (!(await this.core.getUserForTenant(userId, tenantId))) {
-      throw new NotFoundException('That account is not a member of this school');
-    }
-    try {
-      await this.core.removeMembership(userId, tenantId);
-    } catch (e) {
-      throw new BadRequestException((e as Error).message);
-    }
   }
 
   /** Whether the platform's Teams (Microsoft Graph) integration is configured. */
@@ -328,12 +248,9 @@ export class UsersController {
   }
 
   /**
-   * Suspend a user of THIS school. Home-tenant-only: a guest whose account lives
-   * at another school cannot be suspended from here, because is_suspended is one
-   * global flag and suspending it here would lock them out of their home school
-   * too. Password reset is the opposite (a member may be reset). Bumps the
-   * blacklist so any already-issued token dies immediately, not just at next
-   * login (mirrors AdminUsersController.suspend).
+   * Suspend an account of THIS school (an account the person has elsewhere is separate
+   * and unaffected). Bumps the blacklist so any already-issued token dies immediately,
+   * not just at next login (mirrors AdminUsersController.suspend).
    */
   @Post(':userId/suspend')
   async suspend(@Param('userId') userId: string, @Body() body: unknown): Promise<{ user: SuspendResult }> {
@@ -342,11 +259,8 @@ export class UsersController {
     }
     const parsed = SuspendUserSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
-    const target = await this.core.getUserById(userId);
+    const target = await this.core.getUserForTenant(userId, this.tenant());
     if (!target) throw new NotFoundException('user not found');
-    if ((target.home_tenant_id ?? target.tenant_id) !== this.tenant()) {
-      throw new ForbiddenException('Cannot suspend a user outside your school');
-    }
     const user = await this.core.tenantSuspendUser(this.tenant(), userId, parsed.data.reason);
     this.blacklist.bumpUser(userId);
     return { user };
@@ -390,8 +304,7 @@ export class UsersController {
         // predate accounts, so its account is created here on first use.
         member = await this.accountForRecord(tenantId, recordKind, recordId);
       } else {
-        const id = userId || (await this.core.getUserByEmail(email))?.id;
-        member = id ? await this.core.getUserForTenant(id, tenantId) : null;
+        member = userId ? await this.core.getUserForTenant(userId, tenantId) : await this.core.getAccount(email, tenantId);
       }
     } catch (e) {
       if (e instanceof NotFoundException || e instanceof ForbiddenException) throw e;
@@ -430,9 +343,6 @@ export class UsersController {
    *  - no account for the e-mail → one is created with this school as HOME,
    *    the kind's role, and a random password nobody knows (nothing is mailed;
    *    the person signs in via "forgot password" or an Admin sets one);
-   *  - an account exists but is not a member here → it is ENROLLED with the
-   *    kind's role (same as POST /users/members); its password, name and other
-   *    schools are untouched;
    *  - already a member → returned as is (its role is never changed here).
    */
   private async accountForRecord(tenantId: string, kind: string, id: string): Promise<UserRecord | null> {
@@ -453,14 +363,8 @@ export class UsersController {
     if (!email) throw new BadRequestException('This record has no e-mail address, so it cannot have an account');
     const name = String(row.name ?? row.full_name ?? '').trim() || null;
 
-    const existing = await this.core.getUserByEmail(email);
-    if (existing) {
-      const here = await this.core.getUserForTenant(existing.id, tenantId);
-      if (here) return here;
-      const role = (await this.core.getRoleByName(tenantId, k.role)) ?? (await this.core.createRole(tenantId, k.role, null));
-      await this.core.addMembership(existing.id, tenantId, role.id);
-      return this.core.getUserForTenant(existing.id, tenantId);
-    }
+    const existing = await this.core.getAccount(email, tenantId);
+    if (existing) return existing;
     const newId = uuid();
     await this.core.insertUser(newId, email, await this.auth.hashPassword(randomBytes(24).toString('base64url')), tenantId, name);
     if (!(await this.core.getRoleByName(tenantId, k.role))) await this.core.createRole(tenantId, k.role, null);
@@ -470,11 +374,8 @@ export class UsersController {
 
   @Post(':userId/unsuspend')
   async unsuspend(@Param('userId') userId: string): Promise<{ user: SuspendResult }> {
-    const target = await this.core.getUserById(userId);
+    const target = await this.core.getUserForTenant(userId, this.tenant());
     if (!target) throw new NotFoundException('user not found');
-    if ((target.home_tenant_id ?? target.tenant_id) !== this.tenant()) {
-      throw new ForbiddenException('Cannot unsuspend a user outside your school');
-    }
     const user = await this.core.tenantUnsuspendUser(this.tenant(), userId);
     return { user };
   }

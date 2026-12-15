@@ -41,7 +41,7 @@ is authenticated.
   `tenantId`**. `req.tenantCode` is used only as a **guard**: if it is set and
   differs from the token's tenant, the request gets a 403 ("Token does not
   belong to this tenant subdomain"), except on a few exempt paths
-  (e.g. `/auth/memberships`, `/auth/switch-school`).
+  (e.g. `/auth/login`).
 - Every bus request the controller then makes carries that `tenantId`.
 
 ### Public (anonymous) requests: the host decides
@@ -59,11 +59,10 @@ that needs the answer outside the middleware.
 
 ### Which school a login lands in
 
-`POST /auth/login` resolves the school from `tenantCode` in the body → the
-subdomain → the account's home school (`users.tenant_id`), and refuses (403)
-a school the account is not a member of (`user_tenants`). `POST
-/auth/switch-school` mints a new token for another school after re-checking
-membership. A JWT always names exactly one school. See [auth.md](auth.md).
+`POST /auth/login` takes the school from `tenantCode` in the body → the
+subdomain, and tries only that school's account (one account per school). On
+the main site, the password decides which account of the address opens. A JWT
+always names exactly one school. See [auth.md](auth.md).
 
 ## Tenant isolation (core)
 

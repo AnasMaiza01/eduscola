@@ -21,7 +21,7 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  *  - refused: Admin / Manager targets, platform owners, suspended accounts,
  *    yourself, an already-impersonated caller (no chaining), a non-Admin caller;
  *  - an impersonated session cannot reach the account-security endpoints
- *    (change-password, MFA, switch-school, create-school, admin password
+ *    (change-password, MFA, create-school, admin password
  *    actions, /users) while ordinary reads keep working.
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
@@ -184,7 +184,6 @@ async function main(): Promise<void> {
     const shut: Array<[string, string, unknown]> = [
       ['POST', '/auth/change-password', { currentPassword: PASSWORD, newPassword: 'N3w-pass-word!' }],
       ['POST', '/auth/mfa/setup', undefined],
-      ['POST', '/auth/switch-school', { tenantCode: A }],
       ['POST', '/auth/schools', { name: 'Nope', code: 'nope' }],
       ['POST', '/auth/admin/reset-password', { userId: teacherId }],
       ['GET', '/users', undefined],

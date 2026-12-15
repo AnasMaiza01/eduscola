@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import {
   UserRound, Loader2, ArrowLeft, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, ShieldOff,
-  MailCheck, MailX, KeyRound, RefreshCw, Link2, UserMinus, CalendarDays, Mail, BadgeCheck, LogIn,
+  MailCheck, MailX, KeyRound, RefreshCw, CalendarDays, Mail, BadgeCheck, LogIn,
 } from 'lucide-react';
 import {
-  apiGetUser, apiTeamsConfig, apiRetryTeamsProvisioning, apiSuspendUser, apiUnsuspendUser, apiRemoveUserFromSchool,
+  apiGetUser, apiTeamsConfig, apiRetryTeamsProvisioning, apiSuspendUser, apiUnsuspendUser,
   apiImpersonateUser, startImpersonation, impersonatorSession,
   UserAccount,
 } from '../api';
@@ -29,7 +29,6 @@ import { AccountPhotoControls, CoverControl, RemoveAccountPhoto, useAccountAppea
  */
 export function UserProfilePage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const toast = useToast();
   const { user: me } = useAuth();
   const { t, rich, formatDate } = useI18n();
@@ -41,7 +40,6 @@ export function UserProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [suspending, setSuspending] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
 
@@ -121,23 +119,6 @@ export function UserProfilePage() {
     }
   }
 
-  async function onRemoveFromSchool() {
-    if (!user) return;
-    const ok = window.confirm(
-      `${t('Remove {email} from this school?', { email: user.email })}\n\n${t('Their account is not deleted — they keep their password and any other school they belong to.')} ${t('They simply lose access here.')}`,
-    );
-    if (!ok) return;
-    setRemoving(true);
-    try {
-      await apiRemoveUserFromSchool(user.id);
-      toast(t('{email} no longer has access to this school.', { email: user.email }), 'success');
-      navigate('/dashboard/administration?tab=users');
-    } catch (e) {
-      toast((e as Error).message, 'error');
-      setRemoving(false);
-    }
-  }
-
   const look = useAccountAppearance(id, null);
   const canEditPhoto = me?.role === 'Admin';
 
@@ -196,14 +177,6 @@ export function UserProfilePage() {
             {user.role && (
               <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{roleLabel(user.role)}</span>
             )}
-            {user.isGuest && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-                title={t('This account belongs to another school and was added here')}
-              >
-                <Link2 size={12} /> {t('Added account')}
-              </span>
-            )}
             {user.isSuspended && (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300"
@@ -234,7 +207,7 @@ export function UserProfilePage() {
                 <KeyRound size={16} className="mr-1.5" /> {t('Reset password')}
               </button>
             )}
-            {!user.isGuest && !isSelf && (
+            {!isSelf && (
               user.isSuspended ? (
                 <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-surface-700 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={onUnsuspend} disabled={suspending}>
                   {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} {t('Unsuspend')}
@@ -244,11 +217,6 @@ export function UserProfilePage() {
                   {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldOff size={16} className="mr-1.5" />} {t('Suspend')}
                 </button>
               )
-            )}
-            {user.isGuest && (
-              <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onRemoveFromSchool} disabled={removing}>
-                {removing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserMinus size={16} className="mr-1.5" />} {t('Remove from school')}
-              </button>
             )}
           </>
         }

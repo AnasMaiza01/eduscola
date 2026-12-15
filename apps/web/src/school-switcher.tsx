@@ -1,12 +1,6 @@
 /**
- * Header school badge.
- *
- * This used to be a dropdown that swapped the session between the schools an
- * account belongs to. It is now the plain name badge for everyone, including
- * accounts with several memberships: a school's dashboard should not offer a
- * way out into another school (feedback #1, lerno_academy). Memberships and
- * `POST /auth/switch-school` are untouched on the backend — a person with two
- * schools still reaches the other one by signing in on its own address.
+ * Header school badge: a plain name, never a way into another school (feedback #1,
+ * lerno_academy). A person with an account in two schools signs in at each address.
  */
 export function SchoolSwitcher({ school }: { school: string }) {
   return (

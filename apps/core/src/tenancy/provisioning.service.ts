@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
@@ -72,24 +73,15 @@ export class ProvisioningService {
     /** When the wizard recorded consent. Undefined = never asked, stored NULL. */
     termsAcceptedAt?: string;
     privacyAcceptedAt?: string;
-    /** `attachedExisting` tells the caller the email already had an account and
-     *  was ENROLLED here — so it must not present a new password as this
-     *  person's credentials. */
-  }): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
     const code = params.tenantCode.trim().toLowerCase();
     this.db.schemaFor(code); // validates the code shape up front → throws on a bad code
 
     // Fail-fast uniqueness check BEFORE provisioning anything (no rollback needed).
     if (await this.repo.getTenant(code)) throw new Error(`a school with code "${code}" already exists`);
 
-    // An email that already has an account is NOT a conflict any more (0036):
-    // the same person may own or be enrolled in several schools. We ENROL the
-    // existing account as this school's Admin instead of creating a second one —
-    // which is why nothing below touches their password, name or consent. Those
-    // belong to the person, not to this school, and the caller supplied them for
-    // an account that turns out to already exist.
-    const existing = await this.repo.getUserByEmail(params.email);
-
+    // The address may already have accounts in other schools. This one is separate:
+    // its own password and profile, and nothing about the others is read or changed (0062).
     try {
       // 1. tenant row + dedicated schema + the four default roles. Timezone
       //    resolution: explicit request value > config/tenant-overrides.yml for
@@ -117,44 +109,35 @@ export class ProvisioningService {
       //    available in the tenant marketplace and are opt-in.
       await this.runtime.provisionDefaultPluginsForTenant(code);
 
-      // 3. the admin account. Either it already exists — in which case we only
-      //    ENROL it here, leaving the person's credentials and profile alone —
-      //    or we create it bound to the new tenant (crypto done gateway-side).
-      const userId = existing?.id ?? params.userId;
-      if (existing) {
-        await this.repo.addMembership(existing.id, code, null);
-      } else {
-        await this.repo.insertUser(userId, params.email, params.passwordHash, code);
-        const created = await this.repo.getUserById(userId);
-        if (!created) throw new Error('user creation failed');
-        // Personal details from the wizard. full_name and phone are PII — encrypt
-        // at rest (no-op passthrough unless ENCRYPTION_AT_REST=true). The consent
-        // timestamps say WHEN the boxes were ticked; NULL = never accepted.
-        await this.db.controlQuery(
-          `UPDATE users
-              SET full_name = $1, phone = $2, terms_accepted_at = $3, privacy_accepted_at = $4
-            WHERE id = $5`,
-          [
-            params.userFullName ? encryptField(params.userFullName) : null,
-            params.phone ? encryptField(params.phone) : null,
-            params.termsAcceptedAt ?? null,
-            params.privacyAcceptedAt ?? null,
-            userId,
-          ],
-        );
-      }
+      // 3. the admin account, bound to the new tenant (crypto done gateway-side).
+      const userId = params.userId;
+      await this.repo.insertUser(userId, params.email, params.passwordHash, code);
+      const created = await this.repo.getUserById(userId);
+      if (!created) throw new Error('user creation failed');
+      // Personal details from the wizard. full_name and phone are PII — encrypt
+      // at rest (no-op passthrough unless ENCRYPTION_AT_REST=true). The consent
+      // timestamps say WHEN the boxes were ticked; NULL = never accepted.
+      await this.db.controlQuery(
+        `UPDATE users
+            SET full_name = $1, phone = $2, terms_accepted_at = $3, privacy_accepted_at = $4
+          WHERE id = $5`,
+        [
+          params.userFullName ? encryptField(params.userFullName) : null,
+          params.phone ? encryptField(params.phone) : null,
+          params.termsAcceptedAt ?? null,
+          params.privacyAcceptedAt ?? null,
+          userId,
+        ],
+      );
 
-      // 4. make them the Admin OF THIS SCHOOL (role seeded in step 1). For an
-      //    enrolled account this grants Admin here only — their role in every
-      //    other school is untouched.
+      // 4. make them the Admin OF THIS SCHOOL (role seeded in step 1).
       await this.repo.assignRoleByName(code, userId, 'Admin');
 
       this.log.info('tenant + admin created (self-service)', {
         tenantId: code,
         userId,
-        attachedExisting: Boolean(existing),
       });
-      return { tenantId: code, userId, role: 'Admin', attachedExisting: Boolean(existing) };
+      return { tenantId: code, userId, role: 'Admin' };
     } catch (err) {
       this.log.error('tenant creation failed — rolling back', { tenantId: code, error: (err as Error).message });
       await this.deprovisionTenant(code).catch((e) =>
@@ -174,14 +157,9 @@ export class ProvisioningService {
    * made no sense. This is the same provisioning, entered from a signed-in
    * session instead of a signup form.
    *
-   * The account is identified by ID from the caller's own JWT — never by an
-   * email in the body. `createTenantWithAdmin` looks accounts up by email
-   * because a signup form is all it has; here the session already proves who
-   * this is, so there is no lookup to get wrong and nothing to impersonate.
-   *
-   * Nothing about the person is touched — no password, name, phone or consent.
-   * Those belong to the account, not to this school (same rule as enrolling an
-   * existing email during registration).
+   * The person is identified by ID from the caller's own JWT — never by an
+   * email in the body. The new school gets its OWN account for them (0062), a copy
+   * of the one they are signed in with; `userId` in the answer is the new one.
    */
   async createSchoolForUser(params: {
     userId: string;
@@ -191,7 +169,7 @@ export class ProvisioningService {
     country?: string;
     language?: string;
     timezone?: string;
-  }): Promise<{ tenantId: string; role: string }> {
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
     const code = params.tenantCode.trim().toLowerCase();
     this.db.schemaFor(code); // validates the code shape up front → throws on a bad code
 
@@ -212,13 +190,11 @@ export class ProvisioningService {
         ],
       );
       await this.runtime.provisionDefaultPluginsForTenant(code);
-      // Membership + Admin here only. Their role in every other school — and
-      // which school is their HOME — is untouched: this is an additional
-      // school, not a move.
-      await this.repo.addMembership(params.userId, code, null);
-      await this.repo.assignRoleByName(code, params.userId, 'Admin');
+      const userId = uuid();
+      await this.repo.copyAccountToSchool(params.userId, userId, code);
+      await this.repo.assignRoleByName(code, userId, 'Admin');
       this.log.info('school created by existing account (self-service)', { tenantId: code, userId: params.userId });
-      return { tenantId: code, role: 'Admin' };
+      return { tenantId: code, userId, role: 'Admin' };
     } catch (err) {
       // Same compensation as createTenantWithAdmin — a Postgres schema cannot be
       // created inside a rollback-able transaction, so failure means tearing the

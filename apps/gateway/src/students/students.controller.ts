@@ -16,7 +16,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
-import { v4 as uuid } from 'uuid';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema } from '@eduscola/contracts';
 import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
@@ -26,7 +25,7 @@ import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AuthService, UserClaims } from '../auth/auth.service';
-import { enrolExistingAccount, sendEnrolledEmail } from '../auth/enroll-existing-account';
+import { setSchoolPassword } from '../auth/school-account';
 import { tenantNameOrder } from '../branding/name-order';
 import { CoreClient } from '../core-client.service';
 import { ScopeService } from '../scope/scope.service';
@@ -179,7 +178,7 @@ export class StudentsController {
     // The plugin accepts both casings; pass the raw field set straight through.
     const student = await this.call('students', 'create', fields);
 
-    let credentialResult: { created: boolean; emailed: boolean; linked?: boolean } | null = null;
+    let credentialResult: { created: boolean; emailed: boolean } | null = null;
     if (cred.sendEmail) {
       const email = String(fields.email ?? '').trim().toLowerCase();
       const newPassword = typeof cred.password === 'string' && cred.password.trim() ? cred.password.trim() : generateTemporaryPassword();
@@ -193,31 +192,9 @@ export class StudentsController {
    * Mirrors the admin set-password flow but is internal to student creation —
    * the plaintext password never crosses the bus (Argon2-hashed gateway-side).
    */
-  private async provisionStudentCredentials(tenantId: string, email: string, newPassword: string, fullName: string): Promise<{ created: boolean; emailed: boolean; linked?: boolean }> {
-    const existing = await this.core.getUserByEmail(email);
+  private async provisionStudentCredentials(tenantId: string, email: string, newPassword: string, fullName: string): Promise<{ created: boolean; emailed: boolean }> {
     const hash = await this.auth.hashPassword(newPassword);
-    let created = false;
-    if (existing) {
-      // HOME school only, deliberately — NOT a membership check (0036). A
-      // password is one global credential: letting school B's Admin set it for
-      // someone whose account lives at school A would hand B a working login
-      // for A, which the victim's own membership there would then honour. So a
-      // known email from another school is ENROLLED here (own credentials kept,
-      // nothing emailed but a "you were added" notice) instead of refused.
-      if (existing.tenant_id !== tenantId) {
-        await enrolExistingAccount(this.core, existing.id, tenantId, 'Student');
-        const notified = await sendEnrolledEmail(this.core, email, tenantId, fullName).catch(() => false);
-        return { created: false, emailed: notified, linked: true };
-      }
-      await this.core.updateUserPassword(existing.id, hash);
-    } else {
-      const id = uuid();
-      await this.core.insertUser(id, email, hash, tenantId, fullName || null);
-      const role = await this.core.getRoleByName(tenantId, 'Student');
-      if (!role) await this.core.createRole(tenantId, 'Student', 'Student portal access');
-      await this.core.assignRoleByName(tenantId, id, 'Student');
-      created = true;
-    }
+    const { created } = await setSchoolPassword(this.core, { tenantId, email, passwordHash: hash, role: 'Student', fullName });
     const emailed = await this.sendWelcomeEmail(email, newPassword, tenantId, fullName).catch(() => false);
     return { created, emailed };
   }
@@ -276,7 +253,7 @@ export class StudentsController {
     const student = (result as { student?: Record<string, unknown> }).student;
     const email = String(student?.email ?? '').trim().toLowerCase();
     const name = String(student?.name ?? '');
-    let credentials: { created: boolean; emailed: boolean; linked?: boolean } | null = null;
+    let credentials: { created: boolean; emailed: boolean } | null = null;
     if (email) {
       const password = typeof body?.password === 'string' && body.password.trim() ? body.password.trim() : generateTemporaryPassword();
       credentials = await this.provisionStudentCredentials(ctx.tenantId, email, password, name).catch(() => null);

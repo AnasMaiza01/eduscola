@@ -35,7 +35,7 @@ export function SetPasswordModal({
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ created: boolean; emailed: boolean; linked?: boolean } | null>(null);
+  const [done, setDone] = useState<{ created: boolean; emailed: boolean } | null>(null);
 
   const email = (person.email ?? '').trim();
 
@@ -94,12 +94,8 @@ export function SetPasswordModal({
         {done ? (
           <div className="space-y-3">
             <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-              {done.linked
-                ? t('This email already has an account at another school. It now has access here and keeps its own password, which was not changed.')
-                : <>
-                    {done.created ? t('Login created and password set.') : t('Password updated.')}{' '}
-                    {done.emailed ? t('The new password was emailed to them.') : t('(Email was not sent — check the mail settings.)')}
-                  </>}
+              {done.created ? t('Login created and password set.') : t('Password updated.')}{' '}
+              {done.emailed ? t('The new password was emailed to them.') : t('(Email was not sent — check the mail settings.)')}
             </p>
             <button className="btn-primary w-full justify-center" onClick={() => onClose(true)}>
               {t('Done')}

@@ -496,30 +496,23 @@ function sessionHash(): string {
 }
 
 /**
- * Land a session that has just been re-scoped to ANOTHER school (see
- * apiSwitchSchool). Call it only after the new token is stored.
- *
- * The host is part of the session's identity here: the gateway compares the
- * token's tenant against the subdomain on every authenticated call, so a token
- * for school B held on school A's host is rejected outright ("Token does not
- * belong to this tenant subdomain"). Staying put is therefore never an option
- * once the school changes — unless we are on the apex, which names no school
- * and accepts a token for any of them.
- *
- * Preference order: the destination's own subdomain (when the deployment has
- * them), else the apex, else — nothing else being reachable — reload in place.
+ * Move into a school the signed-in person has just created, with the session of
+ * their account THERE. On a school's own address the session is only handed over:
+ * this address keeps the one it has.
  */
-export function landAfterSchoolSwitch(user: SessionUser, path = '/dashboard'): void {
-  if (getTenantCode() === null) {
-    window.location.assign(path); // already on the apex: no host change needed
+export function enterCreatedSchool(session: { token: string; user: SessionUser }, path = '/dashboard'): void {
+  const hash = `#session=${encodeURIComponent(JSON.stringify(session))}`;
+  const url = tenantPublicUrl(session.user.tenantId, path);
+  if (url) {
+    window.location.assign(`${url}${hash}`);
     return;
   }
-  if (landOnTenantSubdomain(user, path)) return;
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
-  if (domain) {
-    window.location.assign(`${window.location.protocol}//${domain}${path}${sessionHash()}`);
+  if (getTenantCode() !== null && domain) {
+    window.location.assign(`${window.location.protocol}//${domain}${path}${hash}`);
     return;
   }
+  saveSession(session.token, session.user);
   window.location.assign(path);
 }
 
@@ -579,49 +572,22 @@ function handleUnauthorized(res: Response): void {
     return;
   }
   if (res.status === 403) {
-    void reconcileSessionWithHost();
+    reconcileSessionWithHost();
   }
 }
 
 /**
- * Make the session agree with the host we are on — the single cure for
- * "Token does not belong to this tenant subdomain".
- *
- * The host is the user's INTENT: they opened this school's branded address, so
- * that is the school they want. A JWT names exactly one school, so when the two
- * disagree the session is what should move, not the user.
- *
- *   member of the host's school → re-scope the session to it and reload; the
- *                                 page they asked for simply works.
- *   not a member                → they genuinely have no access here. Clear the
- *                                 session and show this school's own login, so
- *                                 they can sign in with an account that does
- *                                 belong instead of reading a 403.
- *
- * Runs at most once per page load (`reconciling`), because both outcomes end in
- * a navigation and a second attempt could only loop. Idle when host and token
- * already agree, which is every ordinary request.
- *
- * This REPLACES the previous recovery, which redirected to the token's own
- * subdomain via landOnTenantSubdomain() — inert wherever VITE_TENANT_SUBDOMAINS
- * is not 'true', which is why the mismatch used to be a dead end in production.
+ * A session belongs to one school, and so does an address: when the two disagree
+ * ("Token does not belong to this tenant subdomain"), the person signs in again here
+ * with the account they have in THIS school. Idle when they agree.
  */
-let reconciling = false;
-export async function reconcileSessionWithHost(): Promise<'agreed' | 'switched' | 'blocked'> {
+export function reconcileSessionWithHost(): 'agreed' | 'blocked' {
   const host = getTenantCode();
   const user = loadUser();
   if (!host || !user || host === user.tenantId) return 'agreed';
-  if (reconciling) return 'agreed';
-  reconciling = true;
-  try {
-    await apiSwitchSchool(host);
-    window.location.reload(); // same host, correct token — re-read everything
-    return 'switched';
-  } catch {
-    clearSession();
-    if (window.location.pathname !== '/login') window.location.assign('/login');
-    return 'blocked';
-  }
+  clearSession();
+  if (window.location.pathname !== '/login') window.location.assign('/login');
+  return 'blocked';
 }
 
 /** POST /auth/change-password — rotate your OWN password (needs the current one). */
@@ -652,15 +618,14 @@ export type SettableRole = 'Student' | 'Teacher' | 'Parent';
  * POST /auth/admin/set-password — give someone in your school a password,
  * creating their login if they don't have one yet (bulk-imported students and
  * teachers usually don't). `role` is only used when the account is created; it
- * never re-roles an existing user. An email whose account lives at another school is
- * enrolled here with its own password untouched (`linked: true`), never refused.
+ * never re-roles an existing user. Only the account of this school is concerned.
  */
 export async function apiAdminSetPassword(
   email: string,
   newPassword: string,
   role: SettableRole,
   fullName?: string,
-): Promise<{ created: boolean; emailed: boolean; linked?: boolean }> {
+): Promise<{ created: boolean; emailed: boolean }> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/auth/admin/set-password`, {
@@ -718,68 +683,6 @@ export async function apiAuthMe(): Promise<AuthMeResponse> {
   return res.json();
 }
 
-// --- School memberships (one account, several schools) -----------------------
-
-/** One school the signed-in account belongs to (GET /auth/memberships). */
-export interface SchoolMembership {
-  tenantId: string;
-  name: string;
-  /** The role held IN THAT school — it can differ from school to school. */
-  role: string | null;
-  /** The school an apex sign-in lands on. */
-  isHome: boolean;
-  /** False when suspended or deleted: switching there would be refused. */
-  available: boolean;
-}
-
-/**
- * GET /auth/memberships — the schools this account belongs to. Any role: it
- * only ever returns the caller's own memberships.
- */
-export async function apiListMyMemberships(): Promise<{ current: string; memberships: SchoolMembership[] }> {
-  // No X-Tenant-Code: this asks about the ACCOUNT, and it must keep working
-  // precisely when the host and the token disagree — that is when we need it.
-  const res = await fetch(`${BASE}/auth/memberships`, { headers: { Authorization: `Bearer ${getToken() ?? ''}` } });
-  // Deliberately NOT handleUnauthorized(): this fires unprompted from the header
-  // on every page. That helper clears the session and navigates to /login, so a
-  // hiccup on a decorative widget would throw the user out of a page they are
-  // working in — or, worse, out of a screenshot/e2e render. Just fail; the
-  // switcher swallows it and shows the plain school badge.
-  if (!res.ok) throw new Error(translate('Failed to load your schools'));
-  const body = (await res.json()) as { current: string; memberships: SchoolMembership[] };
-  return { current: body.current, memberships: body.memberships ?? [] };
-}
-
-/**
- * POST /auth/switch-school — re-scope the session to another school, then land
- * there.
- *
- * A JWT names exactly one school, so switching means replacing the session
- * token. The new token is SAVED FIRST, because the redirect that follows hands
- * the stored session to the other subdomain in the URL fragment (localStorage
- * is per-origin). Without a subdomain deployment there is nowhere to land, so
- * the caller re-renders in place with the new session instead.
- */
-export async function apiSwitchSchool(tenantCode: string): Promise<SessionUser> {
-  const res = await fetch(`${BASE}/auth/switch-school`, {
-    method: 'POST',
-    credentials: 'include',
-    // No X-Tenant-Code, deliberately: this call's whole job is to LEAVE the
-    // current school, and it is the escape hatch from a host/token mismatch —
-    // binding it to the host we are trying to reconcile with would make it
-    // refusable by the very error it fixes.
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
-    body: JSON.stringify({ tenantCode }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message ?? translate('Could not switch school'));
-  }
-  const { token, user } = (await res.json()) as { token: string; user: SessionUser };
-  saveSession(token, user);
-  return user;
-}
-
 /** What the "create another school" form collects. Everything but the first two is optional. */
 export interface CreateSchoolInput {
   tenantName: string;
@@ -795,10 +698,9 @@ export interface CreateSchoolInput {
  * its Admin. No platform-owner approval: creating an organisation never needed
  * one from the public signup page either.
  *
- * The session still names the OLD school afterwards (a JWT names exactly one),
- * so the caller follows up with apiSwitchSchool to move into the new one.
+ * The answer carries the session of their account there (see enterCreatedSchool).
  */
-export async function apiCreateSchool(input: CreateSchoolInput): Promise<{ tenantId: string; role: string }> {
+export async function apiCreateSchool(input: CreateSchoolInput): Promise<{ token: string; user: SessionUser }> {
   const res = await fetch(`${BASE}/auth/schools`, {
     method: 'POST',
     credentials: 'include',
@@ -809,7 +711,7 @@ export async function apiCreateSchool(input: CreateSchoolInput): Promise<{ tenan
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message ?? translate('Could not create the organisation'));
   }
-  return (await res.json()) as { tenantId: string; role: string };
+  return ((await res.json()) as { session: { token: string; user: SessionUser } }).session;
 }
 
 // --- Students ---------------------------------------------------------------
@@ -1068,7 +970,7 @@ export async function apiListStudents(filters?: string | {
 export async function apiCreateStudent(
   fields: Partial<StudentDetail> & { name: string; email: string },
   credentials?: { sendEmail?: boolean; password?: string },
-): Promise<StudentDetail & { credentials?: { created: boolean; emailed: boolean; linked?: boolean } | null }> {
+): Promise<StudentDetail & { credentials?: { created: boolean; emailed: boolean } | null }> {
   const res = await fetch(`${BASE}/students`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -1201,7 +1103,7 @@ export async function apiPreEnroll(fields: {
 export async function apiRegisterStudent(
   id: string,
   fields: { programId: string; classId?: string; academicYearId?: string; password?: string },
-): Promise<StudentDetail & { credentials: { created: boolean; emailed: boolean; linked?: boolean } | null }> {
+): Promise<StudentDetail & { credentials: { created: boolean; emailed: boolean } | null }> {
   const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -3253,12 +3155,6 @@ export interface UserAccount {
   teamsAadId: string | null;
   teamsError: string | null;
   teamsProvisionedAt: string | null;
-  /**
-   * True when this person's account lives at ANOTHER school and they were
-   * enrolled here (school memberships). Removing them here only un-enrols them;
-   * their account, password and other schools are not ours to change.
-   */
-  isGuest: boolean;
   isSuspended: boolean;
   suspendedAt: string | null;
   suspendedReason: string | null;
@@ -3303,9 +3199,6 @@ export interface CreateUserInput {
   roleId: string;
   fullName?: string;
 }
-/** The address already has an EduScola account at another school: it can be added here, not created again. */
-export class AccountExistsError extends Error {}
-
 export async function apiCreateUser(
   input: CreateUserInput,
 ): Promise<{ user: UserAccount | null; verificationSent: boolean }> {
@@ -3316,38 +3209,11 @@ export async function apiCreateUser(
   });
   if (res.status === 409) {
     const conflict = await res.clone().json().catch(() => ({}));
-    if (conflict.code === 'account_exists') throw new AccountExistsError(conflict.message);
     if (conflict.code === 'already_member') throw new Error(translate(msg('This account is already a member of your school.')));
   }
   if (!res.ok) return roleError(res, msg('Failed to create user'));
   const body = (await res.json()) as { user: UserAccount | null; verificationSent: boolean };
   return { user: body.user ?? null, verificationSent: Boolean(body.verificationSent) };
-}
-
-/**
- * POST /users/members — enrol an EXISTING account in this school with one of
- * this school's roles. Not a user creation: no password, no profile, nothing
- * about the person changes. `alreadyMember` reports a no-op re-add so the UI can
- * say "role updated" rather than claiming a new member.
- */
-export async function apiAddExistingUser(
-  email: string,
-  roleId: string,
-): Promise<{ user: UserAccount | null; alreadyMember: boolean }> {
-  const res = await fetch(`${BASE}/users/members`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ email, roleId }),
-  });
-  if (!res.ok) return roleError(res, msg('Failed to add the account to this school'));
-  const body = (await res.json()) as { user: UserAccount | null; alreadyMember: boolean };
-  return { user: body.user ?? null, alreadyMember: Boolean(body.alreadyMember) };
-}
-
-/** DELETE /users/:userId/membership — remove someone from THIS school only. */
-export async function apiRemoveUserFromSchool(userId: string): Promise<void> {
-  const res = await fetch(`${BASE}/users/${userId}/membership`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) return roleError(res, msg('Failed to remove the account from this school'));
 }
 
 /** POST /users/:userId/teams/retry — (re-)provision one user's Teams account now. */

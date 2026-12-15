@@ -1,6 +1,6 @@
 import { useState, FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { apiCreateSchool, apiSwitchSchool, landAfterSchoolSwitch } from '../api';
+import { apiCreateSchool, enterCreatedSchool } from '../api';
 import { useI18n } from '../i18n';
 import {
   ORG_TYPE_OPTIONS,
@@ -21,7 +21,8 @@ import { Modal } from './ui/Modal';
  * the person already exists and is signed in, so all that is left is the
  * organisation itself — one step, two required fields.
  *
- * On success it switches the session into the new organisation, which is what
+ * On success it opens the new organisation, where the person has a separate account
+ * starting with the same password. That is what
  * makes this feel like "create and go" rather than "file a form and wait": the
  * whole point of the change is that nobody has to approve it.
  */
@@ -54,7 +55,7 @@ export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      const { tenantId } = await apiCreateSchool({
+      const session = await apiCreateSchool({
         tenantName: name.trim(),
         tenantCode: normalizedCode,
         timezone: detectTimezone(),
@@ -62,11 +63,8 @@ export function CreateSchoolModal({ onClose }: { onClose: () => void }) {
         ...(country ? { country } : {}),
         ...(language ? { language } : {}),
       });
-      // Move into it. A JWT names exactly one school, so this mints a new token
-      // and then navigates — on a subdomain deployment that also changes host,
-      // which is why nothing is rendered in place afterwards.
-      const user = await apiSwitchSchool(tenantId);
-      landAfterSchoolSwitch(user);
+      // Navigates away (to the new school's own address), so nothing is rendered here afterwards.
+      enterCreatedSchool(session);
     } catch (err) {
       setError((err as Error).message);
       setSaving(false);

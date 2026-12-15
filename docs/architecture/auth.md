@@ -10,12 +10,13 @@ never see a token; they receive a `tenantId` in their execution context.
 
 ## Identity model
 
-- **One account per person.** `control_plane.users` has a unique `email`,
-  with an Argon2 `password_hash`, optional TOTP MFA secret, optional SSO ids,
-  and `is_super_admin` / `is_suspended` / `admin_profile` flags.
-- **Membership is a set.** `user_tenants(user_id, tenant_id, role_id)`: the
-  same account can be Admin at one school and Teacher at another.
-  `users.tenant_id` / `role_id` are kept as the **home** school.
+- **One account per person AND per school.** `control_plane.users` is unique on
+  (`email`, `tenant_id`), with an Argon2 `password_hash`, optional TOTP MFA
+  secret, optional SSO ids, and `is_super_admin` / `is_suspended` /
+  `admin_profile` flags. The accounts one address has in several schools are
+  separate in everything, and no school can see another's.
+- **Membership is the member list.** `user_tenants(user_id, tenant_id, role_id)`
+  has exactly one row per account, for its own school.
 - **Roles are per tenant** (`control_plane.roles`). Default roles are seeded
   per tenant (`seedDefaultRoles`). `roles.permissions` is JSONB
   `{view: string[], write: string[]} | null`, where `null` means
@@ -28,10 +29,12 @@ never see a token; they receive a `tenantId` in their execution context.
 
 `POST /auth/login` (`apps/gateway/src/auth/auth.controller.ts`):
 
-1. Look up the account, verify the password (`AuthService.verifyPassword`,
-   Argon2). Failure → 401 "Wrong username or password".
-2. Resolve the target school: `tenantCode` in the body → the request's
-   subdomain → the home school. The account must be a member there, or 403.
+1. Find the school: `tenantCode` in the body → the request's subdomain → none
+   (the main site).
+2. With a school, verify the password of THAT school's account; without one,
+   open the first account of the address whose own password matches
+   (`accountForCredentials`, Argon2). Failure → 401 "Wrong username or
+   password", also when the address only exists in another school.
 3. Refuse if the school is soft-deleted, if the **user** is suspended, or if
    the **tenant** is suspended (unless the user is a super admin).
 4. If MFA is enabled, return `{ mfaRequired, mfaToken }` instead of a session.
@@ -42,7 +45,7 @@ never see a token; they receive a `tenantId` in their execution context.
 
 Other entry points in the same controller: `POST /auth/register` (public
 signup, creates a school), `POST /auth/schools` (signed-in user creates
-another school), `POST /auth/switch-school`, `GET /auth/memberships`,
+another school, with a separate account there),
 `POST /auth/forgot-password` / reset, MFA setup/verify/disable, email
 verification, logout. SSO lives in `auth/sso.controller.ts` under
 `/auth/sso/:provider` and `/auth/sso/:provider/callback`.
@@ -106,7 +109,7 @@ flowchart TD
   or stale, or whose fingerprint mismatches, is **silently ignored**: the
   request continues anonymously, and the route's `AuthGuard` then answers 401.
   A valid token whose `tenantId` differs from `req.tenantCode` gets a 403
-  (subdomain guard), except on the login/switch-school/memberships paths.
+  (subdomain guard), except on the login paths.
 - **`DeletedTenantGuard`** is the only globally registered guard. It lets
   through anonymous requests and super admins, and blocks members of a
   soft-deleted tenant.
