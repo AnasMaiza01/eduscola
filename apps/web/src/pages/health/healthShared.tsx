@@ -117,7 +117,7 @@ export function clearanceLabel(item: string): TranslationKey {
 export function healthErrorText(error: unknown): string {
   const message = (error as Error).message;
   const unset = /^DRS regional quota for (.+) must be configured/.exec(message);
-  if (unset) return translate(msg('Set the DRS regional cap of {region} first (section “DRS regional caps” above).'), { region: unset[1] });
+  if (unset) return translate(msg('Set the DRS regional cap of {region} first (section “1. Regional caps” above).'), { region: unset[1] });
   const over = /^department quotas exceed the DRS regional quota for (.+) \((\d+)\/(\d+)\)/.exec(message);
   if (over) {
     return translate(msg('This exceeds the DRS regional cap of {region}: {used} places assigned out of {cap}.'), { region: over[1], used: over[2], cap: over[3] });

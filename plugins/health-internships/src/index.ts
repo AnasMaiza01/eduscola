@@ -317,6 +317,16 @@ const HealthUniversityInternshipsModule: PluginModule = {
           GROUP BY h.region, q.max_quota`,
       );
       const quotas = new Map(rows.map((row) => [row.region, row]));
+      // Caps can be configured before any hospital exists in the region (step 1 of the page).
+      const capRows = await ctx.db.query<{ region: string; maxQuota: number }>(
+        `SELECT region, max_quota AS "maxQuota"
+           FROM health_internships__drs_region_quotas`,
+      );
+      for (const row of capRows) {
+        if (!quotas.has(row.region)) {
+          quotas.set(row.region, { region: row.region, maxQuota: row.maxQuota, allocatedQuota: 0 });
+        }
+      }
       for (const [region, maxQuota] of Object.entries(legacyConfiguration)) {
         if (!quotas.has(region)) {
           quotas.set(region, { region, maxQuota, allocatedQuota: 0 });
