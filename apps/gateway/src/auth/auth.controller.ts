@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { v4 as uuid } from 'uuid';
+import { deploymentMode, publicAppBaseUrl } from '@eduscola/bus';
 import {
   RegisterSchema,
   CreateSchoolSchema,
@@ -206,6 +207,11 @@ export class AuthController {
     @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
     @Res({ passthrough: true }) res?: Response,
   ) {
+    // A local installation creates its school through the one-time setup token,
+    // not through the public cloud signup. Cloud is unchanged.
+    if (deploymentMode() === 'local' && process.env.LOCAL_ALLOW_PUBLIC_REGISTER !== 'true') {
+      throw new ForbiddenException('Public registration is disabled on this installation.');
+    }
     // Registration CREATES A NEW ORGANISATION — an apex-only action. If the
     // request arrives with a tenant context (X-Tenant-Code header or a tenant
     // subdomain, stamped onto req.tenantCode by SubdomainTenantResolver), it came
@@ -905,7 +911,7 @@ export class AuthController {
   private async emailNewPassword(email: string, newPassword: string, tenantId: string): Promise<boolean> {
     const tenant = await this.core.getTenant(tenantId).catch(() => null);
     const school = tenant?.name ?? 'your school';
-    const appUrl = process.env.PUBLIC_APP_URL ?? 'http://144.91.111.53:5180';
+    const appUrl = publicAppBaseUrl('http://144.91.111.53:5180');
     const subject = `Your ${school} account password was reset`;
     const text =
       `An administrator has set a new password for your ${school} account.\n\n` +

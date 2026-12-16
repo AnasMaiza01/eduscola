@@ -41,7 +41,9 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
+  LocalSetupService,
 } from '@eduscola/core';
+import { deploymentMode, assertLocalCoreConfig } from '@eduscola/bus';
 import { PluginModule } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
@@ -94,6 +96,7 @@ const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, gr
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  if (deploymentMode() === 'local') assertLocalCoreConfig();
   initMetrics('core');
   initSentry('core'); // no-op unless SENTRY_DSN
   startCoreMetricsServer();
@@ -108,7 +111,11 @@ async function bootstrap(): Promise<void> {
   // Ready the platform + a demo school so the gateway's login works out of the box.
   await app.get(MigrationRunner).runControlPlane();
   const repo = app.get(ControlPlaneRepo);
-  if (!(await repo.getTenant('acme'))) {
+  const local = deploymentMode() === 'local';
+  if (local) {
+    const tokenFile = await app.get(LocalSetupService).ensureSetupToken();
+    if (tokenFile) console.log(`[eduscola] first-run setup token file: ${tokenFile}`);
+  } else if (!(await repo.getTenant('acme'))) {
     await app.get(ProvisioningService).provisionTenant('acme', 'Acme Institute');
   }
 
@@ -130,8 +137,11 @@ async function bootstrap(): Promise<void> {
   }
   // If the demo admin already exists (seeded by the gateway over RPC), make sure
   // it carries the Admin role. Best-effort — harmless if the user isn't there yet.
-  const admin = await repo.getAccount('admin', 'acme');
-  if (admin && admin.tenant_id && !admin.role) await repo.assignRoleByName(admin.tenant_id, admin.id, 'Admin');
+  // Local installations have no demo account.
+  if (!local) {
+    const admin = await repo.getAccount('admin', 'acme');
+    if (admin && admin.tenant_id && !admin.role) await repo.assignRoleByName(admin.tenant_id, admin.id, 'Admin');
+  }
 
   // Outbox relay: drain once on boot (recover pre-crash events) then on a timer.
   const outbox = app.get(OutboxService);

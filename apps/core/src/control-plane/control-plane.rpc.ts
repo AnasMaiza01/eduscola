@@ -17,7 +17,7 @@ import {
   isAppIconKind,
   isStoredStudentPhoto,
 } from '@eduscola/contracts';
-import { EventBus, LoggerService } from '@eduscola/bus';
+import { EventBus, LoggerService, deploymentMode, verifyStoredFileToken } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import {
   ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow, LeadRow, NewLead,
@@ -28,6 +28,8 @@ import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
 import { generateAppIcons } from '../branding/app-icons';
+import { LocalSetupService } from '../setup/local-setup.service';
+import { readStoredObject, storageDriverName } from '../lib/storage';
 
 /**
  * Today's date in the SERVER's local timezone, as YYYY-MM-DD.
@@ -273,6 +275,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly cache: TenantCacheService,
     private readonly teams: TeamsProvisioningService,
     private readonly plugins: PluginRuntime,
+    private readonly localSetup: LocalSetupService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -732,8 +735,59 @@ export class ControlPlaneRpc implements OnModuleInit {
     );
 
     // Health probe (used by the gateway /health readiness check).
+    // `deployment`, `storage` and `jobs` are additive. Existing callers read `db` only.
     await this.bus.respond('core', 'health', 1, (req) =>
-      this.handle(req, async () => ({ db: (await this.repo.ping()) ? 'ok' : 'down' })),
+      this.handle(req, async () => ({
+        db: (await this.repo.ping()) ? 'ok' : 'down',
+        deployment: deploymentMode(),
+        storage: storageDriverName(),
+        jobs: process.env.REDIS_URL ? 'redis' : deploymentMode() === 'local' ? 'local' : 'not_configured',
+      })),
+    );
+
+    // Local first-run. Cloud answers "not required" and refuses completion.
+    await this.bus.respond('core', 'getSetupStatus', 1, (req) =>
+      this.handle(req, async () => {
+        const status = await this.localSetup.status();
+        return { deployment: status.deployment, setupRequired: status.setupRequired, completed: status.completed };
+      }),
+    );
+    await this.bus.respond('core', 'completeLocalSetup', 1, (req) =>
+      this.handle(req, async (p) => {
+        const str = (v: unknown): string | undefined => (v != null && String(v).trim() ? String(v) : undefined);
+        const created = await this.localSetup.complete({
+          setupToken: String(p.setupToken ?? ''),
+          institutionName: String(p.institutionName ?? ''),
+          institutionCode: String(p.institutionCode ?? ''),
+          adminEmail: String(p.adminEmail ?? ''),
+          passwordHash: String(p.passwordHash ?? ''),
+          userId: String(p.userId ?? ''),
+          adminFullName: str(p.adminFullName),
+          timezone: str(p.timezone),
+          orgType: str(p.orgType),
+          country: str(p.country),
+          language: str(p.language),
+        });
+        return { tenantId: created.tenantId, userId: created.userId, role: created.role };
+      }),
+    );
+
+    // Exchange a short-lived file token for bytes. The token is the capability;
+    // a raw storage key is never accepted here.
+    await this.bus.respond('core', 'downloadStoredObject', 1, (req) =>
+      this.handle(req, async (p) => {
+        const secret = process.env.AUTH_SECRET?.trim() ?? '';
+        const key = verifyStoredFileToken(String(p.token ?? ''), secret);
+        if (!key) throw new Error('invalid or expired file token');
+        const file = await readStoredObject(key);
+        const max = 20 * 1024 * 1024;
+        if (file.buffer.length > max) throw new Error('file is too large');
+        return {
+          data: file.buffer.toString('base64'),
+          contentType: file.contentType,
+          filename: file.filename,
+        };
+      }),
     );
 
     // --- Super Admin backoffice (0022) — cross-tenant platform operations ---
@@ -1392,7 +1446,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 96 });
+    this.log.info('control-plane RPC responders registered', { operations: 99 });
   }
 
   /**

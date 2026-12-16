@@ -1,5 +1,6 @@
 import { analyticsAllowed, COOKIE_CONSENT_EVENT } from './cookie-consent';
 import { readUtm, currentPagePath } from './utm';
+import { gatewayBase } from './gateway-url';
 
 /**
  * Site analytics client (cahier des charges §16).
@@ -26,7 +27,7 @@ import { readUtm, currentPagePath } from './utm';
  * form abandonment) happens.
  */
 
-const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+const BASE = gatewayBase();
 const VISIT_KEY = 'eduscola.visit';
 const FLUSH_MS = 4000;
 const MAX_BATCH = 30;

@@ -343,6 +343,12 @@ export class ControlPlaneRepo {
     return rows.map(ControlPlaneRepo.mapTenant);
   }
 
+  /** How many accounts exist. Local first-run setup is open only while this is zero. */
+  async countAccounts(): Promise<number> {
+    const rows = await this.db.controlQuery<{ n: number }>(`SELECT count(*)::int AS n FROM users`);
+    return rows[0]?.n ?? 0;
+  }
+
   /** Liveness ping — confirms the control-plane database is reachable. */
   async ping(): Promise<boolean> {
     try {

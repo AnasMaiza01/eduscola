@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { HttpAdapterHost } from '@nestjs/core';
-import { loadDotenv, initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
+import { loadDotenv, initMetrics, initSentry, sentryEnabled, deploymentMode, assertLocalGatewayConfig } from '@eduscola/bus';
 import { SentryExceptionFilter } from './sentry/sentry-exception.filter';
 import { v4 as uuid } from 'uuid';
 import { applyBodyLimits } from './body-limits';
@@ -19,6 +19,7 @@ import { mobileCompatPolicy } from './mobile/mobile-compat';
  */
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  if (deploymentMode() === 'local') assertLocalGatewayConfig();
   initMetrics('gateway'); // no-op unless PROMETHEUS_ENABLED — see /metrics controller
   initSentry('gateway'); // no-op unless SENTRY_DSN
 
@@ -49,7 +50,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat', 'X-Setup-Token'],
   });
   applyBodyLimits(app);
 
@@ -57,18 +58,26 @@ async function bootstrap(): Promise<void> {
   // Password hashing is auth logic and stays here; the row is written through the
   // core service (RPC), never a direct DB call. Best-effort: if core isn't up yet
   // it's a warning, not a crash — a later request (or restart) will seed it.
-  const core = app.get(CoreClient);
-  try {
-    if (!(await core.getAccount('admin', 'acme'))) {
-      const passwordHash = await app.get(AuthService).hashPassword('admin');
-      await core.insertUser(uuid(), 'admin', passwordHash, 'acme');
-    }
-    // Give the demo admin the Admin role (roles are seeded by the core service).
-    const admin = await core.getAccount('admin', 'acme');
-    if (admin && !admin.role) await core.assignRoleByName('acme', admin.id, 'Admin');
-  } catch (err) {
+  // The demo admin/admin account is a cloud/dev convenience. A local
+  // installation creates its administrator through POST /setup, with a
+  // password the operator chooses. There is no default password.
+  if (deploymentMode() === 'local') {
     // eslint-disable-next-line no-console
-    console.warn(`⚠️  admin seed skipped (is the core service running?): ${(err as Error).message}`);
+    console.log('local mode: demo admin seed skipped');
+  } else {
+    const core = app.get(CoreClient);
+    try {
+      if (!(await core.getAccount('admin', 'acme'))) {
+        const passwordHash = await app.get(AuthService).hashPassword('admin');
+        await core.insertUser(uuid(), 'admin', passwordHash, 'acme');
+      }
+      // Give the demo admin the Admin role (roles are seeded by the core service).
+      const admin = await core.getAccount('admin', 'acme');
+      if (admin && !admin.role) await core.assignRoleByName('acme', admin.id, 'Admin');
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`⚠️  admin seed skipped (is the core service running?): ${(err as Error).message}`);
+    }
   }
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);

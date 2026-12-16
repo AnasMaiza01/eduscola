@@ -12,8 +12,16 @@
 // default pointed at localhost:4010 — the DEV gateway on the `eduscola2`
 // database — which silently showed stale data (feedback submitted on the live
 // site never appeared here). `npm run dev:admin` proxies /api to 4020 too, see
-// vite.config.ts. Do not reintroduce an absolute gateway URL.
-const BASE = import.meta.env.VITE_GATEWAY_URL ?? '/api';
+// vite.config.ts. Do not reintroduce an absolute gateway URL as the default.
+// A local installation may set window.__EDUSCOLA_CONFIG__.gatewayUrl; an empty
+// value keeps this default.
+function adminGatewayBase(): string {
+  const runtime = typeof window !== 'undefined' ? window.__EDUSCOLA_CONFIG__?.gatewayUrl?.trim() : '';
+  if (runtime === 'same-origin' && typeof window !== 'undefined') return window.location.origin;
+  if (runtime) return runtime.replace(/\/$/, '');
+  return (import.meta.env.VITE_GATEWAY_URL ?? '/api').replace(/\/$/, '');
+}
+const BASE = adminGatewayBase();
 // A distinct storage key from the tenant app so both can be open in one browser.
 const TOKEN_KEY = 'eduscola.admin.token';
 const EMAIL_KEY = 'eduscola.admin.email';

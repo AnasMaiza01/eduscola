@@ -7,7 +7,10 @@ import {
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
+  MigrationRunner,
+  LocalSetupService,
 } from '@eduscola/core';
+import { deploymentMode, assertLocalCoreConfig } from '@eduscola/bus';
 import { HttpAdapterHost } from '@nestjs/core';
 import { initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
 import { SentryExceptionFilter } from '../../gateway/src/sentry/sentry-exception.filter';
@@ -68,6 +71,7 @@ class DevModule {}
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  if (deploymentMode() === 'local') assertLocalCoreConfig();
   initMetrics('eduscola-dev'); // combined gateway+core; /metrics served on the gateway port
   // gateway/main.ts and server/main.ts both call initSentry — but THIS file is
   // what actually runs in prod (pm2 `eduscola2-prod` → `npm run dev:server`),
@@ -111,40 +115,54 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-Setup-Token'],
   });
   applyBodyLimits(app);
 
   // Schemas and tenant plugins are migrated explicitly before startup.
+  // A fresh local database has no control_plane schema yet. Plugin
+  // registration writes into that schema, so the local migrations run first.
+  // Hosted installs are migrated by deploy.sh and do not migrate here.
+  const local = deploymentMode() === 'local';
+  if (local) await app.get(MigrationRunner).runControlPlane();
+
   const repo = app.get(ControlPlaneRepo);
   const runtime = app.get(PluginRuntime);
   for (const plugin of LOADED_PLUGINS) await runtime.register(plugin);
   runtime.validateRegistry();
 
-  /**
-   * Seed the demo admin (admin/admin) and give it the Admin role. Password
-   * hashing is the gateway's AuthService.
-   *
-   * NEVER in production. This file is what the prod stack runs (pm2
-   * `eduscola2-prod` → `npm run dev:server`), so an unguarded seed put a
-   * working `admin`/`admin` Admin account on the live platform — a literal
-   * credential fallback, exactly what the repo's hygiene rule forbids for
-   * scripts. The guard is on NODE_ENV, and the password can be overridden with
-   * DEV_ADMIN_PASSWORD; there is deliberately NO way to re-enable the literal
-   * default under NODE_ENV=production.
-   */
-  const demoTenant = await repo.getTenant('acme');
-  if (!demoTenant) {
-    console.warn('[dev.ts] demo tenant "acme" is absent; run the explicit provisioning command to create it.');
-  } else if (process.env.NODE_ENV === 'production') {
-    console.warn('[dev.ts] NODE_ENV=production — demo admin seed skipped (no default credentials).');
+  if (local) {
+    // No demo school and no demo password. The operator creates the school
+    // with the one-time token written under LOCAL_DATA_DIR.
+    app.enableShutdownHooks();
+    const tokenFile = await app.get(LocalSetupService).ensureSetupToken();
+    if (tokenFile) console.log(`[eduscola] first-run setup token file: ${tokenFile}`);
   } else {
-    if (!(await repo.getAccount('admin', 'acme'))) {
-      const passwordHash = await app.get(AuthService).hashPassword(process.env.DEV_ADMIN_PASSWORD ?? 'admin');
-      await repo.insertUser(uuid(), 'admin', passwordHash, 'acme');
+    /**
+     * Seed the demo admin (admin/admin) and give it the Admin role. Password
+     * hashing is the gateway's AuthService.
+     *
+     * NEVER in production. This file is what the prod stack runs (pm2
+     * `eduscola2-prod` → `npm run dev:server`), so an unguarded seed put a
+     * working `admin`/`admin` Admin account on the live platform — a literal
+     * credential fallback, exactly what the repo's hygiene rule forbids for
+     * scripts. The guard is on NODE_ENV, and the password can be overridden with
+     * DEV_ADMIN_PASSWORD; there is deliberately NO way to re-enable the literal
+     * default under NODE_ENV=production.
+     */
+    const demoTenant = await repo.getTenant('acme');
+    if (!demoTenant) {
+      console.warn('[dev.ts] demo tenant "acme" is absent; run the explicit provisioning command to create it.');
+    } else if (process.env.NODE_ENV === 'production') {
+      console.warn('[dev.ts] NODE_ENV=production — demo admin seed skipped (no default credentials).');
+    } else {
+      if (!(await repo.getAccount('admin', 'acme'))) {
+        const passwordHash = await app.get(AuthService).hashPassword(process.env.DEV_ADMIN_PASSWORD ?? 'admin');
+        await repo.insertUser(uuid(), 'admin', passwordHash, 'acme');
+      }
+      const admin = await repo.getAccount('admin', 'acme');
+      if (admin && !admin.role) await repo.assignRoleByName('acme', admin.id, 'Admin');
     }
-    const admin = await repo.getAccount('admin', 'acme');
-    if (admin && !admin.role) await repo.assignRoleByName('acme', admin.id, 'Admin');
   }
 
   const outbox = app.get(OutboxService);
@@ -155,8 +173,13 @@ async function bootstrap(): Promise<void> {
   await app.listen(port, process.env.GATEWAY_HOST ?? "127.0.0.1");
   // eslint-disable-next-line no-console
   console.log(`\n✅ eduscola2 combined dev server on http://localhost:${port} (gateway + core, in-process)`);
-  // eslint-disable-next-line no-console
-  console.log('   Login: POST /auth/login {"username":"admin","password":"admin"}\n');
+  if (local) {
+    // eslint-disable-next-line no-console
+    console.log('   Local mode. Create the school with POST /setup (see docs/local-deployment/LOCAL_SETUP.md).\n');
+  } else {
+    // eslint-disable-next-line no-console
+    console.log('   Login: POST /auth/login {"username":"admin","password":"admin"}\n');
+  }
 }
 
 bootstrap().catch((err) => {

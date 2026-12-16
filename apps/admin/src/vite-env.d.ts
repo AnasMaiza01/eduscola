@@ -5,3 +5,9 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+interface EduscolaRuntimeConfig {
+  gatewayUrl?: string;
+}
+interface Window {
+  __EDUSCOLA_CONFIG__?: EduscolaRuntimeConfig;
+}

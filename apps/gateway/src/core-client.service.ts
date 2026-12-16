@@ -626,6 +626,30 @@ export class CoreClient {
     await this.call('createSsoUser', { id, email, passwordHash, tenantId, provider, ssoId });
   }
 
+  async getSetupStatus(): Promise<{ deployment: string; setupRequired: boolean; completed: boolean }> {
+    return (await this.call('getSetupStatus', {})) as { deployment: string; setupRequired: boolean; completed: boolean };
+  }
+
+  async completeLocalSetup(params: {
+    setupToken: string;
+    institutionName: string;
+    institutionCode: string;
+    adminEmail: string;
+    passwordHash: string;
+    userId: string;
+    adminFullName?: string;
+    timezone?: string;
+    orgType?: string;
+    country?: string;
+    language?: string;
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
+    return (await this.call('completeLocalSetup', { ...params })) as { tenantId: string; userId: string; role: string };
+  }
+
+  async downloadStoredObject(token: string): Promise<{ data: string; contentType: string; filename: string }> {
+    return (await this.call('downloadStoredObject', { token })) as { data: string; contentType: string; filename: string };
+  }
+
   /** Self-service: create a new organization + its first Admin user (atomic in core). */
   async createTenantWithAdmin(params: {
     tenantName: string;

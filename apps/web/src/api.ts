@@ -10,8 +10,9 @@ import type { TranslationKey } from './i18n';
 import { showPdfPreview } from './utils/pdfPreview';
 
 import { forgetPushOnThisBrowser } from './pwa/runtime';
+import { gatewayBase } from './gateway-url';
 
-const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+const BASE = gatewayBase();
 const TOKEN_KEY = 'eduscola.token';
 const USER_KEY = 'eduscola.user';
 

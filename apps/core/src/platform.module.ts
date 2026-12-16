@@ -23,6 +23,8 @@ import { TenantCacheService } from './cache/cache.service';
 import { AiService } from './ai/ai.service';
 import { AiRpc } from './ai/ai.rpc';
 import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.service';
+import { LocalSetupService } from './setup/local-setup.service';
+import { LocalWorkerService } from './jobs/local-worker.service';
 
 /**
  * The platform — the CORE service's providers. Everything here is horizontal
@@ -70,6 +72,8 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     DataExportService,
     TeamsProvisioningService,
     TeamsRpc,
+    LocalSetupService,
+    LocalWorkerService,
   ],
   exports: [
     Database,
@@ -86,6 +90,8 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     TenantSettingsService,
     MailService,
     TeamsProvisioningService,
+    LocalSetupService,
+    LocalWorkerService,
     BusModule,
     TenancyModule,
   ],

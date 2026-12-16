@@ -2,9 +2,16 @@ import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 
-/** Minimal .env loader (no external dependency). Only sets keys not already in the env. */
+/**
+ * Minimal .env loader (no external dependency). Only sets keys not already in the env.
+ *
+ * `EDUSCOLA_ENV_FILE` selects a different file and, when set, does not fall
+ * back to the repository `.env`. A local installation points this at its own
+ * file so it cannot inherit the hosted machine's database URL.
+ */
 export function loadDotenv(root = process.cwd()): void {
-  const file = path.join(root, '.env');
+  const explicit = process.env.EDUSCOLA_ENV_FILE?.trim();
+  const file = explicit ? path.resolve(explicit) : path.join(root, '.env');
   if (!fs.existsSync(file)) return;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     const trimmed = line.trim();

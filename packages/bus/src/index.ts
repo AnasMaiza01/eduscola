@@ -6,6 +6,8 @@
  * importing each other. Depends only on @eduscola/contracts.
  */
 export * from './config.service';
+export * from './deployment';
+export * from './file-token';
 export * from './request-context.service';
 export * from './logger.service';
 export * from './event-bus.service';

@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { RequestEnvelope, ResponseEnvelope, decryptField, tenantSlugFromCode } from '@eduscola/contracts';
-import { EventBus, LoggerService } from '@eduscola/bus';
+import { EventBus, LoggerService, publicAppBaseUrl } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
 import { Database } from '../database/database.service';
@@ -95,7 +95,7 @@ export class EmailVerificationRpc implements OnModuleInit {
     // in DNS names/certs — same rule as resetLinkBase and the SSO landing).
     const base = domain && process.env.TENANT_SUBDOMAINS === 'true'
       ? `https://${tenantSlugFromCode(tenantId)}.${domain}`
-      : process.env.PUBLIC_APP_URL?.trim() || 'http://144.91.111.53:5180';
+      : publicAppBaseUrl('http://144.91.111.53:5180');
     return `${base.replace(/\/$/, '')}/verify?token=${encodeURIComponent(token)}`;
   }
 

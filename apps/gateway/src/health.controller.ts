@@ -45,7 +45,11 @@ export class HealthController {
       );
       services.nats = 'ok';
       services.core = res.ok ? 'ok' : 'down';
-      services.database = res.ok ? String((res.payload as { db?: string }).db ?? 'unknown') : 'down';
+      const payload = (res.payload ?? {}) as { db?: string; deployment?: string; storage?: string; jobs?: string };
+      services.database = res.ok ? String(payload.db ?? 'unknown') : 'down';
+      if (res.ok && payload.deployment) services.deployment = payload.deployment;
+      if (res.ok && payload.storage) services.storage = payload.storage;
+      if (res.ok && payload.jobs) services.jobs = payload.jobs;
     } catch {
       services.nats = 'down';
       services.core = 'down';

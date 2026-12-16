@@ -18,6 +18,8 @@ import { SsoController } from './auth/sso.controller';
 import { SsoService } from './auth/sso.service';
 import { SessionService } from './auth/session.service';
 import { HealthController, MeController } from './health.controller';
+import { SetupController } from './setup/setup.controller';
+import { StoredFileController } from './storage/stored-file.controller';
 import { StudentsController } from './students/students.controller';
 import { PreEnrollController } from './students/pre-enroll.controller';
 import { TeachersController } from './teachers/teachers.controller';
@@ -124,6 +126,8 @@ import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
   imports: [BusModule, TenancyModule],
   controllers: [
     HealthController,
+    SetupController,
+    StoredFileController,
     MobileAppController,
     MetricsController,
     AuthController,

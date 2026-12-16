@@ -1,73 +1,152 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { loadDotenv } from '@eduscola/bus';
+import { loadDotenv, deploymentMode, signStoredFileToken } from '@eduscola/bus';
+import { localDelete, localDownload, localRead, localUpload, type StoredObject } from './local-file-storage';
+import { assertStorageKey } from './storage-key';
 
 // See lib/redis.ts for why this runs here rather than relying solely on each
-// entrypoint's own loadDotenv() call — module-level `process.env.MINIO_*`
-// reads below would otherwise run before that call does.
+// entrypoint's own loadDotenv() call. The driver itself is chosen later, on
+// each call, so a test (or a local env file loaded by the entrypoint) can
+// still decide the driver after this module has been imported.
 loadDotenv(process.cwd());
 
 /**
- * Self-hosted object storage (MinIO, S3-compatible) for student documents,
- * photos, generated PDFs and templates. OPT-IN and fail-open, matching every
- * other integration in this codebase (Mail/Teams/Sentry): unset
- * MINIO_* env vars → `storageConfigured()` is false and callers fall back to
- * whatever they did before (e.g. documents__document_type.template_data
- * already stores template bytes directly in Postgres — see the document
- * template-upload feature — and keeps doing so; storage.ts is additive
- * capacity for NEW large-object use, not a forced migration of that).
+ * Object storage for generated PDFs and other large blobs.
  *
- * `forcePathStyle: true` is required for MinIO (and any non-AWS S3-compatible
- * endpoint) — virtual-hosted-style bucket URLs need real DNS wildcarding,
- * which a self-hosted MinIO on one hostname doesn't have.
+ * Two adapters, one function surface (`uploadFile` / `downloadFile` /
+ * `getFileUrl` / `deleteFile`):
+ *
+ *   - `s3`    — the existing MinIO client. This is what a hosted install uses
+ *     when MINIO_* is set. URLs are presigned against the private bucket.
+ *   - `local` — a directory under LOCAL_DATA_DIR. This is the local-install
+ *     default. URLs are short-lived HMAC tokens served by the gateway.
+ *   - `none`  — neither is configured. Callers keep their previous fallback
+ *     (template bytes in Postgres, workers returning `stored: false`).
+ *
+ * `STORAGE_DRIVER=s3|local|none` forces the choice. Otherwise a local
+ * installation uses the directory, and a cloud installation uses MinIO when
+ * the three MINIO_* variables are present.
  */
-const ENDPOINT = process.env.MINIO_ENDPOINT?.trim();
-const ACCESS_KEY = process.env.MINIO_ACCESS_KEY?.trim();
-const SECRET_KEY = process.env.MINIO_SECRET_KEY?.trim();
-export const BUCKET = process.env.MINIO_BUCKET?.trim() || 'eduscola-documents';
+export type StorageDriverName = 's3' | 'local' | 'none';
+
+function minioEnv(): { endpoint: string; accessKey: string; secretKey: string; bucket: string } | null {
+  const endpoint = process.env.MINIO_ENDPOINT?.trim() ?? '';
+  const accessKey = process.env.MINIO_ACCESS_KEY?.trim() ?? '';
+  const secretKey = process.env.MINIO_SECRET_KEY?.trim() ?? '';
+  if (!endpoint || !accessKey || !secretKey) return null;
+  return { endpoint, accessKey, secretKey, bucket: process.env.MINIO_BUCKET?.trim() || 'eduscola-documents' };
+}
+
+export function storageDriverName(): StorageDriverName {
+  const forced = (process.env.STORAGE_DRIVER ?? '').trim().toLowerCase();
+  if (forced === 's3' || forced === 'local' || forced === 'none') return forced;
+  if (deploymentMode() === 'local') return 'local';
+  return minioEnv() ? 's3' : 'none';
+}
 
 export function storageConfigured(): boolean {
-  return Boolean(ENDPOINT && ACCESS_KEY && SECRET_KEY);
+  return storageDriverName() !== 'none';
 }
+
+/** Bucket name. Kept for the infrastructure probe script. Local mode does not use it. */
+export function storageBucket(): string {
+  return process.env.MINIO_BUCKET?.trim() || 'eduscola-documents';
+}
+
+export const BUCKET = process.env.MINIO_BUCKET?.trim() || 'eduscola-documents';
 
 let client: S3Client | null = null;
 function s3(): S3Client {
-  if (!storageConfigured()) throw new Error('MinIO is not configured (set MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY)');
+  const env = minioEnv();
+  if (!env) throw new Error('MinIO is not configured (set MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY)');
   if (!client) {
     client = new S3Client({
-      endpoint: ENDPOINT,
+      endpoint: env.endpoint,
       region: 'us-east-1', // MinIO ignores region but the SDK requires one
       forcePathStyle: true,
-      credentials: { accessKeyId: ACCESS_KEY!, secretAccessKey: SECRET_KEY! },
+      credentials: { accessKeyId: env.accessKey, secretAccessKey: env.secretKey },
     });
   }
   return client;
 }
 
-/** Upload a buffer under `key` (e.g. `iteam_university/pdf/enrollment-certificate/123.pdf`). */
+function requireDriver(): Exclude<StorageDriverName, 'none'> {
+  const driver = storageDriverName();
+  if (driver === 'none') throw new Error('Object storage is not configured');
+  if (driver === 's3' && !minioEnv()) {
+    throw new Error('MinIO is not configured (set MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY)');
+  }
+  return driver;
+}
+
+function fileUrlBase(): string {
+  const explicit = process.env.PUBLIC_APP_URL?.trim() || process.env.WEB_ORIGIN?.trim();
+  if (explicit) return explicit.replace(/\/$/, '').split(',')[0].trim();
+  const port = process.env.GATEWAY_PORT ?? '4010';
+  return `http://127.0.0.1:${port}`;
+}
+
+/** Upload a buffer under `key` (e.g. `school_code/pdf/enrollment/123.pdf`). */
 export async function uploadFile(key: string, buffer: Buffer, contentType: string): Promise<void> {
-  await s3().send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: buffer, ContentType: contentType }));
+  const safe = assertStorageKey(key);
+  const driver = requireDriver();
+  if (driver === 'local') {
+    await localUpload(safe, buffer, contentType);
+    return;
+  }
+  await s3().send(new PutObjectCommand({ Bucket: storageBucket(), Key: safe, Body: buffer, ContentType: contentType }));
 }
 
 /** Fetch an object's bytes directly (small files only — prefer getFileUrl for anything a browser downloads). */
 export async function downloadFile(key: string): Promise<Buffer> {
-  const res = await s3().send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+  const safe = assertStorageKey(key);
+  const driver = requireDriver();
+  if (driver === 'local') return localDownload(safe);
+  const res = await s3().send(new GetObjectCommand({ Bucket: storageBucket(), Key: safe }));
   const chunks: Uint8Array[] = [];
   for await (const chunk of res.Body as AsyncIterable<Uint8Array>) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 
+/** Bytes plus the stored content type. Used by the authenticated download route. */
+export async function readStoredObject(key: string): Promise<StoredObject> {
+  const safe = assertStorageKey(key);
+  const driver = requireDriver();
+  if (driver === 'local') return localRead(safe);
+  const res = await s3().send(new GetObjectCommand({ Bucket: storageBucket(), Key: safe }));
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of res.Body as AsyncIterable<Uint8Array>) chunks.push(chunk);
+  const filename = safe.split('/').pop() ?? 'file';
+  return {
+    buffer: Buffer.concat(chunks),
+    contentType: res.ContentType || 'application/octet-stream',
+    filename,
+  };
+}
+
 /**
- * A time-limited, pre-signed download URL — the bucket itself is private (no
- * anonymous read), so this is the only way anything outside this server ever
- * reads an object. Default 15 minutes: long enough for a browser to act on a
- * generated link, short enough that a leaked URL (a logged request, a shared
- * screenshot) stops working soon after.
+ * A time-limited download URL. The object is never world-readable.
+ * S3: a presigned URL. Local: an HMAC token the gateway exchanges for bytes.
+ * Default 15 minutes.
  */
 export async function getFileUrl(key: string, expiresIn = 900): Promise<string> {
-  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: BUCKET, Key: key }), { expiresIn });
+  const safe = assertStorageKey(key);
+  const driver = requireDriver();
+  if (driver === 'local') {
+    const secret = process.env.AUTH_SECRET?.trim() ?? '';
+    const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
+    const token = signStoredFileToken(safe, expiresAt, secret);
+    return `${fileUrlBase()}/storage/object?token=${encodeURIComponent(token)}`;
+  }
+  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: storageBucket(), Key: safe }), { expiresIn });
 }
 
 export async function deleteFile(key: string): Promise<void> {
-  await s3().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+  const safe = assertStorageKey(key);
+  const driver = requireDriver();
+  if (driver === 'local') {
+    await localDelete(safe);
+    return;
+  }
+  await s3().send(new DeleteObjectCommand({ Bucket: storageBucket(), Key: safe }));
 }

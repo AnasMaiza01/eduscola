@@ -4,6 +4,7 @@ import { ArrowRight, Building2, GraduationCap, Users } from 'lucide-react';
 import { MarketingLayout } from '../../components/MarketingLayout';
 import { Seo } from '../../components/Seo';
 import { tenantSlugFromCode } from '../../api';
+import { gatewayBase } from '../../gateway-url';
 import { useI18n } from '../../i18n';
 
 /**
@@ -51,7 +52,7 @@ export function AccessPage() {
     }
     setBusy(true);
     try {
-      const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+      const BASE = gatewayBase();
       // `credentials: 'omit'`: this is a PUBLIC lookup and must not carry a session. On the apex the call is
       // same-origin, so a visitor still signed in to ANOTHER school sent that cookie, and the host/token guard
       // answered 403 "Token does not belong to this tenant subdomain" for a perfectly valid code.

@@ -32,3 +32,6 @@ export * from './ai/ai.service';
 export * from './ai/ai.rpc';
 export * from './ai/mock.provider';
 export * from './database/year-schema.registry';
+export * from './setup/local-setup.service';
+export * from './jobs/local-worker.service';
+export * from './jobs/file-job-queue';
