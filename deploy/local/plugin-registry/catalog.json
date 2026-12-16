@@ -1,0 +1,23 @@
+[
+  {
+    "id": "students",
+    "version": "0.1.0",
+    "offlineCompatible": true,
+    "dependencies": [],
+    "minPlatformVersion": "0.1.0"
+  },
+  {
+    "id": "teachers",
+    "version": "0.3.0",
+    "offlineCompatible": true,
+    "dependencies": [],
+    "minPlatformVersion": "0.1.0"
+  },
+  {
+    "id": "classes",
+    "version": "0.1.0",
+    "offlineCompatible": true,
+    "dependencies": [],
+    "minPlatformVersion": "0.1.0"
+  }
+]

@@ -46,7 +46,15 @@ import { LocalWorkerService } from './jobs/local-worker.service';
     // config/ dir at the repo root (tenant-config.ts → YAML defaults+overrides).
     // An empty/missing dir yields an empty config; TenantSettingsService then
     // falls back to hard defaults, so every host boots regardless.
-    ConfigModule.load(join(process.cwd(), 'config', '**/!(*.d).{ts,js}')),
+    // Local mode must not let nestjs-config read the repository .env. The
+    // process has to export EDUSCOLA_DEPLOYMENT=local before Node starts,
+    // because this argument is captured when the module is evaluated.
+    // EDUSCOLA_CONFIG_GLOB points a compiled install at dist/config/*.js so
+    // the process does not require the TypeScript sources.
+    ConfigModule.load(
+      process.env.EDUSCOLA_CONFIG_GLOB?.trim() || join(process.cwd(), 'config', '**/!(*.d).{ts,js}'),
+      process.env.EDUSCOLA_DEPLOYMENT === 'local' ? (false as unknown as undefined) : undefined,
+    ),
   ],
   providers: [
     Database,

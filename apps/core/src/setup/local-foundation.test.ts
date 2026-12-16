@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import {
   assertLocalCoreConfig,
   deploymentMode,
+  jobWorkerStatus,
+  loadDotenv,
+  pluginPackagePayload,
   publicAppBaseUrl,
   signStoredFileToken,
+  verifyPluginPackage,
   verifyStoredFileToken,
 } from '@eduscola/bus';
 import { FileJobQueue } from '../jobs/file-job-queue';
@@ -203,4 +208,75 @@ test('a local job file survives a new queue and runs once', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('local job health follows the file worker, not a leftover Redis URL', () => {
+  assert.equal(jobWorkerStatus('local', 'redis://localhost:6379', true), 'local');
+  assert.equal(jobWorkerStatus('local', '', false), 'down');
+  assert.equal(jobWorkerStatus('cloud', 'redis://localhost:6379', false), 'redis');
+  assert.equal(jobWorkerStatus('cloud', '   ', false), 'not_configured');
+  assert.equal(jobWorkerStatus('cloud', undefined, false), 'not_configured');
+});
+
+test('local dotenv refuses the repository env file and does not load it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'eduscola-dotenv-'));
+  const hosted = join(root, '.env');
+  const local = join(root, 'install.env');
+  writeFileSync(hosted, 'DATABASE_URL=postgres://hosted/eduscola2_prod\nREDIS_URL=redis://hosted\n');
+  writeFileSync(local, 'DATABASE_URL=postgres://local/eduscola_local\n');
+  const saved = {
+    EDUSCOLA_DEPLOYMENT: process.env.EDUSCOLA_DEPLOYMENT,
+    EDUSCOLA_ENV_FILE: process.env.EDUSCOLA_ENV_FILE,
+    DATABASE_URL: process.env.DATABASE_URL,
+    REDIS_URL: process.env.REDIS_URL,
+  };
+  try {
+    process.env.EDUSCOLA_DEPLOYMENT = 'local';
+    process.env.EDUSCOLA_ENV_FILE = hosted;
+    delete process.env.DATABASE_URL;
+    delete process.env.REDIS_URL;
+    assert.throws(() => loadDotenv(root), /refuses the repository \.env/);
+    assert.equal(process.env.DATABASE_URL, undefined);
+    process.env.EDUSCOLA_ENV_FILE = local;
+    loadDotenv(root);
+    assert.equal(process.env.DATABASE_URL, 'postgres://local/eduscola_local');
+    assert.equal(process.env.REDIS_URL, undefined);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a plugin package signature is required and extra code fields are rejected', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const body = {
+    contractVersion: 1 as const,
+    id: 'students',
+    version: '1.2.3',
+    offlineCompatible: true,
+    dependencies: ['courses'],
+    minPlatformVersion: '0.1.0',
+  };
+  const signature = sign('sha256', Buffer.from(pluginPackagePayload(body)), privateKey).toString('base64');
+  const good = verifyPluginPackage({ publicKeyPem: pem, package: { ...body, signature } });
+  assert.equal(good.ok, true);
+  const forged = verifyPluginPackage({
+    publicKeyPem: pem,
+    package: { ...body, signature, id: 'teachers' },
+  });
+  assert.equal(forged.ok, false);
+  const code = verifyPluginPackage({
+    publicKeyPem: pem,
+    package: { ...body, signature, assembly: 'plugin.dll' },
+  });
+  assert.equal(code.ok, false);
+  const pinned = verifyPluginPackage(
+    { publicKeyPem: pem, package: { ...body, signature } },
+    'not-the-registry-key',
+  );
+  assert.equal(pinned.ok, false);
 });

@@ -17,7 +17,7 @@ import {
   isAppIconKind,
   isStoredStudentPhoto,
 } from '@eduscola/contracts';
-import { EventBus, LoggerService, deploymentMode, verifyStoredFileToken } from '@eduscola/bus';
+import { EventBus, LoggerService, deploymentMode, jobWorkerStatus, verifyStoredFileToken } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import {
   ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow, LeadRow, NewLead,
@@ -29,6 +29,7 @@ import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
 import { generateAppIcons } from '../branding/app-icons';
 import { LocalSetupService } from '../setup/local-setup.service';
+import { LocalWorkerService } from '../jobs/local-worker.service';
 import { readStoredObject, storageDriverName } from '../lib/storage';
 
 /**
@@ -276,6 +277,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly teams: TeamsProvisioningService,
     private readonly plugins: PluginRuntime,
     private readonly localSetup: LocalSetupService,
+    private readonly localWorker: LocalWorkerService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -741,7 +743,7 @@ export class ControlPlaneRpc implements OnModuleInit {
         db: (await this.repo.ping()) ? 'ok' : 'down',
         deployment: deploymentMode(),
         storage: storageDriverName(),
-        jobs: process.env.REDIS_URL ? 'redis' : deploymentMode() === 'local' ? 'local' : 'not_configured',
+        jobs: jobWorkerStatus(deploymentMode(), process.env.REDIS_URL, this.localWorker.isRunning()),
       })),
     );
 

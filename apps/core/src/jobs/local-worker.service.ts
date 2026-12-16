@@ -28,6 +28,11 @@ export class LocalWorkerService implements OnModuleInit, OnModuleDestroy {
     this.log = logger.forComponent('local-worker');
   }
 
+  /** True only after the local file loop has started. Cloud mode stays false. */
+  isRunning(): boolean {
+    return this.timer != null;
+  }
+
   onModuleInit(): void {
     if (deploymentMode() !== 'local') return;
     this.queue = FileJobQueue.fromDataDir();

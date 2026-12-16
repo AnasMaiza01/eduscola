@@ -2,16 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 
-/**
- * Minimal .env loader (no external dependency). Only sets keys not already in the env.
- *
- * `EDUSCOLA_ENV_FILE` selects a different file and, when set, does not fall
- * back to the repository `.env`. A local installation points this at its own
- * file so it cannot inherit the hosted machine's database URL.
- */
-export function loadDotenv(root = process.cwd()): void {
-  const explicit = process.env.EDUSCOLA_ENV_FILE?.trim();
-  const file = explicit ? path.resolve(explicit) : path.join(root, '.env');
+function applyEnvFile(file: string): void {
   if (!fs.existsSync(file)) return;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     const trimmed = line.trim();
@@ -22,6 +13,32 @@ export function loadDotenv(root = process.cwd()): void {
     const value = trimmed.slice(eq + 1).trim();
     if (process.env[key] === undefined) process.env[key] = value;
   }
+}
+
+/**
+ * Minimal .env loader (no external dependency). Only sets keys not already in the env.
+ *
+ * `EDUSCOLA_ENV_FILE` selects a different file and, when set, does not fall
+ * back to the repository `.env`. Local mode never reads the repository `.env`:
+ * the hosted file holds the production database URL, Redis, and mail settings.
+ * The process must already have `EDUSCOLA_DEPLOYMENT=local` (the start script
+ * exports it before Node starts) and `EDUSCOLA_ENV_FILE` pointing at the
+ * installation file, which must not be the repository `.env`.
+ */
+export function loadDotenv(root = process.cwd()): void {
+  const mode = (process.env.EDUSCOLA_DEPLOYMENT ?? '').trim().toLowerCase();
+  const explicit = process.env.EDUSCOLA_ENV_FILE?.trim();
+  if (mode === 'local') {
+    if (!explicit) return;
+    const file = path.resolve(explicit);
+    const hosted = path.resolve(root, '.env');
+    if (file === hosted) {
+      throw new Error('EDUSCOLA_DEPLOYMENT=local refuses the repository .env. Point EDUSCOLA_ENV_FILE at the installation env file.');
+    }
+    applyEnvFile(file);
+    return;
+  }
+  applyEnvFile(explicit ? path.resolve(explicit) : path.join(root, '.env'));
 }
 
 export type TransportKind = 'memory' | 'nats';

@@ -12,7 +12,14 @@ set -a
 # shellcheck disable=SC1090
 source "$FILE"
 set +a
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export EDUSCOLA_DEPLOYMENT=local
 export EDUSCOLA_ENV_FILE="$FILE"
-cd "$(dirname "$0")/../.."
-exec npm run local:server
+export EDUSCOLA_INSTALL_DIR="${EDUSCOLA_INSTALL_DIR:-$ROOT}"
+export EDUSCOLA_CONFIG_GLOB="${EDUSCOLA_CONFIG_GLOB:-$ROOT/dist/config/**/*.js}"
+cd "$ROOT"
+if [[ ! -f dist/apps/server/src/dev.js ]]; then
+  echo "standalone build is missing. Run: npm run build:standalone" >&2
+  exit 1
+fi
+exec node dist/apps/server/src/dev.js

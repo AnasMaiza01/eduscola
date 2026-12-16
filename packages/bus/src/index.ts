@@ -8,6 +8,7 @@
 export * from './config.service';
 export * from './deployment';
 export * from './file-token';
+export * from './plugin-package';
 export * from './request-context.service';
 export * from './logger.service';
 export * from './event-bus.service';

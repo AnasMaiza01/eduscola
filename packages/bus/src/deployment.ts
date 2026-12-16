@@ -22,6 +22,23 @@ export function isLocalDeployment(): boolean {
   return deploymentMode() === 'local';
 }
 
+/**
+ * What `/health` should say about background jobs.
+ *
+ * A local process runs the file worker in-process. A Redis URL left in the
+ * environment does not mean that worker is BullMQ, so local mode reports the
+ * file worker (`local` or `down`) and ignores REDIS_URL. Cloud is unchanged:
+ * a non-empty REDIS_URL means the separate BullMQ workers are the queue.
+ */
+export function jobWorkerStatus(
+  mode: DeploymentMode,
+  redisUrl: string | undefined,
+  localWorkerRunning: boolean,
+): 'local' | 'down' | 'redis' | 'not_configured' {
+  if (mode === 'local') return localWorkerRunning ? 'local' : 'down';
+  return redisUrl && redisUrl.trim() ? 'redis' : 'not_configured';
+}
+
 /** Absolute data directory for a local installation. Throws when it is not usable. */
 export function localDataDir(): string {
   const raw = process.env.LOCAL_DATA_DIR?.trim();

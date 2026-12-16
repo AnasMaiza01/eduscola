@@ -52,6 +52,11 @@ export const PluginMarketplaceSchema = z.object({
   configurationSchema: z.record(z.unknown()).optional(),
   /** Built-in platform foundations cannot be uninstalled from a tenant. */
   required: z.boolean().optional(),
+  /**
+   * False when the plugin calls a service outside the installation (the AI
+   * assistant). Omitted means the plugin runs on the local backend.
+   */
+  offlineCompatible: z.boolean().optional(),
 });
 export type PluginMarketplace = z.infer<typeof PluginMarketplaceSchema>;
 
@@ -192,6 +197,8 @@ export interface PluginMarketplacePlugin {
   dependenciesSatisfied: boolean;
   updateAvailable: boolean;
   required: boolean;
+  /** False when the plugin needs Internet. Omitted on older clients is treated as true. */
+  offlineCompatible: boolean;
 }
 
 export interface ManifestValidationResult {

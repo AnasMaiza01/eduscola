@@ -224,6 +224,7 @@ export class PluginRuntime {
         dependenciesSatisfied,
         updateAvailable: installed && !!installation?.installed_version && compareSemver(manifest.version, installation.installed_version) > 0,
         required: metadata?.required ?? false,
+        offlineCompatible: metadata?.offlineCompatible !== false,
       };
     }));
   }

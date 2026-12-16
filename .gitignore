@@ -35,6 +35,7 @@ backups/
 # AI Fixer run artifacts (per-feedback prompts, logs, materialized screenshots).
 logs/
 .ai-fixer/
+.plugin-registry/
 
 # Personal Claude Code overrides (permissions etc.) — keep committed settings.json only
 .claude/settings.local.json

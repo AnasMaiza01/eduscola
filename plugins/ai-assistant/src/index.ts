@@ -145,6 +145,7 @@ const aiAssistant: PluginModule = {
       description: 'Ask contextual questions using information available to your institution.',
       category: 'ai',
       subscriptionFeature: 'ai',
+      offlineCompatible: false,
     },
     // The assistant's own memory only (conversations, prepared actions): school data stays in its plugins.
     migrations: STORE_MIGRATIONS,

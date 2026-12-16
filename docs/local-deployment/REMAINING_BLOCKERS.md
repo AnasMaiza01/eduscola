@@ -4,9 +4,13 @@ The success criterion for this phase is met in the isolated suite: a fresh Postg
 
 These items are still open. None of them is a reason to add an installer, a license server, or a second codebase in this phase.
 
+## Phase 2 (desktop) — what this file used to call a blocker
+
+`npm run build:standalone` compiles the backend to `dist/` and rewrites `@eduscola/*` to relative JavaScript. `deploy/local/start-local.sh` runs `node dist/apps/server/src/dev.js`. It does not use ts-node. Local mode does not read the repository `.env`, and nestjs-config does not reload it when `EDUSCOLA_DEPLOYMENT=local` is already set in the process. `/health` reports `jobs=local` while the file worker is running, even if `REDIS_URL` is set. The desktop client is the sibling project `eduscola-desktop`. It was built and unit-tested on this Linux machine. It was not launched in a window. Windows and macOS were not built or run.
+
 ## Mandatory to operate a local install
 
-- Node.js. `.nvmrc` is `24`. This machine ran `v24.22.0`. The server is `ts-node` (`npm run local:server` → `apps/server/src/dev.ts`). There is no compiled server emit. A customer machine needs the repository (or an equivalent tree) and `node_modules`.
+- Node.js to run the compiled server. `.nvmrc` is `24`. This machine ran `v24.22.0`. `npm run local:server` is still the ts-node entry for development. A customer machine needs Node and the production `node_modules` next to `dist/`. The compile step does not vendor dependencies.
 - PostgreSQL on loopback, plus `pg_dump` and `pg_restore` for the backup scripts (this machine: PostgreSQL 16.16 client tools).
 - A superuser or `CREATEDB` role once, to create the database. The app role checked here has `rolcreatedb=false`. `deploy/local/postgres/init.sh` expects to run as the local Postgres superuser. It was not executed on this VPS.
 - `npm install` needs a network (or a vendored `node_modules`) once, before the first start. The tested runtime path does not.

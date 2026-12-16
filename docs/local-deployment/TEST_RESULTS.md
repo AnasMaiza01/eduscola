@@ -148,6 +148,20 @@ Those three projects do not import `local-setup.service.ts` or `dev.ts`. An earl
 
 `npm run test:unit` was not run as a whole. `test:unit` now ends with `npm run test:local-deployment`, so a future unit run includes the eight tests above. The full e2e matrix and Playwright were not run.
 
+## Phase 2 checks
+
+`npm run test:local-deployment` — 11 passed, 0 failed. The three new checks cover job health, refusal of the repository `.env`, and plugin-package signatures.
+
+`npm run test:migration-consistency` — runtime 62 migrations (`0001_tenants` through `0062_account_per_school`), Prisma 27 folders (through `20261214180000_account_per_school`). Both histories contain `account_per_school`. They are not the same list.
+
+`npm run test:loaded-plugins` — 34 manifests validated, the same list in `dev.ts` and `main.ts`. This imports the plugins. It does not boot Nest or open PostgreSQL.
+
+`node scripts/smoke-standalone-local.mjs` — compiled `dist/apps/server/src/dev.js` on database `eduscola2_local_phase2` (created and dropped). Health was `deployment=local`, `jobs=local`, `storage=local`, `database=ok`. `GET /setup/status` returned `setupRequired: true`. `deploy/local/backup.mjs` exited 0. After the run, `eduscola2` and `eduscola2_prod` were still present and `eduscola2_local_phase2` was not. The hosted processes were not restarted.
+
+`node deploy/local/plugin-registry/registry.mjs --port 4799 --data /tmp/eduscola-registry-phase2` listened on `127.0.0.1` only, returned 3 signed catalog entries, and was stopped. It was not exposed on a public address.
+
+The desktop suite `dotnet test` on Linux (.NET 10.0.405) passed 8 tests. `dotnet build` of the Avalonia project succeeded. The window was not opened. No Windows or macOS build was produced.
+
 ## Cloud processes (read-only)
 
 The dev gateway on port 4010 and the production gateway on port 4020 were not restarted. Both health responses were:
