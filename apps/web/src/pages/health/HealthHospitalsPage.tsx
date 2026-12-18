@@ -798,11 +798,14 @@ function HospitalAdminCard({
 
   return (
     <details className={`group card p-0 ${hospitalCardTone}`}>
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
-        <div className="flex items-center gap-3">
+      {/* The flex row is inside the summary. iOS paints the open card on top of a
+          summary that is itself a flex box, so the name cannot be opened (feedback #60). */}
+      <summary className="cursor-pointer list-none p-4 [&::-webkit-details-marker]:hidden">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <HospitalImage imageUrl={hospital.imageUrl} name={hospital.nameFr} className="h-14 w-20 shrink-0 rounded-lg" />
-          <div>
-            <h3 className="font-semibold">{hospital.nameFr}</h3>
+          <div className="min-w-0">
+            <h3 className="break-words font-semibold">{hospital.nameFr}</h3>
             <p className="text-sm text-surface-500">{hospital.region} · {hospital.type}</p>
             <p className="text-xs text-surface-500">
               {t('Departments: {count}', { count: hospital.departments.length })} · {t('Supervisors: {count}', { count: supervisorCount })}
@@ -821,6 +824,7 @@ function HospitalAdminCard({
         <div className="flex items-center gap-3">
           <StatusPill good={hospital.isInstitutionallyApproved} label={hospital.isInstitutionallyApproved ? t('Institutionally approved') : t('Convention approval required')} />
           <ChevronDown size={18} className="shrink-0 text-surface-400 transition-transform group-open:rotate-180" />
+        </div>
         </div>
       </summary>
       <div className="space-y-4 border-t border-surface-200 p-4 dark:border-surface-800">
@@ -950,9 +954,10 @@ function DepartmentAdminRow({
         ? 'border-brand-400 bg-brand-50/50 dark:border-brand-500 dark:bg-brand-500/10'
         : 'border-surface-200 dark:border-surface-800'
     }`}>
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3">
+      <summary className="cursor-pointer list-none p-3 [&::-webkit-details-marker]:hidden">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
-          <p className="font-medium">{department.name}</p>
+          <p className="break-words font-medium">{department.name}</p>
           {department.chefDeServiceName && <p className="text-xs text-surface-500">{department.chefDeServiceName}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-surface-500">
@@ -963,8 +968,9 @@ function DepartmentAdminRow({
             : <StatusPill good={false} label={t('Authorisation to validate')} />}
           <ChevronDown size={16} className="shrink-0 text-surface-400 transition-transform group-open/department:rotate-180" />
         </div>
+        </div>
       </summary>
-    <div className="grid gap-3 border-t border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+    <div className="grid min-w-0 gap-3 border-t border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
       <DepartmentSupervisors department={department} onChanged={onChanged} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span>{t('Total places')} <strong className="tabular-nums">{department.maxQuota}</strong></span>
@@ -1629,8 +1635,9 @@ function DepartmentStudentRow({
         ? 'border-brand-400 bg-brand-50/50 dark:border-brand-500 dark:bg-brand-500/10'
         : 'border-surface-200 dark:border-surface-800'
     }`}>
-      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 font-medium">
           {department.name}
           {/* Visible without opening the row: places are what a student looks for (feedback #45). */}
           <span className={`ml-2 text-xs font-normal ${availablePlaces > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-surface-400'}`}>
@@ -1638,6 +1645,7 @@ function DepartmentStudentRow({
           </span>
         </span>
         <StatusPill good={available} tone={available ? 'good' : missing.some((item) => item.includes('Convention')) ? 'hospital' : missing.some((item) => item.includes('Chef') || item.includes('Quota')) ? 'department' : 'health'} label={status} />
+        </span>
       </summary>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 pt-3 dark:border-surface-800">
         <p className="text-sm text-surface-500">{t('{available} of {quota} places available', { available: availablePlaces, quota: department.maxQuota })}</p>
