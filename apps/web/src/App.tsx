@@ -173,6 +173,7 @@ const StatisticsPage = lazy(() => import('./pages/StatisticsPage').then((m) => (
 const CompetenciesPage = lazy(() => import('./pages/CompetenciesPage').then((m) => ({ default: m.CompetenciesPage })));
 const BlogAdminPage = lazy(() => import('./pages/BlogAdminPage').then((m) => ({ default: m.BlogAdminPage })));
 const ContactInboxPage = lazy(() => import('./pages/ContactInboxPage').then((m) => ({ default: m.ContactInboxPage })));
+const ComplaintsPage = lazy(() => import('./pages/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
 const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m) => ({ default: m.FeedbackAdminPage })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
@@ -510,13 +511,13 @@ export default function App() {
                     enrollment through administrative printing). Staff-only,
                     matching the backend's Admin/Manager gate on every new route. */}
                 <Route path="scolarite" element={<StaffOnly><FeatureGate feature="students" title={msg('Scolarité')}><ScolaritePage /></FeatureGate></StaffOnly>} />
-                {/* Pédagogiques: curriculum structure, absences, assignments,
-                    planning, exams and complaints — staff-only. */}
+                {/* Pédagogiques: absences, assignments, planning and exams — staff-only.
+                    Réclamations moved to Communication (feedback #59). */}
                 <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title={msg('Pédagogiques')}><PedagogiquesPage /></FeatureGate></StaffOnly>} />
-                {/* /dashboard/complaints (the teacher "Réclamations" review) was
-                    DELETED on the product owner's instruction (feedback #445).
-                    Staff still handle complaints in Pédagogiques; a stale link
-                    falls through to the dashboard's catch-all. */}
+                {/* Staff review of student complaints. The teacher-only page was
+                    removed (feedback #445); this is the screen that lived as a
+                    Pédagogiques tab, now under Communication (feedback #59). */}
+                <Route path="complaints" element={<StaffOnly><FeatureGate feature="complaints" title={msg('Complaints')}><ComplaintsPage /></FeatureGate></StaffOnly>} />
                 <Route path="programs" element={<FeatureGate feature="programs" title={msg('Programs')}><ProgramsPage /></FeatureGate>} />
                 <Route path="programs/:id" element={<FeatureGate feature="programs" title={msg('Programs')}><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title={msg('Modules')}><ModulesPage /></FeatureGate>} />

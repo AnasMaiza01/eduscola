@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { AppStatus } from '../components/AppStatus';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Building2 } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MessageSquareWarning, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Building2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -236,8 +236,8 @@ export function AppShell() {
             match: ['/dashboard/courses', '/dashboard/programs', '/dashboard/modules'],
           },
           {
-            // Bundles curriculum structure + absences/assignments/planning +
-            // exams/complaints — exam/attendance-adjacent admin tooling that's
+            // Bundles absences/assignments/planning + exams — exam/attendance-
+            // adjacent admin tooling that's
             // outside Manager's finance/HR remit, so this is Admin-only (not
             // isStaffAdmin): mShow('courses') alone wouldn't exclude Manager,
             // since courses stays granted to it (read-only) elsewhere. Its
@@ -383,8 +383,8 @@ export function AppShell() {
       },
     },
     {
-      // Communication: mail, documents, contact inbox, feedback, plus the
-      // personal feeds (Notifications/Annonces/Réclamations). Was a flat,
+      // Communication: mail, documents, complaints, contact inbox, feedback,
+      // plus the personal feeds (Notifications/Annonces). Was a flat,
       // ungrouped block — the only run of links with no heading and no way
       // to collapse it (feedback #387).
       group: {
@@ -407,6 +407,10 @@ export function AppShell() {
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
         { to: '/dashboard/documents', icon: FileText, label: mLabel('documents'), show: mShow('documents') },
+        // Réclamations — the staff review that was a Pédagogiques tab (feedback
+        // #59). Admin and Manager, the same people who could open that page.
+        // Teachers do not get it back: their sidebar page was removed (#445).
+        { to: '/dashboard/complaints', icon: MessageSquareWarning, label: msg('Complaints'), show: isStaffAdmin && hasFeature('complaints') },
         { to: '/dashboard/contact', icon: Mail, label: msg('Contacts'), show: isStaffAdmin && hasFeature('contact') },
         // No feature key to gate on — Admin only (website/comms admin is
         // outside Manager's finance/HR remit).
@@ -416,9 +420,6 @@ export function AppShell() {
         // system-wide broadcast composer some other way or have no portal feed).
         { to: '/dashboard/notifications', icon: Bell, label: msg('Notifications'), show: role === 'Student' || role === 'Parent' },
         { to: '/dashboard/announcements', icon: Megaphone, label: msg('Announcements'), show: role === 'Student' || role === 'Parent' },
-        // Réclamations — permanent teachers only (vacataire don't get this per
-        // spec); the backend doesn't restrict by type, this is purely which
-        // teachers see it by default in their sidebar.
         ],
       },
     },
