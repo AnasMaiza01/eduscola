@@ -18,7 +18,8 @@ import {
   decryptField,
   encryptField,
 } from '@eduscola/contracts';
-import { checkDepartmentAvailability } from './stages-sante/availability';
+import { checkDepartmentAvailability, clearancesByDepartment } from './stages-sante/availability';
+import { registerCapacity } from './stages-sante/capacity-summary';
 import { seedTunisianHospitals } from './seed-hospitals';
 import { MIGRATION_0006_PLACEMENTS } from './migration-0006';
 import { registerDossierSanitaire } from './dossier-sanitaire';
@@ -31,6 +32,7 @@ import {
   registerEncadrants,
   supervisorsByDepartment,
 } from './encadrants';
+import { lockRegionalQuota } from './shared';
 
 interface HospitalRow {
   id: string;
@@ -140,6 +142,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
       { operation: 'seedTunisiaPreset', version: 1 },
       { operation: 'listRegionalQuotas', version: 1 },
       { operation: 'setRegionalQuota', version: 1 },
+      { operation: 'capacity.summary', version: 1 },
       { operation: 'clearance.get', version: 1 },
       { operation: 'clearance.list', version: 1 },
       { operation: 'clearance.save', version: 1 },
@@ -149,6 +152,8 @@ const HealthUniversityInternshipsModule: PluginModule = {
       { operation: 'clearance.review', version: 1 },
       { operation: 'placements.apply', version: 1 },
       { operation: 'placements.assign', version: 1 },
+      { operation: 'placements.preview', version: 1 },
+      { operation: 'placements.assignMany', version: 1 },
       { operation: 'placements.mine', version: 1 },
       { operation: 'placements.cancelMine', version: 1 },
       { operation: 'placements.list', version: 1 },
@@ -284,6 +289,17 @@ const HealthUniversityInternshipsModule: PluginModule = {
             ADD COLUMN IF NOT EXISTS places_locked BOOLEAN NOT NULL DEFAULT FALSE;
         `,
       },
+      {
+        id: '0009_assign_batch',
+        up: `
+          CREATE TABLE IF NOT EXISTS health_internships__assign_batch (
+            id TEXT PRIMARY KEY,
+            fingerprint TEXT NOT NULL,
+            placement_ids TEXT NOT NULL DEFAULT '[]',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+        `,
+      },
     ],
   },
 
@@ -293,6 +309,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
     registerEvaluations(reg);
     registerSuiviPedagogique(reg);
     registerEncadrants(reg);
+    registerCapacity(reg);
 
     reg.onRequest('listRegionalQuotas', 1, async (_payload, ctx) => {
       const legacyConfiguration = regionalQuotaConfiguration(ctx);
@@ -361,8 +378,7 @@ const HealthUniversityInternshipsModule: PluginModule = {
     });
 
     reg.onRequest('listHospitals', 1, async (payload, ctx) => {
-        const request = (payload ?? {}) as { studentId?: unknown; isStudent?: unknown };
-        const studentId = typeof request.studentId === 'string' ? request.studentId : '';
+        const request = (payload ?? {}) as { isStudent?: unknown };
         const isStudent = request.isStudent === true;
       const hospitalRows = await ctx.db.query<HospitalRow>(
         `SELECT id, image_url, name_fr, name_ar, type, region, address, convention_doc_url,
@@ -381,15 +397,16 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const hospitals = hospitalRows.map(hospitalResponse);
       // Supervisors are people outside the school: a student's listing never reads them.
       const supervisors = isStudent ? null : await supervisorsByDepartment(ctx.db);
+      const clearances = isStudent ? await clearancesByDepartment(ctx) : null;
       const departmentsByHospital = new Map<string, HealthDepartment[]>();
       for (const row of departmentRows) {
         const department = departmentResponse(row);
         if (supervisors) department.supervisors = supervisors.get(department.id) ?? [];
         const list = departmentsByHospital.get(department.hospitalId) ?? [];
-        if (isStudent) {
-          const eligibility = await checkDepartmentAvailability(ctx, studentId, department.hospitalId, department.id);
-          department.isAvailableForApply = eligibility.isEligible;
-          department.missingClearances = eligibility.missingClearances;
+        if (isStudent && clearances) {
+          const missing = clearances.get(department.id) ?? ['Convention Hospitalière manquante'];
+          department.isAvailableForApply = missing.length === 0;
+          department.missingClearances = missing;
           department.authorizationDocFilename = null;
         }
         list.push(department);
@@ -670,9 +687,10 @@ const HealthUniversityInternshipsModule: PluginModule = {
             const currentRows = await tx.query<{
               region: string;
               max_quota: number;
+              current_enrolled: number;
               places_locked: boolean;
             }>(
-              `SELECT h.region, d.max_quota, d.places_locked
+              `SELECT h.region, d.max_quota, d.current_enrolled, d.places_locked
                  FROM health_internships__hospital h
                  JOIN health_internships__hospital_department d ON d.hospital_id = h.id
                 WHERE h.id = $1 AND d.id = $2
@@ -684,6 +702,9 @@ const HealthUniversityInternshipsModule: PluginModule = {
             // Unlocking is a step of its own: one request never unlocks and changes the number.
             if (current.places_locked && parsed.data.maxQuota !== Number(current.max_quota)) {
               throw new Error('the department quota is locked: unlock it first');
+            }
+            if (parsed.data.maxQuota! < Number(current.current_enrolled)) {
+              throw new Error(`department quota is invalid: ${Number(current.current_enrolled)} students already hold a place`);
             }
             await lockRegionalQuota(tx, ctx.tenantId, current.region);
             const total = await regionalQuotaTotal(tx, current.region);
@@ -942,13 +963,6 @@ function regionalQuotaConfiguration(ctx: PluginExecutionContext): Record<string,
       (entry): entry is [string, number] =>
         typeof entry[1] === 'number' && Number.isSafeInteger(entry[1]) && entry[1] >= 0,
     ),
-  );
-}
-
-async function lockRegionalQuota(tx: PluginTransaction, tenantId: string, region: string): Promise<void> {
-  await tx.query(
-    'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
-    [tenantId, `health-internships:regional-quota:${region}`],
   );
 }
 

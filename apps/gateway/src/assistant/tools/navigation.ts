@@ -40,7 +40,7 @@ export const PAGES = {
   modules: { path: '/dashboard/modules', label: L('Modules', 'Modules'), feature: 'modules' },
   applicants: { path: '/dashboard/applicants', label: L('Admissions', 'Admissions'), feature: 'admissions', roles: STAFF, aka: 'candidatures, candidats, applicants' },
   internships: { path: '/dashboard/internships', label: L('Internships', 'Stages'), feature: 'internships', aka: 'PFE, stages en entreprise' },
-  health_internships: { path: '/dashboard/health-plugin/hospitals', label: L('Health internships', 'Stages en santé'), feature: 'internships', roles: ['Admin', 'Manager', 'Student'], aka: 'hôpitaux, services hospitaliers, places de stage' },
+  health_internships: { path: '/dashboard/health-plugin/hospitals', label: L('Clinical Internships', 'Stages cliniques'), feature: 'internships', roles: ['Admin', 'Manager', 'Student'], aka: 'hôpitaux, services hospitaliers, places de stage, terrains de stage' },
   grades: { path: '/dashboard/grades', label: L('Grades', 'Notes'), feature: 'grades' },
   evaluations: { path: '/dashboard/evaluations', label: L('Evaluations', 'Évaluations'), feature: 'grades', roles: ['Admin', 'Manager', 'Teacher'], aka: 'devoirs, contrôles' },
   transcripts: { path: '/dashboard/transcripts', label: L('Transcripts', 'Relevés de notes'), feature: 'transcripts', aka: 'bulletins' },

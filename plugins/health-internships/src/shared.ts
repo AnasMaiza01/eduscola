@@ -44,6 +44,17 @@ export async function studentNames(ctx: PluginExecutionContext, ids: string[]): 
   return names;
 }
 
+/**
+ * Serialises changes to one region's opened-place cap.
+ * Callers that also lock department rows must lock those rows first.
+ * `updateDepartment` and `reserveSeats` both use that order.
+ */
+export async function lockRegionalQuota(tx: PluginTransaction, tenantId: string, region: string): Promise<void> {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+    tenantId, `health-internships:regional-quota:${region}`,
+  ]);
+}
+
 /** Serialises every change of one student's placements (no partial unique index to lean on). */
 export async function lockStudent(tx: PluginTransaction, tenantId: string, studentId: string): Promise<void> {
   await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [

@@ -425,7 +425,7 @@ export default function App() {
               <Route path="/student/health-university-internships/stages" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
-                <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Health internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
+                <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Clinical Internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
                 {/* Dossier sanitaire, carnet d'évaluation and suivi were removed (feedback #38, #39): old links land on the hospitals. */}
                 <Route path="health-plugin/health-file" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
                 <Route path="health-plugin/evaluations" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />

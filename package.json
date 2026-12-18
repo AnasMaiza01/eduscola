@@ -41,7 +41,7 @@
     "test:mobile-compat": "ts-node -r tsconfig-paths/register apps/gateway/src/mobile/mobile-compat.test.ts",
     "test:template-generation": "node scripts/test-template-generation.mjs",
     "test:internships-rules": "ts-node -r tsconfig-paths/register plugins/internships/src/services/path.test.ts && ts-node -r tsconfig-paths/register plugins/internships/src/services/companies.test.ts",
-    "test:health-availability": "ts-node -r tsconfig-paths/register plugins/health-internships/src/stages-sante/availability.test.ts",
+    "test:health-availability": "ts-node -r tsconfig-paths/register plugins/health-internships/src/stages-sante/availability.test.ts && ts-node -r tsconfig-paths/register plugins/health-internships/src/stages-sante/capacity.test.ts",
     "test:deploy-preflight": "node --test scripts/check-deploy-config.test.mjs scripts/check-node-runtime.test.mjs",
     "test:prisma-align": "node --test scripts/prisma-align-preserve-drops.test.mjs",
     "i18n:check": "node scripts/check-i18n.mjs",

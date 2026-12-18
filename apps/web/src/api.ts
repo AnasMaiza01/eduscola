@@ -6221,7 +6221,7 @@ export async function apiDeleteMessage(id: string): Promise<void> {
 // --- Health internships: Hospitals -------------------------------------------
 const HEALTH_STAGES_API = `${BASE}/v1/health-university-internships/stages`;
 
-export type HealthHospitalType = 'CHU' | 'CHR' | 'Clinique';
+export type HealthHospitalType = 'CHU' | 'CHR' | 'Clinique' | 'Hopital local' | 'Centre de sante' | 'Autre';
 export interface HealthDepartment {
   id: string;
   hospitalId: string;
@@ -6470,6 +6470,76 @@ export async function apiSeedTunisiaHealthHospitals(): Promise<HealthHospital[]>
   });
   if (!res.ok) return healthInternshipsError(res, msg('Failed to load hospital presets'));
   return (await res.json()).hospitals as HealthHospital[];
+}
+
+export interface HealthCapacityRegion {
+  region: string;
+  authorized: number | null;
+  opened: number;
+  occupied: number;
+  availableSeats: number;
+  status: 'missing' | 'within_cap' | 'over_cap';
+}
+export interface HealthCapacitySummary {
+  occupancyCounting: 'accepted_seat';
+  authorizedPlaces: number | null;
+  authorizedPlacesComplete: boolean;
+  openedPlaces: number;
+  occupiedSeats: number;
+  availableSeats: number;
+  assignedStudents: number;
+  pendingStudents: number;
+  studentsToAssign: null;
+  studentsToAssignReason: 'PLACEMENTS_NOT_YEAR_SCOPED';
+  seatsMatchAcceptedPlacements: boolean;
+  regions: HealthCapacityRegion[];
+}
+export async function apiGetHealthCapacitySummary(): Promise<HealthCapacitySummary> {
+  const res = await fetch(`${HEALTH_STAGES_API}/capacity-summary`, { headers: authHeader() });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to load regional quotas'));
+  return (await res.json()).summary as HealthCapacitySummary;
+}
+
+export interface HealthAssignmentPreview {
+  studentCount: number;
+  freeSeats: number;
+  eligible: boolean;
+  blockers: string[];
+  conflicts: string[];
+  occupancyCounting: 'accepted_seat';
+  informational: boolean;
+}
+export async function apiPreviewHealthAssignment(input: {
+  studentIds: string[];
+  hospitalId: string;
+  departmentId: string;
+  startDate?: string | null;
+  endDate?: string | null;
+}): Promise<HealthAssignmentPreview> {
+  const res = await fetch(`${HEALTH_STAGES_API}/placements/assign-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save the placement'));
+  return (await res.json()).preview as HealthAssignmentPreview;
+}
+export async function apiAssignManyHealthPlacements(input: {
+  requestId: string;
+  studentIds: string[];
+  hospitalId: string;
+  departmentId: string;
+  note?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+}): Promise<{ placements: HealthPlacement[]; idempotent: boolean }> {
+  const res = await fetch(`${HEALTH_STAGES_API}/placements/assign-many`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return healthInternshipsError(res, msg('Failed to save the placement'));
+  return (await res.json()) as { placements: HealthPlacement[]; idempotent: boolean };
 }
 
 export async function apiGetHealthRegionalQuotas(): Promise<HealthRegionalQuota[]> {

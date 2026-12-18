@@ -277,7 +277,7 @@ export function AppShell() {
           // them inside the page (InternshipsPage), never through extra menu lines.
           // A Student account with no student record (a duplicate account, QA L1) gets no space: no entry.
           { to: '/dashboard/internships', icon: Briefcase, label: msg('Internships'), show: stagesOn },
-          { to: '/dashboard/health-plugin/hospitals', icon: Building2, label: msg('Health internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
+          { to: '/dashboard/health-plugin/hospitals', icon: Building2, label: msg('Clinical Internships'), show: (isStaffAdmin || role === 'Student') && hasFeature('internships') && isPluginEnabled('health-internships') },
           // Staff manage classes from Scolarité → Classes (the route redirects
           // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the
           // roster page above (feedback #533), so the separate list has no entry for

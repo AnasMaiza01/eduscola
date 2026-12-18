@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const HEALTH_HOSPITAL_TYPES = ['CHU', 'CHR', 'Clinique'] as const;
+export const HEALTH_HOSPITAL_TYPES = ['CHU', 'CHR', 'Clinique', 'Hopital local', 'Centre de sante', 'Autre'] as const;
 export type HealthHospitalType = (typeof HEALTH_HOSPITAL_TYPES)[number];
 
 const HealthDocumentUrlSchema = z.string().trim().url().refine((value) => {
@@ -290,6 +290,21 @@ export const AssignHealthPlacementSchema = z.object({
   startDate: HealthDayOnlySchema.nullable().optional(),
   endDate: HealthDayOnlySchema.nullable().optional(),
 }).refine((v) => !v.startDate || !v.endDate || v.startDate <= v.endDate, { message: 'end date must not be before the start date' });
+
+const AssignStudentsSchema = z.object({
+  studentIds: z.array(z.string().trim().min(1).max(64)).min(1).max(100),
+  hospitalId: HealthIdSchema,
+  departmentId: HealthIdSchema,
+  note: z.string().trim().max(1000).nullable().optional(),
+  startDate: HealthDayOnlySchema.nullable().optional(),
+  endDate: HealthDayOnlySchema.nullable().optional(),
+}).refine((v) => !v.startDate || !v.endDate || v.startDate <= v.endDate, { message: 'end date must not be before the start date' });
+
+export const PreviewHealthPlacementSchema = AssignStudentsSchema;
+
+export const AssignManyHealthPlacementsSchema = AssignStudentsSchema.and(z.object({
+  requestId: z.string().uuid(),
+}));
 
 export const DecideHealthPlacementSchema = z.object({
   decision: z.enum(['accept', 'refuse']),

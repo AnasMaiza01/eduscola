@@ -126,6 +126,8 @@ export function healthErrorText(error: unknown): string {
   if (gates) return gates[1].split('; ').map((item) => translate(clearanceLabel(item))).join(' · ');
   if (message.includes('active application already exists')) return translate(msg('This student already holds a place or has an application in progress.'));
   if (message.includes('department quota is reached')) return translate(msg('Department quota reached'));
+  if (message.includes('students already hold a place')) return translate(msg('The number of places cannot go below the students who already hold one.'));
+  if (message.includes('confirmation was already used')) return translate(msg('This confirmation was already used for a different selection. Start again.'));
   if (message.includes('quota is locked')) return translate(msg('The number of places is locked. Unlock it first.'));
   if (message.includes('larger than 10MB')) return translate(msg('This file is larger than 10 MB.'));
   if (message.includes('type is not supported')) return translate(msg('This file type is not accepted.'));

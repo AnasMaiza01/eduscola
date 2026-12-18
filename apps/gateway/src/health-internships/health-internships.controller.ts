@@ -105,6 +105,13 @@ export class HealthInternshipsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
+  @Get('capacity-summary')
+  capacitySummary(): Promise<Record<string, unknown>> {
+    return this.call('capacity.summary');
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Get('regional-quotas')
   listRegionalQuotas(): Promise<Record<string, unknown>> {
     return this.call('listRegionalQuotas');
@@ -360,6 +367,26 @@ export class HealthInternshipsController {
     return this.call('placements.assign', {
       studentId: body.studentId, hospitalId: body.hospitalId, departmentId: body.departmentId,
       note: body.note, startDate: body.startDate, endDate: body.endDate,
+    });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('placements/assign-preview')
+  previewAssignment(@Body() body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.call('placements.preview', {
+      studentIds: body.studentIds, hospitalId: body.hospitalId, departmentId: body.departmentId,
+      note: body.note, startDate: body.startDate, endDate: body.endDate,
+    });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('placements/assign-many')
+  assignMany(@Body() body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.call('placements.assignMany', {
+      requestId: body.requestId, studentIds: body.studentIds, hospitalId: body.hospitalId,
+      departmentId: body.departmentId, note: body.note, startDate: body.startDate, endDate: body.endDate,
     });
   }
 

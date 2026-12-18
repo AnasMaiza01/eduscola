@@ -215,3 +215,14 @@ model HealthInternshipsDepartmentSupervisor {
   @@index([department_id], map: "health_internships__department_supervisor_department_idx")
   @@map("health_internships__department_supervisor")
 }
+
+// 0009_assign_batch. Idempotency key for one bulk confirmation. No relation
+// to placements: this migration's table must stay loadable on its own.
+model HealthInternshipsAssignBatch {
+  id             String   @id
+  fingerprint    String
+  placement_ids  String   @default("[]")
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("health_internships__assign_batch")
+}
