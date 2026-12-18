@@ -22,7 +22,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 // actually happened (action prepared / approved / rejected / executed, and the
 // route an approved action calls is audited as the user's own change); a
 // generic "create mcp" line per protocol message would only bury that.
-const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin', '/leads', '/public', '/mcp', '/ai/assistant'];
+const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin', '/leads', '/public', '/mcp', '/ai/assistant', '/billing'];
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 @Injectable()

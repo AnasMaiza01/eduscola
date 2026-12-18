@@ -8,15 +8,17 @@ import {
   Param,
   Post,
   Put,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { RequestContextService } from '@eduscola/bus';
-import { CreateSubscriptionRequestSchema, UpdateSubscriptionSchema } from '@eduscola/contracts';
+import { CreateSubscriptionRequestSchema, StripeCheckoutSchema, UpdateSubscriptionSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CoreClient } from '../core-client.service';
 import { leadsNotifyAddress } from '../leads/notify-address';
+import { tenantAppUrl } from '../auth/tenant-app-url';
 
 /**
  * Whether a tenant Admin may change their own tier directly (PUT /subscription).
@@ -143,6 +145,42 @@ export class SubscriptionController {
   }
 
   /**
+   * POST /subscription/checkout — Admin starts Stripe Checkout for one configured price.
+   * The browser is sent to Stripe. The tier changes only when the signed webhook arrives.
+   */
+  @Post('checkout')
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  async checkout(@Body() body: unknown) {
+    const parsed = StripeCheckoutSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('tier and interval are required');
+    const ctx = this.context.get();
+    try {
+      return await this.core.createStripeCheckout(ctx.tenantId, {
+        tier: parsed.data.tier,
+        interval: parsed.data.interval,
+        email: ctx.email ?? '',
+        returnBase: tenantAppUrl(ctx.tenantId),
+      });
+    } catch (e) {
+      throw billingHttpError(e);
+    }
+  }
+
+  /** POST /subscription/portal — Admin opens the Stripe Customer Portal. */
+  @Post('portal')
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  async portal() {
+    const ctx = this.context.get();
+    try {
+      return await this.core.createStripePortal(ctx.tenantId, tenantAppUrl(ctx.tenantId));
+    } catch (e) {
+      throw billingHttpError(e);
+    }
+  }
+
+  /**
    * PUT /subscription — set the tier directly.
    *
    * Off by default (see selfServiceTierChangeAllowed): a school cannot grant
@@ -164,4 +202,13 @@ export class SubscriptionController {
     await this.core.updateSubscription(this.tenant(), parsed.data.tier);
     return this.core.getSubscription(this.tenant()); // updated SubscriptionResponse
   }
+}
+
+function billingHttpError(err: unknown): BadRequestException | ServiceUnavailableException {
+  const message = err instanceof Error ? err.message : 'Stripe billing could not be started';
+  if (message === 'Stripe billing is not configured') return new ServiceUnavailableException(message);
+  if (message === 'Stripe customer is not linked' || message === 'invalid return url' || message === 'school not found') {
+    return new BadRequestException(message);
+  }
+  return new ServiceUnavailableException('Stripe billing could not be started');
 }

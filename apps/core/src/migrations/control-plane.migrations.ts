@@ -1533,4 +1533,26 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS users_microsoft_id_tenant_key ON users (microsoft_id, tenant_id);
       CREATE UNIQUE INDEX IF NOT EXISTS user_tenants_one_school_key ON user_tenants (user_id);`,
   },
+  {
+    /**
+     * Stripe billing ids on the school. Prices live in Stripe, named by env.
+     * Idempotent; twin: prisma/control 20261218180000_stripe_billing.
+     */
+    id: '0063_stripe_billing',
+    up: `
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_price_id TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_status TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_interval TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_cancel_at_period_end BOOLEAN NOT NULL DEFAULT false;
+      CREATE UNIQUE INDEX IF NOT EXISTS tenants_stripe_customer_id_key ON tenants (stripe_customer_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS tenants_stripe_subscription_id_key ON tenants (stripe_subscription_id);
+      CREATE TABLE IF NOT EXISTS stripe_events (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );`,
+  },
 ];

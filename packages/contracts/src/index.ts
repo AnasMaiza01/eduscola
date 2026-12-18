@@ -24,6 +24,7 @@ export * from './planning';
 export * from './day-of-week';
 export * from './subscription';
 export * from './subscription-request';
+export * from './billing';
 export * from './parent';
 export * from './search';
 export * from './analytics';

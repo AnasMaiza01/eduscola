@@ -4756,6 +4756,14 @@ export interface Subscription {
   enabledPlugins?: string[];
   limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
   expiresAt: string | null;
+  billing?: {
+    configured: boolean;
+    prices: Record<SubscriptionTier, { month: boolean; year: boolean }>;
+    status: string | null;
+    interval: 'month' | 'year' | null;
+    cancelAtPeriodEnd: boolean;
+    linked: boolean;
+  };
 }
 
 export interface SubscriptionUsage {
@@ -4776,6 +4784,39 @@ export async function apiGetSubscription(): Promise<Subscription> {
     throw new Error(translate('Failed to load subscription'));
   }
   return (await res.json()) as Subscription;
+}
+
+/** POST /subscription/checkout — Stripe-hosted payment for one configured price. */
+export async function apiStartStripeCheckout(
+  tier: SubscriptionTier,
+  interval: 'month' | 'year',
+): Promise<{ url: string }> {
+  const res = await fetch(`${BASE}/subscription/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ tier, interval }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? translate('Stripe could not start checkout'));
+  }
+  return (await res.json()) as { url: string };
+}
+
+/** POST /subscription/portal — Stripe's page for invoices and cancellation. */
+export async function apiOpenStripePortal(): Promise<{ url: string }> {
+  const res = await fetch(`${BASE}/subscription/portal`, {
+    method: 'POST',
+    headers: authHeader(),
+    body: '{}',
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? translate('Stripe could not open billing'));
+  }
+  return (await res.json()) as { url: string };
 }
 
 /** GET /subscription/limits — current usage vs. limits (for progress bars). */

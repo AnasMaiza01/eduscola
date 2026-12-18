@@ -14,6 +14,8 @@ import {
   SiteAnalyticsSummary,
   SubscriptionRequestResponse,
   isStoredStudentPhoto,
+  StripeCheckoutSchema,
+  stripePriceAvailability,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService, deploymentMode, jobWorkerStatus, verifyStoredFileToken } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
@@ -27,6 +29,7 @@ import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
 import { LocalSetupService } from '../setup/local-setup.service';
 import { LocalWorkerService } from '../jobs/local-worker.service';
+import { StripeBillingService } from '../billing/stripe-billing.service';
 import { readStoredObject, storageDriverName } from '../lib/storage';
 
 /**
@@ -275,6 +278,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly plugins: PluginRuntime,
     private readonly localSetup: LocalSetupService,
     private readonly localWorker: LocalWorkerService,
+    private readonly stripeBilling: StripeBillingService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -653,11 +657,43 @@ export class ControlPlaneRpc implements OnModuleInit {
     // tenant's entries so the next read is fresh. checkLimits is deliberately
     // NOT cached: it embeds live usage counts used to enforce caps.
     await this.bus.respond('core', 'getSubscription', 1, (req) =>
-      this.handle(req, async () => ({
-        subscription: await this.cache.getOrSet(req.tenantId, 'subscription', CACHE_TTL.subscription, () =>
+      this.handle(req, async () => {
+        const stored = await this.cache.getOrSet(req.tenantId, 'subscription', CACHE_TTL.subscription, () =>
           this.repo.getSubscription(req.tenantId),
-        ),
-      })),
+        );
+        const configured = this.stripeBilling.uiConfigured();
+        return {
+          subscription: {
+            ...stored,
+            billing: {
+              status: stored.billing?.status ?? null,
+              interval: stored.billing?.interval ?? null,
+              cancelAtPeriodEnd: stored.billing?.cancelAtPeriodEnd === true,
+              linked: stored.billing?.linked === true,
+              configured,
+              prices: configured ? stripePriceAvailability(process.env) : stripePriceAvailability({}),
+            },
+          },
+        };
+      }),
+    );
+    await this.bus.respond('core', 'createStripeCheckout', 1, (req) =>
+      this.handle(req, async (p) => {
+        const parsed = StripeCheckoutSchema.safeParse({ tier: p.tier, interval: p.interval });
+        if (!parsed.success) throw new Error('tier and interval are required');
+        return this.stripeBilling.createCheckout(req.tenantId, {
+          tier: parsed.data.tier,
+          interval: parsed.data.interval,
+          email: String(p.email ?? ''),
+          returnBase: String(p.returnBase ?? ''),
+        });
+      }),
+    );
+    await this.bus.respond('core', 'createStripePortal', 1, (req) =>
+      this.handle(req, async (p) => this.stripeBilling.createPortal(req.tenantId, String(p.returnBase ?? ''))),
+    );
+    await this.bus.respond('core', 'applyStripeWebhook', 1, (req) =>
+      this.handle(req, async (p) => this.stripeBilling.applyWebhook(String(p.rawBase64 ?? ''), String(p.signature ?? ''))),
     );
     await this.bus.respond('core', 'updateSubscription', 1, (req) =>
       this.handle(req, async (p) => ({
@@ -1180,6 +1216,7 @@ export class ControlPlaneRpc implements OnModuleInit {
         if (approve) {
           // Cache invalidation happens inside the repo (single write path), so
           // the school's feature gate reflects the new tier immediately.
+          // The cap moves with the tier. Rows already over the new cap stay.
           await this.repo.updateSubscription(
             row.tenant_id, row.requested_tier as SubscriptionTier, a.actorUserId ?? undefined,
           );
@@ -1388,7 +1425,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 98 });
+    this.log.info('control-plane RPC responders registered', { operations: 101 });
   }
 
   /**

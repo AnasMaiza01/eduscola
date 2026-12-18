@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, X, Loader2, Sparkles, Crown, Rocket, Clock } from 'lucide-react';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
@@ -9,6 +10,8 @@ import {
   apiListSubscriptionRequests,
   apiRequestSubscriptionChange,
   apiCancelSubscriptionRequest,
+  apiStartStripeCheckout,
+  apiOpenStripePortal,
 } from '../api';
 import { Modal } from '../components/ui/Modal';
 import { useI18n, msg, type TranslationKey } from '../i18n';
@@ -45,17 +48,26 @@ const TIER_META: Record<SubscriptionTier, { label: TranslationKey; icon: React.R
 
 const TIER_ORDER: SubscriptionTier[] = ['starter', 'professional', 'enterprise'];
 
+/** Mirrors TIER_LIMITS.maxStudents. null = unlimited (enterprise). */
+const STUDENT_CAP: Record<SubscriptionTier, number | null> = {
+  starter: 200,
+  professional: 1000,
+  enterprise: null,
+};
+
 export function SubscriptionPage() {
   const { subscription, usage, loading } = useSubscription();
   const { user } = useAuth();
   const toast = useToast();
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   // Only an Admin may file a plan request — and only an Admin may READ the
   // history, so a non-admin must not fire the fetch at all or the page paints a
   // permissions error over a screen they were legitimately sent to.
   const isAdmin = user?.role === 'Admin';
   const [requests, setRequests] = useState<SubscriptionRequest[]>([]);
   const [asking, setAsking] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [params, setParams] = useSearchParams();
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -67,6 +79,29 @@ export function SubscriptionPage() {
       cancelled = true;
     };
   }, [isAdmin]);
+
+  useEffect(() => {
+    const billing = params.get('billing');
+    if (billing !== 'success' && billing !== 'cancel') return;
+    toast(
+      billing === 'success'
+        ? t('Payment received. The plan updates when Stripe confirms it.')
+        : t('Checkout was cancelled.'),
+      billing === 'success' ? 'success' : 'info',
+    );
+    const next = new URLSearchParams(params);
+    next.delete('billing');
+    setParams(next, { replace: true });
+  }, [params, setParams, t, toast]);
+
+  async function openPortal() {
+    try {
+      const { url } = await apiOpenStripePortal();
+      window.location.assign(url);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
 
   const pending = requests.find((r) => r.status === 'pending') ?? null;
   // The most recent answered request, so an approval or a rejection note is
@@ -122,6 +157,11 @@ export function SubscriptionPage() {
             <p className="text-sm text-surface-500">{t('Current plan')}</p>
             <p className="text-xl font-bold tracking-tight">{t(meta.label)}</p>
             <p className="text-sm text-surface-500">{t(meta.blurb)}</p>
+            <p className="text-sm text-surface-500">
+              {subscription.limits.maxStudents === null
+                ? t('Unlimited students')
+                : t('Up to {count} students', { count: formatNumber(subscription.limits.maxStudents ?? 0) })}
+            </p>
           </div>
         </div>
         <div className="text-right">
@@ -171,9 +211,35 @@ export function SubscriptionPage() {
         </div>
       )}
 
+      {isAdmin && subscription.billing?.configured && (
+        <div className="card flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="font-medium">{t('Pay with Stripe')}</p>
+            <p className="text-sm text-surface-500">
+              {t('The amount is the price set in Stripe. Student count is not billed.')}
+            </p>
+            {subscription.billing.cancelAtPeriodEnd && (
+              <p className="mt-1 text-sm text-surface-500">
+                {t('This plan ends at the close of the paid period. Existing students stay.')}
+              </p>
+            )}
+            {subscription.billing.status === 'past_due' && (
+              <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">{t('Payment is past due.')}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" onClick={() => setPaying(true)}>{t('Pay with Stripe')}</button>
+            {subscription.billing.linked && (
+              <button className="btn-secondary" onClick={openPortal}>{t('Manage billing')}</button>
+            )}
+          </div>
+        </div>
+      )}
+
       {asking && (
         <PlanRequestModal
           current={subscription.tier}
+          studentCount={usage?.studentCount ?? 0}
           onClose={() => setAsking(false)}
           onSubmitted={async () => {
             setAsking(false);
@@ -183,11 +249,20 @@ export function SubscriptionPage() {
         />
       )}
 
+      {paying && subscription.billing && (
+        <StripeCheckoutModal
+          current={subscription.tier}
+          studentCount={usage?.studentCount ?? 0}
+          prices={subscription.billing.prices}
+          onClose={() => setPaying(false)}
+        />
+      )}
+
       {/* Usage */}
       <div className="card">
         <h2 className="mb-4 text-lg font-semibold">{t('Usage')}</h2>
         <div className="grid gap-5 sm:grid-cols-3">
-          <UsageBar label={t('Students')} used={usage?.studentCount ?? 0} max={usage?.maxStudents ?? subscription.limits.maxStudents} />
+          <UsageBar label={t('Students')} used={usage?.studentCount ?? 0} max={usage?.maxStudents ?? subscription.limits.maxStudents} students />
           <UsageBar label={t('Teachers')} used={usage?.teacherCount ?? 0} max={usage?.maxTeachers ?? subscription.limits.maxTeachers} />
           <UsageBar label={t('Classes')} used={usage?.classCount ?? 0} max={usage?.maxClasses ?? subscription.limits.maxClasses} />
         </div>
@@ -219,21 +294,22 @@ export function SubscriptionPage() {
 /**
  * Ask the platform team for a different plan.
  *
- * A DOWNGRADE is offered as well as an upgrade. It reads like something a
- * school should just be allowed to do, but dropping a tier resets the usage
- * caps — a tenant already over the lower tier's limits would land in a state
- * its own data violates — so it goes through the same review.
+ * A DOWNGRADE is offered as well as an upgrade. Dropping a tier resets the
+ * usage caps. Students already on the register stay; new ones are refused
+ * while the school is over the destination cap. The request is still reviewed.
  */
 function PlanRequestModal({
   current,
+  studentCount,
   onClose,
   onSubmitted,
 }: {
   current: SubscriptionTier;
+  studentCount: number;
   onClose: () => void;
   onSubmitted: () => void | Promise<void>;
 }) {
-  const { t, rich } = useI18n();
+  const { t, rich, formatNumber } = useI18n();
   const [tier, setTier] = useState<SubscriptionTier>(
     TIER_ORDER[Math.min(TIER_ORDER.indexOf(current) + 1, TIER_ORDER.length - 1)],
   );
@@ -283,6 +359,16 @@ function PlanRequestModal({
               </option>
             ))}
           </select>
+          <p className="mt-2 text-sm text-surface-500">
+            {STUDENT_CAP[tier] === null
+              ? t('Unlimited students')
+              : t('Up to {count} students', { count: formatNumber(STUDENT_CAP[tier] ?? 0) })}
+          </p>
+          {STUDENT_CAP[tier] !== null && studentCount > (STUDENT_CAP[tier] ?? 0) && (
+            <p className="mt-2 text-sm text-surface-500">
+              {t('Existing students stay on the register. You cannot add more until the number is within this plan.')}
+            </p>
+          )}
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
@@ -303,9 +389,119 @@ function PlanRequestModal({
   );
 }
 
-function UsageBar({ label, used, max }: { label: string; used: number; max: number | null }) {
-  const { t } = useI18n();
+function StripeCheckoutModal({
+  current,
+  studentCount,
+  prices,
+  onClose,
+}: {
+  current: SubscriptionTier;
+  studentCount: number;
+  prices: Record<SubscriptionTier, { month: boolean; year: boolean }>;
+  onClose: () => void;
+}) {
+  const { t, formatNumber } = useI18n();
+  const toast = useToast();
+  const offered = TIER_ORDER.filter((tier) => prices[tier]?.month || prices[tier]?.year);
+  const [tier, setTier] = useState<SubscriptionTier>(offered.find((item) => item !== current) ?? offered[0] ?? current);
+  const intervals = (['month', 'year'] as const).filter((interval) => prices[tier]?.[interval]);
+  const [interval, setInterval] = useState<'month' | 'year'>(intervals[0] ?? 'month');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cap = STUDENT_CAP[tier];
+
+  useEffect(() => {
+    if (!prices[tier]?.[interval]) setInterval(prices[tier]?.month ? 'month' : 'year');
+  }, [tier, interval, prices]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const { url } = await apiStartStripeCheckout(tier, interval);
+      window.location.assign(url);
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+      toast((err as Error).message, 'error');
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title={t('Pay with Stripe')}
+      description={t('The amount is the price set in Stripe. Student count is not billed.')}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="btn-primary" disabled={saving || offered.length === 0}>
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null}
+            {saving ? t('Opening Stripe…') : t('Continue to Stripe')}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Plan')}</label>
+          <select className="field" value={tier} onChange={(e) => setTier(e.target.value as SubscriptionTier)}>
+            {offered.map((item) => (
+              <option key={item} value={item}>{t(TIER_META[item].label)}</option>
+            ))}
+          </select>
+          <p className="mt-2 text-sm text-surface-500">
+            {cap === null
+              ? t('Unlimited students')
+              : t('Up to {count} students', { count: formatNumber(cap ?? 0) })}
+          </p>
+          {cap !== null && studentCount > cap && (
+            <p className="mt-2 text-sm text-surface-500">
+              {t('Existing students stay on the register. You cannot add more until the number is within this plan.')}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Billing period')}</label>
+          <div className="flex gap-2">
+            {(['month', 'year'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={item === interval ? 'btn-primary' : 'btn-secondary'}
+                disabled={!prices[tier]?.[item]}
+                onClick={() => setInterval(item)}
+              >
+                {item === 'month' ? t('Monthly') : t('Annual')}
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+function UsageBar({ label, used, max, students = false }: { label: string; used: number; max: number | null; students?: boolean }) {
+  const { t, formatNumber } = useI18n();
   const unlimited = max === null;
+  if (students && unlimited) {
+    return (
+      <div>
+        <div className="mb-1.5 flex items-baseline justify-between">
+          <span className="text-sm font-medium text-surface-700 dark:text-surface-300">{label}</span>
+          <span className="text-sm text-surface-500">{formatNumber(used)}</span>
+        </div>
+        <p className="text-sm text-emerald-600 dark:text-emerald-400">{t('Unlimited students')}</p>
+      </div>
+    );
+  }
   const pct = unlimited || max === 0 ? 0 : Math.min(100, Math.round((used / max) * 100));
   const tone = pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-brand-500';
   return (

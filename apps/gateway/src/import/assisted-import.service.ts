@@ -404,9 +404,10 @@ export class AssistedImportService {
     this.evaluate(chosen, await this.directory(job.tenantId));
 
     const limits = await this.core.checkLimits(job.tenantId);
-    const left = {
-      students: limits.maxStudents === null ? Infinity : Math.max(0, limits.maxStudents - limits.studentCount),
-      teachers: limits.maxTeachers === null ? Infinity : Math.max(0, limits.maxTeachers - limits.teacherCount),
+    // null = unlimited. A numeric stand-in would eventually block an enterprise school.
+    const left: { students: number | null; teachers: number | null } = {
+      students: limits.maxStudents === null ? null : Math.max(0, limits.maxStudents - limits.studentCount),
+      teachers: limits.maxTeachers === null ? null : Math.max(0, limits.maxTeachers - limits.teacherCount),
     };
     const result: AssistApplyResult = { created: { students: 0, teachers: 0, parents: 0 }, classAssigned: 0, failed: [] };
 
@@ -417,7 +418,8 @@ export class AssistedImportService {
         result.failed.push({ key: r.key, name, issue: blocking, error: null });
         continue;
       }
-      if (left[r.entity] <= 0) {
+      const room = r.entity === 'students' || r.entity === 'teachers' ? left[r.entity] : null;
+      if (room !== null && room <= 0) {
         result.failed.push({ key: r.key, name, issue: null, error: `Upgrade your subscription to add more ${r.entity}` });
         continue;
       }
@@ -430,7 +432,10 @@ export class AssistedImportService {
         continue;
       }
       r.applied = true;
-      left[r.entity]--;
+      if (r.entity === 'students' || r.entity === 'teachers') {
+        const remaining = left[r.entity];
+        if (remaining !== null) left[r.entity] = remaining - 1;
+      }
       result.created[r.entity]++;
       if (r.entity !== 'students') continue;
 

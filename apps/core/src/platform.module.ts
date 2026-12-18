@@ -24,6 +24,7 @@ import { AiRpc } from './ai/ai.rpc';
 import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.service';
 import { LocalSetupService } from './setup/local-setup.service';
 import { LocalWorkerService } from './jobs/local-worker.service';
+import { StripeBillingService } from './billing/stripe-billing.service';
 
 /**
  * The platform — the CORE service's providers. Everything here is horizontal
@@ -80,6 +81,7 @@ import { LocalWorkerService } from './jobs/local-worker.service';
     TeamsRpc,
     LocalSetupService,
     LocalWorkerService,
+    StripeBillingService,
   ],
   exports: [
     Database,

@@ -216,6 +216,10 @@ const shared = {
   'Next month': 'Mois suivant',
   'Event': 'Événement',
   'All students': 'Tous les étudiants',
+  'Unlimited students': 'Étudiants illimités',
+  'Up to {count} students': 'Jusqu’à {count} étudiants',
+  'Existing students stay on the register. You cannot add more until the number is within this plan.':
+    'Les étudiants déjà enregistrés restent. Vous ne pouvez pas en ajouter tant que le nombre dépasse cette formule.',
   '{present}/{total} present': '{present}/{total} présents',
   'Child': 'Enfant',
   'Specialization': 'Spécialité',

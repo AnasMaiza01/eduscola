@@ -16,10 +16,10 @@ import { SUBSCRIPTION_TIERS } from './subscription';
  * users and leads — it is a conversation between one school and the platform,
  * not that school's business data, so it has no place in `t_<tenant>`.
  *
- * A downgrade is a request too. It reads as something a school should simply be
- * allowed to do, but dropping a tier resets the usage caps (TIER_LIMITS), and a
- * tenant already over the lower tier's limits would land in a state its own data
- * violates. Letting a human look at it first is the cheap answer.
+ * A downgrade is a request too. Dropping a tier resets the usage caps
+ * (TIER_LIMITS). Students, teachers and classes already stored are left in
+ * place when they exceed the destination cap — approval changes the cap only,
+ * and further creates are refused until the school is within it.
  */
 
 /**

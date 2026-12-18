@@ -340,7 +340,8 @@ export const PLANS: Plan[] = [
     to: '/contact',
     highlight: false,
     features: [
-      msg('Unlimited students, teachers and classes'),
+      msg('Unlimited students'),
+      msg('Unlimited teachers and classes'),
       msg('Teacher, student and parent spaces'),
       msg('Timetabling, admissions, internships and documents'),
       msg('Quality (ISO 21001), competencies and educational intelligence'),

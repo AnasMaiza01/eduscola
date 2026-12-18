@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema } from '@eduscola/contracts';
+import { MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema, studentCreateBlocked } from '@eduscola/contracts';
 import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -156,7 +156,7 @@ export class StudentsController {
     const ctx = this.context.get();
     // Subscription usage cap: block new students once the tier's max is reached.
     const limits = await this.core.checkLimits(ctx.tenantId);
-    if (limits.maxStudents !== null && limits.studentCount >= limits.maxStudents) {
+    if (studentCreateBlocked(limits.maxStudents, limits.studentCount)) {
       throw new ConflictException('Upgrade your subscription to add more students');
     }
 
@@ -238,7 +238,7 @@ export class StudentsController {
     this.scope.assertNotScoped(await this.scope.resolve());
     const ctx = this.context.get();
     const limits = await this.core.checkLimits(ctx.tenantId);
-    if (limits.maxStudents !== null && limits.studentCount >= limits.maxStudents) {
+    if (studentCreateBlocked(limits.maxStudents, limits.studentCount)) {
       throw new ConflictException('Upgrade your subscription to add more students');
     }
     const programId = String(body?.programId ?? '').trim();

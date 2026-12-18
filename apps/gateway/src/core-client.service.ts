@@ -889,6 +889,18 @@ export class CoreClient {
   async updateSubscription(tenantId: string, tier: string): Promise<TenantRecord> {
     return (await this.callTenant('updateSubscription', tenantId, { tier })).tenant as TenantRecord;
   }
+  async createStripeCheckout(
+    tenantId: string,
+    input: { tier: string; interval: string; email: string; returnBase: string },
+  ): Promise<{ url: string }> {
+    return (await this.callTenant('createStripeCheckout', tenantId, { ...input })) as { url: string };
+  }
+  async createStripePortal(tenantId: string, returnBase: string): Promise<{ url: string }> {
+    return (await this.callTenant('createStripePortal', tenantId, { returnBase })) as { url: string };
+  }
+  async applyStripeWebhook(rawBase64: string, signature: string): Promise<{ received: true }> {
+    return (await this.call('applyStripeWebhook', { rawBase64, signature })) as { received: true };
+  }
   async checkFeature(tenantId: string, feature: string): Promise<boolean> {
     return Boolean((await this.callTenant('checkFeature', tenantId, { feature })).allowed);
   }
@@ -904,6 +916,14 @@ export interface SubscriptionRecord {
   enabledPlugins?: string[];
   limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
   expiresAt: string | null;
+  billing?: {
+    configured: boolean;
+    prices: Record<string, { month: boolean; year: boolean }>;
+    status: string | null;
+    interval: 'month' | 'year' | null;
+    cancelAtPeriodEnd: boolean;
+    linked: boolean;
+  };
 }
 /** Usage-vs-limits shape returned by core.checkLimits. */
 export interface LimitsRecord {

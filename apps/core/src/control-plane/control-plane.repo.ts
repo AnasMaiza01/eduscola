@@ -12,6 +12,7 @@ import {
   decryptField,
   TECHNICAL_ACTION_PATTERNS,
   TECHNICAL_ENTITY_PATTERNS,
+  BillingEffect,
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
@@ -56,6 +57,13 @@ export interface TenantRow {
   suspended_reason: string | null;
   subscription_updated_at: string | null;
   subscription_updated_by: string | null;
+  /** Stripe linkage. Absent until migration 0063 has been applied. */
+  stripe_customer_id?: string | null;
+  stripe_subscription_id?: string | null;
+  stripe_price_id?: string | null;
+  stripe_status?: string | null;
+  stripe_interval?: string | null;
+  stripe_cancel_at_period_end?: boolean | null;
   /** Tenant soft-delete (0035): NULL until an operator deletes the organization. */
   deleted_at: string | null;
   delete_expires_at: string | null;
@@ -442,6 +450,12 @@ export class ControlPlaneRepo {
     enabledPlugins: string[];
     limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
     expiresAt: string | null;
+    billing: {
+      status: string | null;
+      interval: 'month' | 'year' | null;
+      cancelAtPeriodEnd: boolean;
+      linked: boolean;
+    };
   }> {
     const t = await this.getTenant(tenantId);
     if (!t) throw new Error('school not found');
@@ -476,11 +490,20 @@ export class ControlPlaneRepo {
       enabledPlugins: enabledPluginRows.map((row) => row.plugin_id),
       limits: { maxStudents: t.max_students, maxTeachers: t.max_teachers, maxClasses: t.max_classes },
       expiresAt: t.subscription_expires_at,
+      billing: {
+        status: t.stripe_status ?? null,
+        interval: t.stripe_interval === 'month' || t.stripe_interval === 'year' ? t.stripe_interval : null,
+        cancelAtPeriodEnd: t.stripe_cancel_at_period_end === true,
+        linked: Boolean(t.stripe_customer_id),
+      },
     };
   }
 
   /**
    * Set a tenant's tier; the usage limits are reset to that tier's defaults.
+   * A null cap (enterprise students) is written as SQL NULL. This never deletes
+   * students, teachers or classes, including when the school already exceeds
+   * the destination cap.
    * `updatedBy` (a super-admin user id) is recorded for provenance when the
    * change comes from the backoffice; it stays null for a tenant's own
    * self-service tier change.
@@ -501,6 +524,112 @@ export class ControlPlaneRepo {
     // e.g. the e2e suites and seed scripts).
     this.cache.invalidateAll(tenantId);
     return rows[0];
+  }
+
+  async findTenantIdByStripeCustomer(customerId: string): Promise<string | null> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `SELECT id FROM tenants WHERE stripe_customer_id = $1`,
+      [customerId],
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  /**
+   * First delivery inserts `processing` and returns `new`. A finished event
+   * returns `done`. A second delivery that arrives while the first is still
+   * running returns `processing` so the caller can ask Stripe to retry.
+   */
+  async claimStripeEvent(id: string, type: string): Promise<'new' | 'done' | 'processing'> {
+    const inserted = await this.db.controlQuery<{ id: string }>(
+      `INSERT INTO stripe_events (id, type, status) VALUES ($1, $2, 'processing')
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+      [id, type],
+    );
+    if (inserted[0]) return 'new';
+    const rows = await this.db.controlQuery<{ status: string }>(
+      `SELECT status FROM stripe_events WHERE id = $1`,
+      [id],
+    );
+    return rows[0]?.status === 'done' ? 'done' : 'processing';
+  }
+
+  async finishStripeEvent(id: string): Promise<void> {
+    await this.db.controlQuery(`UPDATE stripe_events SET status = 'done' WHERE id = $1`, [id]);
+  }
+
+  async releaseStripeEvent(id: string): Promise<void> {
+    await this.db.controlQuery(`DELETE FROM stripe_events WHERE id = $1 AND status = 'processing'`, [id]);
+  }
+
+  /** Link a Stripe customer. A school that already has a different customer is left unchanged. */
+  async rememberStripeCustomer(tenantId: string, customerId: string): Promise<boolean> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE tenants SET stripe_customer_id = $2 WHERE id = $1 AND (stripe_customer_id IS NULL OR stripe_customer_id = $2) RETURNING id`,
+      [tenantId, customerId],
+    );
+    if (rows[0]) {
+      this.cache.invalidateAll(tenantId);
+      return true;
+    }
+    const existing = await this.db.controlQuery<{ id: string }>(`SELECT id FROM tenants WHERE id = $1`, [tenantId]);
+    return Boolean(existing[0]);
+  }
+
+  async setStripeStatus(tenantId: string, status: string): Promise<void> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE tenants SET stripe_status = $2 WHERE id = $1 AND stripe_status IS DISTINCT FROM 'canceled' RETURNING id`,
+      [tenantId, status],
+    );
+    if (rows[0]) this.cache.invalidateAll(tenantId);
+  }
+
+  /**
+   * Apply a verified Stripe decision. A tier change writes that tier's caps,
+   * including SQL NULL for an unlimited cap, and does not delete students,
+   * teachers or classes. A null tier only records the billing status.
+   */
+  async applyStripeBilling(
+    tenantId: string,
+    effect: BillingEffect,
+    customerId: string | null,
+    subscriptionId: string | null,
+  ): Promise<void> {
+    const limits = effect.tier ? TIER_LIMITS[effect.tier] : null;
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE tenants
+          SET subscription_tier = COALESCE($2, subscription_tier),
+              max_students = CASE WHEN $2::text IS NULL THEN max_students ELSE $3 END,
+              max_teachers = CASE WHEN $2::text IS NULL THEN max_teachers ELSE $4 END,
+              max_classes = CASE WHEN $2::text IS NULL THEN max_classes ELSE $5 END,
+              subscription_expires_at = CASE WHEN $2::text IS NULL THEN subscription_expires_at ELSE $6::timestamptz END,
+              subscription_updated_at = now(),
+              stripe_customer_id = COALESCE($7, stripe_customer_id),
+              stripe_subscription_id = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($9, stripe_subscription_id) END,
+              stripe_price_id = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($10, stripe_price_id) END,
+              stripe_status = $11,
+              stripe_interval = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($12, stripe_interval) END,
+              stripe_cancel_at_period_end = $13
+        WHERE id = $1
+      RETURNING id`,
+      [
+        tenantId,
+        effect.tier,
+        limits?.maxStudents ?? null,
+        limits?.maxTeachers ?? null,
+        limits?.maxClasses ?? null,
+        effect.expiresAt,
+        customerId,
+        effect.clearSubscription,
+        subscriptionId,
+        effect.priceId,
+        effect.status,
+        effect.interval,
+        effect.cancelAtPeriodEnd,
+      ],
+    );
+    if (!rows[0]) throw new Error('school not found');
+    this.cache.invalidateAll(tenantId);
   }
 
   /** Whether `feature` is unlocked for the tenant's current tier. */

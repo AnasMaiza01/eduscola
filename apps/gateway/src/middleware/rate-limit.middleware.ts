@@ -88,6 +88,9 @@ export class RateLimitMiddleware implements NestMiddleware {
     const ip = this.clientIp(req);
     // originalUrl, not path/url: '*'-mounted middleware sees a stripped '/'.
     const path: string = req.originalUrl || req.url || '';
+    // Stripe retries this endpoint. The signature is the credential, and a
+    // 429 would make Stripe back off a payment that already succeeded.
+    if (path.startsWith('/billing/stripe/webhook')) return next();
 
     let retry = 0;
     if (req.method === 'POST' && path.startsWith('/auth/mfa/setup') && req.headers['authorization']) {

@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { json, urlencoded } from 'express';
+import { json, raw, urlencoded } from 'express';
 
 /**
  * Request body ceilings, shared by every entrypoint that serves the gateway
@@ -12,6 +12,9 @@ import { json, urlencoded } from 'express';
  * keeps the first parser that matches, so the specific routes come first.
  */
 export function applyBodyLimits(app: INestApplication): void {
+  // Stripe signs the exact bytes. A JSON parser would re-encode them and the
+  // signature would fail. This parser runs first and marks the body consumed.
+  app.use('/billing/stripe/webhook', raw({ type: 'application/json', limit: '1mb' }));
   // Final report and slides: 30 MB (STAGE_DELIVERABLE_MAX_MB), i.e. ~40 MB of base64.
   app.use(/^\/internships\/[^/]+\/files\/[^/]+$/, json({ limit: '42mb' }));
   // 10 MB files, i.e. ~13.4 MB of base64: internship paperwork, teacher files (feedback #734),

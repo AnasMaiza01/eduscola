@@ -157,12 +157,21 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
 ];
 export const MANAGEABLE_FEATURE_KEYS: string[] = MANAGEABLE_FEATURES.map((f) => f.key);
 
-/** Per-tier usage caps. `null` = unlimited (enterprise). */
+/**
+ * Per-tier usage caps. `null` means unlimited.
+ * Enterprise students are unlimited: the cap is `null`, never a large integer.
+ * A lower plan does not delete students who already exceed it; it only refuses new ones.
+ */
 export const TIER_LIMITS: Record<SubscriptionTier, { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null }> = {
   starter: { maxStudents: 200, maxTeachers: 20, maxClasses: 50 },
   professional: { maxStudents: 1000, maxTeachers: 100, maxClasses: 500 },
   enterprise: { maxStudents: null, maxTeachers: null, maxClasses: null },
 };
+
+/** True when another student must be refused. A null cap never blocks and never bills by headcount. */
+export function studentCreateBlocked(maxStudents: number | null, studentCount: number): boolean {
+  return maxStudents !== null && studentCount >= maxStudents;
+}
 
 /** Is `feature` unlocked at `tier`? */
 export function tierHasFeature(tier: SubscriptionTier, feature: string): boolean {

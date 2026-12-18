@@ -257,6 +257,8 @@ async function main(): Promise<void> {
 
     // ========================================================================
     banner('5. Resource limits — exact boundaries on every tier');
+    check('enterprise students are unlimited (null), not a numeric sentinel', TIER_LIMITS.enterprise.maxStudents === null);
+    check('starter caps at 200 students and professional at 1,000', TIER_LIMITS.starter.maxStudents === 200 && TIER_LIMITS.professional.maxStudents === 1000);
     const seed = async (table: string, n: number, sql: string) => {
       await truncate(table);
       if (n > 0) await db.tenantQueryForTenant(TENANT, sql.replace('$N', String(n)));
@@ -266,8 +268,8 @@ async function main(): Promise<void> {
     const seedTeachers = (n: number) => seed('teachers__teacher', n,
       `INSERT INTO teachers__teacher (name, email) SELECT 'T'||g, 't'||g||'@ent.test' FROM generate_series(1,$N) g`);
     const seedClasses = (n: number) => seed('classes__class', n,
-      `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity)
-         SELECT '1','1','C'||g, DATE '2026-01-01', DATE '2026-06-30', 'R'||g, 30 FROM generate_series(1,$N) g`);
+      `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, capacity)
+         SELECT '1','1','C'||g, DATE '2026-01-01', DATE '2026-06-30', 30 FROM generate_series(1,$N) g`);
 
     // 409 is the cap; any other status means the cap did not fire. Asserting on
     // 409 rather than on 2xx keeps the check about the LIMIT and not about the
@@ -277,6 +279,20 @@ async function main(): Promise<void> {
     const createClass = async () => (await send('POST', '/classes', admin, {
       courseId: '1', teacherId: '1', name: 'Boundary', startDate: '2026-01-01', endDate: '2026-06-30', room: 'R', capacity: 30,
     })).status;
+
+    banner('5b. A downgrade over the student cap deletes nobody');
+    await setTier('enterprise');
+    check('enterprise stores a null student cap', (await repo.getTenant(TENANT))?.max_students === null);
+    const over = (TIER_LIMITS.starter.maxStudents ?? 0) + 1;
+    await seedStudents(over);
+    const kept = await db.tenantQueryForTenant<{ c: number }>(TENANT, `SELECT count(*)::int AS c FROM students__student`);
+    await setTier('starter');
+    const still = await db.tenantQueryForTenant<{ c: number }>(TENANT, `SELECT count(*)::int AS c FROM students__student`);
+    check('downgrade to starter keeps every student', (kept[0]?.c ?? 0) === over && (still[0]?.c ?? 0) === over);
+    check('the destination cap is 200, not a sentinel', (await repo.getTenant(TENANT))?.max_students === 200);
+    check('a further student is refused → 409', (await createStudent()) === 409);
+    const afterRefuse = await db.tenantQueryForTenant<{ c: number }>(TENANT, `SELECT count(*)::int AS c FROM students__student`);
+    check('the refused create added no row', (afterRefuse[0]?.c ?? 0) === over);
 
     for (const tier of SUBSCRIPTION_TIERS) {
       await setTier(tier);

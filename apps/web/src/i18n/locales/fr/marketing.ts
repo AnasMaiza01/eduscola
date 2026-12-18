@@ -263,7 +263,8 @@ const marketing = {
   'Included in every offer': 'Inclus dans toutes les offres',
   'These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one.':
     'Ces éléments ne sont pas vendus par palier. Ils ne portent aucune restriction d’abonnement dans le produit : un établissement en offre Essentielle y accède exactement comme un établissement en offre Institutionnelle.',
-  'Unlimited students, teachers and classes': 'Étudiants, enseignants et classes en nombre illimité',
+  'Unlimited students': 'Étudiants illimités',
+  'Unlimited teachers and classes': 'Enseignants et classes en nombre illimité',
   'Everything in Essential': 'Tout le contenu de l’offre Essentielle',
   'Everything in Professional': 'Tout le contenu de l’offre Professionnelle',
 

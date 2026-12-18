@@ -181,7 +181,7 @@ function MiniCalendar() {
 }
 
 function UsageWidget() {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { user } = useAuth();
   const { subscription, usage } = useSubscription();
   // Plan usage + tier belong to the subscription, which is Admin-owned — a
@@ -202,6 +202,18 @@ function UsageWidget() {
       <div className="space-y-3">
         {rows.map((r) => {
           const unlimited = r.max === null;
+          const students = r.label === msg('Students');
+          if (students && unlimited) {
+            return (
+              <div key={r.label}>
+                <div className="mb-1 flex items-baseline justify-between text-sm">
+                  <span className="text-surface-600 dark:text-surface-300">{t(r.label)}</span>
+                  <span className="text-surface-500">{formatNumber(r.used)}</span>
+                </div>
+                <p className="text-xs text-emerald-600 dark:text-emerald-400">{t('Unlimited students')}</p>
+              </div>
+            );
+          }
           const pct = r.max === null || r.max === 0 ? 0 : Math.min(100, Math.round((r.used / r.max) * 100));
           const tone = pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-brand-500';
           return (

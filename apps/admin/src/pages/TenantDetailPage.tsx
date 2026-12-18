@@ -177,7 +177,9 @@ function Meter({ label, used, max }: { label: string; used: number; max: number 
     <div>
       <div className="flex justify-between">
         <dt className="text-surface-500">{label}</dt>
-        <dd className="font-medium text-surface-800">{used} / {max === null ? 'Unlimited' : max}</dd>
+        <dd className="font-medium text-surface-800">
+          {label === 'Students' && max === null ? `${used} · Unlimited students` : `${used} / ${max === null ? 'Unlimited' : max}`}
+        </dd>
       </div>
       {max !== null && (
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-100" role="presentation">

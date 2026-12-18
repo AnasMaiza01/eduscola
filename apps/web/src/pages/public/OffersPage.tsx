@@ -34,12 +34,9 @@ const INHERITS_LABEL: Record<NonNullable<Offer['inheritsFrom']>, TranslationKey>
   Professional: msg('Everything in Professional'),
 };
 
-/** "Up to 200 students, 20 teachers and 50 classes" — or the unlimited form. */
+/** "Up to 200 students, 20 teachers and 50 classes". Unlimited students are a separate line. */
 function limitsSentence(o: Offer, { t, formatNumber }: I18n): string {
   const { students, teachers, classes } = o.limits;
-  if (students === null && teachers === null && classes === null) {
-    return t('Unlimited students, teachers and classes');
-  }
   const n = (v: number | null) => (v === null ? t('unlimited') : formatNumber(v));
   return t('Up to {students} students, {teachers} teachers and {classes} classes', {
     students: n(students),
@@ -85,10 +82,23 @@ export function OffersPage() {
               <p className="mt-5 text-2xl font-bold tracking-tight">{t('On quote')}</p>
               <p className="text-xs text-surface-400">{t('Established with you, according to size and scope')}</p>
               <ul className="mt-5 flex-1 space-y-2">
-                <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
-                  <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                  {limitsSentence(o, i18n)}
-                </li>
+                {o.limits.students === null && o.limits.teachers === null && o.limits.classes === null ? (
+                  <>
+                    <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                      <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                      {t('Unlimited students')}
+                    </li>
+                    <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                      <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                      {t('Unlimited teachers and classes')}
+                    </li>
+                  </>
+                ) : (
+                  <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                    <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                    {limitsSentence(o, i18n)}
+                  </li>
+                )}
                 {o.inheritsFrom && (
                   <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
                     <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
