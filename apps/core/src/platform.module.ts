@@ -16,6 +16,7 @@ import { MigrationRunner } from './migrations/migration-runner.service';
 import { MigrationService } from './migrations/migration.service';
 import { ProvisioningService } from './tenancy/provisioning.service';
 import { YearSchemaService } from './tenancy/year-schema.service';
+import { YearDataCopyService } from './tenancy/year-data-copy.service';
 import { OutboxService } from './events/outbox.service';
 import { PluginRuntime } from './plugins/plugin-runtime.service';
 import { TenantCacheService } from './cache/cache.service';
@@ -65,6 +66,7 @@ import { StripeBillingService } from './billing/stripe-billing.service';
     MigrationService,
     ProvisioningService,
     YearSchemaService,
+    YearDataCopyService,
     OutboxService,
     PluginRuntime,
     TenantCacheService,
@@ -91,6 +93,7 @@ import { StripeBillingService } from './billing/stripe-billing.service';
     MigrationService,
     ProvisioningService,
     YearSchemaService,
+    YearDataCopyService,
     OutboxService,
     PluginRuntime,
     TenantCacheService,

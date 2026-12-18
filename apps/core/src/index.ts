@@ -18,6 +18,7 @@ export * from './migrations/migration-runner.service';
 export * from './migrations/migration.service';
 export * from './tenancy/provisioning.service';
 export * from './tenancy/year-schema.service';
+export * from './tenancy/year-data-copy.service';
 export * from './tenancy/tenancy.module';
 export * from './tenancy/tenant-connection.factory';
 export * from './events/outbox.service';

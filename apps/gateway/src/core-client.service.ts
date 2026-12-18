@@ -27,6 +27,7 @@ import {
   SubscriptionRequestResponse,
   PluginMarketplacePlugin,
   DataExport,
+  YearCopyResult,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -837,6 +838,13 @@ export class CoreClient {
   /** Read-only database status (tables/sizes/rows) for the tenant's own schema. */
   async getTenantDatabaseStatus(tenantId: string): Promise<TenantDatabaseStatus> {
     return (await this.callTenant('getTenantDatabaseStatus', tenantId, {})).status as TenantDatabaseStatus;
+  }
+  /** Copy one academic year's rows into another year of this school. Core checks the Admin role again. */
+  async copyAcademicYear(
+    tenantId: string,
+    input: { userId: string; sourceYearId: string; destinationYearId: string; groups: string[] },
+  ): Promise<YearCopyResult> {
+    return (await this.callTenant('copyAcademicYear', tenantId, { ...input })).result as YearCopyResult;
   }
 
   // --- full data export — the school is the envelope's tenant, the file belongs to who asked ---

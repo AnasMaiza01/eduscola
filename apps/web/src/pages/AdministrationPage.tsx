@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { UsersPage } from './UsersPage';
 import { RolesPage } from './RolesPage';
-import { ImportPage } from './ImportPage';
 import { DataExportTab } from './DataExportTab';
 import {
   apiGetTenantDatabaseStatus, TenantDatabaseStatus,
@@ -15,11 +14,13 @@ import {
   apiListArchivedDocumentRequests, apiRestoreDocumentRequest, DocumentRequest,
   apiListStudents, apiUpdateStudent, Student,
   apiListMarketplacePlugins, apiMarketplacePluginAction, apiConfigureMarketplacePlugin, PluginMarketplacePlugin,
+  apiListAcademicYears, apiCopyAcademicYear, AcademicYear, YearCopyResult,
 } from '../api';
 import { Link } from 'react-router-dom';
 import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 import { PageTabs } from '../components/ui/Tabs';
+import { ConfirmModal } from '../components/ui/Modal';
 import { Pager, usePaged } from '../components/ui/Pager';
 import { useI18n, msg, type TranslationKey } from '../i18n';
 import { formatNumber } from '../i18n/runtime';
@@ -29,8 +30,9 @@ import { formatNumber } from '../i18n/runtime';
  * phase notes: no SQL runner, no self-service backup/restore, no migration
  * run/rollback UI. The one export is the school's own data (DataExportTab). Every tab is either read-only introspection scoped to the
  * caller's own tenant schema, or a thin extension of something that already
- * exists (Users/Roles pages, the documents archive, the import wizard) — never
- * a parallel system. Reused pages are embedded directly rather than re-built.
+ * exists (Users/Roles pages, the documents archive) — never a parallel system.
+ * The Migration tab copies one academic year's rows into another year. It does
+ * not embed the import wizard: that stays on Import de données.
  */
 
 type Tab = 'database' | 'users' | 'archive' | 'backups' | 'export' | 'migration' | 'marketplace';
@@ -67,7 +69,7 @@ export function AdministrationPage() {
         {tab === 'archive' && <ArchiveTab />}
         {tab === 'backups' && <BackupsTab />}
         {tab === 'export' && <DataExportTab formatBytes={formatBytes} />}
-        {tab === 'migration' && <ImportPage />}
+        {tab === 'migration' && <YearCopyPanel />}
         {tab === 'marketplace' && <MarketplaceTab />}
       </PageTabs>
     </div>
@@ -82,6 +84,216 @@ function formatBytes(n: number): string {
   if (n >= 1024 * 1024) return unit(n / (1024 * 1024), 'megabyte', 1);
   if (n >= 1024) return unit(Math.round(n / 1024), 'kilobyte', 0);
   return unit(n, 'byte', 0);
+}
+
+const YEAR_COPY_OPTIONS: Array<{ id: string; label: TranslationKey }> = [
+  { id: 'teachers', label: msg('Teachers on file for the year') },
+  { id: 'classes', label: msg('Classes and cohorts') },
+  { id: 'classTeachers', label: msg('Who teaches each subject') },
+  { id: 'students', label: msg('Students and enrolments') },
+  { id: 'planning', label: msg('Weekly timetable') },
+  { id: 'grades', label: msg('Grades and publication') },
+  { id: 'attendance', label: msg('Attendance registers') },
+  { id: 'exams', label: msg('Exams and seating') },
+  { id: 'payments', label: msg('Tuition, payments and scholarships') },
+  { id: 'teacherWork', label: msg('Teacher sessions and pay') },
+  { id: 'documents', label: msg('Document requests for the year') },
+  { id: 'internships', label: msg('Internships for the year') },
+  { id: 'results', label: msg('Deliberation and transcripts') },
+  { id: 'calendar', label: msg('Calendar and timetable slots') },
+  { id: 'competencies', label: msg('Student competencies') },
+  { id: 'complaints', label: msg('Student complaints') },
+];
+
+/**
+ * Copy selected data from one academic year into another. The server refuses
+ * to delete or overwrite rows that are already in the destination.
+ */
+function YearCopyPanel() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [years, setYears] = useState<AcademicYear[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [sourceId, setSourceId] = useState('');
+  const [mode, setMode] = useState<'existing' | 'new'>('existing');
+  const [destId, setDestId] = useState('');
+  const [name, setName] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [picked, setPicked] = useState<string[]>(YEAR_COPY_OPTIONS.map((o) => o.id));
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<YearCopyResult | null>(null);
+
+  useEffect(() => {
+    void apiListAcademicYears()
+      .then((list) => {
+        setYears(list);
+        const source = list.find((y) => y.isActive) ?? list[0];
+        const other = list.find((y) => y.id !== source?.id);
+        setSourceId(source?.id ?? '');
+        setDestId(other?.id ?? '');
+        setMode(other ? 'existing' : 'new');
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const source = years.find((y) => y.id === sourceId);
+  const destination = years.find((y) => y.id === destId);
+  const field = 'mt-1 w-full rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900';
+
+  function toggle(id: string) {
+    setPicked((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  }
+
+  function problem(): string | null {
+    if (!sourceId) return t('Create an academic year before copying data.');
+    if (picked.length === 0) return t('Choose at least one kind of data.');
+    if (mode === 'existing') {
+      if (!destId) return t('Choose the academic year to copy into.');
+      if (destId === sourceId) return t('The source and the destination are the same year.');
+    } else if (!name.trim() || !startDate || !endDate || startDate >= endDate) {
+      return t('Give the new year a name and dates, with the start before the end.');
+    }
+    return null;
+  }
+
+  async function run() {
+    const invalid = problem();
+    if (invalid) { setError(invalid); setConfirming(false); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const copied = await apiCopyAcademicYear({
+        sourceYearId: sourceId,
+        destinationYearId: mode === 'existing' ? destId : undefined,
+        newYear: mode === 'new' ? { name: name.trim(), startDate, endDate } : undefined,
+        groups: picked,
+      });
+      setResult(copied);
+      setConfirming(false);
+      toast(t('The academic year was copied.'), 'success');
+      if (mode === 'new') {
+        const list = await apiListAcademicYears();
+        setYears(list);
+        setDestId(copied.destinationYearId);
+        setMode('existing');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
+  }
+
+  const totals = (result?.tables ?? []).reduce(
+    (sum, row) => ({ copied: sum.copied + row.copied, kept: sum.kept + row.kept, skipped: sum.skipped + row.skipped }),
+    { copied: 0, kept: 0, skipped: 0 },
+  );
+  const extra = (result?.groups ?? []).filter((id) => !picked.includes(id));
+  const labelOf = (id: string) => {
+    const option = YEAR_COPY_OPTIONS.find((o) => o.id === id);
+    return option ? t(option.label) : id;
+  };
+  const destLabel = mode === 'existing' ? (destination?.name ?? '') : name.trim();
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-surface-500">
+        {t('Choose what to copy from one academic year into another. Rows already in the destination stay as they are: nothing there is deleted or replaced.')}
+      </p>
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {years.length === 0 ? (
+        <p className="text-sm text-surface-500">{t('Create an academic year before copying data.')}</p>
+      ) : (
+        <div className="card space-y-4">
+          <label className="block text-sm">
+            <span className="font-medium">{t('Source year')}</span>
+            <select className={field} value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+              {years.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </select>
+          </label>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="inline-flex items-center gap-2">
+              <input type="radio" name="year-copy-dest" checked={mode === 'existing'} onChange={() => setMode('existing')} />
+              {t('Existing year')}
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="radio" name="year-copy-dest" checked={mode === 'new'} onChange={() => setMode('new')} />
+              {t('New year')}
+            </label>
+          </div>
+          {mode === 'existing' ? (
+            <label className="block text-sm">
+              <span className="font-medium">{t('Existing year')}</span>
+              <select className={field} value={destId} onChange={(e) => setDestId(e.target.value)}>
+                <option value="" />
+                {years.filter((y) => y.id !== sourceId).map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block text-sm sm:col-span-3">
+                <span className="font-medium">{t('Name of the new year')}</span>
+                <input className={field} value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium">{t('Start date')}</span>
+                <input type="date" className={field} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium">{t('End date')}</span>
+                <input type="date" className={field} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              </label>
+            </div>
+          )}
+          <div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium">{t('What to copy')}</p>
+              <button type="button" className="text-sm text-brand-700 dark:text-brand-300" onClick={() => setPicked(picked.length === YEAR_COPY_OPTIONS.length ? [] : YEAR_COPY_OPTIONS.map((o) => o.id))}>
+                {picked.length === YEAR_COPY_OPTIONS.length ? t('Select none') : t('Select all')}
+              </button>
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {YEAR_COPY_OPTIONS.map((option) => (
+                <label key={option.id} className="inline-flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={picked.includes(option.id)} onChange={() => toggle(option.id)} />
+                  {t(option.label)}
+                </label>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => { const invalid = problem(); if (invalid) setError(invalid); else { setError(null); setConfirming(true); } }}>
+            {t('Copy the data')}
+          </button>
+        </div>
+      )}
+      {result && (
+        <div className="card text-sm">
+          <p>{t('Copied {copied}. Already in the destination: {kept}. Skipped: {skipped}.').replace('{copied}', String(totals.copied)).replace('{kept}', String(totals.kept)).replace('{skipped}', String(totals.skipped))}</p>
+          {extra.length > 0 && <p className="mt-1 text-surface-500">{t('Also copied, because the data you chose is attached to it: {groups}.').replace('{groups}', extra.map(labelOf).join(', '))}</p>}
+        </div>
+      )}
+      {confirming && (
+        <ConfirmModal
+          destructive={false}
+          busy={busy}
+          title={t('Copy an academic year')}
+          description={t('Copy {source} into {destination}? Data already in the destination is kept.').replace('{source}', source?.name ?? '').replace('{destination}', destLabel)}
+          confirmLabel={t('Copy the data')}
+          onClose={() => { if (!busy) setConfirming(false); }}
+          onConfirm={() => { void run(); }}
+        />
+      )}
+    </div>
+  );
 }
 
 /* ============================ 1. Base de données ============================ */

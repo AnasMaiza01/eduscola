@@ -8239,6 +8239,29 @@ export async function apiGetTenantDatabaseStatus(): Promise<{ connected: boolean
   return res.json();
 }
 
+export interface YearCopyResult {
+  sourceYearId: string;
+  destinationYearId: string;
+  groups: string[];
+  tables: Array<{ table: string; copied: number; kept: number; skipped: number }>;
+}
+
+/** POST /administration/year-copy — copy selected data into another year. Existing destination rows stay. */
+export async function apiCopyAcademicYear(input: {
+  sourceYearId: string;
+  destinationYearId?: string;
+  newYear?: { name: string; startDate: string; endDate: string };
+  groups: string[];
+}): Promise<YearCopyResult> {
+  const res = await fetch(`${BASE}/administration/year-copy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return administrationError(res, msg('The academic year could not be copied'));
+  return res.json();
+}
+
 export interface BackupStatus {
   status: 'success' | 'failed';
   timestamp: string;
