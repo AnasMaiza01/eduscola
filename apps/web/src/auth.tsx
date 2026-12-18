@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, reconcileSessionWithHost, sessionHeaders, SessionUser } from './api';
-import { releasePushOnSignOut } from './pwa/push';
+import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, reconcileSessionWithHost, SessionUser } from './api';
 
 /**
  * The simplest possible auth state: remember the logged-in user and expose
@@ -76,10 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout(): void {
-    // Captured now: the session is cleared synchronously below, and both calls
-    // need it. Order matters — the device is detached BEFORE the token is revoked.
-    const headers = sessionHeaders();
-    void releasePushOnSignOut(headers).finally(() => apiLogout(headers)); // best-effort server-side revoke + cookie clear
+    // The default headers are read now, before clearSession drops the token.
+    void apiLogout();
     clearSession();
     setUser(null);
   }

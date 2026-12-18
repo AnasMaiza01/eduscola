@@ -104,20 +104,6 @@ print('   apps/web/public/favicon.ico  16+32+48')
 # iOS composites onto black and rounds the corners itself: OPAQUE white, mark inside a safe area.
 save(tile(icon, 180, 0.72).convert('RGB'), os.path.join(PUB, 'apple-touch-icon.png'), optimize=True)
 
-# Installable app (PWA) — the PLATFORM icons: what the apex host installs, and what a
-# school falls back to until icons are drawn from its own logo.
-#   icon-*      purpose "any": the mark fills ~70 % of an opaque white tile.
-#   maskable-*  launchers crop to a circle/squircle: the mark stays in the central safe zone.
-#   badge-96    Android status-bar glyph: ALPHA ONLY is used, so a white silhouette.
-print('pwa/')
-for s in (192, 512):
-    save(tile(icon, s, 0.70).convert('RGB'), os.path.join(PUB, 'pwa', 'icon-%d.png' % s), optimize=True)
-    save(tile(icon, s, 0.54).convert('RGB'), os.path.join(PUB, 'pwa', 'maskable-%d.png' % s), optimize=True)
-save(tile(icon, 180, 0.72).convert('RGB'), os.path.join(PUB, 'pwa', 'apple-touch-icon.png'), optimize=True)
-silhouette = np.asarray(tile(icon, 96, 0.9, (0, 0, 0, 0))).copy()
-silhouette[..., :3] = 255
-save(Image.fromarray(silhouette, 'RGBA'), os.path.join(PUB, 'pwa', 'badge-96.png'), optimize=True)
-
 # Open Graph / Twitter card, 1200×630: the full lockup on the brand's navy.
 print('cards and mail')
 og = Image.new('RGBA', (1200, 630), DEEP + (255,))

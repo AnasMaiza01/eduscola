@@ -383,7 +383,7 @@ function Devices() {
           <span className="absolute start-1/2 top-0 h-[0.45em] w-[8em] -translate-x-1/2 rounded-b-[0.7em] bg-[#8f93a3] rtl:translate-x-1/2" />
         </div>
 
-        {/* The phone: the same web app, a student's home (the installable app is this page). */}
+        {/* The phone: the same web app, a student's home. */}
         <div className="absolute bottom-0 end-0 flex aspect-[9/17] w-[23%] flex-col overflow-hidden rounded-[1.9em] border-[0.6em] border-[#1b1e2e] bg-surface-50 shadow-[0_12px_28px_rgb(11_31_68/0.25)]">
           <span className="absolute start-1/2 top-[0.45em] z-10 h-[0.45em] w-[28%] -translate-x-1/2 rounded-full bg-[#1b1e2e] rtl:translate-x-1/2" />
           <div className="flex items-center gap-[0.5em] border-b border-navy-100 bg-white px-[0.7em] pb-[0.45em] pt-[1.4em] text-navy-500">

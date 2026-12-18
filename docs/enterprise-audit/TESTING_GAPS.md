@@ -4,7 +4,7 @@ Cross-references `FINDINGS.md`. No suites were executed; the assessment is from 
 
 ## 1. Test corpus inventory (source-verified)
 
-- **~93 backend e2e suites** in `apps/server/src/*.e2e.ts` — a genuinely broad corpus covering auth, RBAC, tenancy, subscriptions, transcripts, deliberation, payments, documents, internships, health-internships, data scoping, year-schemas, table-placement, memberships, assistant/MCP, PWA, and more.
+- **~93 backend e2e suites** in `apps/server/src/*.e2e.ts` — a genuinely broad corpus covering auth, RBAC, tenancy, subscriptions, transcripts, deliberation, payments, documents, internships, health-internships, data scoping, year-schemas, table-placement, memberships, assistant/MCP, and more.
 - **Frontend:** `apps/web/tests` (Playwright UI + component/route/static checks) exists but is not in CI; run out-of-band with its own stack/DB.
 - **Gates that exist as commands:** `build` (typecheck incl. `noUnusedLocals`), `boundaries`, `i18n:check`, `test:i18n`, `web:typecheck`, `admin:typecheck`, `test:ui:typecheck`, `test:deploy-preflight`, `prisma:drift`, per-suite `e2e:*`.
 - **No unit-test framework** (Vitest/Jest) configured — verification is e2e-heavy.
@@ -22,7 +22,7 @@ Cross-references `FINDINGS.md`. No suites were executed; the assessment is from 
 | Materials | **0** | **Gap** |
 | Exams | 1 | **Gap** |
 | Planning | 1 | **Gap** |
-| Messaging/push | 1 + PWA | Moderate |
+| Messaging | 1 | Moderate |
 | AI assistant/MCP | present, in CI | Good |
 | Audit | none dedicated | Gap |
 

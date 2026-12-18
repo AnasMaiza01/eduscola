@@ -66,13 +66,6 @@ function applyFavicon(href: string): void {
 /** The static values index.html ships — restored whenever no school is being painted. */
 // Keep equal to index.html's <meta name="theme-color"> (the brand navy); the old indigo outlived the rebrand.
 const DEFAULT_THEME_COLOR = '#071530';
-const DEFAULT_TOUCH_ICON = '/apple-touch-icon.png';
-/**
- * A school's generated home-screen icon. Same-origin and relative on purpose:
- * the gateway resolves the school from the Host (see index.html's manifest link),
- * which only works on the school's own host — hence the getTenantCode() guard below.
- */
-const TENANT_TOUCH_ICON = '/api/tenants/app-icon/apple-touch-icon.png';
 
 function setMeta(name: string, content: string | null): void {
   let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -88,17 +81,9 @@ function setMeta(name: string, content: string | null): void {
   el.content = content;
 }
 
-/**
- * What a phone reads when the page is added to the home screen, or shown in the
- * installed app: the status-bar colour, and — on iOS, which takes these from the
- * live DOM rather than the manifest — the label and icon. `name === null` means
- * "no school on this surface": back to the EduScola defaults.
- */
+/** Browser chrome colour. `name === null` restores the EduScola navy. */
 function applyAppChrome(name: string | null, themeColor: string): void {
   setMeta('theme-color', name ? themeColor : DEFAULT_THEME_COLOR);
-  setMeta('apple-mobile-web-app-title', name);
-  const icon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-  if (icon) icon.href = name && getTenantCode() !== null ? TENANT_TOUCH_ICON : DEFAULT_TOUCH_ICON;
 }
 
 export function BrandingProvider({ children }: { children: ReactNode }) {

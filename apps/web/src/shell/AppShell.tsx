@@ -1,5 +1,4 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { AppStatus } from '../components/AppStatus';
 import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, CalendarDays, ClipboardList, ClipboardCheck, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MessageSquareWarning, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp, Building2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../auth';
@@ -995,7 +994,6 @@ export function AppShell() {
             `useChildSelectorRoute` keeps it off pages where a child is
             meaningless (Messages, Profile, Settings).
           */}
-          <AppStatus />
           {showChildSelector && (
             <div className="mx-auto mb-4 max-w-6xl">
               <ChildSelector />

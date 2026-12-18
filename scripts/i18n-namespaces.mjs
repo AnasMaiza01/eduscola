@@ -67,7 +67,7 @@ export const RULES = [
   ...r('landing', 'pages/LandingPage\\.tsx', 'pages/landing/.*'),
   // ---- shared by both surfaces (common bundle)
   ...r('common',
-    'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'components/HealthEvaluationForm\\.tsx', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'sentry\\.ts', 'auth\\.tsx', 'api\\.ts', 'cookie-consent\\.ts',
+    'App\\.tsx', 'i18n\\.tsx', 'components/ui/.*', 'components/HealthEvaluationForm\\.tsx', 'toast\\.tsx', 'chunk-recovery\\.tsx', 'sentry\\.ts', 'auth\\.tsx', 'api\\.ts', 'gateway-url\\.ts', 'cookie-consent\\.ts',
     'components/(Skeleton|RecordDetail|EntityPicker|LogoutConfirmModal|CookieBanner|FormProtection|AnalyticsRouteTracker)\\.tsx',
     'utils/format\\.ts', 'utils/searchMatch\\.ts', 'analytics\\.ts', 'utm\\.ts', 'theme\\.ts', 'logoTheme\\.ts', 'floatingWidgets\\.ts'),
   // ---- dashboard (app bundle)
@@ -102,8 +102,7 @@ export const RULES = [
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
     'pages/DataExportTab\\.tsx',
-    'components/(MfaCard|AssistedImport|ImportArchive|ChangePasswordModal|SetPasswordModal|ProfileLayout|AccountAppearance|CreateSchoolModal|AppInstallCard|AppStatus)\\.tsx',
-    'pwa/.*',
+    'components/(MfaCard|AssistedImport|ImportArchive|ChangePasswordModal|SetPasswordModal|ProfileLayout|AccountAppearance|CreateSchoolModal)\\.tsx',
     'utils/(exportCsv|generatePassword)\\.ts'),
 ];
 

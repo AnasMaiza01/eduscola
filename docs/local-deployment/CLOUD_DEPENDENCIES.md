@@ -18,7 +18,6 @@ What the hosted product talks to, and whether a local installation needs it. "Cl
 | `BREVO_API_KEY` or `MAIL_HOST` | Outbound mail. | `MailService` logs the message and returns `transported: false`. |
 | `ANTHROPIC_API_KEY` | AI assistant and import extraction. | AI calls fail closed. The rest of the ERP runs. |
 | `SENTRY_DSN` | Error reporting. | `initSentry` is a no-op. |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push. | Push stays off. |
 | Teams / SSO client secrets | Optional identity providers. | Those routes do nothing useful until configured. |
 | LibreOffice (`soffice`) and Chromium | DOCX/PDF rendering. | Those document routes need the binaries installed on the machine. They are not on the sign-in path. |
 

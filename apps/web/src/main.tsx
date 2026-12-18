@@ -7,7 +7,6 @@ import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, A
 import { captureUtm } from './utm';
 import { getLanguage, initI18n } from './i18n/runtime';
 import { installAnalytics } from './analytics';
-import { installPwa } from './pwa/runtime';
 import './index.css';
 
 // Sentry — OPT-IN, no-op without VITE_SENTRY_DSN, and then not even downloaded:
@@ -22,10 +21,6 @@ const sentry = sentryDsn
 const reportToSentry = sentry
   ? (error: unknown, componentStack?: string) => void sentry.then((m) => m.captureException(error, componentStack))
   : undefined;
-
-// Installable app: capture the browser's install offer (it fires once, early)
-// and register the service worker (production builds only).
-installPwa();
 
 // Snapshot the landing URL's utm_* parameters BEFORE the router runs and rewrites
 // the location. Read at submit time instead, every lead from a visitor who

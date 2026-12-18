@@ -15,7 +15,7 @@ Cross-references `FINDINGS.md`. Goal: is the system **functionally correct and c
 | Finances | payments, fees | ✅ Core flow | Atomic payment creation, receipts, expense coupling, double-debit guards. |
 | Documents | documents, templates | ✅ Core flow | `{token}` placeholders, docxtemplater + LibreOffice, hard-400 on template failure. |
 | Internships | internships (rebuilt), health-internships | ✅ Substantial | Types, path grid, company directory, public single-use supervisor links, health placement quotas. |
-| Communication | messages, notifications, announcements, push | ✅ Core flow | In-app + email + optional web push. |
+| Communication | messages, notifications, announcements | ✅ Core flow | In-app + email. |
 | Materials & exams | materials, exams | ⚠️ Thin coverage | Materials has **0** dedicated e2e; exams **1**. Functional correctness `NOT VERIFIED` beyond route presence. |
 | Planning | planning | ⚠️ Thin | 1 suite; feature surface unverified. |
 | AI assistant | core AI + MCP | ✅ Good | Prepare/approve loop, screen tools, returns shaping; e2e in CI. |

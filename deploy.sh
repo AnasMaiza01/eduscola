@@ -315,19 +315,5 @@ PY
   fi
 fi
 
-# Installable app: /sw.js keeps ONE url forever, so it must never be cached by
-# anything between us and the browser (the 30-day `immutable` rule for *.js would
-# let a CDN pin every user to the previous worker). See deploy/nginx-pwa.conf.
-if [ -f "$WEB_ROOT/sw.js" ]; then
-  SW_CC=$(curl -fsSI --max-time 10 "https://$DOMAIN/sw.js" 2>/dev/null | grep -i '^cache-control:' || true)
-  case "$SW_CC" in
-    *no-store*|*no-cache*) echo "   sw.js is uncacheable → the service worker updates with each deploy" ;;
-    *)
-      echo "❌ SERVICE WORKER IS CACHEABLE: /sw.js is served with '${SW_CC:-no Cache-Control}'"
-      echo "   add the locations in deploy/nginx-pwa.conf to every web vhost, then: nginx -t && systemctl reload nginx"
-      exit 1 ;;
-  esac
-fi
-
 echo "✅ Deployed → https://$DOMAIN   (backoffice: https://$ADMIN_DOMAIN — super admins only)"
 echo "   users on an old tab still need one refresh; the cached shell is only replaced on reload"

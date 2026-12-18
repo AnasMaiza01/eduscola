@@ -43,7 +43,7 @@ Put one value in `AUTH_SECRET` and another in `DATA_ENCRYPTION_KEY`. There is no
 
 Required keys: `EDUSCOLA_DEPLOYMENT=local`, `DATABASE_URL` (loopback host, database name other than `eduscola2` and `eduscola2_prod`), `AUTH_SECRET`, `DATA_ENCRYPTION_KEY`, `LOCAL_DATA_DIR`, `EDUSCOLA_INSTALL_DIR`. `LOCAL_SUBSCRIPTION_TIER` defaults to `enterprise` when unset. `GATEWAY_PORT` in the template is `4010`. If it is unset, `dev.ts` still defaults to `3000` (the historical cloud default). Set it.
 
-Leave `REDIS_URL`, `BREVO_API_KEY`, `MAIL_HOST`, `ANTHROPIC_API_KEY`, `SENTRY_DSN`, and `VAPID_*` unset for an offline install. An empty assignment is safer than deleting a key from a file the process will read: Nest's config loader calls `dotenv` and does not override a key that is already set, but a missing key is filled from the env file.
+Leave `REDIS_URL`, `BREVO_API_KEY`, `MAIL_HOST`, `ANTHROPIC_API_KEY`, and `SENTRY_DSN` unset for an offline install. An empty assignment is safer than deleting a key from a file the process will read: Nest's config loader calls `dotenv` and does not override a key that is already set, but a missing key is filled from the env file.
 
 Start with `EDUSCOLA_ENV_FILE` so the repository `.env` (hosted Redis, mail, and database) is not loaded:
 

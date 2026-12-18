@@ -39,7 +39,6 @@ When the operator leaves them unset, the ERP boots without them. Turning the fea
 | Split gateway and core | `EVENT_TRANSPORT=nats`. The combined process uses the in-memory bus. |
 | AI assistant and import extraction | `ANTHROPIC_API_KEY`. Calls fail closed. |
 | Error reporting | `SENTRY_DSN`. |
-| Web push | `VAPID_*`. |
 | Teams / SSO | Those client secrets. |
 | DOCX/PDF rendering | Local LibreOffice (`soffice`) and Chromium. Not on the sign-in path. Not part of the local foundation suite. |
 

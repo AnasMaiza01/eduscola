@@ -7,7 +7,6 @@ import {
   CreateNotificationSchema,
   NotifyManySchema,
   BroadcastNotificationSchema,
-  NOTIFICATION_CREATED_EVENT,
 } from '@eduscola/contracts';
 
 /**
@@ -62,7 +61,7 @@ const emailOf = (payload: unknown): string => {
 
 /** Create one notification row inside the caller's transaction (used by hooks). */
 async function insertNotification(
-  t: Pick<PluginTransaction, 'query' | 'emit'>,
+  t: Pick<PluginTransaction, 'query'>,
   n: { userEmail: string; kind: string; title: string; message: string; link: string | null },
 ): Promise<void> {
   const userEmail = n.userEmail.trim().toLowerCase();
@@ -71,10 +70,6 @@ async function insertNotification(
      VALUES ($1,$2,$3,$4,$5)`,
     [userEmail, n.kind, n.title, n.message, n.link],
   );
-  // Announced in the same commit as the row (outbox), so the platform can ring the
-  // person's installed app. WHO and WHERE only — never the title or the message:
-  // a push crosses a third party and lands on a lock screen.
-  t.emit(NOTIFICATION_CREATED_EVENT, 1, { userEmail, kind: n.kind, link: n.link });
 }
 
 /**
@@ -115,7 +110,7 @@ const notifications: PluginModule = {
     version: '0.1.0',
     dependencies: [],
     data: { namespace: 'notifications' },
-    publishes: [{ type: NOTIFICATION_CREATED_EVENT, version: 1 }],
+    publishes: [],
     subscribes: [
       'grades.results.published.v1',
       'exams.exam.created.v1',
@@ -172,7 +167,6 @@ const notifications: PluginModule = {
          VALUES ($1,$2,$3,$4,$5) RETURNING id`,
         [n.userEmail.trim().toLowerCase(), n.kind, n.title, n.message ?? '', n.link ?? null],
       );
-      await ctx.publish(NOTIFICATION_CREATED_EVENT, 1, { userEmail: n.userEmail.trim().toLowerCase(), kind: n.kind, link: n.link ?? null });
       return { notification: toNotification((await fetchRow(ctx, rows[0].id))!) };
     });
 

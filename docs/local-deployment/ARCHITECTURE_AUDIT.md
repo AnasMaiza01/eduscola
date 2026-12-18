@@ -96,7 +96,6 @@ Local startup is `EDUSCOLA_ENV_FILE=... npm run local:server` (or `deploy/local/
 | NATS | Optional integration | In-memory bus in the combined process. |
 | Anthropic API | Optional integration | AI features stay off without a key. |
 | Sentry | Optional integration | No-op without `SENTRY_DSN`. |
-| Web Push (VAPID) | Optional integration | Off without `VAPID_*`. |
 | Microsoft Teams / SSO | Optional integration | Unchanged, unused when unset. |
 | LibreOffice and Chromium | Optional integration | Document rendering only. Not required to sign in or store files. |
 | Public registration and hosted billing | Cloud-only | Local register is closed. No license or payment server. |
