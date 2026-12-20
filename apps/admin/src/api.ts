@@ -680,3 +680,60 @@ export async function mfaLogin(mfaToken: string, otp: string, email: string): Pr
   if (!res.ok || !data.token) throw new ApiError(res.status, data.message ?? 'Invalid code.');
   acceptIfSuperAdmin(data.token, email);
 }
+
+// --- Paid self-service registrations (/admin/registrations) ---------------
+// Hand-mirrors RegistrationAdminRow in packages/contracts/src/self-registration.ts.
+export const REGISTRATION_STATUSES = [
+  'pending_email',
+  'email_verified',
+  'checkout_open',
+  'paid',
+  'provisioning',
+  'completed',
+  'failed',
+  'flagged',
+  'expired',
+  'canceled',
+] as const;
+export type RegistrationStatus = (typeof REGISTRATION_STATUSES)[number];
+
+export interface RegistrationAdminRow {
+  id: string;
+  status: RegistrationStatus;
+  tenantName: string;
+  tenantCode: string;
+  adminEmail: string;
+  contactEmail: string;
+  country: string | null;
+  tier: string;
+  interval: string;
+  paymentStatus: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  attempts: number;
+  lastError: string | null;
+  flagReason: string | null;
+  tenantId: string | null;
+  createdAt: string;
+  emailVerifiedAt: string | null;
+  paidAt: string | null;
+  completedAt: string | null;
+}
+
+export function listRegistrations(
+  q: { status?: string; limit?: number } = {},
+): Promise<{ registrations: RegistrationAdminRow[]; counts: Record<string, number> }> {
+  const params = new URLSearchParams();
+  if (q.status) params.set('status', q.status);
+  if (q.limit !== undefined) params.set('limit', String(q.limit));
+  const qs = params.toString();
+  return api.get(`/admin/registrations${qs ? `?${qs}` : ''}`);
+}
+
+export async function retryRegistration(id: string): Promise<RegistrationAdminRow> {
+  return (await api.post<{ registration: RegistrationAdminRow }>(`/admin/registrations/${encodeURIComponent(id)}/retry`)).registration;
+}
+
+export async function cancelRegistration(id: string): Promise<RegistrationAdminRow> {
+  return (await api.post<{ registration: RegistrationAdminRow }>(`/admin/registrations/${encodeURIComponent(id)}/cancel`)).registration;
+}

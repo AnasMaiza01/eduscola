@@ -1,4 +1,4 @@
-import { TENANT_CODE_RE, tenantSlugFromCode } from '@eduscola/contracts';
+import { tenantWorkspaceUrl } from '@eduscola/contracts';
 
 /**
  * Where a link mailed to a member of `tenantId` must land. Composed ONLY from
@@ -17,15 +17,5 @@ import { TENANT_CODE_RE, tenantSlugFromCode } from '@eduscola/contracts';
  * names their own domain, and the mail delivers a working token to them.
  */
 export function tenantAppUrl(tenantId: string | null): string {
-  const domain = process.env.PUBLIC_DOMAIN?.trim().replace(/^\.+|\.+$/g, '');
-  const subdomainsLive = process.env.TENANT_SUBDOMAINS === 'true';
-  // The hostname carries the tenant's public SLUG (`_` → `-`): underscores are
-  // not valid in DNS names, and the wildcard vhost/cert only cover slug hosts.
-  if (subdomainsLive && domain && tenantId && TENANT_CODE_RE.test(tenantId)) {
-    return `https://${tenantSlugFromCode(tenantId)}.${domain}`;
-  }
-  const explicit = process.env.PUBLIC_APP_URL?.trim();
-  if (explicit) return explicit.replace(/\/+$/, '');
-  if (domain) return `https://${domain}`;
-  return 'http://localhost:5180';
+  return tenantWorkspaceUrl(process.env, tenantId);
 }

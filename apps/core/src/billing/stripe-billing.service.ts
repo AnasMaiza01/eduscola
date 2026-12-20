@@ -46,6 +46,32 @@ export class StripeBillingService {
     this.log = logger.forComponent('stripe-billing');
   }
 
+  /**
+   * Paid self-service registration consumes its own Checkout events (they carry
+   * `metadata.purpose = 'registration'`). Registered by SelfRegistrationService,
+   * so this service does not depend on it. Returns true when it handled the event.
+   */
+  private registrationEvents: ((event: Stripe.Event) => Promise<boolean>) | null = null;
+
+  handleRegistrationEvents(handler: (event: Stripe.Event) => Promise<boolean>): void {
+    this.registrationEvents = handler;
+  }
+
+  /** The secret-key client. Throws when Stripe is not configured on this installation. */
+  client(): Stripe {
+    const secrets = this.secrets();
+    if (!secrets) throw new Error('Stripe billing is not configured');
+    return stripeClients.create(secrets.key);
+  }
+
+  /**
+   * Apply a subscription read back from Stripe with the secret key, through the
+   * same decision as a webhook. Used once a registration's school exists.
+   */
+  async syncSubscription(sub: Stripe.Subscription): Promise<void> {
+    await this.applySubscription(sub, false, null);
+  }
+
   /** True when an Admin can be sent to Checkout for at least one configured price. */
   uiConfigured(): boolean {
     return this.secrets() !== null && stripePriceMap(process.env).size > 0;
@@ -160,6 +186,7 @@ export class StripeBillingService {
   }
 
   private async dispatch(event: Stripe.Event): Promise<void> {
+    if (this.registrationEvents && (await this.registrationEvents(event))) return;
     if (event.type === 'checkout.session.completed') {
       await this.linkCheckoutCustomer(event.data.object as Stripe.Checkout.Session);
       return;

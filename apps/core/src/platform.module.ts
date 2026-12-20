@@ -26,6 +26,9 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
 import { LocalSetupService } from './setup/local-setup.service';
 import { LocalWorkerService } from './jobs/local-worker.service';
 import { StripeBillingService } from './billing/stripe-billing.service';
+import { RegistrationRepo } from './registration/registration.repo';
+import { SelfRegistrationService } from './registration/self-registration.service';
+import { SelfRegistrationRpc } from './registration/self-registration.rpc';
 
 /**
  * The platform — the CORE service's providers. Everything here is horizontal
@@ -84,6 +87,9 @@ import { StripeBillingService } from './billing/stripe-billing.service';
     LocalSetupService,
     LocalWorkerService,
     StripeBillingService,
+    RegistrationRepo,
+    SelfRegistrationService,
+    SelfRegistrationRpc,
   ],
   exports: [
     Database,
@@ -103,6 +109,7 @@ import { StripeBillingService } from './billing/stripe-billing.service';
     TeamsProvisioningService,
     LocalSetupService,
     LocalWorkerService,
+    SelfRegistrationService,
     BusModule,
     TenancyModule,
   ],

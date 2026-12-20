@@ -651,6 +651,22 @@ Do this only when production billing is explicitly turned on. Sandbox keys stay 
 5. Restart `eduscola2-prod` only as part of that activation. Confirm an unsigned POST to the `/api/billing/stripe/webhook` URL returns 400, not the SPA.
 6. Confirm a legacy school (null `stripe_customer_id`) still has its previous features.
 
+### Paid self-service registration
+
+`/register` on the main site takes a new institution through email confirmation
+and Stripe Checkout; the school is provisioned by core once Stripe confirms the
+payment (signed webhook, or core reading the Checkout Session back with the
+secret key). The browser's return from Checkout is never treated as payment.
+Backoffice: **Registrations** in the admin console (retry / cancel; audited).
+
+Before deploying it:
+
+1. Migration `20261220120000_self_registration` (table `registrations`) is applied by `./deploy.sh` step 4d.
+2. Add these events to the Dashboard endpoint, beside the ones above: `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`. (`checkout.session.completed` is already there.)
+3. **Check which Stripe keys production actually loads.** `/root/eduscola2-prod.config.cjs` sets no `STRIPE_*` and no `EDUSCOLA_ENV_FILE`, and `loadDotenv` fills every unset key from the repository `.env` (shared cwd), which holds the **sandbox** keys. Without explicit values in the prod config, production would sell sandbox subscriptions and create real schools from them. Set the intended keys (or explicit empty values to keep billing and registration closed) in the prod config.
+4. `FREE_REGISTRATION` must stay unset in production: `POST /auth/register` then answers 403 and the paid flow is the only public way to create a school.
+5. `PUBLIC_APP_URL` (`https://www.eduscola.net`) is where Stripe returns and where the confirmation link points; `{code}.eduscola.net` workspace URLs need `TENANT_SUBDOMAINS=true`.
+
 ### Rollback
 
 1. Disable or delete the Dashboard webhook endpoint. Stripe then stops delivering events. Academic schemas are not dropped by this code.

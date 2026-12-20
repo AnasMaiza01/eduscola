@@ -36,3 +36,6 @@ export * from './database/year-schema.registry';
 export * from './setup/local-setup.service';
 export * from './jobs/local-worker.service';
 export * from './jobs/file-job-queue';
+export * from './billing/stripe-billing.service';
+export * from './registration/registration.repo';
+export * from './registration/self-registration.service';

@@ -54,6 +54,8 @@ import { RoomsController, CalendarController, AcademicYearsController, Timetable
 import { PlanningController } from './planning/planning.controller';
 import { SubscriptionController } from './subscription/subscription.controller';
 import { StripeWebhookController } from './subscription/stripe-webhook.controller';
+import { RegistrationController } from './registration/registration.controller';
+import { AdminRegistrationsController } from './admin/admin-registrations.controller';
 import { ParentsController } from './parents/parents.controller';
 import { TeacherPortalController, StudentPortalController, ParentPortalController } from './portal/portal.controllers';
 import { MaterialsController } from './materials/materials.controller';
@@ -169,6 +171,8 @@ import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
     PlanningController,
     SubscriptionController,
     StripeWebhookController,
+    RegistrationController,
+    AdminRegistrationsController,
     ParentsController,
     TeacherPortalController,
     StudentPortalController,

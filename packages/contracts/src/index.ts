@@ -41,6 +41,7 @@ export * from './analytics-site';
 export * from './branding';
 export * from './theme';
 export * from './registration';
+export * from './self-registration';
 export * from './backoffice';
 export * from './feedback';
 export * from './message';

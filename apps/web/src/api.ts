@@ -357,6 +357,150 @@ export async function apiResendVerification(email: string): Promise<void> {
   }
 }
 
+// --- Paid self-service registration (/registrations) ----------------------
+// Hand-mirrors packages/contracts/src/self-registration.ts. Prices are read from
+// Stripe by the server; the browser never sends an amount.
+
+export type RegistrationTier = 'starter' | 'professional' | 'enterprise';
+export type RegistrationInterval = 'month' | 'year';
+export type RegistrationStatus =
+  | 'pending_email'
+  | 'email_verified'
+  | 'checkout_open'
+  | 'paid'
+  | 'provisioning'
+  | 'completed'
+  | 'failed'
+  | 'flagged'
+  | 'expired'
+  | 'canceled';
+
+export interface RegistrationPlanPrice {
+  tier: RegistrationTier;
+  interval: RegistrationInterval;
+  available: boolean;
+  amount: number | null;
+  currency: string | null;
+  maxStudents: number | null;
+}
+
+export interface RegistrationView {
+  id: string;
+  status: RegistrationStatus;
+  tenantName: string;
+  tenantCode: string;
+  adminEmail: string;
+  tier: RegistrationTier;
+  interval: RegistrationInterval;
+  emailVerified: boolean;
+  workspaceUrl: string | null;
+}
+
+export interface RegistrationInput {
+  tenantName: string;
+  orgType: string;
+  country: string;
+  contactEmail: string;
+  phone?: string;
+  language: string;
+  tenantCode: string;
+  timezone?: string;
+  adminFullName: string;
+  adminEmail: string;
+  password: string;
+  tier: RegistrationTier;
+  interval: RegistrationInterval;
+  acceptTerms: true;
+  acceptPrivacy: true;
+}
+
+const REGISTRATION_KEY = 'eduscola.registration';
+
+/** The registration this browser may act on: its id and the access token the server gave it. */
+export function storedRegistration(): { id: string; token: string } | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REGISTRATION_KEY) ?? 'null') as { id?: unknown; token?: unknown } | null;
+    return raw && typeof raw.id === 'string' && typeof raw.token === 'string' ? { id: raw.id, token: raw.token } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeRegistration(id: string, token: string): void {
+  try {
+    localStorage.setItem(REGISTRATION_KEY, JSON.stringify({ id, token }));
+  } catch {
+    /* private mode: the email link still works */
+  }
+}
+
+export function forgetRegistration(): void {
+  try {
+    localStorage.removeItem(REGISTRATION_KEY);
+  } catch {
+    /* nothing stored */
+  }
+}
+
+async function registrationFetch<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/registrations${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...tenantHeader(),
+        ...(token ? { 'X-Registration-Token': token } : {}),
+      },
+    });
+  } catch {
+    throw new Error(translate('Cannot reach the server. Please try again.'));
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+    const message = Array.isArray(body.message) ? body.message.join(' ') : body.message;
+    const err = new Error(message ?? translate('Registration failed ({status})', { status: res.status })) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return res.json() as Promise<T>;
+}
+
+export function apiRegistrationPlans(): Promise<{ open: boolean; plans: RegistrationPlanPrice[] }> {
+  return registrationFetch('/plans');
+}
+
+export async function apiRegistrationCodeAvailable(code: string): Promise<boolean> {
+  const res = await registrationFetch<{ available: boolean }>(`/code-availability?code=${encodeURIComponent(code)}`);
+  return res.available === true;
+}
+
+export function apiCreateRegistration(input: RegistrationInput): Promise<{ id: string; accessToken: string; status: RegistrationStatus }> {
+  return registrationFetch('', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function apiVerifyRegistration(
+  token: string,
+): Promise<{ result: 'verified'; id: string; accessToken: string; registration: RegistrationView } | { result: 'expired' | 'invalid' }> {
+  return registrationFetch('/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export async function apiResendRegistration(email: string): Promise<void> {
+  await registrationFetch('/resend', { method: 'POST', body: JSON.stringify({ email }) });
+}
+
+export async function apiRegistrationStatus(id: string, token: string): Promise<RegistrationView> {
+  return (await registrationFetch<{ registration: RegistrationView }>(`/${encodeURIComponent(id)}`, {}, token)).registration;
+}
+
+export function apiRegistrationCheckout(
+  id: string,
+  token: string,
+  plan: { tier?: RegistrationTier; interval?: RegistrationInterval } = {},
+): Promise<{ url: string }> {
+  return registrationFetch(`/${encodeURIComponent(id)}/checkout`, { method: 'POST', body: JSON.stringify(plan) }, token);
+}
+
 /**
  * Multi-tenant subdomain awareness. On a tenant subdomain
  * ({code}.eduscola.com, or {code}.localhost in dev) the SPA tells the Gateway
@@ -448,6 +592,12 @@ export function landOnTenantSubdomain(user: SessionUser, path = '/dashboard'): b
   if (!url) return false;
   window.location.assign(url);
   return true;
+}
+
+/** The workspace host a registration will get ({slug}.<domain>), for display only. Null without a public domain. */
+export function workspaceHostPreview(code: string): string | null {
+  const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim().replace(/^\.+|\.+$/g, '');
+  return domain && code ? `${tenantSlugFromCode(code)}.${domain}` : null;
 }
 
 export function subdomainRedirectUrl(code: string, path: string): string | null {

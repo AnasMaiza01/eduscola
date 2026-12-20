@@ -84,6 +84,15 @@ export function adminVerificationEnforced(): boolean {
   return process.env.ADMIN_EMAIL_VERIFICATION_ENFORCED === 'true';
 }
 
+/**
+ * Whether POST /auth/register may create a school WITHOUT a payment. Default
+ * OFF: the public signup is the paid registration. The e2e harness and dev set
+ * FREE_REGISTRATION=true. Read dynamically, like the switches above.
+ */
+export function freeRegistrationAllowed(): boolean {
+  return process.env.FREE_REGISTRATION === 'true';
+}
+
 /** Effective email-verification requirement for a user of the given role. */
 export function mustVerifyEmail(role: string | null | undefined): boolean {
   return verificationEnforced() || (adminVerificationEnforced() && role === 'Admin');
@@ -211,6 +220,12 @@ export class AuthController {
     // not through the public cloud signup. Cloud is unchanged.
     if (deploymentMode() === 'local' && process.env.LOCAL_ALLOW_PUBLIC_REGISTER !== 'true') {
       throw new ForbiddenException('Public registration is disabled on this installation.');
+    }
+    // Cloud schools are created by the paid registration (POST /registrations):
+    // this door makes a school with no payment, so it stays shut unless an
+    // operator opens it (dev, the e2e harness). Local installs keep their switch above.
+    if (deploymentMode() !== 'local' && !freeRegistrationAllowed()) {
+      throw new ForbiddenException('Registration requires a subscription. Create your organization from the registration page.');
     }
     // Registration CREATES A NEW ORGANISATION — an apex-only action. If the
     // request arrives with a tenant context (X-Tenant-Code header or a tenant

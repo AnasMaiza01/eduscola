@@ -25,6 +25,15 @@ const SUITE_ENV = {
   'e2e:marketing': { SELF_SERVICE_TIER_CHANGE: 'true' },
   // Asserts links to the tenant's own host, which are only built when subdomains are live.
   'e2e:password-reset': { TENANT_SUBDOMAINS: 'true' },
+  // Create their schools through the free POST /auth/register, which is off by default
+  // (cloud schools come from the paid registration, suite e2e:paid-registration).
+  ...Object.fromEntries(
+    [
+      'e2e:auth', 'e2e:auth:mfa-scope', 'e2e:self-service', 'e2e:admin-activation', 'e2e:verification',
+      'e2e:security', 'e2e:security-advanced', 'e2e:frontend-teams', 'e2e:registration', 'e2e:sso',
+      'e2e:teams-provisioning',
+    ].map((name) => [name, { FREE_REGISTRATION: 'true' }]),
+  ),
 };
 // Suites asserting that a mail was really handed to a server, not only logged.
 const NEEDS_SMTP = ['e2e:admin-activation'];

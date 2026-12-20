@@ -50,7 +50,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat', 'X-Setup-Token'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id', 'X-App-Compat', 'X-Setup-Token', 'X-Registration-Token'],
   });
   applyBodyLimits(app);
 

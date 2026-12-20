@@ -28,6 +28,9 @@ import {
   PluginMarketplacePlugin,
   DataExport,
   YearCopyResult,
+  RegistrationAdminRow,
+  RegistrationPlans,
+  RegistrationView,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -905,6 +908,65 @@ export class CoreClient {
   }
   async createStripePortal(tenantId: string, returnBase: string): Promise<{ url: string }> {
     return (await this.callTenant('createStripePortal', tenantId, { returnBase })) as { url: string };
+  }
+  // --- paid self-service registration (control plane) ---------------------
+  async registrationPlans(): Promise<RegistrationPlans> {
+    return (await this.call('registrationPlans', {})) as unknown as RegistrationPlans;
+  }
+  async registrationCodeAvailable(code: string): Promise<{ available: boolean }> {
+    return { available: Boolean((await this.call('registrationCodeAvailable', { code })).available) };
+  }
+  async registrationCreate(input: {
+    tenantName: string;
+    orgType: string;
+    country: string;
+    contactEmail: string;
+    phone?: string;
+    language: string;
+    tenantCode: string;
+    timezone?: string;
+    adminFullName: string;
+    adminEmail: string;
+    passwordHash: string;
+    tier: string;
+    interval: string;
+    ipHash?: string;
+  }): Promise<{ id: string; accessToken: string; status: string }> {
+    return (await this.call('registrationCreate', { ...input })) as { id: string; accessToken: string; status: string };
+  }
+  async registrationVerifyEmail(token: string): Promise<Record<string, unknown>> {
+    return this.call('registrationVerifyEmail', { token });
+  }
+  async registrationResend(email: string): Promise<void> {
+    await this.call('registrationResend', { email });
+  }
+  async registrationStatus(id: string, accessToken: string): Promise<RegistrationView> {
+    return (await this.call('registrationStatus', { id, accessToken })).registration as RegistrationView;
+  }
+  async registrationCheckout(
+    id: string,
+    accessToken: string,
+    plan: { tier?: string; interval?: string },
+  ): Promise<{ url: string }> {
+    const res = await this.call('registrationCheckout', { id, accessToken, tier: plan.tier, interval: plan.interval });
+    return { url: String(res.url) };
+  }
+  async adminListRegistrations(q: { status?: string; limit?: number }): Promise<{
+    registrations: RegistrationAdminRow[];
+    counts: Record<string, number>;
+  }> {
+    return (await this.call('adminListRegistrations', { status: q.status, limit: q.limit })) as unknown as {
+      registrations: RegistrationAdminRow[];
+      counts: Record<string, number>;
+    };
+  }
+  async adminRetryRegistration(id: string, actor: AdminActor): Promise<RegistrationAdminRow> {
+    return (await this.call('adminRetryRegistration', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .registration as RegistrationAdminRow;
+  }
+  async adminCancelRegistration(id: string, actor: AdminActor): Promise<RegistrationAdminRow> {
+    return (await this.call('adminCancelRegistration', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .registration as RegistrationAdminRow;
   }
   async applyStripeWebhook(rawBase64: string, signature: string): Promise<{ received: true }> {
     return (await this.call('applyStripeWebhook', { rawBase64, signature })) as { received: true };

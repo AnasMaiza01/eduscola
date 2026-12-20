@@ -1,6 +1,6 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, ShieldAlert, Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
+import { Menu, ShieldAlert, Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard, UserPlus } from 'lucide-react';
 import { AdminMeResponse, adminMe, api, clearSession, getAdminEmail, profileAllows } from './api';
 import { AssistantWidget } from './AssistantWidget';
 import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
@@ -16,6 +16,8 @@ const NAV: { to: string; label: string; icon: typeof Users; cap?: string }[] = [
   { to: '/leads', label: 'Leads', icon: Inbox, cap: 'leads' },
   // Organizations create themselves; only the PLAN they pay for is reviewed here.
   { to: '/plan-requests', label: 'Plan Requests', icon: CreditCard, cap: 'tenants:read' },
+  // Paid online signups: provisioned automatically; listed for failures and review.
+  { to: '/registrations', label: 'Registrations', icon: UserPlus, cap: 'tenants:read' },
   { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning, cap: 'feedback' },
   // Site content and analytics (CDC §10 and §16). §9 places both in the Neivos
   // administration space; what an operator can actually reach is decided
@@ -29,7 +31,7 @@ const NAV: { to: string; label: string; icon: typeof Users; cap?: string }[] = [
 
 /** Work waiting for an operator, keyed by the nav route that handles it. A key is
  *  absent when its count could not be read (e.g. the admin profile has no access). */
-export type PendingCounts = Partial<Record<'/plan-requests' | '/leads' | '/feedback', number>>;
+export type PendingCounts = Partial<Record<'/plan-requests' | '/leads' | '/feedback' | '/registrations', number>>;
 const PendingContext = createContext<PendingCounts>({});
 export const usePendingCounts = () => useContext(PendingContext);
 
@@ -48,6 +50,10 @@ function useFetchPending(): PendingCounts {
       api.get<{ total: number }>('/admin/subscription-requests?status=pending&limit=1').then((r) => set('/plan-requests')(r.total), () => {});
       api.get<{ total: number }>('/admin/leads?status=new&limit=1').then((r) => set('/leads')(r.total), () => {});
       api.get<{ total: number }>('/admin/feedback?status=pending&limit=1&offset=0').then((r) => set('/feedback')(r.total), () => {});
+      // Paid registrations that need a person: failed past their retries, or flagged.
+      api
+        .get<{ counts: Record<string, number> }>('/admin/registrations?limit=1')
+        .then((r) => set('/registrations')((r.counts.failed ?? 0) + (r.counts.flagged ?? 0)), () => {});
     };
     run(); // also on every navigation, so handling an item updates its badge
     const t = setInterval(run, REFRESH_MS);

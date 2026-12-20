@@ -101,6 +101,8 @@ export function preloadPublicRoute(pathname: string): Promise<unknown> {
 const LandingPage = sitePage('/', () => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const LoginPage = lazy(publicPage(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))));
 const RegisterPage = lazy(publicPage(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage }))));
+const RegisterVerifyPage = lazy(publicPage(() => import('./pages/RegisterVerifyPage').then((m) => ({ default: m.RegisterVerifyPage }))));
+const RegisterCompletePage = lazy(publicPage(() => import('./pages/RegisterCompletePage').then((m) => ({ default: m.RegisterCompletePage }))));
 const VerifyPage = lazy(publicPage(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage }))));
 const ForgotPasswordPage = lazy(publicPage(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))));
 const ResetPasswordPage = lazy(publicPage(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))));
@@ -365,6 +367,9 @@ export default function App() {
             <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<LoginRoute />} />
             <Route path="/register" element={<RegisterRoute />} />
+            {/* Paid registration: the emailed confirmation link, then the page Stripe returns to. */}
+            <Route path="/register/verify" element={<RegisterVerifyPage />} />
+            <Route path="/register/complete" element={<RegisterCompletePage />} />
             <Route path="/verify" element={<VerifyPage />} />
             {/* Self-service password reset (CDC §8). Public on purpose: someone
                 who cannot sign in obviously cannot authenticate to ask for help. */}
