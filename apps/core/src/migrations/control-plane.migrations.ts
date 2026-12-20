@@ -1555,4 +1555,9 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
         received_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );`,
   },
+  {
+    id: '0064_stripe_event_order',
+    up: `
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_event_created BIGINT;`,
+  },
 ];

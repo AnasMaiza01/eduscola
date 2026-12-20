@@ -154,6 +154,8 @@ const administration = {
   "The amount is the price set in Stripe. Student count is not billed.": "Le montant est le prix défini dans Stripe. Le nombre d’étudiants n’est pas facturé.",
   "This plan ends at the close of the paid period. Existing students stay.": "Cette formule se termine à la fin de la période payée. Les étudiants déjà enregistrés restent.",
   "Payment is past due.": "Le paiement est en retard.",
+  "Paid access continues during the grace period. Academic records stay.": "L’accès payé continue pendant le délai de grâce. Les dossiers académiques restent.",
+  "Paid features are paused. Academic records and export stay available.": "Les fonctions payantes sont en pause. Les dossiers académiques et l’export restent disponibles.",
   "Manage billing": "Gérer la facturation",
   "Payment received. The plan updates when Stripe confirms it.": "Paiement reçu. La formule est mise à jour lorsque Stripe le confirme.",
   "Checkout was cancelled.": "Le paiement a été annulé.",

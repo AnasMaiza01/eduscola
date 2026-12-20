@@ -207,7 +207,12 @@ export class SubscriptionController {
 function billingHttpError(err: unknown): BadRequestException | ServiceUnavailableException {
   const message = err instanceof Error ? err.message : 'Stripe billing could not be started';
   if (message === 'Stripe billing is not configured') return new ServiceUnavailableException(message);
-  if (message === 'Stripe customer is not linked' || message === 'invalid return url' || message === 'school not found') {
+  if (
+    message === 'Stripe customer is not linked' ||
+    message === 'invalid return url' ||
+    message === 'school not found' ||
+    message.startsWith('A paid subscription is already active')
+  ) {
     return new BadRequestException(message);
   }
   return new ServiceUnavailableException('Stripe billing could not be started');

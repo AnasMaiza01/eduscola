@@ -292,8 +292,11 @@ export const INSTITUTION_TYPES: { icon: LucideIcon; label: TranslationKey }[] = 
 /*
  * Offers. Every line is TRUE OF THE SHIPPED PRODUCT: the caps are TIER_LIMITS and
  * the capabilities FEATURES_MAP in packages/contracts/src/subscription.ts — change a
- * tier there, change it here. No price (on quote, cahier des charges §7), no trial,
- * no SLA. "Recommended" is the design's editorial choice, not a measured ranking.
+ * tier there, change it here. The same claims are on /offres (marketing/offers.ts).
+ * No price (on quote, cahier des charges §7), no trial, no SLA. "Recommended" is
+ * the design's editorial choice, not a measured ranking.
+ * Student payments belong to Starter. Professional adds assessment. Enterprise
+ * adds the portals, planning, documents and the rest of finance.
  */
 export interface Plan {
   icon: LucideIcon;
@@ -307,16 +310,17 @@ export interface Plan {
 export const PLANS: Plan[] = [
   {
     icon: Building2,
-    name: msg('Essential'),
+    name: msg('Starter'),
     audience: msg('For small structures'),
     cta: msg('Request a proposal'),
     to: '/demo',
     highlight: false,
     features: [
-      msg('Up to 200 students, 20 teachers, 50 classes'),
+      msg('Up to 200 students'),
+      msg('Unlimited teachers and classes'),
       msg('Students, teachers, courses and classes'),
       msg('Programs and modules'),
-      msg('Your own subdomain and custom branding'),
+      msg('Student fees, receipts and invoices'),
     ],
   },
   {
@@ -327,14 +331,15 @@ export const PLANS: Plan[] = [
     to: '/demo',
     highlight: true,
     features: [
-      msg('Up to 1,000 students, 100 teachers, 500 classes'),
+      msg('Up to 1,000 students'),
+      msg('Unlimited teachers and classes'),
+      msg('Everything in Starter'),
       msg('Grades, exams, attendance and transcripts'),
-      msg('Programs, modules and student payments'),
     ],
   },
   {
     icon: Network,
-    name: msg('Institutional'),
+    name: msg('Enterprise'),
     audience: msg('For large structures and groups'),
     cta: msg('Contact us'),
     to: '/contact',
@@ -342,6 +347,7 @@ export const PLANS: Plan[] = [
     features: [
       msg('Unlimited students'),
       msg('Unlimited teachers and classes'),
+      msg('Everything in Professional'),
       msg('Teacher, student and parent spaces'),
       msg('Timetabling, admissions, internships and documents'),
       msg('Quality (ISO 21001), competencies and educational intelligence'),
@@ -397,6 +403,6 @@ export const FAQS: { q: TranslationKey; a: TranslationKey }[] = [
   },
   {
     q: msg('How is EduScola priced?'),
-    a: msg('There are three offers: Essential, Professional and Institutional, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.'),
+    a: msg('There are three offers: Starter, Professional and Enterprise, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.'),
   },
 ];

@@ -670,8 +670,10 @@ export class ControlPlaneRpc implements OnModuleInit {
               interval: stored.billing?.interval ?? null,
               cancelAtPeriodEnd: stored.billing?.cancelAtPeriodEnd === true,
               linked: stored.billing?.linked === true,
+              access: stored.billing?.access ?? 'legacy',
               configured,
               prices: configured ? stripePriceAvailability(process.env) : stripePriceAvailability({}),
+              publishableKey: this.stripeBilling.publishableKey(),
             },
           },
         };

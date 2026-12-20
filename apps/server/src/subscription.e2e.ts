@@ -94,7 +94,7 @@ async function main(): Promise<void> {
   banner('1. Default tier + FEATURES_MAP contract');
   const sub = await send('GET', '/subscription', acme);
   check('demo tenant (acme) defaults to starter', sub.ok && sub.body.tier === 'starter');
-  check('starter subscription lists starter features + limits', sub.body.features.includes('students') && !sub.body.features.includes('grades') && sub.body.limits.maxStudents === 200 && sub.body.limits.maxTeachers === 20 && sub.body.limits.maxClasses === 50);
+  check('starter subscription lists starter features + limits', sub.body.features.includes('students') && !sub.body.features.includes('grades') && sub.body.limits.maxStudents === 200 && sub.body.limits.maxTeachers === null && sub.body.limits.maxClasses === null);
   check('FEATURES_MAP: starter has students, not grades', FEATURES_MAP.starter.includes('students') && !FEATURES_MAP.starter.includes('grades'));
   // Starter includes the MINIMUM money surface (recording what a student paid)
   // but not payroll or the Caisse — a school that can enrol students but not

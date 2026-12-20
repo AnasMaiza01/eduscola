@@ -92,11 +92,11 @@ export const ALL_OFFER_CAPABILITIES = [
 export const MARKETING_OFFERS = [
   {
     tier: 'starter',
-    name: msg('Essential'),
+    name: msg('Starter'),
     audience: msg('Small structures'),
     positioning:
       msg('The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.'),
-    limits: { students: 200, teachers: 20, classes: 50 },
+    limits: { students: 200, teachers: null, classes: null },
     capabilities: [
       { label: msg('Student registry with the full record'), requires: ['students'] },
       { label: msg('Teacher registry'), requires: ['teachers'] },
@@ -115,8 +115,8 @@ export const MARKETING_OFFERS = [
     audience: msg('Structured institutions'),
     positioning:
       msg('Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.'),
-    inheritsFrom: msg('Essential'),
-    limits: { students: 1000, teachers: 100, classes: 500 },
+    inheritsFrom: msg('Starter'),
+    limits: { students: 1000, teachers: null, classes: null },
     capabilities: [
       { label: msg('Marks, averages and per-class grading formulas'), requires: ['grades'] },
       { label: msg('Examinations, exam sittings and seating plans'), requires: ['exams'] },
@@ -135,7 +135,7 @@ export const MARKETING_OFFERS = [
   },
   {
     tier: 'enterprise',
-    name: msg('Institutional'),
+    name: msg('Enterprise'),
     audience: msg('Large structures and groups'),
     positioning:
       msg('Quality, competencies, educational intelligence, the portals and the whole finance suite, with reinforced support.'),

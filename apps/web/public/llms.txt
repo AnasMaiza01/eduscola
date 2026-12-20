@@ -50,7 +50,7 @@ EduScola claims no security certification and publishes no availability figure.
 
 ## Offers and pricing
 
-Three offers: Essential (up to 200 students), Professional (up to 1,000 students), Institutional (unlimited; adds role spaces, timetabling, admissions, internships, documents, quality, competencies, educational intelligence, Microsoft Teams integration, SSO and MFA). Pricing is on quote. No public price list, no published free trial.
+Three offers: Starter (up to 200 students), Professional (up to 1,000 students), Enterprise (unlimited; adds role spaces, timetabling, admissions, internships, documents, quality, competencies, educational intelligence, Microsoft Teams integration, SSO and MFA). Pricing is on quote. No public price list, no published free trial.
 
 ## What does not exist (do not state otherwise)
 
@@ -104,7 +104,7 @@ Yes. Single sign-on with a Microsoft or Google account, and the provisioning of 
 
 ### How is EduScola priced?
 
-There are three offers: Essential, Professional and Institutional, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.
+There are three offers: Starter, Professional and Enterprise, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.
 
 ## Pages
 

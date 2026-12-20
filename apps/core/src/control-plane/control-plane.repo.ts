@@ -13,6 +13,10 @@ import {
   TECHNICAL_ACTION_PATTERNS,
   TECHNICAL_ENTITY_PATTERNS,
   BillingEffect,
+  billingAccess,
+  billingGraceDays,
+  featuresForAccess,
+  type BillingAccessMode,
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
@@ -455,6 +459,7 @@ export class ControlPlaneRepo {
       interval: 'month' | 'year' | null;
       cancelAtPeriodEnd: boolean;
       linked: boolean;
+      access: BillingAccessMode;
     };
   }> {
     const t = await this.getTenant(tenantId);
@@ -482,9 +487,10 @@ export class ControlPlaneRepo {
     ]);
     const knownTierFeatures = new Set(Object.values(FEATURES_MAP).flat());
     const pluginRows = featureRows.filter((row) => knownTierFeatures.has(row.feature));
+    const access = this.accessFor(t);
     return {
       tier,
-      features: FEATURES_MAP[tier] ?? [],
+      features: featuresForAccess(tier, access),
       pluginFeatures: [...new Set(pluginRows.map((row) => row.feature))],
       enabledPluginFeatures: [...new Set(pluginRows.filter((row) => row.enabled).map((row) => row.feature))],
       enabledPlugins: enabledPluginRows.map((row) => row.plugin_id),
@@ -495,8 +501,20 @@ export class ControlPlaneRepo {
         interval: t.stripe_interval === 'month' || t.stripe_interval === 'year' ? t.stripe_interval : null,
         cancelAtPeriodEnd: t.stripe_cancel_at_period_end === true,
         linked: Boolean(t.stripe_customer_id),
+        access,
       },
     };
+  }
+
+  /** Paid entitlements. Legacy schools (no Stripe customer) keep the tier they already have. */
+  private accessFor(t: { stripe_customer_id?: string | null; stripe_status?: string | null; subscription_expires_at?: string | null } | null): BillingAccessMode {
+    return billingAccess({
+      linked: Boolean(t?.stripe_customer_id),
+      status: t?.stripe_status ?? null,
+      expiresAt: t?.subscription_expires_at ?? null,
+      nowMs: Date.now(),
+      graceDays: billingGraceDays(process.env),
+    });
   }
 
   /**
@@ -594,7 +612,8 @@ export class ControlPlaneRepo {
     effect: BillingEffect,
     customerId: string | null,
     subscriptionId: string | null,
-  ): Promise<void> {
+    eventCreated: number | null = null,
+  ): Promise<'applied' | 'stale' | 'duplicate'> {
     const limits = effect.tier ? TIER_LIMITS[effect.tier] : null;
     const rows = await this.db.controlQuery<{ id: string }>(
       `UPDATE tenants
@@ -602,8 +621,13 @@ export class ControlPlaneRepo {
               max_students = CASE WHEN $2::text IS NULL THEN max_students ELSE $3 END,
               max_teachers = CASE WHEN $2::text IS NULL THEN max_teachers ELSE $4 END,
               max_classes = CASE WHEN $2::text IS NULL THEN max_classes ELSE $5 END,
-              subscription_expires_at = CASE WHEN $2::text IS NULL THEN subscription_expires_at ELSE $6::timestamptz END,
+              subscription_expires_at = CASE
+                WHEN $6::timestamptz IS NOT NULL THEN $6::timestamptz
+                WHEN $2::text IS NULL THEN subscription_expires_at
+                ELSE NULL
+              END,
               subscription_updated_at = now(),
+              stripe_event_created = CASE WHEN $14::bigint IS NULL THEN stripe_event_created ELSE $14 END,
               stripe_customer_id = COALESCE($7, stripe_customer_id),
               stripe_subscription_id = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($9, stripe_subscription_id) END,
               stripe_price_id = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($10, stripe_price_id) END,
@@ -611,6 +635,14 @@ export class ControlPlaneRepo {
               stripe_interval = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($12, stripe_interval) END,
               stripe_cancel_at_period_end = $13
         WHERE id = $1
+          AND ($14::bigint IS NULL OR stripe_event_created IS NULL OR stripe_event_created <= $14)
+          AND (
+            $8::boolean
+            OR $9::text IS NULL
+            OR stripe_subscription_id IS NULL
+            OR stripe_subscription_id = $9
+            OR COALESCE(stripe_status, '') NOT IN ('active', 'trialing', 'past_due', 'unpaid', 'paused')
+          )
       RETURNING id`,
       [
         tenantId,
@@ -626,17 +658,74 @@ export class ControlPlaneRepo {
         effect.status,
         effect.interval,
         effect.cancelAtPeriodEnd,
+        eventCreated,
       ],
     );
-    if (!rows[0]) throw new Error('school not found');
+    if (!rows[0]) {
+      const existing = await this.db.controlQuery<{
+        id: string;
+        stripe_subscription_id: string | null;
+        stripe_status: string | null;
+      }>(`SELECT id, stripe_subscription_id, stripe_status FROM tenants WHERE id = $1`, [tenantId]);
+      const row = existing[0];
+      if (!row) throw new Error('school not found');
+      const incoming = effect.clearSubscription ? null : subscriptionId;
+      const otherLive =
+        Boolean(incoming) &&
+        Boolean(row.stripe_subscription_id) &&
+        row.stripe_subscription_id !== incoming &&
+        ['active', 'trialing', 'past_due', 'unpaid', 'paused'].includes(row.stripe_status ?? '');
+      return otherLive ? 'duplicate' : 'stale';
+    }
     this.cache.invalidateAll(tenantId);
+    return 'applied';
   }
 
-  /** Whether `feature` is unlocked for the tenant's current tier. */
+  /**
+   * One Checkout at a time for a school. The advisory lock is held on this
+   * connection and released before the connection returns to the pool.
+   * Reads and the customer link use the same connection.
+   */
+  async withStripeCheckoutLock<T>(
+    tenantId: string,
+    fn: (ctx: {
+      load: () => Promise<TenantRow | null>;
+      linkCustomer: (customerId: string) => Promise<boolean>;
+    }) => Promise<T>,
+  ): Promise<T> {
+    return this.db.withSessionClient(async (client) => {
+      await this.db.setControlSearchPath(client);
+      await client.query(`SELECT pg_advisory_lock(hashtext('stripe-checkout'), hashtext($1))`, [tenantId]);
+      try {
+        const load = async () => {
+          const rows = await this.db.queryControlClient<TenantRow>(client, `SELECT * FROM tenants WHERE id = $1`, [tenantId]);
+          return rows[0] ? ControlPlaneRepo.mapTenant(rows[0]) : null;
+        };
+        const linkCustomer = async (customerId: string) => {
+          const rows = await this.db.queryControlClient<{ id: string }>(
+            client,
+            `UPDATE tenants SET stripe_customer_id = $2 WHERE id = $1 AND (stripe_customer_id IS NULL OR stripe_customer_id = $2) RETURNING id`,
+            [tenantId, customerId],
+          );
+          if (rows[0]) {
+            this.cache.invalidateAll(tenantId);
+            return true;
+          }
+          const existing = await this.db.queryControlClient<{ id: string }>(client, `SELECT id FROM tenants WHERE id = $1`, [tenantId]);
+          return Boolean(existing[0]);
+        };
+        return await fn({ load, linkCustomer });
+      } finally {
+        await client.query(`SELECT pg_advisory_unlock(hashtext('stripe-checkout'), hashtext($1))`, [tenantId]);
+      }
+    });
+  }
+
+  /** Whether `feature` is unlocked. Restricted mode keeps read and export only. Academic rows stay. */
   async checkFeature(tenantId: string, feature: string): Promise<boolean> {
     const t = await this.getTenant(tenantId);
     const tier = (t?.subscription_tier ?? 'starter') as SubscriptionTier;
-    return (FEATURES_MAP[tier] ?? []).includes(feature);
+    return featuresForAccess(tier, this.accessFor(t)).includes(feature);
   }
 
   /** Count rows in one of the tenant's schema tables (0 if the table is absent). */

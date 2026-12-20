@@ -4763,6 +4763,8 @@ export interface Subscription {
     interval: 'month' | 'year' | null;
     cancelAtPeriodEnd: boolean;
     linked: boolean;
+    publishableKey: string | null;
+    access?: 'legacy' | 'full' | 'grace' | 'restricted';
   };
 }
 

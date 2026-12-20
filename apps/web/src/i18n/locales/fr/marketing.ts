@@ -254,19 +254,20 @@ const marketing = {
   'On quote': 'Sur devis',
   'Established with you, according to size and scope': 'Établi avec vous, selon la taille et le périmètre',
   'Most institutions': 'La plupart des établissements',
-  Essential: 'Essentielle',
-  Professional: 'Professionnelle',
-  Institutional: 'Institutionnelle',
+  Starter: 'Starter',
+  Professional: 'Professionnel',
+  Enterprise: 'Entreprise',
   'Small structures': 'Petites structures',
   'Structured institutions': 'Établissements structurés',
   'Large structures and groups': 'Grandes structures et groupes',
   'Included in every offer': 'Inclus dans toutes les offres',
-  'These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one.':
-    'Ces éléments ne sont pas vendus par palier. Ils ne portent aucune restriction d’abonnement dans le produit : un établissement en offre Essentielle y accède exactement comme un établissement en offre Institutionnelle.',
+  'These are not sold by tier. They carry no subscription gate in the product, so a Starter institution has exactly the same access to them as an Enterprise one.':
+    'Ces éléments ne sont pas vendus par palier. Ils ne portent aucune restriction d’abonnement dans le produit : un établissement en offre Starter y accède exactement comme un établissement en offre Entreprise.',
   'Unlimited students': 'Étudiants illimités',
+  'Up to {count} students': 'Jusqu’à {count} étudiants',
   'Unlimited teachers and classes': 'Enseignants et classes en nombre illimité',
-  'Everything in Essential': 'Tout le contenu de l’offre Essentielle',
-  'Everything in Professional': 'Tout le contenu de l’offre Professionnelle',
+  'Everything in Starter': 'Tout le contenu de l’offre Starter',
+  'Everything in Professional': 'Tout le contenu de l’offre Professionnel',
 
   // offer positioning
   'The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.':
@@ -649,8 +650,8 @@ const marketing = {
     'Réseau des diplômés, enquêtes d’emploi et statistiques d’insertion professionnelle.',
   'Users, roles with granular view/write permissions, institution settings and subscription management.':
     'Utilisateurs, rôles avec permissions fines de lecture/écriture, paramètres de l’établissement et gestion de l’abonnement.',
-  'Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the Institutional offer; messaging, import and the audit trail are available on every offer.':
-    'Sans oublier les admissions, la messagerie interne, l’import de données en masse et une piste d’audit complète. Les admissions font partie de l’offre Institution ; la messagerie, l’import et la piste d’audit sont disponibles dans toutes les offres.',
+  'Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the Enterprise offer; messaging, import and the audit trail are available on every offer.':
+    'Sans oublier les admissions, la messagerie interne, l’import de données en masse et une piste d’audit complète. Les admissions font partie de l’offre Entreprise ; la messagerie, l’import et la piste d’audit sont disponibles dans toutes les offres.',
   'Solutions': 'Solutions',
   'Consolidated vision and steering': 'Vision consolidée et pilotage',
   'Decide on reliable data': 'Décider sur des données fiables',
@@ -760,13 +761,12 @@ const marketing = {
   'Always improving': 'En amélioration continue',
   'A modular, plugin-based architecture means new capabilities ship continuously without disrupting your workflow.':
     'Une architecture modulaire, à base de plugins, permet de livrer de nouvelles capacités en continu sans perturber votre travail.',
-  'Up to 200 students, 20 teachers, 50 classes': 'Jusqu’à 200 étudiants, 20 enseignants, 50 classes',
+  'Up to 200 students': 'Jusqu’à 200 étudiants',
   'Students, teachers, courses and classes': 'Étudiants, enseignants, cours et classes',
   'Programs and modules': 'Programmes et modules',
   'Your own subdomain and custom branding': 'Votre propre sous-domaine et votre identité visuelle',
   'Start Your Institution': 'Créer votre établissement',
-  'Up to 1,000 students, 100 teachers, 500 classes':
-    'Jusqu’à 1 000 étudiants, 100 enseignants, 500 classes',
+  'Up to 1,000 students': 'Jusqu’à 1 000 étudiants',
   'Grades, exams, attendance and transcripts': 'Notes, examens, assiduité et relevés de notes',
   'Programs, modules and student payments': 'Programmes, modules et paiements des étudiants',
   'Teacher, student and parent spaces': 'Espaces enseignant, étudiant et parent',
@@ -1390,8 +1390,8 @@ const marketing = {
   unlimited: 'illimité',
   'Up to {students} students, {teachers} teachers and {classes} classes':
     'Jusqu’à {students} étudiants, {teachers} enseignants et {classes} classes',
-  'The three EduScola offers (Essential, Professional and Institutional) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.':
-    'Les trois offres EduScola (Essentielle, Professionnelle et Institutionnelle) et les quatre composantes d’un déploiement : implémentation, abonnement SaaS, accompagnement et développements spécifiques.',
+  'The three EduScola offers (Starter, Professional and Enterprise) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.':
+    'Les trois offres EduScola (Starter, Professionnel et Entreprise) et les quatre composantes d’un déploiement : implémentation, abonnement SaaS, accompagnement et développements spécifiques.',
   '{count} predefined sign-in and dashboard themes': '{count} thèmes prédéfinis pour la connexion et le tableau de bord',
   'Institutions, academic and technology partners, research laboratories and quality experts working with Neivos around EduScola.':
     'Établissements, partenaires académiques et technologiques, laboratoires de recherche et experts qualité qui travaillent avec Neivos autour d’EduScola.',

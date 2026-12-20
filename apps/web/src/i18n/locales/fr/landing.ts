@@ -88,8 +88,8 @@ const landing = {
   'Yes. The interface is responsive: timetable, marks, attendance and documents are available from the browser of a phone or tablet, with nothing to install. There is no app-store application to date.':
     'Oui. L’interface est responsive : emploi du temps, notes, assiduité et documents sont accessibles depuis le navigateur d’un téléphone ou d’une tablette, sans rien installer. Il n’existe pas, à ce jour, d’application distribuée sur les stores.',
   'How is EduScola priced?': 'Comment EduScola est-il tarifé ?',
-  'There are three offers: Essential, Professional and Institutional, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.':
-    'Trois offres existent : Essentielle, Professionnelle et Institutionnelle, qui diffèrent par leur capacité et par les modules inclus. Le tarif est établi avec chaque établissement et communiqué sur devis ; aucune grille tarifaire publique n’est publiée.',
+  'There are three offers: Starter, Professional and Enterprise, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.':
+    'Trois offres existent : Starter, Professionnel et Entreprise, qui diffèrent par leur capacité et par les modules inclus. Le tarif est établi avec chaque établissement et communiqué sur devis ; aucune grille tarifaire publique n’est publiée.',
   'What security measures does EduScola implement?': 'Quelles mesures de sécurité EduScola met-il en œuvre ?',
   'One database schema per institution, role-based permissions set screen by screen, hashed passwords, expiring sessions, optional two-factor authentication and single sign-on, encryption of the most sensitive personal fields, an audit trail and rotating backups. EduScola claims no security certification.':
     'Un schéma de base de données par établissement, des permissions par rôle définies écran par écran, des mots de passe hachés, des sessions à expiration, une authentification à deux facteurs et une authentification unique en option, le chiffrement des champs personnels les plus sensibles, une piste d’audit et des sauvegardes avec rotation. EduScola ne revendique aucune certification de sécurité.',
@@ -97,8 +97,8 @@ const landing = {
   'The interface is available in French and in English, and each user chooses their own language. Records entered by the institution are displayed as they were written.':
     'L’interface est disponible en français et en anglais, et chaque utilisateur choisit sa langue. Les données saisies par l’établissement s’affichent telles qu’elles ont été écrites.',
   'Does EduScola connect to Microsoft 365?': 'EduScola se connecte-t-il à Microsoft 365 ?',
-  'Yes, on the Institutional offer: single sign-on and the provisioning of Microsoft 365 accounts for Microsoft Teams.':
-    'Oui, avec l’offre Institutionnelle : authentification unique et création des comptes Microsoft 365 pour Microsoft Teams.',
+  'Yes, on the Enterprise offer: single sign-on and the provisioning of Microsoft 365 accounts for Microsoft Teams.':
+    'Oui, avec l’offre Entreprise : authentification unique et création des comptes Microsoft 365 pour Microsoft Teams.',
   'EduScola is an educational ERP published by Neivos Groupe.': 'EduScola est un ERP éducatif édité par Neivos Groupe.',
   'Skip to content': 'Aller au contenu',
 

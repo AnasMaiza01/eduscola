@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SUBSCRIPTION_TIERS, TIER_LIMITS, type SubscriptionTier } from './subscription';
+import { FEATURES_MAP, SUBSCRIPTION_TIERS, TIER_LIMITS, type SubscriptionTier } from './subscription';
 
 /**
  * Hosted Stripe billing for a school's plan.
@@ -86,7 +86,68 @@ export interface BillingEffect {
   clearSubscription: boolean;
 }
 
-export type StripeSubscriptionDecision = { ignore: true; reason: string } | { ignore: false; effect: BillingEffect };
+export type StripeSubscriptionDecision =
+  | { ignore: true; reason: string; reconcile?: 'cancel-incoming' }
+  | { ignore: false; effect: BillingEffect };
+
+/** Statuses that still occupy the school's single paid subscription. */
+const LIVE_STRIPE_STATUSES = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+
+export function stripeSubscriptionIsLive(status: string | null | undefined): boolean {
+  return LIVE_STRIPE_STATUSES.has(status ?? '');
+}
+
+export const DEFAULT_BILLING_GRACE_DAYS = 30;
+
+/**
+ * Read and export that remain after a paid school is past its grace period.
+ * Academic rows are never removed. Finance, grades, exams and AI stay off.
+ */
+export const RESTRICTED_BILLING_FEATURES = ['students', 'teachers', 'classes', 'courses', 'programs', 'modules'] as const;
+
+export const BILLING_ACCESS_MODES = ['legacy', 'full', 'grace', 'restricted'] as const;
+export type BillingAccessMode = (typeof BILLING_ACCESS_MODES)[number];
+
+/** Days of full access after the paid period. Unset, blank, or invalid values use 30. */
+export function billingGraceDays(env: Record<string, string | undefined>): number {
+  const raw = env.BILLING_GRACE_DAYS?.trim() ?? '';
+  if (!raw) return DEFAULT_BILLING_GRACE_DAYS;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 0 || days > 3650) return DEFAULT_BILLING_GRACE_DAYS;
+  return days;
+}
+
+/**
+ * Paid feature access, separate from academic data.
+ * A school with no Stripe customer is legacy and keeps its current tier.
+ * A linked school keeps full access through the paid period, then for the grace
+ * window, then only the restricted set. Active and trialing always stay full,
+ * so a renewal restores the tier immediately.
+ */
+export function billingAccess(input: {
+  linked: boolean;
+  status: string | null;
+  expiresAt: string | null;
+  nowMs: number;
+  graceDays: number;
+}): BillingAccessMode {
+  if (!input.linked) return 'legacy';
+  if (input.status === 'active' || input.status === 'trialing') return 'full';
+  const end = input.expiresAt ? Date.parse(input.expiresAt) : Number.NaN;
+  if (Number.isFinite(end) && input.nowMs <= end) return 'full';
+  if (!Number.isFinite(end)) return 'grace';
+  const graceMs = input.graceDays * 86_400_000;
+  if (input.nowMs <= end + graceMs) return 'grace';
+  return 'restricted';
+}
+
+/** Features the school may use. Restricted mode never adds a feature the tier lacks. */
+export function featuresForAccess(tier: SubscriptionTier, access: BillingAccessMode): string[] {
+  const full = FEATURES_MAP[tier] ?? [];
+  if (access !== 'restricted') return [...full];
+  const allowed = new Set<string>(RESTRICTED_BILLING_FEATURES);
+  return full.filter((feature) => allowed.has(feature));
+}
 
 function periodEndIso(unixSeconds: number | null): string | null {
   if (unixSeconds == null || !Number.isFinite(unixSeconds)) return null;
@@ -97,8 +158,9 @@ function periodEndIso(unixSeconds: number | null): string | null {
 
 /**
  * What a verified Stripe subscription event may change.
- * Unknown prices do not move the tier. Cancellation applies the starter cap
- * and leaves every existing student row alone (limits come from TIER_LIMITS).
+ * Unknown prices do not move the tier. Cancellation records the end of the
+ * Stripe subscription and does not assign Starter: Starter is a paid plan.
+ * Caps and academic rows stay as they are.
  */
 export function decideStripeSubscription(input: {
   status: string;
@@ -109,20 +171,24 @@ export function decideStripeSubscription(input: {
   deleted: boolean;
   subscriptionId: string;
   storedSubscriptionId: string | null;
+  storedStatus?: string | null;
 }): StripeSubscriptionDecision {
   const stored = input.storedSubscriptionId;
-  if (stored && input.subscriptionId && stored !== input.subscriptionId && input.deleted) {
-    return { ignore: true, reason: 'deleted subscription is not the one on file' };
+  if (stored && input.subscriptionId && stored !== input.subscriptionId) {
+    if (input.deleted) return { ignore: true, reason: 'deleted subscription is not the one on file' };
+    if (stripeSubscriptionIsLive(input.storedStatus)) {
+      return { ignore: true, reason: 'another subscription is already on file', reconcile: 'cancel-incoming' };
+    }
   }
 
   if (input.deleted || input.status === 'canceled' || input.status === 'incomplete_expired') {
     return {
       ignore: false,
       effect: {
-        tier: 'starter',
-        limits: TIER_LIMITS.starter,
+        tier: null,
+        limits: null,
         status: 'canceled',
-        expiresAt: null,
+        expiresAt: periodEndIso(input.currentPeriodEnd),
         priceId: null,
         interval: null,
         cancelAtPeriodEnd: false,
@@ -171,6 +237,14 @@ export function decideStripeSubscription(input: {
   };
 }
 
+const PUBLISHABLE_KEY = /^pk_(test|live)_[A-Za-z0-9]+$/;
+
+/** The browser key. A secret key or any other string is refused. */
+export function stripePublishableKey(env: Record<string, string | undefined>): string | null {
+  const key = env.STRIPE_PUBLISHABLE_KEY?.trim() ?? '';
+  return PUBLISHABLE_KEY.test(key) ? key : null;
+}
+
 export const StripeCheckoutSchema = z.object({
   tier: z.enum(SUBSCRIPTION_TIERS),
   interval: z.enum(BILLING_INTERVALS),
@@ -184,4 +258,8 @@ export interface SubscriptionBilling {
   interval: BillingInterval | null;
   cancelAtPeriodEnd: boolean;
   linked: boolean;
+  /** pk_test_ or pk_live_. Null on a local install and when the env value is not a publishable key. */
+  publishableKey: string | null;
+  /** legacy schools are not on Stripe. grace and restricted apply only after a paid link. */
+  access: BillingAccessMode;
 }

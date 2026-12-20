@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Check, Wrench, RefreshCw, LifeBuoy, Puzzle } from 'lucide-react';
 import { MarketingPage, Section, CardGrid, InfoCard, CheckList } from '../../components/marketing/PageShell';
 import { ALL_OFFER_CAPABILITIES, MARKETING_OFFERS } from '../../marketing/offers';
-import { msg, useI18n, type I18n, type TranslationKey } from '../../i18n';
+import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
  * PUBLIC /offres — "Page Offres et modèle économique" (cahier des charges §7).
@@ -14,10 +14,8 @@ import { msg, useI18n, type I18n, type TranslationKey } from '../../i18n';
  *     proposition» or «Planifier une démonstration» button.
  *
  * Prices are quoted rather than displayed («Les prix pourront être affichés ou
- * communiqués sur devis selon la politique commerciale de Neivos»). That is also
- * the only honest option today: no billing system exists in the product, so a
- * displayed monthly price would be a number nothing can charge — which is why
- * the invented "499 DT / month" was removed in Phase 0.
+ * communiqués sur devis selon la politique commerciale de Neivos»). Stripe
+ * amounts stay in Stripe; this page does not invent a figure.
  *
  * The capability lists are NOT written here. They live in src/marketing/offers.ts
  * with the feature key backing each sentence, and `npm run e2e:offers` fails the
@@ -30,31 +28,20 @@ type Offer = (typeof MARKETING_OFFERS)[number];
 
 /** The "Everything in …" line, per inherited offer: the French inflects the offer's name. */
 const INHERITS_LABEL: Record<NonNullable<Offer['inheritsFrom']>, TranslationKey> = {
-  Essential: msg('Everything in Essential'),
+  Starter: msg('Everything in Starter'),
   Professional: msg('Everything in Professional'),
 };
 
-/** "Up to 200 students, 20 teachers and 50 classes". Unlimited students are a separate line. */
-function limitsSentence(o: Offer, { t, formatNumber }: I18n): string {
-  const { students, teachers, classes } = o.limits;
-  const n = (v: number | null) => (v === null ? t('unlimited') : formatNumber(v));
-  return t('Up to {students} students, {teachers} teachers and {classes} classes', {
-    students: n(students),
-    teachers: n(teachers),
-    classes: n(classes),
-  });
-}
-
 export function OffersPage() {
   const i18n = useI18n();
-  const { t } = i18n;
+  const { t, formatNumber } = i18n;
   return (
     <MarketingPage
       eyebrow={t('Offers')}
       title={t('Offers and commercial model')}
       intro={t('Three offers sized by the shape of the institution rather than by a feature count, and four things that make up the cost of a deployment. Pricing is established with you and communicated on quote.')}
       seoTitle={t('Offers and commercial model')}
-      seoDescription={t('The three EduScola offers (Essential, Professional and Institutional) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.')}
+      seoDescription={t('The three EduScola offers (Starter, Professional and Enterprise) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.')}
       url="/offres"
     >
       <Section
@@ -82,23 +69,16 @@ export function OffersPage() {
               <p className="mt-5 text-2xl font-bold tracking-tight">{t('On quote')}</p>
               <p className="text-xs text-surface-400">{t('Established with you, according to size and scope')}</p>
               <ul className="mt-5 flex-1 space-y-2">
-                {o.limits.students === null && o.limits.teachers === null && o.limits.classes === null ? (
-                  <>
-                    <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
-                      <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                      {t('Unlimited students')}
-                    </li>
-                    <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
-                      <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                      {t('Unlimited teachers and classes')}
-                    </li>
-                  </>
-                ) : (
-                  <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
-                    <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                    {limitsSentence(o, i18n)}
-                  </li>
-                )}
+                <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                  <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                  {o.limits.students === null
+                    ? t('Unlimited students')
+                    : t('Up to {count} students', { count: formatNumber(o.limits.students) })}
+                </li>
+                <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                  <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                  {t('Unlimited teachers and classes')}
+                </li>
                 {o.inheritsFrom && (
                   <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
                     <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
@@ -132,7 +112,7 @@ export function OffersPage() {
 
       <Section
         title={t('Included in every offer')}
-        lead={t('These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one.')}
+        lead={t('These are not sold by tier. They carry no subscription gate in the product, so a Starter institution has exactly the same access to them as an Enterprise one.')}
       >
         <CheckList items={ALL_OFFER_CAPABILITIES.map((c) => t(c))} />
       </Section>

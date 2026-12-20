@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   checkoutLineItem,
@@ -5,6 +6,8 @@ import {
   stripePriceAvailability,
   stripePriceId,
   stripePriceMap,
+  stripePublishableKey,
+  stripeSubscriptionIsLive,
   type BillingInterval,
   type StripePriceAvailability,
   type SubscriptionTier,
@@ -12,6 +15,13 @@ import {
 import { LoggerService, deploymentMode } from '@eduscola/bus';
 import Stripe from 'stripe';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
+
+/** Tests replace this. Production always constructs the official client. */
+export const stripeClients = {
+  create(key: string): Stripe {
+    return new Stripe(key);
+  },
+};
 
 const EMPTY_PRICES: StripePriceAvailability = {
   starter: { month: false, year: false },
@@ -45,6 +55,12 @@ export class StripeBillingService {
     return this.uiConfigured() ? stripePriceAvailability(process.env) : EMPTY_PRICES;
   }
 
+  /** Browser key for Stripe.js. Checkout itself uses the secret key on the server. */
+  publishableKey(): string | null {
+    if (deploymentMode() === 'local') return null;
+    return stripePublishableKey(process.env);
+  }
+
   async createCheckout(
     tenantId: string,
     input: { tier: SubscriptionTier; interval: BillingInterval; email: string; returnBase: string },
@@ -52,24 +68,53 @@ export class StripeBillingService {
     const secrets = this.secrets();
     const priceId = stripePriceId(process.env, input.tier, input.interval);
     if (!secrets || !priceId) throw new Error('Stripe billing is not configured');
-    const tenant = await this.repo.getTenant(tenantId);
-    if (!tenant || tenant.deleted_at) throw new Error('school not found');
-    const stripe = new Stripe(secrets.key);
-    const customerId = await this.customerId(stripe, tenant.id, tenant.name, tenant.stripe_customer_id ?? null, input.email);
     const origin = returnOrigin(input.returnBase);
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      customer: customerId,
-      client_reference_id: tenantId,
-      line_items: [checkoutLineItem(priceId)],
-      success_url: `${origin}/dashboard/subscription?billing=success`,
-      cancel_url: `${origin}/dashboard/subscription?billing=cancel`,
-      metadata: { tenantId },
-      subscription_data: { metadata: { tenantId } },
-      allow_promotion_codes: true,
+    return this.repo.withStripeCheckoutLock(tenantId, async ({ load, linkCustomer }) => {
+      const tenant = await load();
+      if (!tenant || tenant.deleted_at) throw new Error('school not found');
+      if (tenant.stripe_subscription_id && stripeSubscriptionIsLive(tenant.stripe_status)) {
+        throw new Error('A paid subscription is already active. Use the billing portal to change it.');
+      }
+      const stripe = stripeClients.create(secrets.key);
+      const customerId = await this.customerId(
+        stripe,
+        tenant.id,
+        tenant.name,
+        tenant.stripe_customer_id ?? null,
+        input.email,
+        linkCustomer,
+      );
+      const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 10 });
+      const same = open.data.find(
+        (session) =>
+          session.mode === 'subscription' &&
+          session.metadata?.tenantId === tenantId &&
+          session.metadata?.priceId === priceId &&
+          Boolean(session.url),
+      );
+      if (same?.url) return { url: same.url };
+      for (const session of open.data) {
+        if (session.mode === 'subscription' && session.metadata?.tenantId === tenantId) {
+          await stripe.checkout.sessions.expire(session.id);
+        }
+      }
+      const session = await stripe.checkout.sessions.create(
+        {
+          mode: 'subscription',
+          customer: customerId,
+          client_reference_id: tenantId,
+          line_items: [checkoutLineItem(priceId)],
+          success_url: `${origin}/dashboard/subscription?billing=success`,
+          cancel_url: `${origin}/dashboard/subscription?billing=cancel`,
+          metadata: { tenantId, priceId },
+          subscription_data: { metadata: { tenantId } },
+          allow_promotion_codes: true,
+        },
+        { idempotencyKey: `eduscola-checkout-${tenantId}-${randomUUID()}` },
+      );
+      if (!session.url) throw new Error('Stripe did not return a checkout url');
+      return { url: session.url };
     });
-    if (!session.url) throw new Error('Stripe did not return a checkout url');
-    return { url: session.url };
   }
 
   async createPortal(tenantId: string, returnBase: string): Promise<{ url: string }> {
@@ -77,7 +122,7 @@ export class StripeBillingService {
     if (!secrets) throw new Error('Stripe billing is not configured');
     const tenant = await this.repo.getTenant(tenantId);
     if (!tenant?.stripe_customer_id || tenant.deleted_at) throw new Error('Stripe customer is not linked');
-    const stripe = new Stripe(secrets.key);
+    const stripe = stripeClients.create(secrets.key);
     const session = await stripe.billingPortal.sessions.create({
       customer: tenant.stripe_customer_id,
       return_url: `${returnOrigin(returnBase)}/dashboard/subscription`,
@@ -88,7 +133,7 @@ export class StripeBillingService {
   async applyWebhook(rawBase64: string, signature: string): Promise<{ received: true }> {
     const secrets = this.secrets();
     if (!secrets) throw new Error('Stripe billing is not configured');
-    const stripe = new Stripe(secrets.key);
+    const stripe = stripeClients.create(secrets.key);
     let event: Stripe.Event;
     try {
       event = stripe.webhooks.constructEvent(Buffer.from(rawBase64, 'base64'), signature, secrets.webhook);
@@ -130,7 +175,11 @@ export class StripeBillingService {
     ) {
       return;
     }
-    await this.applySubscription(event.data.object as Stripe.Subscription, event.type === 'customer.subscription.deleted');
+    await this.applySubscription(
+      event.data.object as Stripe.Subscription,
+      event.type === 'customer.subscription.deleted',
+      event.created,
+    );
   }
 
   private async linkCheckoutCustomer(session: Stripe.Checkout.Session): Promise<void> {
@@ -151,7 +200,7 @@ export class StripeBillingService {
     await this.repo.setStripeStatus(tenant.id, 'past_due');
   }
 
-  private async applySubscription(sub: Stripe.Subscription, deleted: boolean): Promise<void> {
+  private async applySubscription(sub: Stripe.Subscription, deleted: boolean, eventCreated: number | null): Promise<void> {
     const customerId = idOf(sub.customer);
     const tenant = await this.tenantFor(customerId, sub.metadata?.tenantId ?? null);
     if (!tenant) {
@@ -168,12 +217,30 @@ export class StripeBillingService {
       deleted,
       subscriptionId: sub.id,
       storedSubscriptionId: tenant.stripe_subscription_id ?? null,
+      storedStatus: tenant.stripe_status ?? null,
     });
     if (decision.ignore) {
-      this.log.info('stripe subscription ignored', { subscriptionId: sub.id, reason: decision.reason });
+      if (decision.reconcile === 'cancel-incoming') await this.cancelExtraSubscription(sub.id);
+      else this.log.info('stripe subscription ignored', { subscriptionId: sub.id, reason: decision.reason });
       return;
     }
-    await this.repo.applyStripeBilling(tenant.id, decision.effect, customerId, deleted ? null : sub.id);
+    const written = await this.repo.applyStripeBilling(
+      tenant.id,
+      decision.effect,
+      customerId,
+      deleted ? null : sub.id,
+      eventCreated,
+    );
+    if (written === 'duplicate') await this.cancelExtraSubscription(sub.id);
+  }
+
+  /** Stop a second paid subscription. Academic data is not touched. */
+  private async cancelExtraSubscription(subscriptionId: string): Promise<void> {
+    const secrets = this.secrets();
+    if (!secrets) throw new Error('Stripe billing is not configured');
+    const stripe = stripeClients.create(secrets.key);
+    await stripe.subscriptions.cancel(subscriptionId, { prorate: false, invoice_now: false });
+    this.log.info('duplicate stripe subscription cancelled', { subscriptionId });
   }
 
   private async tenantFor(customerId: string | null, metadataTenant: string | null) {
@@ -196,6 +263,7 @@ export class StripeBillingService {
     name: string,
     existing: string | null,
     email: string,
+    link: (customerId: string) => Promise<boolean> = (customerId) => this.repo.rememberStripeCustomer(tenantId, customerId),
   ): Promise<string> {
     if (existing) return existing;
     const customer = await stripe.customers.create({
@@ -203,7 +271,7 @@ export class StripeBillingService {
       name,
       metadata: { tenantId },
     });
-    const linked = await this.repo.rememberStripeCustomer(tenantId, customer.id);
+    const linked = await link(customer.id);
     if (!linked) throw new Error('school not found');
     return customer.id;
   }

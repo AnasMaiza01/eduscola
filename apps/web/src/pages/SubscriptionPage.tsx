@@ -226,6 +226,16 @@ export function SubscriptionPage() {
             {subscription.billing.status === 'past_due' && (
               <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">{t('Payment is past due.')}</p>
             )}
+            {subscription.billing.access === 'grace' && (
+              <p className="mt-1 text-sm text-surface-500">
+                {t('Paid access continues during the grace period. Academic records stay.')}
+              </p>
+            )}
+            {subscription.billing.access === 'restricted' && (
+              <p className="mt-1 text-sm text-surface-500">
+                {t('Paid features are paused. Academic records and export stay available.')}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <button className="btn-primary" onClick={() => setPaying(true)}>{t('Pay with Stripe')}</button>

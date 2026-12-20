@@ -151,6 +151,8 @@ model Tenant {
   /// month | year, from the configured price id. Never a student quantity.
   stripe_interval         String?
   stripe_cancel_at_period_end Boolean          @default(false)
+  /// Unix seconds of the last Stripe event applied. An older event does not overwrite it.
+  stripe_event_created        BigInt?
   /// Tenant soft-delete (0035). deleted_at set → the tenant is in its 15-day
   /// undo window (delete_expires_at = deleted_at + 15 days); after that the
   /// daily purge job drops the tenant schema and this row irreversibly.

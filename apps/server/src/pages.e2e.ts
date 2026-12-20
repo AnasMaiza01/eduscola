@@ -243,7 +243,7 @@ async function main(): Promise<void> {
     // ======================================================================
     banner('7. Page Offers — three offers, four revenue streams, quote-based');
     const off = dom['/offres'];
-    for (const o of ['Essential', 'Professional', 'Institutional']) check(`offer "${o}"`, off.includes(o));
+    for (const o of ['Starter', 'Professional', 'Enterprise']) check(`offer "${o}"`, off.includes(o));
     check('targets are stated', /Small structures/.test(off) && /Structured institutions/.test(off) && /Large structures and groups/.test(off));
     for (const r of ['Implementation', 'SaaS subscription', 'Support and accompaniment', 'Specific developments']) {
       check(`revenue stream "${r}"`, off.includes(r));

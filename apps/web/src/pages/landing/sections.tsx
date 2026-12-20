@@ -344,6 +344,7 @@ export function Offers() {
                   <p className="text-[0.68rem] text-brand-600">{t(p.audience)}</p>
                 </div>
               </header>
+              <p className="mb-2 font-display text-[0.95rem] font-semibold leading-tight text-navy-900">{t('On quote')}</p>
               <ul className="mb-3 flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex items-start gap-2 py-[2.5px] text-xs text-navy-900">

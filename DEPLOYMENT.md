@@ -613,3 +613,48 @@ the panel cannot ship silently.
 `eduscola-backoffice-local` vhost binds `127.0.0.1:8081` only —
 `ssh -L 8081:127.0.0.1:8081 root@<server>`, then http://localhost:8081.
 
+## Stripe webhook
+
+Production does not use the dev Stripe CLI listener (`eduscola2-stripe-listen`).
+Nginx on `www.eduscola.net` proxies only `location ^~ /api/` to
+`http://127.0.0.1:4020/` and strips the `/api` prefix. The gateway route is
+`POST /billing/stripe/webhook` (no global prefix). The URL that reaches that
+route is:
+
+`https://www.eduscola.net/api/billing/stripe/webhook`
+
+`https://www.eduscola.net/billing/stripe/webhook` is served by the static SPA
+and will not verify a Stripe signature. Do not register that path.
+
+The same `/api/` strip exists on `admin.eduscola.net` and the tenant wildcard.
+Register the `www` URL above, not a tenant host.
+
+Events the handler applies:
+
+- `checkout.session.completed` — link the Stripe customer. The tier does not change here.
+- `invoice.payment_failed` — set `past_due`. The paid tier and academic rows stay. Access remains full until `subscription_expires_at`.
+- `customer.subscription.created` and `customer.subscription.updated` — apply a known price while `active` or `trialing`. A renewal is an `updated` event that stays `active` and moves the period end; that restores full access. A second subscription id for a school that already has a live one is cancelled in Stripe and does not replace the stored plan.
+- `customer.subscription.deleted` — record `canceled` and the period end. The tier is not moved to a free Starter plan. Academic rows are not deleted. Full access continues until the period end, then for `BILLING_GRACE_DAYS` (default 30), then only students, teachers, classes, courses, programs and modules (export stays on students).
+
+`invoice.paid` is not a separate handler. Recovery after a failed payment is `customer.subscription.updated` with status `active`.
+
+Schools with no `stripe_customer_id` are legacy. They keep their current tier until a Checkout links them. Do not treat them as expired.
+
+### Activation checklist
+
+Do this only when production billing is explicitly turned on. Sandbox keys stay off the production process until that decision.
+
+1. Apply control-plane migrations `20261218180000_stripe_billing` and `20261218190000_stripe_event_order` on `eduscola2_prod` via `./deploy.sh` step 4d. A pm2 restart alone does not migrate.
+2. Put `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, the six `STRIPE_PRICE_*` ids, and `BILLING_GRACE_DAYS` (optional, default 30) in `/root/eduscola2-prod.config.cjs`. Keep using the Stripe **test** account until a live account is a separate decision. `EDUSCOLA_DEPLOYMENT=local` never calls Stripe.
+3. In the Stripe Dashboard, add one endpoint for `https://www.eduscola.net/api/billing/stripe/webhook` and the events listed above. Put that endpoint's signing secret in `STRIPE_WEBHOOK_SECRET` in the production process environment. The CLI listener secret is not a Dashboard secret.
+4. Do not start `eduscola2-stripe-listen` on the production host.
+5. Restart `eduscola2-prod` only as part of that activation. Confirm an unsigned POST to the `/api/billing/stripe/webhook` URL returns 400, not the SPA.
+6. Confirm a legacy school (null `stripe_customer_id`) still has its previous features.
+
+### Rollback
+
+1. Disable or delete the Dashboard webhook endpoint. Stripe then stops delivering events. Academic schemas are not dropped by this code.
+2. Remove `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `STRIPE_PUBLISHABLE_KEY` from the production process environment.
+3. Restart `eduscola2-prod` only when that rollback was requested. Checkout and the portal then report that billing is not configured. Stored tiers, caps, and academic rows stay as they are.
+4. Leave the `stripe_*` columns in place. Dropping them is not part of rollback.
+

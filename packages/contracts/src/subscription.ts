@@ -162,9 +162,10 @@ export const MANAGEABLE_FEATURE_KEYS: string[] = MANAGEABLE_FEATURES.map((f) => 
  * Enterprise students are unlimited: the cap is `null`, never a large integer.
  * A lower plan does not delete students who already exceed it; it only refuses new ones.
  */
+/** Student caps only. Teachers, classes and administrative accounts are unlimited on every plan. */
 export const TIER_LIMITS: Record<SubscriptionTier, { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null }> = {
-  starter: { maxStudents: 200, maxTeachers: 20, maxClasses: 50 },
-  professional: { maxStudents: 1000, maxTeachers: 100, maxClasses: 500 },
+  starter: { maxStudents: 200, maxTeachers: null, maxClasses: null },
+  professional: { maxStudents: 1000, maxTeachers: null, maxClasses: null },
   enterprise: { maxStudents: null, maxTeachers: null, maxClasses: null },
 };
 
