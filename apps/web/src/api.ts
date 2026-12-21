@@ -5191,6 +5191,8 @@ export interface PortalNotification {
   link: string | null;
   read: boolean;
   createdAt: string;
+  /** Facts of the notice; see utils/notificationText.ts. Null when it is only its text. */
+  data?: Record<string, unknown> | null;
 }
 export interface TeacherDashboardData {
   teacher: Teacher;

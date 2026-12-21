@@ -425,8 +425,12 @@ const payments: PluginModule = {
       { type: 'payments.receipt.recorded', version: 1 },
       { type: 'payments.invoice.created', version: 1 },
       { type: 'payments.invoice.updated', version: 1 },
+      { type: 'payments.payment.due-soon', version: 1 },
+      { type: 'payments.payment.overdue', version: 1 },
+      { type: 'payments.scholarship.set', version: 1 },
+      { type: 'payments.scholarship.removed', version: 1 },
     ],
-    subscribes: ['payments.payment.created.v1'],
+    subscribes: ['payments.payment.created.v1', 'platform.day.started.v1'],
     rpc: [
       { operation: 'list', version: 1 },
       { operation: 'create', version: 1 },
@@ -978,6 +982,42 @@ const payments: PluginModule = {
       return { payments: await resolvePayments(ctx, rows) };
     });
 
+    /**
+     * Once a day (core publishes `platform.day.started`): announce the fees due within 3 days and
+     * those whose date has just passed. The past window is a week, so a server that was down catches
+     * up, and turning this on does not bring up years of old debts. Announcing the same fee again is
+     * harmless: the notifications plugin tells a student once per fee and date.
+     */
+    reg.onEvent('platform.day.started', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<{ id: string; student_id: string; due_date: string; late: boolean; owed: number }>(
+        `SELECT * FROM (
+           SELECT p.id, p.student_id, p.due_date::text AS due_date, p.due_date < CURRENT_DATE AS late,
+                  (p.amount - COALESCE((SELECT SUM(r.amount) FROM payments__receipt r WHERE r.payment_id = p.id), 0))::float8 AS owed
+             FROM payments__payment p
+            WHERE p.${LIVE} AND p.direction = 'in' AND p.status NOT IN ('paid', 'cancelled')
+              AND p.due_date BETWEEN CURRENT_DATE - 7 AND CURRENT_DATE + 3
+         ) due WHERE owed > 0 ORDER BY due_date, id`,
+      );
+      if (!rows.length) return;
+      // A scholarship lowers the total owed, not one fee: a student who owes nothing is never reminded.
+      const balances = new Map<string, number>();
+      for (const studentId of new Set(rows.map((r) => r.student_id))) {
+        const res = await ctx.request('payments', 'getBalance', 1, { studentId });
+        if (res.ok) balances.set(studentId, Number((res.payload as { balance?: { balance?: number } }).balance?.balance ?? 0));
+      }
+      const due = rows.filter((r) => (balances.get(r.student_id) ?? 0) > 0);
+      if (!due.length) return;
+      await ctx.tx(async (t) => {
+        for (const r of due) {
+          t.emit(r.late ? 'payments.payment.overdue' : 'payments.payment.due-soon', 1, {
+            id: String(r.id), studentId: r.student_id, dueDate: r.due_date,
+            amount: Math.min(Math.round(r.owed * 100) / 100, balances.get(r.student_id)!),
+          });
+        }
+      });
+      ctx.logger.info('fee reminders announced', { count: due.length });
+    });
+
     // Overdue = not fully paid (a cancelled fee was never owed) AND due date already passed.
     reg.onRequest('getOverdue', 1, async (_payload, ctx) => {
       const rows = await ctx.db.query<PaymentRow>(
@@ -1164,9 +1204,11 @@ const payments: PluginModule = {
         // percentage was supplied: a "50% of tuition" award legitimately carries
         // no flat amount, and treating it as a clear would silently discard it.
         if (p.amount <= 0 && !p.percentage) {
-          await t.query('DELETE FROM payments__scholarship WHERE student_id = $1', [p.studentId]);
+          const gone = await t.query('DELETE FROM payments__scholarship WHERE student_id = $1 RETURNING id', [p.studentId]);
+          if (gone.length) t.emit('payments.scholarship.removed', 1, { studentId: p.studentId });
           return null;
         }
+        const had = await t.query('SELECT 1 FROM payments__scholarship WHERE student_id = $1 LIMIT 1', [p.studentId]);
         // Two conflict targets because of the NULL-year case: ON CONFLICT on the
         // composite (student_id, academic_year_id) never matches a NULL year
         // (NULLs are distinct in unique constraints), so a null year uses the
@@ -1222,6 +1264,7 @@ const payments: PluginModule = {
           p.status ?? null,
           p.status !== undefined,
         ]);
+        t.emit('payments.scholarship.set', 1, { studentId: p.studentId, isNew: !had.length });
         return rows[0].id;
       });
       ctx.logger.info('scholarship set', { studentId: p.studentId, amount: p.amount });
@@ -1269,11 +1312,10 @@ const payments: PluginModule = {
       if (!parsed.success) throw new Error('studentId is required');
       const { studentId, academicYearId } = parsed.data;
       await ctx.tx(async (t) => {
-        if (academicYearId) {
-          await t.query('DELETE FROM payments__scholarship WHERE student_id = $1 AND academic_year_id = $2', [studentId, academicYearId]);
-        } else {
-          await t.query('DELETE FROM payments__scholarship WHERE student_id = $1', [studentId]);
-        }
+        const gone = academicYearId
+          ? await t.query('DELETE FROM payments__scholarship WHERE student_id = $1 AND academic_year_id = $2 RETURNING id', [studentId, academicYearId])
+          : await t.query('DELETE FROM payments__scholarship WHERE student_id = $1 RETURNING id', [studentId]);
+        if (gone.length) t.emit('payments.scholarship.removed', 1, { studentId });
       });
       ctx.logger.info('scholarship deleted', { studentId });
       return { studentId, deleted: true };
@@ -1475,15 +1517,19 @@ const payments: PluginModule = {
       if (!parsed.success) throw new Error('paymentId is required (status must be paid or partial)');
       const { paymentId, status, paymentDate } = parsed.data;
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const before = (await t.query<{ status: string }>(`SELECT status FROM payments__payment WHERE id = $1 AND ${LIVE} FOR UPDATE`, [paymentId]))[0];
+        const rows = await t.query<{ id: string; student_id: string; amount: number; direction: string }>(
           `UPDATE payments__payment
               SET status = $2, payment_date = COALESCE($3::date, CURRENT_DATE), updated_at = now()
             WHERE id = $1 AND ${LIVE}
-            RETURNING id`,
+            RETURNING id, student_id, amount::float8 AS amount, direction`,
           [paymentId, status, paymentDate ?? null],
         );
         if (!rows[0]) throw new Error('payment not found');
-        t.emit('payments.payment.marked-paid', 1, { id: paymentId, status });
+        t.emit('payments.payment.marked-paid', 1, {
+          id: paymentId, status, studentId: rows[0].student_id, amount: rows[0].amount, direction: rows[0].direction,
+          settled: status === 'paid' && before?.status !== 'paid',
+        });
       });
       const row = await fetchRow(ctx, paymentId);
       ctx.logger.info('payment marked paid', { id: paymentId, status });
@@ -1561,8 +1607,8 @@ const payments: PluginModule = {
       const p = parsed.data;
       const id = await withNumberRetry(() => ctx.tx(async (t) => {
         const charge = (
-          await t.query<{ id: string; student_id: string; amount: number; status: PaymentStatus }>(
-            `SELECT id, student_id, amount::float8 AS amount, status FROM payments__payment
+          await t.query<{ id: string; student_id: string; amount: number; status: PaymentStatus; direction: string }>(
+            `SELECT id, student_id, amount::float8 AS amount, status, direction FROM payments__payment
               WHERE id = $1 AND ${LIVE} FOR UPDATE`,
             [p.paymentId],
           )
@@ -1593,7 +1639,7 @@ const payments: PluginModule = {
           [p.paymentId, charge.student_id, p.amount, p.receivedOn ?? null, p.method, p.reference ?? null, p.note ?? null, receiptNumber],
         );
         await syncChargeStatus(t, p.paymentId);
-        t.emit('payments.receipt.recorded', 1, { id: rows[0].id, paymentId: p.paymentId, amount: p.amount });
+        t.emit('payments.receipt.recorded', 1, { id: rows[0].id, paymentId: p.paymentId, amount: p.amount, studentId: charge.student_id, direction: charge.direction, receiptNumber });
         return rows[0].id;
       }));
       const row = (await ctx.db.query<ReceiptRow>(`SELECT ${RECEIPT_COLUMNS} FROM payments__receipt WHERE id = $1`, [id]))[0];
@@ -1746,7 +1792,7 @@ const payments: PluginModule = {
           [p.studentId, invoiceNumber, p.issuedOn ?? null, p.dueDate ?? null, p.status, p.notes ?? null],
         );
         await writeItems(t, rows[0].id, p.items);
-        t.emit('payments.invoice.created', 1, { id: rows[0].id, studentId: p.studentId });
+        t.emit('payments.invoice.created', 1, { id: rows[0].id, studentId: p.studentId, invoiceNumber, issued: p.status === 'sent' || p.status === 'paid' });
         return rows[0].id;
       }));
       ctx.logger.info('invoice created', { id, studentId: p.studentId, lines: p.items.length });
@@ -1761,19 +1807,22 @@ const payments: PluginModule = {
       if (!parsed.success) throw new Error(zodMessage(parsed.error, 'at least one field is required'));
       const p = parsed.data;
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const before = (await t.query<{ status: string }>(`SELECT status FROM payments__invoice WHERE id = $1 AND ${LIVE} FOR UPDATE`, [id]))[0];
+        const rows = await t.query<{ id: string; student_id: string; invoice_number: string; status: string }>(
           `UPDATE payments__invoice
               SET due_date = CASE WHEN $2::boolean THEN $3::date ELSE due_date END,
                   status   = COALESCE($4, status),
                   notes    = CASE WHEN $5::boolean THEN $6 ELSE notes END,
                   updated_at = now()
             WHERE id = $1 AND ${LIVE}
-          RETURNING id`,
+          RETURNING id, student_id, invoice_number, status`,
           [id, p.dueDate !== undefined, p.dueDate ?? null, p.status ?? null, p.notes !== undefined, p.notes ?? null],
         );
         if (!rows[0]) throw new Error('invoice not found');
         if (p.items) await writeItems(t, id, p.items);
-        t.emit('payments.invoice.updated', 1, { id });
+        // A draft is the office's own: the student hears of the invoice when it leaves that state.
+        const issued = before?.status === 'draft' && (rows[0].status === 'sent' || rows[0].status === 'paid');
+        t.emit('payments.invoice.updated', 1, { id, studentId: rows[0].student_id, invoiceNumber: rows[0].invoice_number, issued });
       });
       ctx.logger.info('invoice updated', { id });
       const rows = await ctx.db.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM payments__invoice WHERE id = $1`, [id]);

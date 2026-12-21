@@ -35,6 +35,7 @@ export * from './ai/mock.provider';
 export * from './database/year-schema.registry';
 export * from './setup/local-setup.service';
 export * from './jobs/local-worker.service';
+export { DayStartedService } from './jobs/day-started.service';
 export * from './jobs/file-job-queue';
 export * from './billing/stripe-billing.service';
 export * from './registration/registration.repo';

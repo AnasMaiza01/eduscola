@@ -462,6 +462,7 @@ const students: PluginModule = {
       { type: 'students.student.enrolled', version: 1 },
       { type: 'students.request.created', version: 1 },
       { type: 'students.request.updated', version: 1 },
+      { type: 'students.student.class-changed', version: 1 },
     ],
     subscribes: ['students.student.created.v1'],
     rpc: [
@@ -1497,7 +1498,11 @@ const students: PluginModule = {
 
       values.push(id);
       // Wrapped in a transaction so the dual-write below commits with the row.
+      const touchedClass = 'class_id' in body || 'classId' in body;
       const rows = await ctx.tx(async (t) => {
+        const before = touchedClass
+          ? (await t.query<{ class_id: string | null }>('SELECT class_id FROM students__student WHERE id = $1 FOR UPDATE', [id]))[0]?.class_id ?? null
+          : null;
         const updated = await t.query<Record<string, unknown>>(
           `UPDATE students__student SET ${sets.join(', ')}, updated_at = now()
              WHERE id = $${values.length} RETURNING ${FULL_COLUMNS}`,
@@ -1509,12 +1514,15 @@ const students: PluginModule = {
         await linkPersonForStudent(t, id);
         // Dual-write: the per-year state follows the row it was edited on.
         await syncEnrollmentFromStudent(t, id);
+        // Every class move ends here, whichever door it came through (the classes plugin mirrors
+        // back into this handler). A first class is not a move, nor is leaving one.
+        const to = (updated[0].class_id as string | null) ?? null;
+        if (before && to && before !== to) t.emit('students.student.class-changed', 1, { studentId: id, from: before, to });
         return updated;
       });
       // The roster follows the record — unless this update IS the roster's own
       // mirror hop (`syncMembership: false`), which would otherwise bounce
       // straight back into the classes plugin.
-      const touchedClass = 'class_id' in body || 'classId' in body;
       if (touchedClass && body.syncMembership !== false) {
         await syncClassMembership(ctx, id, pick(body, 'classId', 'class_id'));
       }
@@ -2093,18 +2101,25 @@ const students: PluginModule = {
         throw new Error(`status must be one of: ${STUDENT_REQUEST_STATUSES.join(', ')}`);
       }
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const before = (await t.query<{ status: string; admin_response: string | null }>(
+          'SELECT status, admin_response FROM students__student_request WHERE id = $1 FOR UPDATE', [id]))[0];
+        const rows = await t.query<{ id: string; student_id: string; status: string; admin_response: string | null }>(
           `UPDATE students__student_request
               SET status = COALESCE(NULLIF($2, ''), status),
                   admin_response = CASE WHEN $3::boolean THEN $4 ELSE admin_response END,
                   approved_by = CASE WHEN $5::boolean THEN $6 ELSE approved_by END,
                   updated_at = now()
             WHERE id = $1
-          RETURNING id`,
+          RETURNING id, student_id::text AS student_id, status, admin_response`,
           [id, status || null, adminResponse !== null, adminResponse, approvedBy !== null, approvedBy],
         );
         if (!rows[0]) throw new Error('request not found');
-        t.emit('students.request.updated', 1, { id, status: status || null });
+        const now = rows[0];
+        t.emit('students.request.updated', 1, {
+          id, status: status || null, studentId: now.student_id,
+          answered: !!now.admin_response?.trim() && now.admin_response !== before?.admin_response,
+          statusChanged: now.status !== before?.status,
+        });
       });
       ctx.logger.info('student request updated', { id, status: status || null });
       const row = (await ctx.db.query(`SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.id = $1`, [id]))[0];

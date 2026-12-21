@@ -211,24 +211,31 @@ export function registerDossierSanitaire(reg: PluginRegistration): void {
     if (parsed.data.decision === 'verify') {
       if (file.missing.length) throw new Error(`health file is incomplete and required items are missing: ${file.missing.join(', ')}`);
       // The two flags mirror the proofs just checked, so the application gate reads one consistent row.
-      await ctx.db.query(
+      await ctx.tx(async (t) => {
+        await t.query(
         `UPDATE health_internships__student_clearance
             SET is_verified = TRUE, has_rc_insurance = TRUE, has_vaccination_clearance = TRUE,
                 status = 'verified', review_note = NULL, verified_at = now(), verified_by = $2, updated_at = now()
           WHERE student_id = $1`,
         [studentId, actorOf(payload).id],
-      );
+        );
+        t.emit('health-internships.clearance.reviewed', 1, { studentId, decision: 'verify' });
+      });
     } else {
       const note = parsed.data.note?.trim();
       if (!note) throw new Error('a reason is required to send a health file back');
-      const rows = await ctx.db.query(
+      await ctx.tx(async (t) => {
+        const rows = await t.query(
         `UPDATE health_internships__student_clearance
             SET is_verified = FALSE, status = 'rejected', review_note = $2,
                 verified_at = NULL, verified_by = NULL, updated_at = now()
           WHERE student_id = $1 RETURNING student_id`,
         [studentId, note],
-      );
-      if (!rows.length) throw new Error('health file not found');
+        );
+        if (!rows.length) throw new Error('health file not found');
+        // The reason stays in the file: it may speak of the student's health.
+        t.emit('health-internships.clearance.reviewed', 1, { studentId, decision: 'reject' });
+      });
     }
     ctx.logger.info('health file reviewed', { studentId, decision: parsed.data.decision });
     return { file: await readFile(ctx, studentId, true) };

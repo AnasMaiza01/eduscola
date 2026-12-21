@@ -175,18 +175,25 @@ const complaints: PluginModule = {
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const before = (await t.query<{ status: string; response: string | null }>(
+          'SELECT status, response FROM complaints__complaint WHERE id = $1 FOR UPDATE', [id]))[0];
+        const rows = await t.query<{ id: string; student_id: string; status: string; response: string | null }>(
           `UPDATE complaints__complaint
               SET status = COALESCE($2, status),
                   response = CASE WHEN $3::boolean THEN $4 ELSE response END,
                   responded_by = CASE WHEN $5::boolean THEN $6 ELSE responded_by END,
                   recipient = COALESCE($7, recipient),
                   updated_at = now()
-            WHERE id = $1 RETURNING id`,
+            WHERE id = $1 RETURNING id, student_id, status, response`,
           [id, p.status ?? null, p.response !== undefined, p.response ?? null, p.respondedBy !== undefined, p.respondedBy ?? null, p.recipient ?? null],
         );
         if (!rows[0]) throw new Error('complaint not found');
-        t.emit('complaints.complaint.updated', 1, { id, status: p.status ?? null });
+        const now = rows[0];
+        t.emit('complaints.complaint.updated', 1, {
+          id, status: p.status ?? null, studentId: now.student_id,
+          answered: !!now.response?.trim() && now.response !== before?.response,
+          statusChanged: now.status !== before?.status,
+        });
       });
       return { complaint: await toComplaint(ctx, (await fetchById(ctx, id))!) };
     });

@@ -469,6 +469,8 @@ const internships: PluginModule = {
     publishes: [
       { type: 'internships.stage.status-changed', version: 1 },
       { type: 'internships.journal.commented', version: 1 },
+      { type: 'internships.stage.supervisor-assigned', version: 1 },
+      { type: 'internships.stage.defence-set', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -948,12 +950,19 @@ const internships: PluginModule = {
       const cur = await mustStage(ctx.db.allYears(), id);
       assertEditable(cur, byStudent);
       const s = d.companySupervisor;
-      await ctx.db.allYears().query(
+      const teacherId = d.academicTeacherId;
+      await ctx.tx(async (t) => {
+        await t.query(
         `UPDATE internships__stage SET supervisor_name = $2, supervisor_email = $3, supervisor_phone = $4, supervisor_job_title = $5,
            academic_teacher_id = CASE WHEN $6::boolean THEN $7 ELSE academic_teacher_id END, updated_at = now()
          WHERE id = $1`,
         [id, s.name, s.email, s.phone ?? null, s.jobTitle ?? null, d.academicTeacherId !== undefined, d.academicTeacherId ?? null],
-      );
+        );
+        // The office named the academic supervisor (a student's own choice is no news to them).
+        if (!byStudent && teacherId && String(teacherId) !== String(cur.academic_teacher_id ?? '')) {
+          t.emit('internships.stage.supervisor-assigned', 1, { stageId: id, studentId: cur.student_id, teacherId: String(teacherId) });
+        }
+      }, { allYears: true });
       await recordCompany(ctx, id, actorOf(payload as Record<string, unknown>));
       return { stage: (await present(ctx, [await mustStage(ctx.db.allYears(), id)]))[0] };
     });
@@ -1044,7 +1053,11 @@ const internships: PluginModule = {
       if (!['submitted', 'validated', 'completed'].includes(cur.status)) throw new Error(`a ${cur.status} internship has no defence`);
       if (d.finalGrade != null && cur.status !== 'validated' && cur.status !== 'completed') throw new Error('the internship must be validated before it is graded');
       const jury = d.juryTeacherIds ? [...new Set(d.juryTeacherIds.map(String))] : undefined;
-      await ctx.db.allYears().query(
+      await ctx.tx(async (t) => {
+        const defence = `to_char(defence_at, 'YYYY-MM-DD') AS date, to_char(defence_at, 'HH24:MI') AS time, defence_room AS room`;
+        const before = (await t.query<{ date: string | null; time: string | null; room: string | null }>(
+          `SELECT ${defence} FROM internships__stage WHERE id = $1 FOR UPDATE`, [id]))[0];
+        const now = (await t.query<{ date: string | null; time: string | null; room: string | null }>(
         `UPDATE internships__stage SET
            defence_at = CASE WHEN $2::boolean THEN $3::timestamp ELSE defence_at END,
            defence_room = CASE WHEN $4::boolean THEN $5 ELSE defence_room END,
@@ -1052,10 +1065,14 @@ const internships: PluginModule = {
            final_grade = CASE WHEN $7::boolean THEN $8::numeric ELSE final_grade END,
            grade_comment = CASE WHEN $9::boolean THEN $10 ELSE grade_comment END,
            updated_at = now()
-         WHERE id = $1`,
+         WHERE id = $1 RETURNING ${defence}`,
         [id, d.defenceDate !== undefined, d.defenceDate ?? null, d.defenceRoom !== undefined, text(d.defenceRoom),
           jury ?? null, d.finalGrade !== undefined, d.finalGrade ?? null, d.gradeComment !== undefined, text(d.gradeComment)],
-      );
+        ))[0];
+        if (now?.date && (now.date !== before?.date || now.time !== before?.time || now.room !== before?.room)) {
+          t.emit('internships.stage.defence-set', 1, { stageId: id, studentId: cur.student_id, ...now });
+        }
+      }, { allYears: true });
       await log(ctx.db.allYears(), id, 'defence', cur.status, cur.status, actorOf(payload as Record<string, unknown>), null);
       return { stage: (await present(ctx, [await mustStage(ctx.db.allYears(), id)]))[0] };
     });

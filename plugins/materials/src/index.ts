@@ -158,7 +158,7 @@ const materials: PluginModule = {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
           [p.courseId, p.classId ?? null, p.title.trim().slice(0, 200), p.description?.trim()?.slice(0, 2000) ?? null, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, uploadedBy, buf],
         );
-        t.emit('materials.material.uploaded', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null });
+        t.emit('materials.material.uploaded', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null, title: p.title.trim().slice(0, 200) });
         return rows[0].id;
       });
       ctx.logger.info('material uploaded', { id, courseId: p.courseId, bytes: buf.length });
@@ -179,7 +179,7 @@ const materials: PluginModule = {
            VALUES ($1,$2,'post',$3,$4,$5) RETURNING id`,
           [p.courseId, p.classId ?? null, p.title.trim().slice(0, 200), p.content.trim().slice(0, 5000), postedBy],
         );
-        t.emit('materials.post.created', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null });
+        t.emit('materials.post.created', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null, title: p.title.trim().slice(0, 200) });
         return rows[0].id;
       });
       ctx.logger.info('course post created', { id, courseId: p.courseId });

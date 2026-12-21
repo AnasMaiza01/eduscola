@@ -753,6 +753,8 @@ model NotificationsNotification {
   link       String?
   read_at    DateTime? @db.Timestamptz(6)
   created_at DateTime  @default(now()) @db.Timestamptz(6)
+  /// Facts of the notice, for wording it in the reader's language (notifications 0002).
+  data       Json?
 
   // DESC matters: the runtime creates (user_email, created_at DESC), and an
   // index declared without the sort is a DIFFERENT object — the tenant align

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, CheckCircle2, FileSpreadsheet, FileText, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
+import { Bell, CheckCheck, CheckCircle2, Loader2 } from 'lucide-react';
 import { apiMarkAllNotificationsRead, apiMarkNotificationRead, apiPortalNotifications, apiPortalUnreadNotifications, PortalNotification, PortalRole } from '../api';
 import { useI18n } from '../i18n';
+import { notificationText } from '../utils/notificationText';
+import { notificationIcon } from './notificationIcon';
 
 /**
  * Header bell for the in-app notifications system (portal roles).
@@ -14,17 +16,9 @@ import { useI18n } from '../i18n';
  * the notification carries a route, navigates there. Emits `notifications:changed`
  * so the header badge and the notifications page stay in sync.
  */
-const kindIcon = (kind: string) => {
-  if (kind === 'exam.scheduled') return { icon: <FileSpreadsheet size={16} />, cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' };
-  if (kind === 'results.published') return { icon: <TrendingUp size={16} />, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' };
-  if (kind === 'payment.due' || kind === 'teacher-payment.due') return { icon: <Wallet size={16} />, cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10' };
-  if (kind === 'document.status' || kind === 'document.request') return { icon: <FileText size={16} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
-  if (kind === 'attendance.warning') return { icon: <GraduationCap size={16} />, cls: 'bg-red-50 text-red-600 dark:bg-red-500/10' };
-  return { icon: <Megaphone size={16} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
-};
-
 export function NotificationBell({ portal }: { portal: PortalRole }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PortalNotification[] | null>(null);
@@ -149,7 +143,8 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
               </div>
             ) : (
               items.map((n) => {
-                const { icon, cls } = kindIcon(n.kind);
+                const { icon, cls } = notificationIcon(n.kind, 16);
+                const text = notificationText(n, i18n);
                 return (
                   <button
                     key={n.id}
@@ -158,8 +153,8 @@ export function NotificationBell({ portal }: { portal: PortalRole }) {
                   >
                     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${cls}`}>{icon}</span>
                     <span className="min-w-0 flex-1 text-sm">
-                      <span className="block truncate font-medium">{n.title}</span>
-                      {n.message && <span className="block truncate text-xs text-surface-500">{n.message}</span>}
+                      <span className="block truncate font-medium">{text.title}</span>
+                      {text.message && <span className="block truncate text-xs text-surface-500">{text.message}</span>}
                     </span>
                     {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" />}
                     <span className="shrink-0 text-[11px] text-surface-400">{relTime(n.createdAt)}</span>

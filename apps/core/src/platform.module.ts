@@ -27,6 +27,7 @@ import { LocalSetupService } from './setup/local-setup.service';
 import { LocalWorkerService } from './jobs/local-worker.service';
 import { StripeBillingService } from './billing/stripe-billing.service';
 import { RegistrationRepo } from './registration/registration.repo';
+import { DayStartedService } from './jobs/day-started.service';
 import { SelfRegistrationService } from './registration/self-registration.service';
 import { SelfRegistrationRpc } from './registration/self-registration.rpc';
 
@@ -86,6 +87,7 @@ import { SelfRegistrationRpc } from './registration/self-registration.rpc';
     TeamsRpc,
     LocalSetupService,
     LocalWorkerService,
+    DayStartedService,
     StripeBillingService,
     RegistrationRepo,
     SelfRegistrationService,
@@ -109,6 +111,7 @@ import { SelfRegistrationRpc } from './registration/self-registration.rpc';
     TeamsProvisioningService,
     LocalSetupService,
     LocalWorkerService,
+    DayStartedService,
     SelfRegistrationService,
     BusModule,
     TenancyModule,

@@ -285,6 +285,11 @@ async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, 
   return { ...classWeights, regime };
 }
 
+/** Whether the class's results are published, i.e. whether its students can already see the mark. */
+async function isPublished(t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> }, classId: string): Promise<boolean> {
+  return (await t.query<{ published: boolean }>('SELECT published FROM grades__publication WHERE class_id = $1', [classId]))[0]?.published === true;
+}
+
 const grades: PluginModule = {
   manifest: {
     id: 'grades',
@@ -499,7 +504,7 @@ const grades: PluginModule = {
             g.validated ?? null,
           ],
         );
-        t.emit('grades.grade.created', 1, { id: rows[0].id, classId: g.classId, studentId: g.studentId });
+        t.emit('grades.grade.created', 1, { id: rows[0].id, classId: g.classId, studentId: g.studentId, published: await isPublished(t, g.classId) });
         return rows[0].id;
       });
       const row = await fetchRow(ctx, id);
@@ -519,6 +524,7 @@ const grades: PluginModule = {
       const courseId = b.courseId ?? (await resolveCourseId(ctx, b.classId));
       const ids = await ctx.tx(async (t) => {
         const out: string[] = [];
+        const published = await isPublished(t, b.classId);
         for (const item of b.grades) {
           const rows = await t.query<{ id: string }>(
             `INSERT INTO grades__grade
@@ -526,7 +532,7 @@ const grades: PluginModule = {
              VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),$7,$8,$9,$10,COALESCE($11,false),COALESCE($12,false),false) RETURNING id`,
             [b.classId, item.studentId, item.value, b.type ?? null, b.category ?? null, item.coefficient ?? null, b.teacherId ?? null, academicYearId, courseId, b.semester ?? null, b.examAbsent ?? null, b.dsAbsent ?? null],
           );
-          t.emit('grades.grade.created', 1, { id: rows[0].id, classId: b.classId, studentId: item.studentId });
+          t.emit('grades.grade.created', 1, { id: rows[0].id, classId: b.classId, studentId: item.studentId, published });
           out.push(rows[0].id);
         }
         return out;
@@ -613,7 +619,9 @@ const grades: PluginModule = {
       }
       const p = parsed.data;
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const mark = `class_id, student_id, value::float8 AS value, coefficient::float8 AS coefficient, category, exam_absent, ds_absent`;
+        const before = (await t.query<Record<string, unknown>>(`SELECT ${mark} FROM grades__grade WHERE id = $1 FOR UPDATE`, [id]))[0];
+        const rows = await t.query<Record<string, unknown>>(
           `UPDATE grades__grade
               SET class_id    = COALESCE($2, class_id),
                   student_id  = COALESCE($3, student_id),
@@ -632,7 +640,7 @@ const grades: PluginModule = {
                   validated   = COALESCE($22, validated),
                   updated_at  = now()
             WHERE id = $1
-          RETURNING id`,
+          RETURNING ${mark}`,
           [
             id,
             p.classId ?? null,
@@ -659,7 +667,11 @@ const grades: PluginModule = {
           ],
         );
         if (!rows[0]) throw new Error('grade not found');
-        t.emit('grades.grade.updated', 1, { id });
+        // The marks sheet saves every line back, changed or not: only a real change counts.
+        const now = rows[0];
+        const changed = Object.keys(now).some((k) => now[k] !== before?.[k]);
+        const classId = String(now.class_id);
+        t.emit('grades.grade.updated', 1, { id, classId, studentId: String(now.student_id), changed, published: await isPublished(t, classId) });
       });
       const row = await fetchRow(ctx, id);
       ctx.logger.info('grade updated', { id });
@@ -671,12 +683,12 @@ const grades: PluginModule = {
       if (!id) throw new Error('id is required');
       // SOFT delete — the row survives for audit, but no read path returns it.
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
-          `UPDATE grades__grade SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+        const rows = await t.query<{ id: string; class_id: string; student_id: string }>(
+          `UPDATE grades__grade SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id, class_id, student_id`,
           [id],
         );
         if (!rows[0]) throw new Error('grade not found');
-        t.emit('grades.grade.deleted', 1, { id: rows[0].id });
+        t.emit('grades.grade.deleted', 1, { id: rows[0].id, classId: rows[0].class_id, studentId: rows[0].student_id, published: await isPublished(t, rows[0].class_id) });
         return rows[0].id;
       });
       ctx.logger.info('grade deleted', { id: deletedId });

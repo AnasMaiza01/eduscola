@@ -717,7 +717,7 @@ const scheduling: PluginModule = {
            VALUES ($1,$2::date,$3::date,$4,$5,$6::time,$7::time,$8,$9) RETURNING id`,
           [e.title.trim(), e.date, e.endDate && e.endDate !== e.date ? e.endDate : null, e.type, e.description?.trim() ?? null, e.startTime ?? null, e.endTime ?? null, e.color?.trim() ?? null, academicYearId],
         );
-        t.emit('scheduling.calendar-event.created', 1, { id: rows[0].id, type: e.type, date: e.date, endDate: e.endDate ?? null });
+        t.emit('scheduling.calendar-event.created', 1, { id: rows[0].id, type: e.type, title: e.title.trim(), date: e.date, endDate: e.endDate ?? null });
         return rows[0].id;
       });
       ctx.logger.info('calendar event created', { id });
@@ -755,6 +755,7 @@ const scheduling: PluginModule = {
       const parsed = UpdateCalendarEventSchema.safeParse(payload);
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
+      let moved = false;
       {
         // The period must stay valid after the edit: check against the stored values it does not change.
         const cur = await fetchEvent(ctx, id);
@@ -762,6 +763,7 @@ const scheduling: PluginModule = {
         const start = p.date ?? cur.date;
         const end = p.endDate !== undefined ? p.endDate : cur.end_date;
         if (end && end < start) throw new Error('endDate must not be before date');
+        moved = start !== cur.date || (end ?? start) !== (cur.end_date ?? cur.date);
       }
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
@@ -795,7 +797,7 @@ const scheduling: PluginModule = {
           ],
         );
         if (!rows[0]) throw new Error('event not found');
-        t.emit('scheduling.calendar-event.updated', 1, { id });
+        t.emit('scheduling.calendar-event.updated', 1, { id, moved });
       });
       ctx.logger.info('calendar event updated', { id });
       return { event: toEvent((await fetchEvent(ctx, id))!) };
@@ -805,9 +807,10 @@ const scheduling: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>('DELETE FROM scheduling__calendar_event WHERE id = $1 RETURNING id', [id]);
+        const rows = await t.query<{ id: string; title: string; date: string; end_date: string | null }>(
+          'DELETE FROM scheduling__calendar_event WHERE id = $1 RETURNING id, title, date::text AS date, end_date::text AS end_date', [id]);
         if (!rows[0]) throw new Error('event not found');
-        t.emit('scheduling.calendar-event.deleted', 1, { id: rows[0].id });
+        t.emit('scheduling.calendar-event.deleted', 1, { id: rows[0].id, title: rows[0].title, date: rows[0].date, endDate: rows[0].end_date });
         return rows[0].id;
       });
       ctx.logger.info('calendar event deleted', { id: deletedId });

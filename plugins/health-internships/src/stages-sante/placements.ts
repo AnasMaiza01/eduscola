@@ -128,6 +128,20 @@ interface PlaceRequest {
   startDate?: string | null;
   endDate?: string | null;
   decidedBy?: string | null;
+  /** The office placed the student (they did not take the place themselves): they are told. */
+  byOffice?: boolean;
+}
+
+/** Tell the student what the office did with their placement (never sent for the student's own moves). */
+function announce(
+  tx: PluginTransaction,
+  action: 'assigned' | 'accepted' | 'refused' | 'cancelled' | 'dates',
+  p: { id: string; studentId: string; hospitalName: string | null; departmentName: string | null; startDate?: string | null; endDate?: string | null; reason?: string | null },
+): void {
+  tx.emit('health-internships.placement.changed', 1, {
+    action, id: p.id, studentId: p.studentId, hospitalName: p.hospitalName, departmentName: p.departmentName,
+    startDate: p.startDate || null, endDate: p.endDate || null, reason: p.reason || null,
+  });
 }
 
 /** Puts one student in a department. Bulk confirmation uses `reserveSeats` directly. */
@@ -206,7 +220,14 @@ async function reserveSeats(
         request.startDate ?? null, request.endDate ?? null,
       ],
     );
-    ids.push(String(rows[0].id));
+    const id = String(rows[0].id);
+    ids.push(id);
+    if (request.byOffice) {
+      announce(tx, 'assigned', {
+        id, studentId: request.studentId, hospitalName: locked[0].hospital_name, departmentName: locked[0].department_name,
+        startDate: request.startDate, endDate: request.endDate,
+      });
+    }
   }
   return ids;
 }
@@ -233,7 +254,7 @@ export function registerPlacements(reg: PluginRegistration): void {
     if (!found.ok) throw new Error('students are unavailable, try again');
     const students = ((found.payload as { students?: unknown } | undefined)?.students ?? []) as Array<{ id?: unknown }>;
     if (!students.some((student) => String(student.id) === input.studentId)) throw new Error('student not found');
-    const id = await takePlace(ctx, { ...input, note: input.note || null, decidedBy: actorOf(payload).id });
+    const id = await takePlace(ctx, { ...input, note: input.note || null, decidedBy: actorOf(payload).id, byOffice: true });
     ctx.logger.info('health placement assigned', { id, studentId: input.studentId, departmentId: input.departmentId });
     return { placement: await readPlacement(ctx, id) };
   });
@@ -310,6 +331,7 @@ export function registerPlacements(reg: PluginRegistration): void {
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
         decidedBy: actor,
+        byOffice: true,
       })));
       await tx.query(
         `UPDATE health_internships__assign_batch SET placement_ids = $2 WHERE id = $1`,
@@ -404,12 +426,14 @@ export function registerPlacements(reg: PluginRegistration): void {
     if (decision.decision === 'refuse' && !decision.note) throw new Error('a reason is required to refuse an application');
 
     await ctx.tx(async (tx) => {
-      const rows = await tx.query<{ student_id: string; hospital_id: string; department_id: string; status: string }>(
-        `SELECT student_id, hospital_id, department_id, status FROM health_internships__placement WHERE id = $1 FOR UPDATE`,
+      const rows = await tx.query<{ student_id: string; hospital_id: string; department_id: string; status: string; hospital_name: string | null; department_name: string | null }>(
+        `SELECT student_id, hospital_id, department_id, status, hospital_name, department_name
+           FROM health_internships__placement WHERE id = $1 FOR UPDATE`,
         [id],
       );
       const placement = rows[0];
       if (!placement) throw new Error('placement not found');
+      const told = { id, studentId: placement.student_id, hospitalName: placement.hospital_name, departmentName: placement.department_name };
       if (placement.status !== 'pending') throw new Error('placement is invalid for this action: it is no longer pending');
       if (decision.decision === 'refuse') {
         await tx.query(
@@ -418,6 +442,7 @@ export function registerPlacements(reg: PluginRegistration): void {
             WHERE id = $1`,
           [id, decision.note, actor.id],
         );
+        announce(tx, 'refused', { ...told, reason: decision.note });
         return;
       }
       // The gates may have closed since the student applied (file expired, agreement withdrawn, last place taken).
@@ -442,6 +467,7 @@ export function registerPlacements(reg: PluginRegistration): void {
           WHERE id = $1`,
         [id, decision.note || null, actor.id, decision.startDate || null, decision.endDate || null],
       );
+      announce(tx, 'accepted', { ...told, startDate: decision.startDate, endDate: decision.endDate });
     });
     ctx.logger.info('health placement decided', { id, decision: decision.decision });
     return { placement: await readPlacement(ctx, id) };
@@ -455,8 +481,8 @@ export function registerPlacements(reg: PluginRegistration): void {
     const patch = parsed.data;
 
     await ctx.tx(async (tx) => {
-      const rows = await tx.query<{ department_id: string; status: string; start_date: string | null; end_date: string | null }>(
-        `SELECT department_id, status, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date
+      const rows = await tx.query<{ student_id: string; hospital_name: string | null; department_name: string | null; department_id: string; status: string; start_date: string | null; end_date: string | null }>(
+        `SELECT student_id, hospital_name, department_name, department_id, status, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date
            FROM health_internships__placement WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -485,6 +511,9 @@ export function registerPlacements(reg: PluginRegistration): void {
           WHERE id = $1`,
         [id, start, end, patch.status ?? null],
       );
+      const told = { id, studentId: placement.student_id, hospitalName: placement.hospital_name, departmentName: placement.department_name, startDate: start, endDate: end };
+      if (patch.status === 'cancelled') announce(tx, 'cancelled', told);
+      else if (!patch.status && (start || end) && ((start || null) !== placement.start_date || (end || null) !== placement.end_date)) announce(tx, 'dates', told);
     });
     return { placement: await readPlacement(ctx, id) };
   });

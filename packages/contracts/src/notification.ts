@@ -38,6 +38,11 @@ export interface NotificationResponse {
   link: string | null;
   read: boolean;
   createdAt: string;
+  /**
+   * The facts of the notice (names, dates, amounts), for a client that writes the sentence in the
+   * reader's language. Null for a notice that is only its text (announcement, older kinds).
+   */
+  data: Record<string, unknown> | null;
 }
 
 export const CreateNotificationSchema = z.object({

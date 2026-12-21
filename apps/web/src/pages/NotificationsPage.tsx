@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, FileSpreadsheet, FileText, GraduationCap, Loader2, Megaphone, Send, TrendingUp, Wallet } from 'lucide-react';
+import { Bell, CheckCheck, Loader2, Megaphone, Send } from 'lucide-react';
 import {
   apiBroadcastNotification,
   apiMarkAllNotificationsRead,
@@ -11,6 +11,8 @@ import {
 } from '../api';
 import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
+import { notificationIcon } from '../components/notificationIcon';
+import { notificationText } from '../utils/notificationText';
 
 /**
  * In-app notifications — one feed (`notifications__notification`, `kind`
@@ -24,15 +26,6 @@ import { useI18n } from '../i18n';
  * identity — instead they see the announcement composer on the Annonces view
  * (a broadcast reaches every user of the tenant, all portal roles).
  */
-
-const kindIcon = (kind: string) => {
-  if (kind === 'exam.scheduled') return { icon: <FileSpreadsheet size={18} />, cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' };
-  if (kind === 'results.published') return { icon: <TrendingUp size={18} />, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' };
-  if (kind === 'payment.due' || kind === 'teacher-payment.due') return { icon: <Wallet size={18} />, cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10' };
-  if (kind === 'document.status' || kind === 'document.request') return { icon: <FileText size={18} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
-  if (kind === 'attendance.warning') return { icon: <GraduationCap size={18} />, cls: 'bg-red-50 text-red-600 dark:bg-red-500/10' };
-  return { icon: <Megaphone size={18} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
-};
 
 const portalForRole = (role: string | null | undefined): PortalRole | null =>
   role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : role === 'Parent' ? 'parent' : null;
@@ -117,7 +110,8 @@ function AnnouncementComposer() {
 
 function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
   const { user } = useAuth();
-  const { t, formatDateTime } = useI18n();
+  const i18n = useI18n();
+  const { t, formatDateTime } = i18n;
   const navigate = useNavigate();
   const portal = portalForRole(user?.role);
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
@@ -201,7 +195,8 @@ function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
       ) : (
         <div className="space-y-2">
           {items.map((n) => {
-            const { icon, cls } = kindIcon(n.kind);
+            const { icon, cls } = notificationIcon(n.kind, 18);
+            const text = notificationText(n, i18n);
             return (
               <button
                 key={n.id}
@@ -210,8 +205,8 @@ function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
               >
                 <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${cls}`}>{icon}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-surface-700 dark:text-surface-300">{n.title}</span>
-                  {n.message && <span className="mt-0.5 block text-sm text-surface-500">{n.message}</span>}
+                  <span className="block truncate text-sm font-medium text-surface-700 dark:text-surface-300">{text.title}</span>
+                  {text.message && <span className="mt-0.5 block text-sm text-surface-500">{text.message}</span>}
                   <span className="mt-1 block text-xs text-surface-400">{formatDateTime(n.createdAt)}</span>
                 </span>
                 {!n.read && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand-600" />}

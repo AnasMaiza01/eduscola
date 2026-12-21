@@ -664,7 +664,7 @@ const deliberation: PluginModule = {
            WHERE id = $1`,
           [id, next],
         );
-        t.emit('deliberation.pv.status-changed', 1, { id, status: next });
+        t.emit('deliberation.pv.status-changed', 1, { id, status: next, classId: row.class_id });
       });
       const updated = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
       return { deliberation: (await withNameParts(ctx, [updated]))[0] };

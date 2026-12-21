@@ -157,6 +157,7 @@ const exams: PluginModule = {
       { type: 'exams.exam.deleted', version: 1 },
       { type: 'exams.seating.generated', version: 1 },
       { type: 'exams.absence.marked', version: 1 },
+      { type: 'exams.group.assigned', version: 1 },
     ],
     subscribes: ['exams.exam.created.v1'],
     rpc: [
@@ -335,6 +336,12 @@ const exams: PluginModule = {
       const startTime = p.startTime ?? cur.start_time;
       const endTime = p.endTime ?? cur.end_time;
       if (startTime >= endTime) throw new Error('endTime must be after startTime');
+      // What the class must be told about: when and where, or a cancellation. A new coefficient,
+      // description or invigilator is not a change for the students.
+      const moved =
+        classId !== cur.class_id || date !== cur.date || startTime !== cur.start_time || endTime !== cur.end_time ||
+        (p.room !== undefined && (p.room || null) !== (cur.room || null)) || (p.roomId !== undefined && (p.roomId || null) !== (cur.room_id || null));
+      const status = p.status ?? cur.status;
 
       await ctx.tx(async (t) => {
         if (await overlaps(t, classId, date, startTime, endTime, id)) {
@@ -383,7 +390,11 @@ const exams: PluginModule = {
           ],
         );
         if (!rows[0]) throw new Error('exam not found');
-        t.emit('exams.exam.updated', 1, { id });
+        t.emit('exams.exam.updated', 1, {
+          id, classId, previousClassId: cur.class_id, moved,
+          cancelled: status === 'cancelled' && cur.status !== 'cancelled',
+          reinstated: status === 'scheduled' && cur.status === 'cancelled',
+        });
       });
       const row = await fetchRow(ctx, id);
       ctx.logger.info('exam updated', { id });
@@ -395,12 +406,14 @@ const exams: PluginModule = {
       if (!id) throw new Error('id is required');
       // SOFT delete: the row survives for audit, but no read path returns it.
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
-          `UPDATE exams__exam SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+        const rows = await t.query<{ id: string; class_id: string; name: string; date: string; start_time: string; status: string | null }>(
+          `UPDATE exams__exam SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL
+           RETURNING id, class_id, name, date::text AS date, to_char(start_time, 'HH24:MI') AS start_time, status`,
           [id],
         );
         if (!rows[0]) throw new Error('exam not found');
-        t.emit('exams.exam.deleted', 1, { id: rows[0].id });
+        const gone = rows[0]; // the row is no longer readable: the event carries what the class needs
+        t.emit('exams.exam.deleted', 1, { id: gone.id, classId: gone.class_id, name: gone.name, date: gone.date, startTime: gone.start_time, status: gone.status ?? 'scheduled' });
         return rows[0].id;
       });
       ctx.logger.info('exam deleted', { id: deletedId });
@@ -528,7 +541,8 @@ const exams: PluginModule = {
               WHERE id = $1`,
             [a.examId, a.roomId !== undefined, a.roomId ?? null, a.room !== undefined, a.room ?? null],
           );
-          t.emit('exams.exam.updated', 1, { id: a.examId });
+          const moved = (a.roomId !== undefined && (a.roomId || null) !== (exam.room_id || null)) || (a.room !== undefined && (a.room || null) !== (exam.room || null));
+          t.emit('exams.exam.updated', 1, { id: a.examId, classId: exam.class_id, previousClassId: exam.class_id, moved, cancelled: false, reinstated: false });
         });
       }
       ctx.logger.info('exam rooms assigned', { exams: ids.size });

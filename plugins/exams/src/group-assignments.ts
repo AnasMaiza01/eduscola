@@ -212,6 +212,7 @@ export function registerGroupAssignments(reg: PluginRegistration): void {
         groupIds.push(String(g[0].id));
       }
       await fillGroups(t, rows[0].id, groupIds, roster);
+      t.emit('exams.group.assigned', 1, { assignmentId: String(rows[0].id) });
       return rows[0].id;
     });
     ctx.logger.info('group assignment created', { id, groups: p.groupCount, students: roster.length });
@@ -296,6 +297,7 @@ export function registerGroupAssignments(reg: PluginRegistration): void {
       }
       await fillGroups(t, id, groupIds, roster);
       await t.query('UPDATE exams__group_assignment SET updated_at = now() WHERE id = $1', [id]);
+      t.emit('exams.group.assigned', 1, { assignmentId: id });
     });
     return { assignment: await load(ctx, id) };
   });
@@ -315,6 +317,7 @@ export function registerGroupAssignments(reg: PluginRegistration): void {
       );
       if (!rows[0]) throw new Error('group not found');
       await t.query('UPDATE exams__group_assignment SET updated_at = now() WHERE id = $1', [id]);
+      t.emit('exams.group.assigned', 1, { assignmentId: id, groupId });
     });
     return { assignment: await load(ctx, id) };
   });
@@ -332,6 +335,7 @@ export function registerGroupAssignments(reg: PluginRegistration): void {
       );
       if (!moved[0]) throw new Error('student not found in this assignment');
       await t.query('UPDATE exams__group_assignment SET updated_at = now() WHERE id = $1', [id]);
+      t.emit('exams.group.assigned', 1, { assignmentId: id, studentId });
     });
     return { assignment: await load(ctx, id) };
   });

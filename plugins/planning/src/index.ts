@@ -586,12 +586,20 @@ const planning: PluginModule = {
       set('valid_to', p.validTo, '::date');
       set('notes', p.notes);
       if (!sets.length) throw new Error('au moins un champ est requis');
+      // Visible to the class: another day, time, room, subject, teacher or period. Not the notes.
+      const visible =
+        next.dayOfWeek !== current.day_of_week || next.startTime !== current.start_time || next.endTime !== current.end_time ||
+        next.weekParity !== current.week_parity || next.classeId !== current.classe_id || next.professeurId !== current.professeur_id ||
+        next.validFrom !== current.valid_from || next.validTo !== current.valid_to ||
+        (online ?? current.is_online) !== current.is_online || next.salleId !== current.salle_id ||
+        (p.matiereId !== undefined && p.matiereId !== current.matiere_id) ||
+        (p.matiereLabel !== undefined && p.matiereLabel !== current.matiere_label);
       sets.push('updated_at = now()');
       params.push(id);
 
       await ctx.tx(async (t) => {
         await t.query(`UPDATE planning__seance SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
-        t.emit('planning.seance.updated', 1, { id });
+        t.emit('planning.seance.updated', 1, { id, classeId: next.classeId, previousClasseId: current.classe_id, visible });
       });
 
       const row = await fetchRow(ctx, id);
@@ -606,13 +614,15 @@ const planning: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const rows = await t.query<Pick<SeanceRow, 'id' | 'classe_id' | 'matiere_id' | 'matiere_label' | 'valid_to'>>(
           `UPDATE planning__seance SET deleted_at = now(), updated_at = now()
-            WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+            WHERE id = $1 AND deleted_at IS NULL
+            RETURNING id, classe_id, matiere_id, matiere_label, to_char(valid_to, 'YYYY-MM-DD') AS valid_to`,
           [id],
         );
         if (!rows[0]) throw new Error('séance not found');
-        t.emit('planning.seance.deleted', 1, { id });
+        const gone = rows[0]; // no longer readable: the event carries what the class needs
+        t.emit('planning.seance.deleted', 1, { id, classeId: gone.classe_id, matiereId: gone.matiere_id, matiereLabel: gone.matiere_label, validTo: gone.valid_to });
       });
       return { id, deleted: true };
     });
@@ -885,7 +895,7 @@ const planning: PluginModule = {
            ON CONFLICT (seance_id, date) DO UPDATE SET reason = EXCLUDED.reason`,
           [seanceId, date, reason ?? null],
         );
-        t.emit('planning.seance-occurrence.cancelled', 1, { seanceId, date });
+        t.emit('planning.seance-occurrence.cancelled', 1, { seanceId, date, reason: reason ?? null });
       });
       return { seanceId, date, cancelled: true };
     });
@@ -895,8 +905,8 @@ const planning: PluginModule = {
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'restauration invalide');
       const { seanceId, date } = parsed.data;
       await ctx.tx(async (t) => {
-        await t.query(`DELETE FROM planning__seance_exception WHERE seance_id = $1 AND date = $2::date`, [seanceId, date]);
-        t.emit('planning.seance-occurrence.restored', 1, { seanceId, date });
+        const undone = await t.query(`DELETE FROM planning__seance_exception WHERE seance_id = $1 AND date = $2::date RETURNING seance_id`, [seanceId, date]);
+        t.emit('planning.seance-occurrence.restored', 1, { seanceId, date, wasCancelled: undone.length > 0 });
       });
       return { seanceId, date, cancelled: false };
     });

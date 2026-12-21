@@ -8,6 +8,7 @@ import {
   NotifyManySchema,
   BroadcastNotificationSchema,
 } from '@eduscola/contracts';
+import { STUDENT_NOTICE_EVENTS, registerStudentNotices } from './student-notices';
 
 /**
  * Notifications — in-app, per-user, per-tenant alerts (student / teacher /
@@ -24,7 +25,9 @@ import {
  *    results published → the class, a recorded student/teacher payment → the
  *    payer, an absent/late attendance record → the student). Hooks are guarded
  *    by the runtime's per-tenant `isEnabled` check and skip unresolvable
- *    recipients — a notification must never break the event that created it.
+ *    recipients — a notification must never break the event that created it. The changes a
+ *    STUDENT is told about (exam moved, class cancelled, answer to a request…) are in
+ *    student-notices.ts.
  *  - BROADCAST: an Admin/Manager sends a system announcement to every tenant
  *    user (gateway resolves the email list over the bus, then calls `broadcast`).
  */
@@ -38,9 +41,10 @@ interface NotificationRow {
   link: string | null;
   read_at: string | null;
   created_at: string;
+  data: Record<string, unknown> | null;
 }
 
-const COLUMNS = `id, user_email, kind, title, message, link, read_at, created_at`;
+const COLUMNS = `id, user_email, kind, title, message, link, read_at, created_at, data`;
 
 const toNotification = (r: NotificationRow): NotificationResponse => ({
   id: r.id,
@@ -51,6 +55,7 @@ const toNotification = (r: NotificationRow): NotificationResponse => ({
   link: r.link,
   read: r.read_at !== null,
   createdAt: r.created_at,
+  data: r.data ?? null,
 });
 
 const emailOf = (payload: unknown): string => {
@@ -120,6 +125,7 @@ const notifications: PluginModule = {
       'internships.stage.status-changed.v1',
       'internships.journal.commented.v1',
       'documents.request.status-changed.v1',
+      ...STUDENT_NOTICE_EVENTS,
     ],
     rpc: [
       { operation: 'create', version: 1 },
@@ -150,6 +156,13 @@ const notifications: PluginModule = {
           CREATE INDEX IF NOT EXISTS notifications__notification_unread_idx
             ON notifications__notification (user_email) WHERE read_at IS NULL;`,
         down: 'DROP TABLE IF EXISTS notifications__notification;',
+      },
+      {
+        // What the notice is about, apart from its wording: a client writes the sentence in the
+        // reader's language from it, and `ref` groups the notices about one subject.
+        id: '0002_notification_data',
+        up: 'ALTER TABLE notifications__notification ADD COLUMN IF NOT EXISTS data JSONB;',
+        down: 'ALTER TABLE notifications__notification DROP COLUMN IF EXISTS data;',
       },
     ],
   },
@@ -398,6 +411,8 @@ const notifications: PluginModule = {
         await insertNotification(t, { userEmail: email, kind: 'document.status', title: note.title, message: note.message, link: '/dashboard/documents' });
       });
     });
+
+    registerStudentNotices(reg, { roster: rosterEmails, student: studentEmailById });
 
     // A student's attendance record flips to absent/late → warn the student.
     reg.onEvent('attendance.record.updated', 1, async (payload, ctx) => {

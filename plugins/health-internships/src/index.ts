@@ -104,7 +104,10 @@ const HealthUniversityInternshipsModule: PluginModule = {
     version: '0.1.0',
     dependencies: ['students'],
     data: { namespace: 'health_internships' },
-    publishes: [],
+    publishes: [
+      { type: 'health-internships.placement.changed', version: 1 },
+      { type: 'health-internships.clearance.reviewed', version: 1 },
+    ],
     subscribes: [],
     entitlement: 'internships',
     marketplace: {

@@ -73,7 +73,7 @@ export const RULES = [
   // ---- dashboard (app bundle)
   ...r('navigation',
     'shell/.*', 'utils/moduleLabels\\.ts', 'hooks/useModuleLabel\\.ts', 'components/navigation/.*', 'school-switcher\\.tsx',
-    'academic-year\\.tsx', 'child-context\\.tsx', 'components/(GlobalSearch|NotificationBell|NotificationsMenu|ImpersonationBanner|ImpersonateButton|ProtectedRoute|PdfPreviewHost)\\.tsx', 'utils/pdfPreview\\.ts',
+    'academic-year\\.tsx', 'child-context\\.tsx', 'components/(GlobalSearch|NotificationBell|NotificationsMenu|ImpersonationBanner|ImpersonateButton|ProtectedRoute|PdfPreviewHost)\\.tsx', 'utils/pdfPreview\\.ts', 'utils/notificationText\\.ts', 'components/notificationIcon\\.tsx',
     'hooks/useMediaQuery\\.ts', 'hooks/usePersistedState\\.ts', 'hooks/useStaffWrite\\.ts', 'subscription\\.tsx', 'branding\\.tsx'),
   ...r('statistics', 'pages/StatisticsPage\\.tsx', 'utils/statsFormat\\.ts'),
   ...r('dashboard',
