@@ -466,7 +466,7 @@ async function main(): Promise<void> {
     const crossLogin = await send('POST', '/auth/login', { email: one.email, password: PASSWORD, tenantCode: done[1].c });
     check("an administrator cannot sign in to another new school (401)", crossLogin.status === 401);
     const known = await send('POST', '/registrations', payload(code('known'), one.email, 'starter', 'month'));
-    check('an address that already has an account → 409', known.status === 409);
+    check('an address that already has an account can register another school (201)', known.status === 201);
     const resendUnknown = await send('POST', '/registrations/resend', { email: `nobody+${RUN}@school.test` });
     check('resend answers the same for an unknown address', resendUnknown.status === 200 && resendUnknown.body.ok === true);
     const badSig = await fetch(`${B}/billing/stripe/webhook`, {

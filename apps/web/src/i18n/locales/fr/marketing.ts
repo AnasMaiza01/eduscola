@@ -41,6 +41,16 @@ const marketing = {
   'Request a proposal': 'Demander une proposition',
   'Ask a question': 'Poser une question',
   'Start your institution': 'Créer votre établissement',
+  'Create your institution': 'Créer mon établissement',
+  'Ready now? Create your institution': 'Prêt à démarrer ? Créez votre établissement',
+  'Choose this plan': 'Choisir cette formule',
+  'Open your institution on EduScola': 'Ouvrez votre établissement sur EduScola',
+  'Choose a plan, pay online and your workspace is ready in minutes. A demonstration stays available if you prefer to see it first.': 'Choisissez une formule, payez en ligne et votre espace est prêt en quelques minutes. Une démonstration reste possible si vous préférez découvrir la plateforme d’abord.',
+  'Three offers sized by the shape of the institution rather than by a feature count, and four things that make up the cost of a deployment. Each one is a monthly or annual subscription, paid online.': 'Trois offres dimensionnées selon la forme de l’établissement plutôt que selon un nombre de fonctionnalités, et quatre composantes qui font le coût d’un déploiement. Chacune est un abonnement mensuel ou annuel, payé en ligne.',
+  'How subscribing works': 'Comment s’abonner',
+  'Create your institution, confirm your email address and pay securely with Stripe. Your workspace is created as soon as the payment is confirmed, and you sign in with the password you chose.': 'Créez votre établissement, confirmez votre adresse email et payez en toute sécurité avec Stripe. Votre espace est créé dès que le paiement est confirmé, et vous vous connectez avec le mot de passe choisi.',
+  'Data migration, training and specific developments are agreed separately. Ask for a demonstration if you want to discuss them first.': 'La migration des données, la formation et les développements spécifiques sont convenus séparément. Demandez une démonstration si vous souhaitez en discuter au préalable.',
+  'A deployment is not only a subscription. These are the four components; the price above is the SaaS subscription.': 'Un déploiement n’est pas seulement un abonnement. Voici ses quatre composantes ; le prix ci-dessus est l’abonnement SaaS.',
   'Create your organization': 'Créer votre organisation',
   'Contact us': 'Nous contacter',
   // Header group triggers. Short on purpose: they sit in a tight bar, and
@@ -1351,8 +1361,8 @@ const marketing = {
     'Aucun établissement trouvé avec le code « {code} ». Vérifiez le code et réessayez.',
   "This is the first part of your institution's web address, for example <b>my-institution</b> in <b>my-institution.eduscola.net</b>.":
     'Il s’agit de la première partie de l’adresse web de votre établissement, par exemple <b>mon-etablissement</b> dans <b>mon-etablissement.eduscola.net</b>.',
-  'Setting up a new institution instead? <link>Create your organization</link>.':
-    'Vous mettez en place un nouvel établissement ? <link>Créer votre organisation</link>.',
+  'Setting up a new institution instead? <link>Create your institution</link>.':
+    'Vous mettez en place un nouvel établissement ? <link>Créer mon établissement</link>.',
   'News, stories, and updates from our school community.':
     'Actualités, histoires et mises à jour de la communauté de notre établissement.',
   // The tag filter's first chip: every tag.

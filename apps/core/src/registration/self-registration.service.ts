@@ -197,11 +197,9 @@ export class SelfRegistrationService implements OnApplicationBootstrap, OnModule
     if (!TENANT_CODE_RE.test(code) || tenantCodeReserved(code)) throw new Error('invalid institution code');
     if (!stripePriceId(process.env, input.tier, input.interval)) throw new Error('This plan cannot be bought online');
     const adminEmail = input.adminEmail.trim().toLowerCase();
-    // Same rule as the free door: an address that already has an account adds
-    // its next school from inside the app, where it has proved who it is.
-    if ((await this.control.listAccountsByEmail(adminEmail)).length > 0) {
-      throw new Error('An account with this email already exists. Sign in and create your organisation from your dashboard.');
-    }
+    // One account per school: an address that has accounts elsewhere registers
+    // like any other. The emailed link proves it, and the new school gets its
+    // own account and password; the existing ones are not touched.
     if (await this.control.getTenant(code)) throw new Error(`a school with code "${code}" already exists`);
     if ((await this.repo.countOpenForEmail(adminEmail)) >= OPEN_PER_EMAIL) {
       throw new Error('Too many registrations are waiting for this email address. Finish or let one expire first.');

@@ -21,7 +21,7 @@ import { MARKETING_MODULES } from '../marketing/modules';
  * page:
  *  - No `aggregateRating`. There are no reviews. Inventing a rating is both a
  *    lie and a search-engine penalty when it cannot be found on the page.
- *  - No `offers` with a price. Pricing is on quote, and claiming a figure in
+ *  - No `offers` with a price. Amounts come from Stripe at run time, and claiming a figure in
  *    markup that the page does not show is exactly the mismatch §18 criterion 12
  *    exists to prevent.
  *  - Registration details come from legal-entity.ts and are OMITTED while they
@@ -131,7 +131,7 @@ export function SiteStructuredData() {
     featureList: MARKETING_MODULES.filter((m) => m.status === 'live').map((m) => t(m.title)),
     publisher: { '@id': orgId },
     isPartOf: { '@id': siteId },
-    // NO `offers` block: pricing is on quote, and no price is displayed on the
+    // NO `offers` block: amounts come from Stripe at run time, not from the
     // site. NO `aggregateRating`: there are no reviews to aggregate. (Both are
     // what a search engine's software rich result requires — so this node is
     // descriptive, and deliberately not eligible for one.)

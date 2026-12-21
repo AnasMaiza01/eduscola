@@ -23,6 +23,7 @@ import {
   Star,
   type LucideIcon,
 } from 'lucide-react';
+import { IntervalToggle, PlanPrice, registerPath, usePublicPricing } from '../../components/marketing/Pricing';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 import {
   AUDIENCES,
@@ -38,7 +39,7 @@ import {
   type Item,
   type Tone,
 } from './content';
-import { BTN_OUTLINE, BTN_PRIMARY, CARD, H2, MORE_LINK, SECTION, SectionHead } from './ui';
+import { BTN_OUTLINE, CARD, H2, MORE_LINK, SECTION, SectionHead } from './ui';
 import { FaqStructuredData } from '../../components/StructuredData';
 
 /**
@@ -293,7 +294,7 @@ export function Trust() {
           {t('We are looking for institutions willing to take part in the first deployment phases of EduScola and to contribute to how it evolves. You get close support throughout, and a say in building the platform around what your establishment actually needs.')}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Link to="/demo" className={BTN_PRIMARY}>
+          <Link to="/demo" className={BTN_OUTLINE}>
             {t('Become a partner institution')}
           </Link>
           <Link to="/partenaires" className={BTN_OUTLINE}>
@@ -308,6 +309,7 @@ export function Trust() {
 // ── Offers ───────────────────────────────────────────────────────────────────
 export function Offers() {
   const { t } = useI18n();
+  const { plans, interval, setInterval } = usePublicPricing();
   return (
     // `pricing` is the old anchor: links already published point at /#pricing.
     <section id="offres" className={SECTION}>
@@ -321,6 +323,9 @@ export function Offers() {
           </Link>
         }
       />
+      <div className="mb-4 flex justify-center">
+        <IntervalToggle value={interval} onChange={setInterval} />
+      </div>
       <div className="mt-1.5 grid grid-cols-1 gap-[22px] md:grid-cols-3 md:gap-4">
         {PLANS.map((p) => {
           const Icon = p.icon;
@@ -344,7 +349,7 @@ export function Offers() {
                   <p className="text-[0.68rem] text-brand-600">{t(p.audience)}</p>
                 </div>
               </header>
-              <p className="mb-2 font-display text-[0.95rem] font-semibold leading-tight text-navy-900">{t('On quote')}</p>
+              <PlanPrice plans={plans} tier={p.tier} interval={interval} className="mb-2 font-display text-[0.95rem] font-semibold leading-tight text-navy-900" />
               <ul className="mb-3 flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex items-start gap-2 py-[2.5px] text-xs text-navy-900">
@@ -353,13 +358,13 @@ export function Offers() {
                 ))}
               </ul>
               <Link
-                to={p.to}
+                to={registerPath(p.tier, interval)}
                 className={
                   'mx-auto inline-flex min-w-[62%] items-center justify-center rounded-[7px] px-3.5 py-[7px] font-display text-[0.72rem] font-semibold transition ' +
                   (p.highlight ? 'bg-brand-600 text-white shadow-[0_4px_12px_rgb(var(--brand-600)/0.28)] hover:bg-brand-700' : 'border border-navy-900 bg-white text-navy-900 hover:bg-brand-50')
                 }
               >
-                {t(p.cta)}
+                {t('Choose this plan')}
               </Link>
             </article>
           );
@@ -414,11 +419,14 @@ export function ClosingCall() {
       <div className="flex-1">
         <h2 className={`${H2} text-white`}>{t('Ready to transform the way your institution is run?')}</h2>
         <p className="mt-1.5 max-w-[470px] text-[0.8125rem] text-white/90">
-          {t('Talk to our experts and find out how EduScola can meet your academic, quality and performance challenges.')}
+          {t('Choose a plan, pay online and your workspace is ready in minutes. A demonstration stays available if you prefer to see it first.')}
         </p>
       </div>
       <div className="flex flex-wrap gap-3.5">
-        <Link to="/demo" className="inline-flex items-center gap-2 rounded-[9px] bg-white px-5 py-3 font-display text-[0.8125rem] font-semibold text-brand-600 transition hover:bg-brand-50">
+        <Link to="/register" className="inline-flex items-center gap-2 rounded-[9px] bg-white px-5 py-3 font-display text-[0.8125rem] font-semibold text-brand-600 transition hover:bg-brand-50">
+          <Building2 size={15} aria-hidden="true" /> {t('Create your institution')}
+        </Link>
+        <Link to="/demo" className="inline-flex items-center gap-2 rounded-[9px] border-[1.5px] border-white/75 px-5 py-3 font-display text-[0.8125rem] font-semibold text-white transition hover:bg-white/10">
           <CalendarDays size={15} aria-hidden="true" /> {t('Request a demonstration')}
         </Link>
         <Link to="/explorer" className="inline-flex items-center gap-2 rounded-[9px] border-[1.5px] border-white/75 px-5 py-3 font-display text-[0.8125rem] font-semibold text-white transition hover:bg-white/10">

@@ -50,7 +50,7 @@ EduScola claims no security certification and publishes no availability figure.
 
 ## Offers and pricing
 
-Three offers: Starter (up to 200 students), Professional (up to 1,000 students), Enterprise (unlimited; adds role spaces, timetabling, admissions, internships, documents, quality, competencies, educational intelligence, Microsoft Teams integration, SSO and MFA). Pricing is on quote. No public price list, no published free trial.
+Three offers: Starter (up to 200 students), Professional (up to 1,000 students), Enterprise (unlimited; adds role spaces, timetabling, admissions, internships, documents, quality, competencies, educational intelligence, Microsoft Teams integration, SSO and MFA). Each plan is a monthly or annual subscription bought online at https://www.eduscola.net/register; current prices are shown at https://www.eduscola.net/offres. No published free trial.
 
 ## What does not exist (do not state otherwise)
 
@@ -104,7 +104,7 @@ Yes. Single sign-on with a Microsoft or Google account, and the provisioning of 
 
 ### How is EduScola priced?
 
-There are three offers: Starter, Professional and Enterprise, which differ by capacity and by the modules included. Pricing is established with each institution and communicated on quote; no public price list is published.
+There are three offers: Starter, Professional and Enterprise, which differ by capacity and by the modules included. Each offer is a monthly or annual subscription, paid online when you create your institution; the current prices are shown with the offers.
 
 ## Pages
 
@@ -118,4 +118,5 @@ There are three offers: Starter, Professional and Enterprise, which differ by ca
 - [Partners and references](https://www.eduscola.net/partenaires): the pilot programme
 - [About Neivos](https://www.eduscola.net/a-propos): the publisher
 - [Resources](https://www.eduscola.net/ressources) and [Blog](https://www.eduscola.net/blog)
+- [Create your institution](https://www.eduscola.net/register)
 - [Request a demonstration](https://www.eduscola.net/demo) and [Contact](https://www.eduscola.net/contact)

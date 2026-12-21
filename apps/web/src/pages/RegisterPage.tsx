@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Navigate, Link } from 'react-router-dom';
+import { Navigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import {
   apiCreateRegistration,
@@ -13,6 +13,7 @@ import {
   type RegistrationTier,
 } from '../api';
 import { AuthShell } from '../components/AuthShell';
+import { LocaleSwitcher } from '../i18n/MarketingLocaleProvider';
 import { RegistrationPlanPicker } from '../components/RegistrationPlanPicker';
 import { useMarketingLocale } from '../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../i18n';
@@ -164,8 +165,13 @@ export function RegisterPage() {
   // Step 3 — plan
   const [plans, setPlans] = useState<RegistrationPlanPrice[] | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(true);
-  const [tier, setTier] = useState<RegistrationTier>('professional');
-  const [interval, setInterval] = useState<RegistrationInterval>('year');
+  // The pricing cards link here with ?plan=&interval=; anything else falls back to the defaults.
+  const [params] = useSearchParams();
+  const [tier, setTier] = useState<RegistrationTier>(() => {
+    const plan = params.get('plan');
+    return plan === 'starter' || plan === 'enterprise' ? plan : 'professional';
+  });
+  const [interval, setInterval] = useState<RegistrationInterval>(() => (params.get('interval') === 'month' ? 'month' : 'year'));
 
   // Step 4 — consent
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -335,9 +341,15 @@ export function RegisterPage() {
       subtitle={t('Register your institution, choose a plan and pay online. Your workspace is ready in minutes.')}
       tagline={t('Get your classroom online in minutes.')}
       footer={
-        <span className="text-surface-500 dark:text-surface-400">
-          {t("Already have an account? Sign in at your institution's own web address.")}
-        </span>
+        <div className="space-y-3 text-surface-500 dark:text-surface-400">
+          <p>{t("Already have an account? Sign in at your institution's own web address.")}</p>
+          <p>
+            <Link to="/demo" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              {t('Request a demonstration')}
+            </Link>
+          </p>
+          <LocaleSwitcher />
+        </div>
       }
     >
       {!registrationOpen && (
@@ -555,7 +567,11 @@ export function RegisterPage() {
                 />
                 <span>
                   {rich('I accept the <doc>Terms & Conditions</doc>', {
-                    doc: (c) => <span className="font-medium text-surface-900 dark:text-surface-100">{c}</span>,
+                    doc: (c) => (
+                      <a href="/conditions-generales" target="_blank" rel="noreferrer" className="font-medium text-brand-600 underline dark:text-brand-400">
+                        {c}
+                      </a>
+                    ),
                   })}
                 </span>
               </label>
@@ -568,7 +584,11 @@ export function RegisterPage() {
                 />
                 <span>
                   {rich('I accept the <doc>Privacy Policy</doc>', {
-                    doc: (c) => <span className="font-medium text-surface-900 dark:text-surface-100">{c}</span>,
+                    doc: (c) => (
+                      <a href="/confidentialite" target="_blank" rel="noreferrer" className="font-medium text-brand-600 underline dark:text-brand-400">
+                        {c}
+                      </a>
+                    ),
                   })}
                 </span>
               </label>

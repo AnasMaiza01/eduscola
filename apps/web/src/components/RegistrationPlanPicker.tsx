@@ -1,3 +1,4 @@
+import { IntervalToggle } from './marketing/Pricing';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import type { RegistrationInterval, RegistrationPlanPrice, RegistrationTier } from '../api';
 
@@ -28,25 +29,7 @@ export function RegistrationPlanPicker({
 
   return (
     <div className="space-y-4">
-      <div role="radiogroup" aria-label={t('Billing period')} className="inline-flex rounded-lg bg-surface-100 p-1 dark:bg-surface-800">
-        {(['month', 'year'] as const).map((iv) => (
-          <button
-            key={iv}
-            type="button"
-            role="radio"
-            aria-checked={interval === iv}
-            onClick={() => onChange(tier, iv)}
-            className={[
-              'rounded-md px-3 py-1.5 text-sm font-medium transition',
-              interval === iv
-                ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-white'
-                : 'text-surface-500 hover:text-surface-700 dark:text-surface-400',
-            ].join(' ')}
-          >
-            {iv === 'month' ? t('Monthly') : t('Annual')}
-          </button>
-        ))}
-      </div>
+      <IntervalToggle value={interval} onChange={(iv) => onChange(tier, iv)} />
 
       <div role="radiogroup" aria-label={t('Plan')} className="grid gap-3">
         {TIERS.map(({ tier: tr, label }) => {

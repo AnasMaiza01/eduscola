@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Check, Wrench, RefreshCw, LifeBuoy, Puzzle } from 'lucide-react';
 import { MarketingPage, Section, CardGrid, InfoCard, CheckList } from '../../components/marketing/PageShell';
 import { ALL_OFFER_CAPABILITIES, MARKETING_OFFERS } from '../../marketing/offers';
+import { IntervalToggle, PlanPrice, registerPath, usePublicPricing } from '../../components/marketing/Pricing';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
 
 /**
@@ -13,9 +14,8 @@ import { msg, useI18n, type TranslationKey } from '../../i18n';
  *   • the three offers of the CDC's own table, each with a «Demander une
  *     proposition» or «Planifier une démonstration» button.
  *
- * Prices are quoted rather than displayed («Les prix pourront être affichés ou
- * communiqués sur devis selon la politique commerciale de Neivos»). Stripe
- * amounts stay in Stripe; this page does not invent a figure.
+ * Prices are displayed (§7 allows it): the amounts are the Stripe prices read by
+ * the server, never a figure written in this app.
  *
  * The capability lists are NOT written here. They live in src/marketing/offers.ts
  * with the feature key backing each sentence, and `npm run e2e:offers` fails the
@@ -35,11 +35,12 @@ const INHERITS_LABEL: Record<NonNullable<Offer['inheritsFrom']>, TranslationKey>
 export function OffersPage() {
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
+  const { plans, interval, setInterval } = usePublicPricing();
   return (
     <MarketingPage
       eyebrow={t('Offers')}
       title={t('Offers and commercial model')}
-      intro={t('Three offers sized by the shape of the institution rather than by a feature count, and four things that make up the cost of a deployment. Pricing is established with you and communicated on quote.')}
+      intro={t('Three offers sized by the shape of the institution rather than by a feature count, and four things that make up the cost of a deployment. Each one is a monthly or annual subscription, paid online.')}
       seoTitle={t('Offers and commercial model')}
       seoDescription={t('The three EduScola offers (Starter, Professional and Enterprise) and the four components of a deployment: implementation, SaaS subscription, support and specific developments.')}
       url="/offres"
@@ -48,6 +49,9 @@ export function OffersPage() {
         title={t('The three offers')}
         lead={t('Module availability follows the offer. Everything listed is in production today; nothing on this page depends on a roadmap item.')}
       >
+        <div className="mb-6 flex justify-center">
+          <IntervalToggle value={interval} onChange={setInterval} />
+        </div>
         <div className="grid gap-6 lg:grid-cols-3">
           {MARKETING_OFFERS.map((o) => (
             <div
@@ -66,8 +70,7 @@ export function OffersPage() {
               <h3 className="text-xl font-bold tracking-tight">{t(o.name)}</h3>
               <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-surface-400">{t(o.audience)}</p>
               <p className="mt-3 text-sm text-surface-500 dark:text-surface-400">{t(o.positioning)}</p>
-              <p className="mt-5 text-2xl font-bold tracking-tight">{t('On quote')}</p>
-              <p className="text-xs text-surface-400">{t('Established with you, according to size and scope')}</p>
+              <PlanPrice plans={plans} tier={o.tier} interval={interval} className="mt-5 text-2xl font-bold tracking-tight" />
               <ul className="mt-5 flex-1 space-y-2">
                 <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
                   <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
@@ -102,7 +105,7 @@ export function OffersPage() {
                   {t('{count} predefined sign-in and dashboard themes', { count: o.themes })}
                 </li>
               </ul>
-              <Link to={o.cta.to} className="btn-primary mt-6 justify-center">
+              <Link to={registerPath(o.tier, interval)} className="btn-primary mt-6 justify-center">
                 {t(o.cta.label)}
               </Link>
             </div>
@@ -119,7 +122,7 @@ export function OffersPage() {
 
       <Section
         title={t('What makes up the cost')}
-        lead={t('A deployment is not only a subscription. Being explicit about the four components avoids the conversation where a quote arrives larger than a price list implied.')}
+        lead={t('A deployment is not only a subscription. These are the four components; the price above is the SaaS subscription.')}
       >
         <CardGrid cols={4}>
           <InfoCard
@@ -145,13 +148,13 @@ export function OffersPage() {
         </CardGrid>
       </Section>
 
-      <Section title={t('How pricing is established')}>
+      <Section title={t('How subscribing works')}>
         <div className="card">
           <p className="text-sm text-surface-600 dark:text-surface-300">
-            {t('A quote depends on the number of students, the number of sites, the modules retained, the state of the data to migrate and the level of support required. Those five things vary enough between institutions that a single published price would be wrong for almost everyone: high for a small centre, low for a multi-site group, and misleading for both.')}
+            {t('Create your institution, confirm your email address and pay securely with Stripe. Your workspace is created as soon as the payment is confirmed, and you sign in with the password you chose.')}
           </p>
           <p className="mt-3 text-sm text-surface-600 dark:text-surface-300">
-            {t('The demonstration request captures exactly those parameters, which is why a proposal usually follows the demonstration rather than preceding it.')}
+            {t('Data migration, training and specific developments are agreed separately. Ask for a demonstration if you want to discuss them first.')}
           </p>
         </div>
       </Section>

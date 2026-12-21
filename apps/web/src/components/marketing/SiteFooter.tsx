@@ -71,7 +71,10 @@ export function SiteFooter() {
           </nav>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link to="/register" className="transition hover:text-white">
-              {t('Create your organization')}
+              {t('Create your institution')}
+            </Link>
+            <Link to="/demo" className="transition hover:text-white">
+              {t('Request a demonstration')}
             </Link>
             <a href={`mailto:${CONTACT_EMAIL}`} className="transition hover:text-white" translate="no">
               {CONTACT_EMAIL}

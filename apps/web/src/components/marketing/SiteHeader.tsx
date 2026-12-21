@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, LogIn, Menu, X } from 'lucide-react';
+import { Building2, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
 import { LocaleMenu, LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 import { msg, useI18n, type TranslationKey } from '../../i18n';
@@ -49,6 +49,7 @@ const MORE: NavLeaf[] = [
   { to: '/partenaires', label: msg('Partners & references') },
   { to: '/blog', label: msg('Blog') },
   { to: '/contact', label: msg('Contact') },
+  { to: '/demo', label: msg('Request a demonstration') },
 ];
 
 /** Every page but the home page, for the mobile drawer. */
@@ -132,7 +133,7 @@ export function SiteHeader() {
           <LocaleMenu className="hidden min-[380px]:block" compact />
           {/* The sign-in button is in the bar at EVERY width — it used to exist
               only from xl, so a laptop or a phone had to open the menu to find
-              it. Below 1320 px it is its icon alone, as in the design; it stays outlined so the demonstration button remains
+              it. Below 1320 px it is its icon alone, as in the design; it stays outlined so the registration button remains
               the only filled one (§6). */}
           <Link
             to="/acceder"
@@ -142,13 +143,13 @@ export function SiteHeader() {
             <LogIn size={16} />
             <span className="hidden min-[1320px]:inline">{t('Sign in')}</span>
           </Link>
-          {/* §6: the demonstration button must be more prominent than any other
-              access. It is the only filled button in the bar. */}
+          {/* The one filled button in the bar: buying online is the primary path.
+              The demonstration stays in the drawer, the footer and the pages. */}
           <Link
-            to="/demo"
+            to="/register"
             className="hidden h-10 items-center gap-2 whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white shadow-[0_4px_12px_rgb(var(--brand-600)/0.28)] transition hover:bg-brand-700 sm:inline-flex"
           >
-            <CalendarDays size={15} aria-hidden="true" /> {t('Request a demonstration')}
+            <Building2 size={15} aria-hidden="true" /> {t('Create your institution')}
           </Link>
 
           <button
@@ -207,10 +208,10 @@ export function SiteHeader() {
             <div className="flex flex-wrap items-center justify-between gap-3 px-3 pt-3">
               <LocaleSwitcher />
               <Link
-                to="/demo"
+                to="/register"
                 className="inline-flex h-10 items-center whitespace-nowrap rounded-[9px] bg-brand-600 px-4 font-display text-[0.8125rem] font-semibold text-white transition hover:bg-brand-700 sm:hidden"
               >
-                {t('Request a demonstration')}
+                {t('Create your institution')}
               </Link>
             </div>
           </nav>

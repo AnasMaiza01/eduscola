@@ -129,7 +129,10 @@ export function AboutPage() {
               {CONTACT_EMAIL}
             </a>
             <div className="mt-4">
-              <Link to="/demo" className="btn-primary">
+              <Link to="/register" className="btn-primary">
+                {t('Create your institution')}
+              </Link>
+              <Link to="/demo" className="ms-4 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
                 {t('Request a demonstration')}
               </Link>
             </div>

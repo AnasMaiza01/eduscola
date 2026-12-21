@@ -57,6 +57,8 @@ export class MailService {
   /** Kill-switch: MAIL_ENABLED=false disables all transports (log-only mode). */
   private readonly enabled = (process.env.MAIL_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
   private readonly brevoKey = this.enabled ? process.env.BREVO_API_KEY?.trim() || null : null;
+  /** MAIL_ONLY_TO=a@x,b@y: transport only to these addresses and log the rest (dev testing). Unset = everyone. */
+  private readonly onlyTo = (process.env.MAIL_ONLY_TO ?? '').toLowerCase().split(',').map((a) => a.trim()).filter(Boolean);
   /** Log-only record of attempted sends (newest last, capped at 100) — used by tests. */
   readonly sentLog: Array<OutgoingMail & { transported: boolean; at: string }> = [];
 
@@ -164,7 +166,10 @@ export class MailService {
   async send(raw: OutgoingMail): Promise<boolean> {
     const mail = await this.compose(raw);
     let transported = false;
-    if (this.brevoKey) {
+    const held = this.onlyTo.length > 0 && !this.onlyTo.includes(mail.to.trim().toLowerCase());
+    if (held) {
+      this.log.info('mail (log-only, not in MAIL_ONLY_TO)', { to: mail.to, subject: mail.subject });
+    } else if (this.brevoKey) {
       transported = await this.sendViaBrevo(mail);
     } else if (this.transporter) {
       try {

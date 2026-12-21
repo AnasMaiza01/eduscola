@@ -148,7 +148,7 @@ export function AccessPage() {
             {t("It is in the invitation email your institution sent you. If you cannot find it, ask your institution's administrator, for security reasons we cannot look it up for you.")}
           </p>
           <p className="mt-4 text-surface-500 dark:text-surface-400">
-            {rich('Setting up a new institution instead? <link>Create your organization</link>.', {
+            {rich('Setting up a new institution instead? <link>Create your institution</link>.', {
               link: (c) => (
                 <Link to="/register" className="text-brand-600 underline hover:text-brand-700">
                   {c}

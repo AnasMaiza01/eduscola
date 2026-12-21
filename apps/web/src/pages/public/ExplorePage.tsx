@@ -113,7 +113,7 @@ export function ExplorePage() {
               </p>
             </div>
             <Link to="/demo" className="shrink-0">
-              <Button size="lg" className="w-full sm:w-auto">
+              <Button size="lg" variant="outline" className="w-full sm:w-auto">
                 {t('Request a demonstration')}
               </Button>
             </Link>

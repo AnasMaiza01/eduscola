@@ -9,6 +9,7 @@ import {
 } from '@eduscola/contracts';
 import type Stripe from 'stripe';
 import { StripeBillingService } from '../billing/stripe-billing.service';
+import { MailService } from '../mail/mail.service';
 import { SelfRegistrationService } from './self-registration.service';
 
 const VALID = {
@@ -116,4 +117,48 @@ test('the billing service hands registration events over before its own handling
   seen.length = 0;
   await billing.applyEvent(evt('checkout.session.completed', { mode: 'subscription', customer: 'cus_1', metadata: { tenantId: 'acme' } }));
   assert.deepEqual(seen, ['hook:checkout.session.completed', 'tenant', 'finish']);
+});
+
+test('an address with an account in another school can register a new one', async () => {
+  // One account per school: an existing address elsewhere is not a reason to refuse.
+  process.env.STRIPE_PRICE_PROFESSIONAL_ANNUAL ??= 'price_test';
+  let inserted: { admin_email: string } | null = null;
+  const repo = {
+    async countOpenForEmail() { return 0; },
+    async insert(row: { admin_email: string }) { inserted = row; return 'ok'; },
+    async get() { return null; },
+  };
+  const control = {
+    async listAccountsByEmail() { return [{ id: 'u1', tenant_id: 'acme' }]; },
+    async getTenant() { return null; },
+  };
+  const stripe = { handleRegistrationEvents() {}, uiConfigured: () => true } as unknown as StripeBillingService;
+  const logger = { forComponent: () => ({ info() {}, warn() {}, error() {} }) };
+  const svc = new SelfRegistrationService(repo as never, control as never, {} as never, stripe, {} as never, {} as never, logger as never);
+  const created = await svc.create({
+    tenantName: 'Second School', orgType: 'school', country: 'TN', contactEmail: 'owner@example.org', language: 'fr',
+    tenantCode: 'second_school', adminFullName: 'Ada Admin', adminEmail: 'Owner@Example.org', passwordHash: 'hash',
+    tier: 'professional', interval: 'year',
+  });
+  assert.equal(created.status, 'pending_email');
+  assert.equal((inserted as { admin_email: string } | null)?.admin_email, 'owner@example.org');
+});
+
+test('MAIL_ONLY_TO holds back every other recipient', async () => {
+  const before = { ...process.env };
+  Object.assign(process.env, { MAIL_ENABLED: 'true', MAIL_ONLY_TO: 'Owner@Example.org', MAIL_HOST: '127.0.0.1', MAIL_PORT: '1', BREVO_API_KEY: '' });
+  try {
+    const lines: string[] = [];
+    const logger = { forComponent: () => ({ info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m), error() {} }) };
+    const mail = new MailService(logger as never);
+    const held = () => lines.filter((l) => l.includes('MAIL_ONLY_TO')).length;
+    assert.equal(await mail.send({ to: 'someone@else.org', subject: 's', text: 't' }), false);
+    assert.equal(held(), 1);
+    // The listed address reaches the transport (which fails here: nothing listens on port 1).
+    await mail.send({ to: 'owner@example.org', subject: 's', text: 't' });
+    assert.equal(held(), 1);
+    assert.ok(lines.includes('mail send failed'));
+  } finally {
+    process.env = before;
+  }
 });

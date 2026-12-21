@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { CheckCircle2, Loader2, Send } from 'lucide-react';
 import { MarketingLayout } from '../../components/MarketingLayout';
 import { Seo } from '../../components/Seo';
@@ -169,6 +170,11 @@ export function DemoPage() {
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{t('Request a demonstration')}</h1>
         <p className="mt-3 text-surface-500 dark:text-surface-400">
           {t("A demonstration is only useful if it shows your institution's own reality. The more of this we know beforehand, the more precise the session will be. Only your name and email are required.")}
+        </p>
+        <p className="mt-3 text-sm">
+          <Link to="/register" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+            {t('Ready now? Create your institution')}
+          </Link>
         </p>
 
         {done ? (

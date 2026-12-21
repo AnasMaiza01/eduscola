@@ -107,7 +107,7 @@ export const MARKETING_OFFERS = [
       { label: msg('Student fees, receipts and invoices'), requires: ['student-payments'] },
     ],
     themes: 4,
-    cta: { label: msg('Start your institution'), to: '/register' },
+    cta: { label: msg('Choose this plan'), to: '/register' },
   },
   {
     tier: 'professional',
@@ -130,7 +130,7 @@ export const MARKETING_OFFERS = [
       { label: msg('Jury deliberation, decisions and printable PV'), requires: ['grades'] },
     ],
     themes: 6,
-    cta: { label: msg('Request a proposal'), to: '/demo' },
+    cta: { label: msg('Choose this plan'), to: '/register' },
     highlight: true,
   },
   {
@@ -160,6 +160,6 @@ export const MARKETING_OFFERS = [
     // Not a product feature — a service level, and the only bullet on any card
     // that is deliberately backed by no feature key.
     inclusions: [msg('Reinforced support and accompaniment')],
-    cta: { label: msg('Request a proposal'), to: '/demo' },
+    cta: { label: msg('Choose this plan'), to: '/register' },
   },
 ] satisfies MarketingOffer[];

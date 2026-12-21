@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Building2,
   ArrowRight,
   Bell,
   BookMarked,
@@ -156,7 +157,10 @@ function Hero() {
           {t('Student administration, teaching, online course materials, quality (ISO 21001), the competency-based approach (APC) and decision support, in an ERP designed for performance and employability.')}
         </p>
         <div className="flex flex-wrap gap-2.5">
-          <Link to="/demo" className={BTN_PRIMARY}>
+          <Link to="/register" className={BTN_PRIMARY}>
+            <Building2 size={15} aria-hidden="true" /> {t('Create your institution')}
+          </Link>
+          <Link to="/demo" className={BTN_OUTLINE}>
             <CalendarDays size={15} aria-hidden="true" /> {t('Request a demonstration')}
           </Link>
           <Link to="/explorer" className={BTN_OUTLINE}>
