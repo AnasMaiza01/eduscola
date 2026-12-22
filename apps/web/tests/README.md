@@ -1,41 +1,28 @@
-# Browser UI suite (Playwright)
+# Web tests
 
-Browser-level tests for the React SPA — they catch rendering/UI regressions the
-48 backend e2e suites can't see, because they drive a real headless Chromium
-against the real app.
-
-```sh
-npm run test:ui             # run everything (starts the whole stack itself)
-npm run test:ui:headed      # watch it happen in a real browser window
-npm run test:ui:debug       # step through with the Playwright inspector
-npm run test:ui:report      # open the HTML report of the last run
-npm run test:ui:typecheck   # typecheck the suite (Playwright itself does not)
-```
-
-Nothing else needs to be running: `playwright.config.ts` starts the backend, the
-frontend and a mock Microsoft Graph, and stops them again. One run is ~2.5 min.
-
-## Isolation — it cannot touch your demo data
-
-| | Demo stack (PM2) | UI suite |
+| Command | What | Where |
 |---|---|---|
-| Database | `eduscola2` | **`eduscola2_e2e_ui`** |
-| Backend | port 4010 | port 4310 (`npm run dev:server`) |
-| Frontend | port 5180 | port 5280 (vite) |
-| Config | `.env` | **`.env.test`** |
+| `npm run test:fast` | everything without a server, database or browser: the two below, script tests, offers parity | |
+| `npm run test:unit` | business rules (Vitest) | `*.test.ts` next to the code |
+| `npm run test:component` | the real apps in happy-dom, HTTP mocked by MSW at the gateway's edge | `component/` |
+| `npm run test:integration` | gateway + core + real PostgreSQL over HTTP, one database per suite | `apps/server/src/*.e2e.ts` |
+| `npm run test:e2e` | real Chromium against the whole stack | `e2e/` |
+| `npm run test:all` | fast, then integration, then e2e | |
 
-They share no port, no database and no config file, so `npm run test:ui` is safe
-to run while the demo is live. On top of that, `utils/seed.ts` refuses to wipe
-anything that isn't the disposable test tenant.
+Arguments: `test:integration -- --only e2e:grades,e2e:exams --jobs 4`, `test:e2e -- rooms --headed`, `npx vitest --project component`.
+`npm run test:ui:report` opens the last browser report, `npm run test:ui:typecheck` typechecks this folder.
 
-The test database is created once (already done on this host):
+**Where a test goes.** A rule: unit. What a screen shows for a given answer, role or plan: component. What the server
+answers, stores or refuses (authorization, tenancy, payments, marks): integration, never a mock. `e2e/` is for journeys that
+cross the browser and the server, and for what only a browser has: layout, screenshots, downloads, navigation.
+A component test must not be the only proof that something is refused.
 
-```sh
-su postgres -c "createdb -O eduscola2_user eduscola2_e2e_ui"
-```
+## Isolation of the browser suite
 
-The platform migrates the empty database itself on first boot — no dump, no
-fixtures to maintain.
+`scripts/e2e.mjs` starts a throwaway PostgreSQL (Docker, or the server in `TEST_PG_URL`), builds both apps (or reuses the build of
+the same sources, `test-results/web-builds`), then runs Playwright shards side by side. Each shard has its own database, backend, free
+ports and seeded school. Configuration comes from `.env.test`, never `.env`. `utils/seed.ts` refuses to wipe anything that is not the test
+school.
 
 ## Idempotency
 
@@ -46,15 +33,9 @@ suite any number of times gives the same result; a half-finished run leaves
 nothing behind that a later run trips over. Records created *by* tests carry a
 unique suffix, so they can't collide either.
 
-Because the suite shares one tenant, `workers: 1` — tests run sequentially.
+Specs of a shard share one tenant, so they run sequentially (`workers: 1`); shards share nothing.
 Specs that mutate Teams state call `resetTeamsFixtureStates()` first, so no spec
 depends on another spec's leftovers or on file ordering.
-
-`registration.spec.ts` is the exception to all of this: it drives the real signup
-wizard, so it **creates its own organization** rather than using the fixture
-tenant, and drops it in `beforeEach` + `afterAll` via `dropTenant(code)` (same
-refuse-to-touch-a-real-tenant guard as `wipe()`). A killed run leaves a stray
-tenant that the next run's `beforeEach` clears before registering again.
 
 ## The seeded world
 
@@ -88,8 +69,9 @@ depending on a CDN, Google Fonts, Azure AD or a live LLM.
 
 ```
 tests/
+  component/   Vitest + Testing Library + MSW
   e2e/         the specs — one file per user journey
-  fixtures/    adminPage / teacherPage / studentPage (API login + seeded session)
+  fixtures/    adminPage / teacherPage / studentPage (one API login per account and worker)
   setup/       the wipe+seed setup project
   utils/       env (.env.test), api, seed, ui helpers
   mocks/       mock Microsoft Graph

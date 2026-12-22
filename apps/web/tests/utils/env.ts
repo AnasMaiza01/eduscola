@@ -79,11 +79,20 @@ export const PASSWORD = v('E2E_UI_PASSWORD', 'e2e-ui-password-123');
 /** Guard: the seed refuses to wipe anything that is not the test tenant. */
 export const PROTECTED_TENANTS = ['acme', 'globex'];
 
+/** Keys of the developer's `.env` (names only), minus what the test stack needs from the process. */
+function realServiceKeys(): string[] {
+  return Object.keys(loadEnvFile(join(REPO_ROOT, '.env')));
+}
+
 /** Env handed to the backend under test (see playwright.config.ts). */
 export function backendEnv(): Record<string, string> {
   return {
+    // The backend fills missing keys from the developer's .env: name them so that it cannot reach a real service.
+    EDUSCOLA_ENV_FILE: '/dev/null',
+    ...Object.fromEntries(realServiceKeys().map((key) => [key, ''])),
     ...file,
     DATABASE_URL,
+    MIGRATOR_DATABASE_URL: DATABASE_URL,
     GATEWAY_PORT: String(GATEWAY_PORT),
     WEB_ORIGIN: WEB_URL,
     ADMIN_ORIGIN: ADMIN_APP_URL,

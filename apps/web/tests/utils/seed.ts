@@ -214,6 +214,26 @@ function isoDay(offsetDays = 0): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Install and activate every marketplace plugin, dependencies first. */
+async function installPlugins(token: string): Promise<void> {
+  type Plugin = { id: string; installationStatus: string; dependencies: string[]; compatible: boolean };
+  const { plugins } = await api<{ plugins: Plugin[] }>('/administration/marketplace', { token });
+  const active = new Set(plugins.filter((p) => p.installationStatus === 'enabled').map((p) => p.id));
+  let todo = plugins.filter((p) => p.compatible && !active.has(p.id));
+  while (todo.length) {
+    const next = todo.filter((p) => p.dependencies.every((d) => active.has(d)));
+    if (!next.length) throw new Error(`plugins with unmet dependencies: ${todo.map((p) => p.id).join(', ')}`);
+    for (const p of next) {
+      if (!['installed', 'disabled'].includes(p.installationStatus)) {
+        await api(`/administration/marketplace/${p.id}/install`, { method: 'POST', token, body: {} });
+      }
+      await api(`/administration/marketplace/${p.id}/activate`, { method: 'POST', token, body: {} });
+      active.add(p.id);
+    }
+    todo = todo.filter((p) => !active.has(p.id));
+  }
+}
+
 /** Wipe + rebuild the test tenant. Returns the seeded fixture. */
 export async function seed(): Promise<SeedResult> {
   await waitForGateway();
@@ -239,6 +259,10 @@ export async function seed(): Promise<SeedResult> {
   // 2. Enterprise tier so the portals / AI / ISO features are unlocked. Done
   //    through the API (not SQL) so the tenant cache is invalidated for us.
   await api('/subscription', { method: 'PUT', token: admin.token, body: { tier: 'enterprise' } });
+
+  // 2b. A new school only gets the default plugins: its Admin installs the others from the
+  //     marketplace, so the seed does the same.
+  await installPlugins(admin.token);
 
   // 3. The Teacher + Student logins. Their emails MUST match a teacher/student
   //    record: the portals resolve identity by the JWT's email.
@@ -316,10 +340,11 @@ export async function seed(): Promise<SeedResult> {
   for (const s of students.slice(0, 4)) {
     await api(`/classes/${classes[0].id}/students`, { method: 'POST', token: admin.token, body: { studentId: s.id } });
   }
+  // Not Sami: a student is in one class, so a second enrolment would take them out of Group A.
   await api(`/classes/${classes[1].id}/students`, {
     method: 'POST',
     token: admin.token,
-    body: { studentId: students[0].id },
+    body: { studentId: students[3].id },
   });
 
   // 7. Grades + payments for the current semester.

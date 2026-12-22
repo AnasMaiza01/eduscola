@@ -15,5 +15,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["**/*.ts", "../../../playwright.config.ts", "../../../playwright.deep.config.ts"]
+  "include": ["**/*.ts", "../../../playwright.config.ts", "../../../playwright.deep.config.ts"],
+  "exclude": ["component"]
 }

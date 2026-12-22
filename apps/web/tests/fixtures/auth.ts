@@ -11,10 +11,10 @@ import {
   SUPER_ADMIN_EMAIL,
   TEACHER_EMAIL,
 } from '../utils/env';
-import { login, Session } from '../utils/api';
+import { api, login, Session } from '../utils/api';
 
 /** Where seed.setup.ts drops the seeded ids for the specs. */
-export const FIXTURE_FILE = join(REPO_ROOT, 'apps', 'web', 'tests', '.artifacts', 'seed.json');
+export const FIXTURE_FILE = join(REPO_ROOT, 'apps', 'web', 'tests', '.artifacts', process.env.E2E_UI_SHARD ?? '', 'seed.json');
 
 export interface SeedFixture {
   adminUserId: string;
@@ -39,6 +39,20 @@ export function readSeed(): SeedFixture {
   return JSON.parse(readFileSync(FIXTURE_FILE, 'utf8')) as SeedFixture;
 }
 
+const sessions = new Map<string, Session>();
+
+/**
+ * One sign-in per account and worker. The gateway is asked first whether the session still stands,
+ * so a test that signed the account out, suspended it or reset its password costs a new sign-in only.
+ */
+async function sessionFor(email: string): Promise<Session> {
+  const known = sessions.get(email);
+  if (known && (await api('/auth/me', { token: known.token }).then(() => true, () => false))) return known;
+  const session = await login(email, PASSWORD);
+  sessions.set(email, session);
+  return session;
+}
+
 /**
  * Log in through the API and hand back a browser page that is already
  * authenticated as that role.
@@ -50,7 +64,7 @@ export function readSeed(): SeedFixture {
  * gateway accepts either (ContextMiddleware is dual-mode).
  */
 export async function pageFor(browser: Browser, email: string): Promise<Page> {
-  const session: Session = await login(email, PASSWORD);
+  const session = await sessionFor(email);
   const context = await browser.newContext();
   await context.addInitScript(
     ([token, user]) => {
@@ -82,7 +96,7 @@ export async function pageFor(browser: Browser, email: string): Promise<Page> {
  * ordinary token, not a different auth flow.
  */
 export async function adminAppPageFor(browser: Browser, email: string): Promise<Page> {
-  const session: Session = await login(email, PASSWORD);
+  const session = await sessionFor(email);
   const context = await browser.newContext();
   await context.addInitScript(
     ([token, email]) => {

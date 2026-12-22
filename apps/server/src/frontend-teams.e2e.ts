@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   const distDir = join(webRoot, 'dist-e2e', 'teams');
   rmSync(distDir, { recursive: true, force: true });
   console.log('Building SPA variant "teams"…');
-  execSync(`npm run build --workspace @eduscola/web -- --outDir ${JSON.stringify(distDir)} --emptyOutDir`, {
+  execSync(`node scripts/lib/build-web.mjs ${JSON.stringify(distDir)}`, {
     stdio: 'inherit',
     env: { ...process.env, VITE_GATEWAY_URL: B },
   });

@@ -96,7 +96,7 @@ function buildSpa(name: string, env: Record<string, string | undefined>): string
   console.log(`Building SPA variant "${name}"…`);
   const childEnv = { ...process.env, ...env };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete childEnv[k];
-  execSync(`npm run build --workspace @eduscola/web -- --outDir ${JSON.stringify(outDir)} --emptyOutDir`, {
+  execSync(`node scripts/lib/build-web.mjs ${JSON.stringify(outDir)}`, {
     stdio: 'inherit',
     env: childEnv,
   });

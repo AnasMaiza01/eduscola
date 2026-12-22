@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { stagePeriodIssue, stageNextStatus } from '@eduscola/contracts';
 import { normalizeCycle, pathLock, PATH_PRESETS, studyYearOf } from './path';
 

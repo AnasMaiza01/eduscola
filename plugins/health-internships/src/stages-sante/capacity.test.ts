@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { peakConcurrent, summarizeSeats, type SeatDepartment } from './capacity';
 
 function department(patch: Partial<SeatDepartment> & Pick<SeatDepartment, 'region'>): SeatDepartment {

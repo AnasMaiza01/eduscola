@@ -68,7 +68,7 @@ async function main(): Promise<void> {
 
   console.log('\nBuilding and prerendering the site under test…\n');
   rmSync(DIST, { recursive: true, force: true });
-  execSync(`npm run build --workspace @eduscola/web -- --outDir ${JSON.stringify(DIST)} --emptyOutDir`, {
+  execSync(`node scripts/lib/build-web.mjs ${JSON.stringify(DIST)}`, {
     stdio: 'inherit',
     env: { ...process.env, VITE_GATEWAY_URL: 'http://localhost:4010' },
   });

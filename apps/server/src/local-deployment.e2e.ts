@@ -64,14 +64,17 @@ function sqlIdent(value: string): string {
 }
 
 /**
- * Create or drop the isolated database as the local Postgres superuser.
+ * Create or drop the isolated database as the local Postgres superuser, or through
+ * E2E_PG_ADMIN_URL (the throwaway server of scripts/ci-e2e-shard.mjs, whose role is one).
  * The application role on this machine cannot create databases. The new
  * database is owned by that role. eduscola2 and eduscola2_prod are never named.
  */
 function psqlAdmin(sql: string): void {
-  const result = spawnSync('sudo', ['-n', '-u', 'postgres', 'psql', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql], {
-    encoding: 'utf8',
-  });
+  const adminUrl = process.env.E2E_PG_ADMIN_URL;
+  const args = ['-d', adminUrl ?? 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql];
+  const result = adminUrl
+    ? spawnSync('psql', args, { encoding: 'utf8' })
+    : spawnSync('sudo', ['-n', '-u', 'postgres', 'psql', ...args], { encoding: 'utf8' });
   if (result.status !== 0) {
     throw new Error((result.stderr || result.stdout || 'psql failed').trim().slice(-500));
   }

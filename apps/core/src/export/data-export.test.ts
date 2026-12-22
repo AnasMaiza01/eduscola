@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { test } from 'vitest';
 import JSZip from 'jszip';
 import { encryptField } from '@eduscola/contracts';
 import { csvCell, csvLine, csvPath, filenameColumn, filePath, isCredentialColumn, readable, UNREADABLE } from './export-format';

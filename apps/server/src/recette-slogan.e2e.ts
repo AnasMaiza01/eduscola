@@ -17,7 +17,7 @@ function main(): void {
   loadDotenv(process.cwd());
 
   rmSync(join(process.cwd(), DIST), { recursive: true, force: true });
-  execSync(`npm run build --workspace @eduscola/web -- --outDir ${JSON.stringify(join(process.cwd(), DIST))} --emptyOutDir`, {
+  execSync(`node scripts/lib/build-web.mjs ${JSON.stringify(join(process.cwd(), DIST))}`, {
     stdio: 'inherit',
     env: { ...process.env, VITE_GATEWAY_URL: 'http://localhost:4010' },
   });

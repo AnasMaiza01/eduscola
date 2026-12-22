@@ -4,11 +4,18 @@ name: CI
 # Run workflow, or `gh workflow run CI --ref <branch>`). The day-to-day gate is
 # `npm run test:unit`. To resume, restore the push / pull_request triggers below.
 #
-# Quality gates: typecheck, unit tests, architectural boundaries, and every
-# backend end-to-end suite (in-memory bus, throwaway Postgres), split into shards.
-# Must be green to merge: require the `gates` and `e2e-summary` checks.
+# Fast tests, typechecks and boundaries first (`gates`); only when they pass, every
+# backend integration suite (real Postgres, one database per suite, split into shards)
+# and, for a release or when asked, the browser suite.
+# Must be green to merge: require the `gates` and `e2e-summary` checks. Before a release:
+# run this workflow on the release commit with `browser` checked (the default).
 on:
   workflow_dispatch:
+    inputs:
+      browser:
+        description: Also run the browser suite (required before a release)
+        type: boolean
+        default: true
   # push:
   #   branches: [main, master]
   # pull_request:
@@ -31,12 +38,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Unit tests
-        run: npm run test:unit
-      - name: Typecheck (backend + web)
+      - name: Fast tests (unit + component)
+        run: npm run test:fast
+      - name: Typecheck (backend + web + admin + tests)
         run: |
           npm run typecheck
-          npx tsc -p apps/web/tsconfig.json
+          npm run web:typecheck
+          npm run admin:typecheck
+          npm run test:ui:typecheck
       - name: Architecture boundaries
         run: npm run boundaries
 
@@ -63,6 +72,7 @@ jobs:
 
   # The matrix is built from E2E_SHARDS (`env` is not readable in `strategy`).
   e2e-plan:
+    needs: gates
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
@@ -94,7 +104,7 @@ jobs:
           --health-cmd "pg_isready -U eduscola2_user -d eduscola2"
           --health-interval 10s --health-timeout 5s --health-retries 5
     env:
-      DATABASE_URL: postgres://eduscola2_user:eduscola2_pass@localhost:5432/eduscola2
+      TEST_PG_URL: postgres://eduscola2_user:eduscola2_pass@localhost:5432/postgres
       AUTH_SECRET: ci-test-secret-not-for-production
       EVENT_TRANSPORT: memory
       ANTHROPIC_API_KEY: test-mock
@@ -115,6 +125,31 @@ jobs:
           sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils ghostscript
       - name: E2E shard
         run: node scripts/ci-e2e-shard.mjs ${{ matrix.shard }} ${{ needs.e2e-plan.outputs.total }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: integration-logs-${{ matrix.shard }}
+          path: test-results/integration
+
+  # Real-browser journeys. One runner has 4 cores: two shards.
+  browser:
+    needs: gates
+    if: inputs.browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- --jobs 2
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-report
+          path: playwright-report
 
   # A matrix has no single result to require: this job is that result. always() +
   # explicit check, because a skipped required check counts as passed.

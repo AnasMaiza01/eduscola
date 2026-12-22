@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { DATA_EXPORT_ADMIN_ONLY } from '@eduscola/contracts';
 import { DataExportService } from './data-export.service';
 

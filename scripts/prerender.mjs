@@ -376,7 +376,7 @@ async function main() {
 
   const server = serve(distDir);
   await new Promise((r) => server.listen(PORT, r));
-  const profileDir = join(process.cwd(), 'apps/web/dist-e2e/chromium-profile-prerender');
+  const profileDir = process.env.PRERENDER_PROFILE_DIR ?? join(process.cwd(), 'apps/web/dist-e2e/chromium-profile-prerender');
   rmSync(profileDir, { recursive: true, force: true });
   mkdirSync(profileDir, { recursive: true });
 
