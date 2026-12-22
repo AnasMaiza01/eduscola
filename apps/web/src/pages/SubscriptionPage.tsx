@@ -14,6 +14,7 @@ import {
   apiOpenStripePortal,
 } from '../api';
 import { Modal } from '../components/ui/Modal';
+import { hasPlanOnRequest, planChangeRoute } from '../utils/planChange';
 import { useI18n, msg, type TranslationKey } from '../i18n';
 
 /** All feature keys, grouped, with human labels — for the checklist. */
@@ -141,6 +142,8 @@ export function SubscriptionPage() {
   }
 
   const meta = TIER_META[subscription.tier];
+  const route = planChangeRoute(subscription.billing);
+  const changePlan = route === 'portal' ? openPortal : () => (route === 'checkout' ? setPaying(true) : setAsking(true));
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -165,11 +168,22 @@ export function SubscriptionPage() {
           </div>
         </div>
         <div className="text-right">
-          {/* Changing the plan is a request, not a switch: the platform team
-              reviews it. Creating an organization needs nobody's approval —
-              this is the one thing that does, because it is what costs money. */}
+          {/* Where online payment is set up, the plan changes by paying for it and
+              nobody reviews it. Otherwise the change is a reviewed request. */}
+          {(route !== 'request' || !pending) && (
+            <>
+              <button className="btn-primary" onClick={changePlan} disabled={!isAdmin}>
+                {route === 'request' ? t('Request a plan change') : t('Change plan')}
+              </button>
+              <p className="mt-1 text-xs text-surface-400">
+                {route === 'request'
+                  ? isAdmin ? t('Reviewed by the platform team.') : t('Your administrator can request a change.')
+                  : isAdmin ? t('Paid online. The plan updates automatically.') : t('Your administrator can change the plan.')}
+              </p>
+            </>
+          )}
           {pending ? (
-            <div className="flex flex-col items-end gap-1">
+            <div className={`flex flex-col items-end gap-1 ${route === 'request' ? '' : 'mt-3'}`}>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
                 <Clock size={14} /> {t('{plan} requested', { plan: t(TIER_META[pending.requestedTier].label) })}
               </span>
@@ -178,14 +192,11 @@ export function SubscriptionPage() {
               </button>
             </div>
           ) : (
-            <>
-              <button className="btn-primary" onClick={() => setAsking(true)} disabled={!isAdmin}>
-                {t('Request a plan change')}
+            isAdmin && hasPlanOnRequest(subscription.billing, subscription.tier) && (
+              <button className="mt-1 text-xs text-surface-400 underline hover:text-surface-600" onClick={() => setAsking(true)}>
+                {t('Ask for a plan that is not sold online')}
               </button>
-              <p className="mt-1 text-xs text-surface-400">
-                {isAdmin ? t('Reviewed by the platform team.') : t('Your administrator can request a change.')}
-              </p>
-            </>
+            )
           )}
         </div>
       </div>
@@ -238,7 +249,9 @@ export function SubscriptionPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" onClick={() => setPaying(true)}>{t('Pay with Stripe')}</button>
+            {route === 'checkout' && (
+              <button className="btn-primary" onClick={() => setPaying(true)}>{t('Pay with Stripe')}</button>
+            )}
             {subscription.billing.linked && (
               <button className="btn-secondary" onClick={openPortal}>{t('Manage billing')}</button>
             )}

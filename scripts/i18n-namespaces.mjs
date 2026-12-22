@@ -103,7 +103,7 @@ export const RULES = [
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',
     'pages/DataExportTab\\.tsx',
     'components/(MfaCard|AssistedImport|ImportArchive|ChangePasswordModal|SetPasswordModal|ProfileLayout|AccountAppearance|CreateSchoolModal)\\.tsx',
-    'utils/(exportCsv|generatePassword)\\.ts'),
+    'utils/(exportCsv|generatePassword|planChange)\\.ts'),
 ];
 
 /** Namespace of a path relative to apps/web/src, or null when excluded / unmapped. */
