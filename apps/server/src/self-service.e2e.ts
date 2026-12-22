@@ -123,6 +123,7 @@ async function main(): Promise<void> {
     check('and is its Admin', made.body.role === 'Admin');
     check('the organization really exists', Boolean(await repo.getTenant(MADE)));
     check('it starts on the starter plan', (await repo.getTenant(MADE))?.subscription_tier === 'starter');
+    check('a new school has the feedback plugin enabled (every plan)', (await repo.getPluginInstallation(MADE, 'feedback'))?.status === 'enabled');
     const mineThere = await repo.getAccount(OWNER, MADE);
     check('the creator has a SEPARATE account there', Boolean(mineThere) && mineThere!.id !== owner!.id && mineThere!.role === 'Admin');
     check('…starting with the same password', await auth.verifyPassword(mineThere!.password_hash, PASSWORD));

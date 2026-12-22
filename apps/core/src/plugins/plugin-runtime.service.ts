@@ -24,7 +24,8 @@ import { Database } from '../database/database.service';
 import { OutboxService } from '../events/outbox.service';
 import { TenantDbService } from '../database/tenant-db.service';
 import { AiService } from '../ai/ai.service';
-const DEFAULT_TENANT_PLUGIN_IDS = new Set(['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'payments']);
+// `feedback` is on every plan and for every school: the in-app "Report a problem" widget needs it.
+const DEFAULT_TENANT_PLUGIN_IDS = new Set(['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'payments', 'feedback']);
 const LEGACY_PLUGIN_CATEGORIES: Record<string, PluginMarketplacePlugin['category']> = {
   admissions: 'academic', attendance: 'academic', classes: 'academic', complaints: 'academic',
   courses: 'academic', deliberation: 'academic', documents: 'academic', exams: 'academic',
