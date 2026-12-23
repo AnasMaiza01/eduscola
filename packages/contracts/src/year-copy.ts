@@ -3,8 +3,12 @@
  *
  * The destination is never wiped: a row that already matches is left as it is.
  * Groups name what an administrator can tick. A group pulls in the groups it
- * depends on (students pull in classes) so a copied mark still points at a
- * student and a class in the destination year.
+ * depends on (grades pull in students and classes) so a copied mark still points
+ * at a student and a class in the destination year.
+ *
+ * Attendance registers, the calendar and internships belong to the year they
+ * happened in and are not copied (iteam-university #741-#743). The companies
+ * directory is shared by every year, so it needs no copy.
  */
 import { z } from 'zod';
 import { AcademicYearSchema } from './scheduling';
@@ -13,23 +17,25 @@ export const YEAR_COPY_GROUPS = [
   { id: 'teachers', needs: [] },
   { id: 'classes', needs: [] },
   { id: 'classTeachers', needs: ['classes'] },
-  { id: 'students', needs: ['classes'] },
+  // The students alone, without enrolments or requests (#740). They keep their class when classes are copied too.
+  { id: 'students', needs: [] },
   { id: 'planning', needs: ['classes'] },
-  { id: 'grades', needs: ['students'] },
-  { id: 'attendance', needs: ['students', 'classes'] },
+  { id: 'grades', needs: ['students', 'classes'] },
   { id: 'exams', needs: ['students', 'classes'] },
   { id: 'payments', needs: ['students'] },
   { id: 'teacherWork', needs: ['classes'] },
-  { id: 'documents', needs: ['students'] },
-  { id: 'internships', needs: ['students'] },
+  // The year's own document templates, never the requests (#744).
+  { id: 'documents', needs: [] },
   { id: 'results', needs: ['students', 'classes'] },
-  { id: 'calendar', needs: ['classes'] },
   { id: 'competencies', needs: ['students'] },
   { id: 'complaints', needs: ['students'] },
 ] as const;
 
 export const YEAR_COPY_GROUP_IDS = YEAR_COPY_GROUPS.map((g) => g.id);
 export type YearCopyGroupId = (typeof YEAR_COPY_GROUPS)[number]['id'];
+
+/** No longer copied. Installed mobile and desktop apps still send these ids: accepted, and ignored. */
+export const RETIRED_YEAR_COPY_GROUP_IDS = ['attendance', 'internships', 'calendar'] as const;
 
 const GROUP_BY_ID = new Map(YEAR_COPY_GROUPS.map((g) => [g.id, g]));
 
@@ -53,7 +59,10 @@ export const YearCopyRequestSchema = z
     sourceYearId: z.string().regex(/^[0-9]{1,18}$/),
     destinationYearId: z.string().regex(/^[0-9]{1,18}$/).optional(),
     newYear: AcademicYearSchema.optional(),
-    groups: z.array(z.enum(YEAR_COPY_GROUP_IDS as unknown as [YearCopyGroupId, ...YearCopyGroupId[]])).min(1),
+    groups: z
+      .array(z.enum([...RETIRED_YEAR_COPY_GROUP_IDS, ...YEAR_COPY_GROUP_IDS]))
+      .transform((ids) => ids.filter((id): id is YearCopyGroupId => GROUP_BY_ID.has(id as YearCopyGroupId)))
+      .refine((ids) => ids.length > 0, { message: 'Choose at least one kind of data' }),
   })
   .refine((v) => Boolean(v.destinationYearId) !== Boolean(v.newYear), {
     message: 'Choose an existing academic year or a new one',

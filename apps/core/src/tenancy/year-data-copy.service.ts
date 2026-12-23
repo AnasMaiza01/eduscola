@@ -38,8 +38,6 @@ interface TableSpec {
   /** Read these rows by the source ids already copied from `from`, not by year. */
   parent?: { column: string; from: string[] };
   remap: Remap[];
-  /** Set to NULL on the copy (a one-time company link must not be shared). */
-  clear?: string[];
   /** After remap, a destination row matching these columns is reused. */
   match?: string[];
   /** This column is NOT NULL and unique across the school. Skip the copy when the destination already has the value. */
@@ -54,12 +52,6 @@ const TABLES: TableSpec[] = [
   { group: 'classes', table: 'classes__cohort', remap: [], match: ['name', 'program_id', 'level'] },
   { group: 'classTeachers', table: 'classes__class_course_teacher', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'], nullIfMissing: true }], match: ['class_id', 'course_id'] },
   { group: 'students', table: 'students__student', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'], nullIfMissing: true }], match: [] },
-  { group: 'students', table: 'students__enrollment', remap: [
-    { column: 'student_id', from: ['students__student'] },
-    { column: 'cohort_id', from: ['classes__cohort'], nullIfMissing: true },
-    { column: 'previous_enrollment_id', from: ['students__enrollment'], nullIfMissing: true },
-  ], match: ['student_id'] },
-  { group: 'students', table: 'students__student_request', remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'type', 'created_at'] },
   { group: 'students', table: 'classes__class_student', parent: { column: 'class_id', from: ['classes__class'] }, remap: [
     { column: 'class_id', from: ['classes__class'] },
     { column: 'student_id', from: ['students__student'] },
@@ -71,14 +63,6 @@ const TABLES: TableSpec[] = [
     { column: 'student_id', from: ['students__student'] },
   ], match: ['student_id', 'class_id', 'course_id', 'category', 'semester', 'session'] },
   { group: 'grades', table: 'grades__publication', parent: { column: 'class_id', from: ['classes__class', 'classes__cohort'] }, remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'] }], match: ['class_id'] },
-  { group: 'attendance', table: 'attendance__session', remap: [
-    { column: 'class_id', from: ['classes__class', 'classes__cohort'] },
-    { column: 'seance_id', from: ['planning__seance'], nullIfMissing: true },
-  ], match: ['class_id', 'date', 'seance_id'] },
-  { group: 'attendance', table: 'attendance__record', parent: { column: 'session_id', from: ['attendance__session'] }, remap: [
-    { column: 'session_id', from: ['attendance__session'] },
-    { column: 'student_id', from: ['students__student'] },
-  ], match: ['session_id', 'student_id'] },
   { group: 'exams', table: 'exams__exam', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'] }], match: ['class_id', 'name', 'date', 'start_time'] },
   { group: 'exams', table: 'exams__seating', parent: { column: 'exam_id', from: ['exams__exam'] }, remap: [
     { column: 'exam_id', from: ['exams__exam'] },
@@ -111,18 +95,9 @@ const TABLES: TableSpec[] = [
   { group: 'teacherWork', table: 'teacher_payments__payment', remap: [], match: ['teacher_id', 'period_start', 'period_end', 'type', 'amount'] },
   { group: 'teacherWork', table: 'teacher_sessions__session', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'], nullIfMissing: true }], match: ['teacher_id', 'date', 'class_id', 'course_id'] },
   { group: 'teacherWork', table: 'teacher_sessions__attendance', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'], nullIfMissing: true }], match: ['teacher_id', 'date'] },
-  { group: 'documents', table: 'documents__document_request', remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'type_id', 'created_at'] },
-  { group: 'documents', table: 'documents__request_field', parent: { column: 'request_id', from: ['documents__document_request'] }, remap: [{ column: 'request_id', from: ['documents__document_request'] }], match: ['request_id', 'placeholder'] },
-  { group: 'internships', table: 'internships__stage', remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'type_id', 'subject', 'start_date'], clear: ['company_token_hash', 'company_token_expires_at', 'company_link_sent_at'] },
-  { group: 'internships', table: 'internships__stage_file', shared: true, parent: { column: 'stage_id', from: ['internships__stage'] }, remap: [{ column: 'stage_id', from: ['internships__stage'] }], match: ['stage_id', 'kind', 'filename', 'created_at'] },
-  { group: 'internships', table: 'internships__stage_log', shared: true, parent: { column: 'stage_id', from: ['internships__stage'] }, remap: [{ column: 'stage_id', from: ['internships__stage'] }], match: ['stage_id', 'action', 'created_at'] },
-  { group: 'internships', table: 'internships__company_dir_stage', shared: true, parent: { column: 'stage_id', from: ['internships__stage'] }, remap: [{ column: 'stage_id', from: ['internships__stage'] }], match: ['stage_id'] },
-  { group: 'internships', table: 'internships__journal_entry', shared: true, parent: { column: 'stage_id', from: ['internships__stage'] }, remap: [{ column: 'stage_id', from: ['internships__stage'] }], match: ['stage_id', 'week_start'] },
-  { group: 'internships', table: 'internships__journal_note', shared: true, parent: { column: 'entry_id', from: ['internships__journal_entry'] }, remap: [{ column: 'entry_id', from: ['internships__journal_entry'] }], match: ['entry_id', 'created_at', 'body'] },
+  { group: 'documents', table: 'documents__generated_template_year', shared: true, remap: [], match: ['kind'] },
   { group: 'results', table: 'deliberation__deliberation', parent: { column: 'class_id', from: ['classes__class', 'classes__cohort'] }, remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'] }], match: ['class_id'] },
   { group: 'results', table: 'transcripts__transcript', parent: { column: 'student_id', from: ['students__student'] }, remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'generated_at'] },
-  { group: 'calendar', table: 'scheduling__calendar_event', remap: [], match: ['title', 'date', 'type'] },
-  { group: 'calendar', table: 'scheduling__timetable_slot', remap: [{ column: 'class_id', from: ['classes__class', 'classes__cohort'] }], match: ['class_id', 'day_of_week', 'start_time', 'course_id', 'teacher_id'] },
   { group: 'competencies', table: 'iso_competency__student_competency', parent: { column: 'student_id', from: ['students__student'] }, remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'competency_id'] },
   { group: 'complaints', table: 'complaints__complaint', parent: { column: 'student_id', from: ['students__student'] }, remap: [{ column: 'student_id', from: ['students__student'] }], match: ['student_id', 'subject', 'created_at'] },
 ];
@@ -346,6 +321,8 @@ export class YearDataCopyService implements OnModuleInit {
     hasYear: boolean,
     hasDeleted: boolean,
   ): Promise<Row[]> {
+    // No parent was copied (students without their classes): there is nothing to attach these rows to.
+    if (spec.parent && this.sourceIds(maps, spec.parent.from).length === 0) return [];
     const deleted = hasDeleted ? 'deleted_at IS NULL' : 'TRUE';
     if (spec.shared && hasYear && !spec.parent) {
       return tx.inYear(ALL_YEARS, () => tx.query<Row>(
@@ -401,7 +378,6 @@ export class YearDataCopyService implements OnModuleInit {
       }
     }
     if (names.has('academic_year_id')) out.set('academic_year_id', destinationYearId);
-    for (const column of spec.clear ?? []) if (names.has(column)) out.set(column, null);
     for (const column of columns) {
       if (column.notnull && column.name !== 'id' && out.get(column.name) == null) return null;
     }
@@ -497,7 +473,11 @@ export class YearDataCopyService implements OnModuleInit {
   ): Promise<string | null> {
     const writing = columns.filter((c) => c.generated === '' && draft.has(c.name) && !(c.name === 'id' && (c.identity === 'a' || c.identity === 'd' || (c.dflt ?? '').includes('nextval'))));
     if (writing.length === 0) return null;
-    const params = writing.map((c) => draft.get(c.name) ?? null);
+    // The driver sends a JS array as a Postgres array, which a json column refuses.
+    const params = writing.map((c) => {
+      const value = draft.get(c.name) ?? null;
+      return value !== null && (c.type === 'jsonb' || c.type === 'json') ? JSON.stringify(value) : value;
+    });
     const placeholders = writing.map((c, i) => `$${i + 1}${paramCast(c.type)}`);
     const returning = columns.some((c) => c.name === 'id') ? 'id::text' : '1::text';
     const conflict = plain ? '' : ' ON CONFLICT DO NOTHING';

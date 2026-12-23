@@ -90,17 +90,14 @@ const YEAR_COPY_OPTIONS: Array<{ id: string; label: TranslationKey }> = [
   { id: 'teachers', label: msg('Teachers on file for the year') },
   { id: 'classes', label: msg('Classes and cohorts') },
   { id: 'classTeachers', label: msg('Who teaches each subject') },
-  { id: 'students', label: msg('Students and enrolments') },
+  { id: 'students', label: msg('Students') },
   { id: 'planning', label: msg('Weekly timetable') },
   { id: 'grades', label: msg('Grades and publication') },
-  { id: 'attendance', label: msg('Attendance registers') },
   { id: 'exams', label: msg('Exams and seating') },
   { id: 'payments', label: msg('Tuition, payments and scholarships') },
   { id: 'teacherWork', label: msg('Teacher sessions and pay') },
-  { id: 'documents', label: msg('Document requests for the year') },
-  { id: 'internships', label: msg('Internships for the year') },
+  { id: 'documents', label: msg('Document templates for the year') },
   { id: 'results', label: msg('Deliberation and transcripts') },
-  { id: 'calendar', label: msg('Calendar and timetable slots') },
   { id: 'competencies', label: msg('Student competencies') },
   { id: 'complaints', label: msg('Student complaints') },
 ];
@@ -269,6 +266,7 @@ function YearCopyPanel() {
                 </label>
               ))}
             </div>
+            <p className="mt-2 text-xs text-surface-500">{t('Internship companies are shared by every year, so they need no copy.')}</p>
           </div>
           <button type="button" className="btn-primary" disabled={busy} onClick={() => { const invalid = problem(); if (invalid) setError(invalid); else { setError(null); setConfirming(true); } }}>
             {t('Copy the data')}
