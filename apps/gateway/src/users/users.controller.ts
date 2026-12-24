@@ -314,7 +314,8 @@ export class UsersController {
     if (member.id === actor.userId) throw new BadRequestException('You cannot log in as yourself');
     if (member.is_super_admin) throw new ForbiddenException('This account cannot be impersonated');
     if (member.role === 'Admin' || member.role === 'Manager') {
-      throw new ForbiddenException('Only student, teacher and parent accounts can be opened this way');
+      // The record's e-mail may be a staff account's (feedback #751): the code lets the client say so.
+      throw new ForbiddenException({ statusCode: 403, code: 'staff_account', message: 'Only student, teacher and parent accounts can be opened this way' });
     }
     if (member.is_suspended) throw new ForbiddenException('This account is suspended');
 

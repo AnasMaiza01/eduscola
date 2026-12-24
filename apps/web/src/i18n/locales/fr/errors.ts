@@ -15,6 +15,8 @@ const errors = {
   'Failed to load hospital presets': 'Impossible de charger les hôpitaux prédéfinis',
   'Failed to save student health clearance': 'Impossible d’enregistrer le dossier sanitaire de l’étudiant',
   'Could not open this session': 'Impossible d’ouvrir cette session',
+  'This e-mail address belongs to an Admin or Manager account of the school, so it cannot be opened. A student, teacher or parent needs their own address.':
+    'Cette adresse e-mail appartient à un compte Admin ou Manager de l’établissement, qui ne peut pas être ouvert. Un étudiant, un enseignant ou un parent doit avoir sa propre adresse.',
   'No session to return to': 'Aucune session à laquelle revenir',
   'Could not start MFA setup': 'Impossible de lancer la configuration de l’authentification à deux facteurs',
   'Invalid code': 'Code invalide',

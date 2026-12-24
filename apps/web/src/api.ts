@@ -111,7 +111,10 @@ export async function apiImpersonateUser(target: { userId?: string; email?: stri
     body: JSON.stringify(target),
   });
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    const body = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+    if (body.code === 'staff_account') {
+      throw new Error(translate('This e-mail address belongs to an Admin or Manager account of the school, so it cannot be opened. A student, teacher or parent needs their own address.'));
+    }
     throw new Error(body.message ?? translate('Could not open this session'));
   }
   return (await res.json()) as { token: string; user: ImpersonatedUser };
