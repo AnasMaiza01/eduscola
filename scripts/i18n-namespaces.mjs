@@ -79,7 +79,7 @@ export const RULES = [
   ...r('dashboard',
     'pages/(Dashboard|Notifications|MyChild)Page\\.tsx', 'components/dashboard/.*', 'components/(AssistantSidebar|RollCallsOverview)\\.tsx', 'components/assistantScreen\\.ts'),
   ...r('students',
-    'pages/(Students|StudentDetail|StudentRequests|Scolarite|Parents|ParentDetail|Applicants)Page\\.tsx',
+    'pages/(Students|StudentDetail|StudentRequests|Scolarite|LevelProgression|Parents|ParentDetail|Applicants)Page\\.tsx',
     'components/(AddStudentModal|StudentPicker|StudentStatusBadge|StudentAvatar|StudentClassAssignment|StudentAbsences|StudentCoursesView)\\.tsx',
     'utils/(nationalities|studentNames|fullName|studentPhoto)\\.ts', 'hooks/useStudentPhotos\\.ts'),
   ...r('teachers',

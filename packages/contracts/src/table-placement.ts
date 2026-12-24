@@ -74,6 +74,9 @@ export const YEAR_TABLES: readonly string[] = [
  */
 export const SHARED_TABLES: readonly string[] = [
   'students__person',
+  // Level progression rules: configuration, the same for every academic year.
+  'students__level',
+  'students__level_alias',
   'teachers__teacher',
   // A bridge keyed by (teacher, year): it exists to answer "which years is this teacher in", which
   // is a cross-year question by nature, and splitting it would make every teacher list stitch

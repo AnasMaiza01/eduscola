@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, Download, Trash2, Printer, Archive, ArchiveRestore,
@@ -854,16 +854,19 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
 
 const PLAN_STATUS_LABEL: Record<Exclude<ReEnrollPlanStatus, 'ready'>, TranslationKey> = {
   final_year: msg('Final year: not re-enrolled'),
-  unknown_level: msg('Level unknown: choose a level'),
+  unknown_level: msg('Programme or level unknown: not re-enrolled'),
+  missing_rule: msg('No progression rule for this level'),
+  invalid_rule: msg('The configured next level no longer exists'),
+  program_conflict: msg('The target programme does not have the configured level'),
   already_enrolled: msg('Already enrolled in this year'),
   not_found: msg('Student not found'),
 };
 
 /**
- * Feedback #677: a re-enrolled student moves UP a level by default, in their
- * own filière, and every move is shown before it runs. The rule (class level
- * + 1, bounded by the programme's length) runs server-side in the students
- * plugin; this tab only picks the options and shows the plan.
+ * A re-enrolled student moves to the level the school CONFIGURED for their
+ * current one (Level progression settings), and every move is shown before it
+ * runs. The rules are resolved server-side in the students plugin; this tab
+ * only picks the options and shows the plan.
  */
 function ReEnrollmentTab() {
   const { t, rich } = useI18n();
@@ -879,8 +882,7 @@ function ReEnrollmentTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [targetYearId, setTargetYearId] = useState('');
   const [targetProgramId, setTargetProgramId] = useState('');
-  const [levelMode, setLevelMode] = useState<ReEnrollLevelMode>('next');
-  const [customLevel, setCustomLevel] = useState('');
+  const [repeating, setRepeating] = useState(false);
   const [plan, setPlan] = useState<Map<string, ReEnrollPlanItem>>(new Map());
   const [planning, setPlanning] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -912,13 +914,13 @@ function ReEnrollmentTab() {
       .then(setStudents).catch(() => setStudents([])).finally(() => setLoading(false));
   }, [sourceYearId, classId, reloadKey]);
 
+  // Repeating keeps the level AND the programme, so the target programme does not apply to it.
   const options = useMemo(() => ({
     targetAcademicYearId: targetYearId,
-    programId: targetProgramId || undefined,
-    levelMode,
-    level: levelMode === 'custom' ? customLevel.trim() || undefined : undefined,
-  }), [targetYearId, targetProgramId, levelMode, customLevel]);
-  const optionsReady = !!targetYearId && (levelMode !== 'custom' || !!options.level);
+    programId: repeating ? undefined : targetProgramId || undefined,
+    levelMode: (repeating ? 'same' : 'next') as ReEnrollLevelMode,
+  }), [targetYearId, targetProgramId, repeating]);
+  const optionsReady = !!targetYearId;
 
   // The plan covers every listed student, so the table shows where each one
   // would go before anything is selected or run.
@@ -958,6 +960,7 @@ function ReEnrollmentTab() {
   const allShownSelected = shown.length > 0 && shown.every((st) => selected.has(String(st.id)));
   const hiddenSelected = selected.size - shown.filter((st) => selected.has(String(st.id))).length;
 
+  const missingRules = [...plan.values()].filter((i) => i.status === 'missing_rule' || i.status === 'invalid_rule').length;
   const readyCount = [...selected].filter((id) => plan.get(id)?.status === 'ready').length;
 
   function toggle(id: string) {
@@ -1020,29 +1023,31 @@ function ReEnrollmentTab() {
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('Target programme')}</label>
-            <select className="field w-full" value={targetProgramId} onChange={(e) => setTargetProgramId(e.target.value)}>
-              <option value="">{t('Same programme')}</option>
+            <select className="field w-full" value={repeating ? '' : targetProgramId} disabled={repeating} onChange={(e) => setTargetProgramId(e.target.value)}>
+              <option value="">{t('As configured')}</option>
               {programs.map((p) => (<option key={p.id} value={String(p.id)}>{p.name}</option>))}
             </select>
           </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium">{t('Level')}</label>
-            <select className="field w-full" value={levelMode} onChange={(e) => setLevelMode(e.target.value as ReEnrollLevelMode)}>
-              <option value="next">{t('Next level')}</option>
-              <option value="same">{t('Same level (repeating the year)')}</option>
-              <option value="custom">{t('Another level…')}</option>
-            </select>
-          </div>
-          {levelMode === 'custom' && (
-            <div>
-              <label className="mb-1.5 block text-sm font-medium">{t('Target level')}</label>
-              <input className="field w-full" value={customLevel} maxLength={20} placeholder={t('e.g. 1A, L2')} onChange={(e) => setCustomLevel(e.target.value)} />
+          <div className="sm:col-span-2">
+            <span className="mb-1.5 block text-sm font-medium">{t('Level')}</span>
+            <div className="flex min-h-[2.75rem] flex-wrap items-center gap-x-6 gap-y-2">
+              <Link to="/dashboard/scolarite/level-progression" className="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">{t('Configure level progression')}</Link>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={repeating} onChange={(e) => setRepeating(e.target.checked)} />
+                {t('Repeating the year (same level)')}
+              </label>
             </div>
-          )}
+          </div>
         </div>
         <p className="text-xs text-surface-500">
-          {t('By default each student moves up one level in their own programme, into the class of the new year that has that programme and level when there is exactly one. When the programme changes (common core to a specialisation), pick the target programme; to start again at another level (preparatory cycle to engineering 1st year), choose Another level.')}
+          {t('Each student moves to the level configured for their current one, into the class of the new year at that programme and level when there is exactly one. To send students of a common core to a specialisation, pick the target programme: it is accepted only when that programme has the configured level. Tick Repeating for students who stay at their level.')}
         </p>
+        {missingRules > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            <AlertTriangle size={15} /> {t('{n} student(s) are at a level with no usable progression rule and will not be re-enrolled.', { n: missingRules })}
+            <Link to="/dashboard/scolarite/level-progression" className="font-medium underline">{t('Configure level progression')}</Link>
+          </p>
+        )}
       </div>
 
       {result && (

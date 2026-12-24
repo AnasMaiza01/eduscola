@@ -1,44 +1,55 @@
 import { z } from 'zod';
 
 /**
- * Re-enrolment (Scolarité › Réinscriptions, feedback #677): moving students
- * from one academic year into the next, at the right filière and niveau.
+ * Re-enrolment (Scolarité › Réinscriptions): moving students from one academic
+ * year into the next, at the right filière and niveau.
  *
- * A student's level is not a column of the student: it is the level of the
- * class (or cohort) they sat in, e.g. "ING TC 1ère année G1" → `1A`. Schools
- * write it their own way (`L1`, `1A`, `1`), so the next level is the same
- * text with its number raised by one (`L1`→`L2`, `1A`→`2A`, `1`→`2`), bounded
- * by the programme's length (`duration_years`). Anything the rule cannot
- * read is reported, never guessed, and every move is previewed before it runs.
+ * A student's level is not a column of the student: it is the level text of
+ * the class (or cohort) they sat in, e.g. "ING TC 1ère année G1" → `1A`, and
+ * schools write the same year several ways (`1`, `1A`, `L1`).
+ *
+ * Where a student goes next is CONFIGURED, never read from that text
+ * (2026-12-24, replaces the "+1" rule of feedback #677). The school keeps
+ * academic LEVELS (`students__level`: one programme, a next level or "end of
+ * curriculum") and says which class labels name each level
+ * (`students__level_alias`, unique per programme). A label nobody attached to
+ * a level has no rule, and two labels are the same level only once the school
+ * says so. Levels are not tied to an academic year, so the rules serve every
+ * year. Anything that cannot be resolved is reported, never guessed, and every
+ * move is previewed before it runs.
  */
 
-/** next = one level up · same = repeat the year · custom = the level typed by the operator. */
-export const REENROLL_LEVEL_MODES = ['next', 'same', 'custom'] as const;
+/** next = the configured next level · same = repeat the year (the operator's decision). */
+export const REENROLL_LEVEL_MODES = ['next', 'same'] as const;
 export type ReEnrollLevelMode = (typeof REENROLL_LEVEL_MODES)[number];
 
 const idString = z.string().trim().min(1).max(40);
 
-export const ReEnrollSchema = z
-  .object({
-    studentIds: z.array(idString).min(1).max(2000),
-    targetAcademicYearId: idString,
-    /** Target filière; omitted = each student keeps their own. */
-    programId: idString.optional(),
-    levelMode: z.enum(REENROLL_LEVEL_MODES).default('next'),
-    /** Required when levelMode is `custom`. */
-    level: z.string().trim().min(1).max(20).optional(),
-    /** One class for every selected student; omitted = matched per student. */
-    classId: idString.optional(),
-  })
-  .refine((b) => b.levelMode !== 'custom' || !!b.level, { message: 'level is required when levelMode is custom', path: ['level'] });
+export const ReEnrollSchema = z.object({
+  studentIds: z.array(idString).min(1).max(2000),
+  targetAcademicYearId: idString,
+  /**
+   * Target filière. Omitted = the configured one. Given = that filière at the configured level,
+   * accepted only when it has that level (common core → one of several specialisations).
+   */
+  programId: idString.optional(),
+  levelMode: z.enum(REENROLL_LEVEL_MODES).default('next'),
+  /** One class for every selected student; omitted = matched per student. */
+  classId: idString.optional(),
+});
 export type ReEnrollDto = z.infer<typeof ReEnrollSchema>;
 
 /**
- * ready = will be re-enrolled · final_year = already in the programme's last
- * year · unknown_level = no level to step up from · already_enrolled = has a
- * row in the target year · not_found = no such student.
+ * ready = will be re-enrolled · final_year = the level is configured as the end
+ * of the curriculum · unknown_level = no programme or level to start from ·
+ * missing_rule = the level has no configured next level · invalid_rule = the
+ * configured next level or its programme no longer exists · program_conflict =
+ * the chosen target filière does not have the configured level (or has it
+ * twice) · already_enrolled = has a row in the target year · not_found = no
+ * such student. Only `ready` is ever enrolled.
  */
-export type ReEnrollPlanStatus = 'ready' | 'final_year' | 'unknown_level' | 'already_enrolled' | 'not_found';
+export type ReEnrollPlanStatus =
+  | 'ready' | 'final_year' | 'unknown_level' | 'missing_rule' | 'invalid_rule' | 'program_conflict' | 'already_enrolled' | 'not_found';
 
 export interface ReEnrollPlanItem {
   studentId: string;
@@ -80,10 +91,147 @@ export function levelNumber(level: string | null | undefined): number | null {
   return n >= 1 ? n : null;
 }
 
-/** The same label one year up or down, in the school's own format (`L1`→`L2`, `1A`→`2A`). */
-export function shiftLevel(level: string | null | undefined, by: number): string | null {
-  const m = LEVEL_PATTERN.exec(String(level ?? '').trim());
-  if (!m) return null;
-  const n = Number(m[2]) + by;
-  return n >= 1 ? `${m[1]}${n}${m[3]}` : null;
+/** How a level label is compared: spacing and letter case do not make two labels. Nothing else is read from it. */
+export function levelKey(label: string | null | undefined): string {
+  return String(label ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// --- Level progression (configuration) ---------------------------------------
+
+/** A level by its id, or a class label of a programme that has no level yet (saving creates it). */
+const levelRef = z.union([
+  z.object({ levelId: idString }).strict(),
+  z.object({ programId: idString, label: z.string().trim().min(1).max(40) }).strict(),
+]);
+export type LevelRef = z.infer<typeof levelRef>;
+
+/** `end` = end of curriculum · `target` = the next level · neither = the rule is removed. */
+export const SaveLevelProgressionsSchema = z.object({
+  rules: z
+    .array(
+      z
+        .object({ source: levelRef, target: levelRef.nullable().optional(), end: z.boolean().optional() })
+        .refine((r) => !(r.end && r.target), { message: 'a level is either the end of the curriculum or has a next level, not both' }),
+    )
+    .min(1)
+    .max(500),
+});
+export type SaveLevelProgressionsDto = z.infer<typeof SaveLevelProgressionsSchema>;
+
+/** Declares that a class label of a programme names an existing level of that programme. */
+export const LevelAliasSchema = z.object({ programId: idString, label: z.string().trim().min(1).max(40), levelId: idString });
+export const LevelAliasRemoveSchema = z.object({ programId: idString, label: z.string().trim().min(1).max(40) });
+
+/** configured = has a usable next level · end = end of curriculum · unconfigured = no rule · unavailable = the rule or the level points at something deleted. */
+export type LevelProgressionStatus = 'configured' | 'end' | 'unconfigured' | 'unavailable';
+
+export interface LevelProgressionRow {
+  /** Null for a class label that has no level yet. */
+  id: string | null;
+  programId: string;
+  programName: string | null;
+  /** The programme's cycle (Licence, Master…), as the school wrote it. */
+  cycle: string | null;
+  /** The class labels that name this level, oldest first. */
+  labels: string[];
+  nextLevelId: string | null;
+  end: boolean;
+  status: LevelProgressionStatus;
+}
+
+export interface LevelProgressionList {
+  levels: LevelProgressionRow[];
+}
+
+// --- Level progression (resolution) -------------------------------------------
+
+export interface ProgressionLevel {
+  id: string;
+  programId: string;
+  nextLevelId: string | null;
+  end: boolean;
+  /** Class labels attached to the level, oldest first. */
+  labels: string[];
+}
+
+export interface ProgressionData {
+  levels: ProgressionLevel[];
+  /** Programmes that exist and are not deleted. */
+  activePrograms: ReadonlySet<string>;
+  /** Labels written on classes (and on class-less students), per programme. */
+  classLabels: ReadonlyMap<string, readonly string[]>;
+}
+
+/** Where a level leads: a level (or, for an override, a label that has no level yet) of one programme. */
+export interface ProgressionTarget {
+  programId: string;
+  levelId: string | null;
+  labels: string[];
+}
+
+export type ProgressionOutcome =
+  | { status: 'ready'; target: ProgressionTarget }
+  | { status: 'final_year' | 'unknown_level' | 'missing_rule' | 'invalid_rule' | 'program_conflict' };
+
+/** The level a class label of a programme names, if the school attached it to one. */
+export function levelOfLabel(levels: readonly ProgressionLevel[], programId: string | null, label: string | null): ProgressionLevel | null {
+  const key = levelKey(label);
+  if (!programId || !key) return null;
+  return levels.find((l) => l.programId === programId && l.labels.some((x) => levelKey(x) === key)) ?? null;
+}
+
+/**
+ * The configured destination of a student at (programme, level label). The ONLY place a next
+ * level is decided: the preview and the run both go through it.
+ *
+ * `programOverride` (the operator's target filière) keeps the configured LEVEL and changes the
+ * programme: it is accepted only when that programme has exactly one level, or one unattached
+ * class label, written like the configured level.
+ */
+export function resolveProgression(
+  from: { programId: string | null; level: string | null; programOverride?: string | null },
+  data: ProgressionData,
+): ProgressionOutcome {
+  if (!from.programId || !levelKey(from.level)) return { status: 'unknown_level' };
+  const source = levelOfLabel(data.levels, from.programId, from.level);
+  if (!source) return { status: 'missing_rule' };
+  if (source.end) return { status: 'final_year' };
+  if (!source.nextLevelId) return { status: 'missing_rule' };
+  const dest = data.levels.find((l) => l.id === source.nextLevelId);
+  if (!dest || dest.id === source.id || !dest.labels.length || !data.activePrograms.has(dest.programId)) return { status: 'invalid_rule' };
+
+  const override = from.programOverride || null;
+  if (!override || override === dest.programId) {
+    return { status: 'ready', target: { programId: dest.programId, levelId: dest.id, labels: [...dest.labels] } };
+  }
+  if (!data.activePrograms.has(override)) return { status: 'program_conflict' };
+  const keys = new Set(dest.labels.map(levelKey));
+  const levels = data.levels.filter((l) => l.programId === override && l.labels.some((x) => keys.has(levelKey(x))));
+  const attached = new Set(data.levels.filter((l) => l.programId === override).flatMap((l) => l.labels.map(levelKey)));
+  const loose = new Map<string, string>();
+  for (const label of data.classLabels.get(override) ?? []) {
+    const key = levelKey(label);
+    if (keys.has(key) && !attached.has(key) && !loose.has(key)) loose.set(key, label);
+  }
+  if (levels.length + loose.size !== 1) return { status: 'program_conflict' };
+  return levels.length
+    ? { status: 'ready', target: { programId: override, levelId: levels[0].id, labels: [...levels[0].labels] } }
+    : { status: 'ready', target: { programId: override, levelId: null, labels: [...loose.values()] } };
+}
+
+/** The first loop in "level → next level", as the ids along it, or null when there is none. */
+export function findProgressionCycle(next: ReadonlyMap<string, string | null>): string[] | null {
+  const done = new Set<string>();
+  for (const start of next.keys()) {
+    const path: string[] = [];
+    let at: string | null = start;
+    while (at && !done.has(at)) {
+      const i = path.indexOf(at);
+      if (i >= 0) return path.slice(i);
+      path.push(at);
+      at = next.get(at) ?? null;
+    }
+    for (const id of path) done.add(id);
+  }
+  return null;
 }

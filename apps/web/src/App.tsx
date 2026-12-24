@@ -152,6 +152,7 @@ const ExamsPage = lazy(() => import('./pages/ExamsPage').then((m) => ({ default:
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
 const AcademicsPage = lazy(() => import('./pages/AcademicsPage').then((m) => ({ default: m.AcademicsPage })));
 const ScolaritePage = lazy(() => import('./pages/ScolaritePage').then((m) => ({ default: m.ScolaritePage })));
+const LevelProgressionPage = lazy(() => import('./pages/LevelProgressionPage').then((m) => ({ default: m.LevelProgressionPage })));
 const PedagogiquesPage = lazy(() => import('./pages/PedagogiquesPage').then((m) => ({ default: m.PedagogiquesPage })));
 const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
@@ -516,6 +517,7 @@ export default function App() {
                     enrollment through administrative printing). Staff-only,
                     matching the backend's Admin/Manager gate on every new route. */}
                 <Route path="scolarite" element={<StaffOnly><FeatureGate feature="students" title={msg('Scolarité')}><ScolaritePage /></FeatureGate></StaffOnly>} />
+                <Route path="scolarite/level-progression" element={<StaffOnly><FeatureGate feature="students" title={msg('Scolarité')}><LevelProgressionPage /></FeatureGate></StaffOnly>} />
                 {/* Pédagogiques: absences, assignments, planning and exams — staff-only.
                     Réclamations moved to Communication (feedback #59). */}
                 <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title={msg('Pédagogiques')}><PedagogiquesPage /></FeatureGate></StaffOnly>} />

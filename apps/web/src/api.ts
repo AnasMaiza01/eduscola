@@ -1268,16 +1268,16 @@ export async function apiRegisterStudent(
 }
 
 /** Mirrors contracts/reenrollment.ts (the web app does not import contracts). */
-export type ReEnrollLevelMode = 'next' | 'same' | 'custom';
-export type ReEnrollPlanStatus = 'ready' | 'final_year' | 'unknown_level' | 'already_enrolled' | 'not_found';
+export type ReEnrollLevelMode = 'next' | 'same';
+export type ReEnrollPlanStatus =
+  | 'ready' | 'final_year' | 'unknown_level' | 'missing_rule' | 'invalid_rule' | 'program_conflict' | 'already_enrolled' | 'not_found';
 export interface ReEnrollInput {
   studentIds: string[];
   targetAcademicYearId: string;
-  /** Target filière; omitted = each student keeps their own. */
+  /** Target filière; omitted = the configured one. Accepted only when it has the configured level. */
   programId?: string;
+  /** next = the configured next level · same = repeating the year. */
   levelMode?: ReEnrollLevelMode;
-  /** Required when levelMode is `custom`. */
-  level?: string;
   classId?: string;
 }
 export interface ReEnrollPlanItem {
@@ -1322,9 +1322,61 @@ export function apiPreviewReEnroll(input: ReEnrollInput): Promise<{ targetAcadem
   return postReEnroll('/students/re-enroll/preview', input);
 }
 
-/** POST /students/re-enroll — batch re-enroll into a new academic year, one level up by default (Admin/Manager). */
+/** POST /students/re-enroll — batch re-enroll into a new academic year, at the configured next level (Admin/Manager). */
 export function apiBatchReEnroll(input: ReEnrollInput): Promise<ReEnrollResult> {
   return postReEnroll('/students/re-enroll', input);
+}
+
+// --- Scolarité: level progression (mirrors contracts/reenrollment.ts) --------
+
+export type LevelProgressionStatus = 'configured' | 'end' | 'unconfigured' | 'unavailable';
+export interface LevelProgressionRow {
+  /** Null for a class label that has no level yet. */
+  id: string | null;
+  programId: string;
+  programName: string | null;
+  cycle: string | null;
+  /** The class labels that name this level. */
+  labels: string[];
+  nextLevelId: string | null;
+  end: boolean;
+  status: LevelProgressionStatus;
+}
+export type LevelRef = { levelId: string } | { programId: string; label: string };
+export interface LevelProgressionRule { source: LevelRef; target?: LevelRef | null; end?: boolean }
+
+async function levelProgressionCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}/students/level-progressions${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message ?? translate('Failed to load the level progression'));
+  }
+  return res.json();
+}
+
+/** GET /students/level-progressions — every level of the school with its rule (Admin/Manager). */
+export async function apiListLevelProgressions(): Promise<LevelProgressionRow[]> {
+  return (await levelProgressionCall<{ levels: LevelProgressionRow[] }>('GET', '')).levels;
+}
+
+/** PUT /students/level-progressions — saves several rules together, all or nothing. */
+export function apiSaveLevelProgressions(rules: LevelProgressionRule[]): Promise<{ saved: number }> {
+  return levelProgressionCall('PUT', '', { rules });
+}
+
+/** POST /students/level-progressions/aliases — a class label names an existing level of the same programme. */
+export function apiSetLevelAlias(input: { programId: string; label: string; levelId: string }): Promise<{ ok: boolean }> {
+  return levelProgressionCall('POST', '/aliases', input);
+}
+
+/** POST /students/level-progressions/aliases/remove — detaches a label from its level. */
+export function apiRemoveLevelAlias(input: { programId: string; label: string }): Promise<{ ok: boolean }> {
+  return levelProgressionCall('POST', '/aliases/remove', input);
 }
 
 export interface BatchResult {

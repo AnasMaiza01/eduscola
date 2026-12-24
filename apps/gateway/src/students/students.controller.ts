@@ -11,13 +11,17 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema, studentCreateBlocked } from '@eduscola/contracts';
+import {
+  LevelAliasRemoveSchema, LevelAliasSchema, LevelProgressionList, MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema,
+  SaveLevelProgressionsSchema, studentCreateBlocked,
+} from '@eduscola/contracts';
 import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -276,13 +280,14 @@ export class StudentsController {
   }
 
   /**
-   * Scolarité: batch re-enrollment. Plans the move first (same rule as the
-   * preview: next level by default, a chosen filière/level, the one matching
-   * class of the target year), then runs the existing single-student
+   * Scolarité: batch re-enrollment. Plans the move first (the SAME plan as
+   * the preview: the configured next level, a checked target filière, the one
+   * matching class of the target year), then runs the existing single-student
    * `enrollStudent` op for every `ready` student, so the copy-forward,
    * duplicate guard and previous_student_id link stay the plugin's. A
-   * student the plan cannot place (final year, unknown level, already
-   * enrolled) is reported as skipped with its reason, never moved blindly.
+   * student the plan cannot place (end of curriculum, no or invalid rule,
+   * unknown level, already enrolled) is reported as skipped with its reason,
+   * never moved blindly.
    */
   @Post('re-enroll')
   @UseGuards(RolesGuard)
@@ -320,6 +325,54 @@ export class StudentsController {
     const succeeded = results.filter((r) => r.ok).length;
     const skipped = results.filter((r) => r.skipped).length;
     return { total: plan.items.length, succeeded, skipped, failed: plan.items.length - succeeded - skipped, results };
+  }
+
+  /**
+   * Scolarité › level progression: the school's levels and where each one leads when a student
+   * is re-enrolled (contracts/reenrollment.ts). Same callers as re-enrolment itself: unscoped
+   * Admin/Manager. The rules live in the students plugin; every check is made there.
+   */
+  @Get('level-progressions')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async levelProgressions(): Promise<LevelProgressionList> {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    return (await this.call('students', 'listLevelProgressions', {})) as LevelProgressionList;
+  }
+
+  /** Saves several rules together, all or nothing. */
+  @Put('level-progressions')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async saveLevelProgressions(@Body() body: unknown) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    return this.call('students', 'saveLevelProgressions', this.parseBody(SaveLevelProgressionsSchema, body));
+  }
+
+  /** Declares that a class label names an existing level of the same programme. */
+  @Post('level-progressions/aliases')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async setLevelAlias(@Body() body: unknown) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    return this.call('students', 'setLevelAlias', this.parseBody(LevelAliasSchema, body));
+  }
+
+  @Post('level-progressions/aliases/remove')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async removeLevelAlias(@Body() body: unknown) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    return this.call('students', 'removeLevelAlias', this.parseBody(LevelAliasRemoveSchema, body));
+  }
+
+  private parseBody<T extends Record<string, unknown>>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } } }, body: unknown): T {
+    const parsed = schema.safeParse(body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new BadRequestException(issue?.path.length ? `${issue.path.map(String).join('.')}: ${issue.message}` : issue?.message ?? 'invalid request');
+    }
+    return parsed.data;
   }
 
   private parseReEnroll(body: unknown): ReEnrollDto {

@@ -11,7 +11,16 @@ import {
   ALL_YEARS,
   ReEnrollPlanItem,
   levelNumber,
-  shiftLevel,
+  levelKey,
+  levelOfLabel,
+  resolveProgression,
+  findProgressionCycle,
+  SaveLevelProgressionsSchema,
+  LevelAliasSchema,
+  LevelAliasRemoveSchema,
+  type LevelRef,
+  type LevelProgressionRow,
+  type ProgressionLevel,
 } from '@eduscola/contracts';
 
 /**
@@ -161,6 +170,54 @@ const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
  * Personal columns a re-enrolment COPIES forward (everything except identity,
  * provenance and money). Enrolment state resets per year; totals re-open.
  */
+// --- level progression (contracts/reenrollment.ts) ------------------------------------------------
+
+type Queryable = { query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]> };
+
+/** The school's levels with the class labels attached to each, oldest first. */
+async function readLevels(db: Queryable): Promise<ProgressionLevel[]> {
+  const rows = await db.query<{ id: string; program_id: string; next_level_id: string | null; end_of_curriculum: boolean }>(
+    'SELECT id::text AS id, program_id, next_level_id::text AS next_level_id, end_of_curriculum FROM students__level ORDER BY id',
+  );
+  const aliases = await db.query<{ level_id: string; label: string }>('SELECT level_id::text AS level_id, label FROM students__level_alias ORDER BY id');
+  const levels = rows.map((r) => ({ id: r.id, programId: r.program_id, nextLevelId: r.next_level_id, end: r.end_of_curriculum, labels: [] as string[] }));
+  const byId = new Map(levels.map((l) => [l.id, l]));
+  for (const a of aliases) byId.get(a.level_id)?.labels.push(a.label);
+  return levels;
+}
+
+/** Level labels in use per programme: on classes (any year), and on class-less students whose own `year` is a bare level. */
+async function readClassLabels(ctx: PluginExecutionContext): Promise<Map<string, string[]>> {
+  const res = await ctx.request('classes', 'listLevelLabels', 1, {});
+  const fromClasses = res.ok ? ((res.payload as { labels?: Array<{ programId: string; level: string }> })?.labels ?? []) : [];
+  const own = await ctx.db.allYears().query<{ programId: string; level: string }>(
+    `SELECT DISTINCT program_id AS "programId", btrim(year) AS level FROM students__student
+      WHERE deleted_at IS NULL AND coalesce(class_id::text, '') = '' AND program_id IS NOT NULL
+        AND btrim(coalesce(year, '')) ~ '^[^0-9]*[0-9]{1,2}[^0-9]*$'`,
+  );
+  const out = new Map<string, string[]>();
+  for (const r of [...fromClasses, ...own.filter((o) => levelNumber(o.level) != null)]) {
+    const programId = String(r.programId ?? '').trim();
+    const label = String(r.level ?? '').trim();
+    if (!programId || !label) continue;
+    const list = out.get(programId) ?? [];
+    if (!list.some((x) => levelKey(x) === levelKey(label))) list.push(label);
+    out.set(programId, list);
+  }
+  return out;
+}
+
+/** Programmes that exist and are not deleted. */
+async function readPrograms(ctx: PluginExecutionContext): Promise<Map<string, { name: string | null; cycle: string | null }>> {
+  const res = await ctx.request('programs', 'list', 1, {});
+  if (!res.ok) throw new Error('the programmes could not be read');
+  const list = (res.payload as { programs?: Array<{ id: unknown; name?: string | null; level?: string | null }> })?.programs ?? [];
+  return new Map(list.map((p) => [String(p.id), { name: p.name ?? null, cycle: p.level ?? null }]));
+}
+
+/** Serialises writers of the level tables for the transaction. */
+const LOCK_LEVELS = 'LOCK TABLE students__level IN SHARE ROW EXCLUSIVE MODE';
+
 const REENROLL_COLUMNS = [
   'name', 'email', 'program_id', 'class_id',
   'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
@@ -509,6 +566,10 @@ const students: PluginModule = {
       { operation: 'createFromApplicant', version: 1 },
       { operation: 'enrollStudent', version: 1 },
       { operation: 'planReEnroll', version: 1 },
+      { operation: 'listLevelProgressions', version: 1 },
+      { operation: 'saveLevelProgressions', version: 1 },
+      { operation: 'setLevelAlias', version: 1 },
+      { operation: 'removeLevelAlias', version: 1 },
       { operation: 'listEnrollments', version: 1 },
       { operation: 'getEnrollment', version: 1 },
       { operation: 'createEnrollment', version: 1 },
@@ -1044,6 +1105,40 @@ const students: PluginModule = {
         down: `
           ALTER TABLE students__student DROP COLUMN IF EXISTS previous_diploma_year;
           ALTER TABLE students__student DROP COLUMN IF EXISTS previous_diploma;`,
+      },
+      {
+        /**
+         * Configured level progression (Scolarité › Réinscriptions, 2026-12-24). A LEVEL belongs
+         * to one programme and leads to a next level or ends the curriculum; an ALIAS says that
+         * a class label of that programme ("1A", "L1") names the level, one level per label.
+         * Shared tables: the rules serve every academic year. No foreign key: programme ids are
+         * plain text as everywhere, and a level's aliases are removed in code.
+         * Twin: prisma/tenant 20261224170000_level_progression.
+         */
+        id: '0018_level_progression',
+        up: `
+          CREATE TABLE IF NOT EXISTS students__level (
+            id                BIGSERIAL PRIMARY KEY,
+            program_id        TEXT NOT NULL,
+            next_level_id     BIGINT,
+            end_of_curriculum BOOLEAN NOT NULL DEFAULT false,
+            created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS students__level_program_id_idx ON students__level (program_id);
+          CREATE TABLE IF NOT EXISTS students__level_alias (
+            id         BIGSERIAL PRIMARY KEY,
+            level_id   BIGINT NOT NULL,
+            program_id TEXT NOT NULL,
+            label      TEXT NOT NULL,
+            label_key  TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS students__level_alias_program_label_key ON students__level_alias (program_id, label_key);
+          CREATE INDEX IF NOT EXISTS students__level_alias_level_id_idx ON students__level_alias (level_id);`,
+        down: `
+          DROP TABLE IF EXISTS students__level_alias;
+          DROP TABLE IF EXISTS students__level;`,
       },
     ],
   },
@@ -1898,16 +1993,17 @@ const students: PluginModule = {
     });
 
     /**
-     * Where each selected student goes when re-enrolled (feedback #677),
-     * WITHOUT writing anything: the Réinscriptions tab shows this before the
-     * operator confirms, and the gateway's batch route enrols exactly the
-     * `ready` items. Rule and data shapes: contracts/reenrollment.ts.
+     * Where each selected student goes when re-enrolled, WITHOUT writing
+     * anything: the Réinscriptions tab shows this before the operator confirms,
+     * and the gateway's batch route enrols exactly the `ready` items, from this
+     * same plan. Rule and data shapes: contracts/reenrollment.ts.
      *
-     * The level comes from the student's class (falling back to the
-     * student's own `year` when it holds a bare level like `2`); the
-     * programme length bounds it; the target class is set only when ONE
-     * class of the target year has that filière and level number (iTeam's
-     * groups G1…G10 are placed in Affectation aux classes instead).
+     * The level comes from the student's class (falling back to the student's
+     * own `year` when it holds a bare level like `2`). The next level is the
+     * one the school CONFIGURED for it (`resolveProgression`) — never read from
+     * the label; `same` (repeating) keeps the level. The target class is set
+     * only when ONE class of the target year is at that programme and level
+     * (iTeam's groups G1…G10 are placed in Affectation aux classes instead).
      */
     reg.onRequest('planReEnroll', 1, async (payload, ctx) => {
       const p = payload as Record<string, unknown>;
@@ -1915,9 +2011,8 @@ const students: PluginModule = {
       const target = String(p.targetAcademicYearId ?? '').trim();
       if (!ids.length) throw new Error('studentIds is required');
       if (!target) throw new Error('targetAcademicYearId is required');
-      const mode = p.levelMode === 'same' || p.levelMode === 'custom' ? p.levelMode : 'next';
-      const customLevel = String(p.level ?? '').trim();
-      if (mode === 'custom' && !customLevel) throw new Error('level is required when levelMode is custom');
+      if (p.levelMode != null && p.levelMode !== 'next' && p.levelMode !== 'same') throw new Error('levelMode must be next or same');
+      const mode = p.levelMode === 'same' ? 'same' : 'next';
       const programOverride = String(p.programId ?? '').trim() || null;
       const classOverride = String(p.classId ?? '').trim() || null;
 
@@ -1947,19 +2042,18 @@ const students: PluginModule = {
       const targetRes = await ctx.request('classes', 'list', 1, { academicYearId: target });
       const targetClasses = targetRes.ok ? ((targetRes.payload as { classes?: ClassLite[] })?.classes ?? []) : [];
 
-      const programIds = new Set<string>();
-      for (const r of rows) {
+      const [levels, classLabels, active] = await Promise.all([readLevels(db), readClassLabels(ctx), readPrograms(ctx)]);
+      const data = { levels, classLabels, activePrograms: new Set(active.keys()) };
+      const programNames = new Map<string, string | null>([...active].map(([id, prog]) => [id, prog.name]));
+      const fromProgramOf = (r: (typeof rows)[number]) => {
         const cls = r.class_id ? classes.get(r.class_id) : null;
-        const pid = r.program_id || cls?.program_id;
-        if (pid) programIds.add(String(pid));
-      }
-      if (programOverride) programIds.add(programOverride);
-      const programs = new Map<string, { name: string | null; durationYears: number | null }>();
+        return r.program_id || (cls?.program_id ? String(cls.program_id) : null);
+      };
+      // A student may still point at a deleted programme: name it rather than show a bare id.
       await Promise.all(
-        [...programIds].map(async (pid) => {
+        [...new Set(rows.map(fromProgramOf).filter((v): v is string => !!v && !programNames.has(v)))].map(async (pid) => {
           const res = await ctx.request('programs', 'getById', 1, { id: pid, includeDeleted: true });
-          const prog = res.ok ? (res.payload as { program?: { name?: string; durationYears?: number } | null })?.program : null;
-          programs.set(pid, { name: prog?.name ?? null, durationYears: typeof prog?.durationYears === 'number' && prog.durationYears > 0 ? prog.durationYears : null });
+          programNames.set(pid, res.ok ? (res.payload as { program?: { name?: string } | null })?.program?.name ?? null : null);
         }),
       );
 
@@ -1970,12 +2064,12 @@ const students: PluginModule = {
           return { studentId: sid, name: null, status: 'not_found', from: { programId: null, programName: null, level: null, classId: null, className: null }, to: null };
         }
         const cls = r.class_id ? classes.get(r.class_id) ?? null : null;
-        const fromProgramId = r.program_id || (cls?.program_id ? String(cls.program_id) : null);
+        const fromProgramId = fromProgramOf(r);
         const ownYear = String(r.year ?? '').trim();
         const fromLevel = cls?.level?.trim() || (levelNumber(ownYear) != null ? ownYear : null);
         const from = {
           programId: fromProgramId,
-          programName: fromProgramId ? programs.get(fromProgramId)?.name ?? null : null,
+          programName: fromProgramId ? programNames.get(fromProgramId) ?? null : null,
           level: fromLevel,
           classId: r.class_id || null,
           className: cls?.name ?? null,
@@ -1983,22 +2077,25 @@ const students: PluginModule = {
         const base = { studentId: sid, name: r.name, from };
         if (String(r.academic_year_id ?? '') === target || already.has(sid)) return { ...base, status: 'already_enrolled', to: null };
 
-        const toProgramId = programOverride ?? fromProgramId;
-        let toLevel: string | null;
-        if (mode === 'custom') toLevel = customLevel;
-        else if (mode === 'same') toLevel = fromLevel;
-        else {
-          const n = levelNumber(fromLevel);
-          if (n == null) return { ...base, status: 'unknown_level', to: null };
-          const duration = toProgramId ? programs.get(toProgramId)?.durationYears ?? null : null;
-          if (duration != null && n + 1 > duration) return { ...base, status: 'final_year', to: null };
-          toLevel = shiftLevel(fromLevel, 1);
+        let dest: { programId: string | null; levelId: string | null; labels: string[] };
+        if (mode === 'same') {
+          const programId = programOverride ?? fromProgramId;
+          dest = { programId, levelId: levelOfLabel(levels, programId, fromLevel)?.id ?? null, labels: fromLevel ? [fromLevel] : [] };
+        } else {
+          const outcome = resolveProgression({ programId: fromProgramId, level: fromLevel, programOverride }, data);
+          if (outcome.status !== 'ready') return { ...base, status: outcome.status, to: null };
+          dest = outcome.target;
         }
 
-        const wanted = levelNumber(toLevel);
-        const matches = toProgramId && wanted != null
-          ? targetClasses.filter((c) => String(c.program_id ?? '') === toProgramId && levelNumber(c.level) === wanted)
+        const keys = new Set(dest.labels.map(levelKey));
+        const matches = dest.programId
+          ? targetClasses.filter((c) =>
+              String(c.program_id ?? '') === dest.programId
+              && (dest.levelId ? levelOfLabel(levels, dest.programId, c.level)?.id === dest.levelId : keys.has(levelKey(c.level))))
           : [];
+        // The label written on the new enrolment: the target year's own spelling when its classes agree on one.
+        const spellings = new Set(matches.map((c) => levelKey(c.level)));
+        const toLevel = mode === 'same' ? fromLevel : spellings.size === 1 ? String(matches[0].level).trim() : dest.labels[0] ?? null;
         const chosen = classOverride
           ? targetClasses.find((c) => String(c.id) === classOverride) ?? { id: classOverride, name: null, program_id: null, level: null }
           : matches.length === 1 ? matches[0] : null;
@@ -2006,17 +2103,168 @@ const students: PluginModule = {
           ...base,
           status: 'ready',
           to: {
-            programId: toProgramId,
-            programName: toProgramId ? programs.get(toProgramId)?.name ?? null : null,
+            programId: dest.programId,
+            programName: dest.programId ? programNames.get(dest.programId) ?? null : null,
             level: toLevel,
             classId: chosen ? String(chosen.id) : null,
             className: chosen?.name ?? null,
             matchingClasses: matches.length,
-            isRedoublant: mode === 'same' && toProgramId === fromProgramId,
+            isRedoublant: mode === 'same' && dest.programId === fromProgramId,
           },
         };
       });
       return { targetAcademicYearId: target, items };
+    });
+
+    /**
+     * Scolarité › level progression: every level the school has, with its rule. A class label
+     * nobody attached to a level yet is listed too (id null), so it can be configured.
+     */
+    reg.onRequest('listLevelProgressions', 1, async (_payload, ctx) => {
+      const [levels, classLabels, programs] = await Promise.all([readLevels(ctx.db), readClassLabels(ctx), readPrograms(ctx)]);
+      const byId = new Map(levels.map((l) => [l.id, l]));
+      const goneNames = new Map<string, string | null>();
+      await Promise.all(
+        [...new Set(levels.map((l) => l.programId).filter((id) => !programs.has(id)))].map(async (id) => {
+          const res = await ctx.request('programs', 'getById', 1, { id, includeDeleted: true });
+          goneNames.set(id, res.ok ? (res.payload as { program?: { name?: string } | null })?.program?.name ?? null : null);
+        }),
+      );
+      const out: LevelProgressionRow[] = levels.map((l) => {
+        const next = l.nextLevelId ? byId.get(l.nextLevelId) : null;
+        const status = !programs.has(l.programId) ? 'unavailable'
+          : l.end ? 'end'
+          : !l.nextLevelId ? 'unconfigured'
+          : next && next.labels.length && programs.has(next.programId) ? 'configured' : 'unavailable';
+        return {
+          id: l.id, programId: l.programId,
+          programName: programs.get(l.programId)?.name ?? goneNames.get(l.programId) ?? null,
+          cycle: programs.get(l.programId)?.cycle ?? null,
+          labels: l.labels, nextLevelId: l.nextLevelId, end: l.end, status,
+        };
+      });
+      for (const [programId, labels] of classLabels) {
+        const prog = programs.get(programId);
+        if (!prog) continue;
+        for (const label of labels) {
+          if (levelOfLabel(levels, programId, label)) continue;
+          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], nextLevelId: null, end: false, status: 'unconfigured' });
+        }
+      }
+      out.sort((a, b) => String(a.programName ?? '').localeCompare(String(b.programName ?? '')) || a.programId.localeCompare(b.programId)
+        || String(a.labels[0] ?? '').localeCompare(String(b.labels[0] ?? ''), undefined, { numeric: true }));
+      return { levels: out };
+    });
+
+    /**
+     * Saves several rules at once, all or nothing. A source or destination given as a class
+     * label gets its level created here. Refused: a level or programme that does not exist, a
+     * label no class carries, a level leading to itself, and any loop the rules would form.
+     */
+    reg.onRequest('saveLevelProgressions', 1, async (payload, ctx) => {
+      const parsed = SaveLevelProgressionsSchema.safeParse(payload ?? {});
+      if (!parsed.success) throw new Error(`invalid level progression: ${parsed.error.issues[0]?.message ?? 'bad request'}`);
+      const [classLabels, programs] = await Promise.all([readClassLabels(ctx), readPrograms(ctx)]);
+      await ctx.tx(async (t) => {
+        await t.query(LOCK_LEVELS);
+        const levels = await readLevels(t);
+        const byId = new Map(levels.map((l) => [l.id, l]));
+        const resolve = async (ref: LevelRef): Promise<ProgressionLevel> => {
+          if ('levelId' in ref) {
+            const level = byId.get(ref.levelId);
+            if (!level) throw new Error('level not found');
+            return level;
+          }
+          const found = levelOfLabel(levels, ref.programId, ref.label);
+          if (found) return found;
+          if (!programs.has(ref.programId)) throw new Error('invalid level: its programme does not exist');
+          const label = (classLabels.get(ref.programId) ?? []).find((x) => levelKey(x) === levelKey(ref.label));
+          if (!label) throw new Error(`invalid level: no class of this programme is at level "${ref.label}"`);
+          const row = (await t.query<{ id: string }>('INSERT INTO students__level (program_id) VALUES ($1) RETURNING id::text AS id', [ref.programId]))[0];
+          await t.query('INSERT INTO students__level_alias (level_id, program_id, label, label_key) VALUES ($1, $2, $3, $4)', [row.id, ref.programId, label, levelKey(label)]);
+          const level: ProgressionLevel = { id: row.id, programId: ref.programId, nextLevelId: null, end: false, labels: [label] };
+          levels.push(level);
+          byId.set(level.id, level);
+          return level;
+        };
+        const changed = new Set<string>();
+        for (const rule of parsed.data.rules) {
+          const source = await resolve(rule.source);
+          if (changed.has(source.id)) throw new Error('invalid level progression: the same level is given two rules');
+          changed.add(source.id);
+          if (rule.end) {
+            source.end = true;
+            source.nextLevelId = null;
+          } else if (rule.target) {
+            const next = await resolve(rule.target);
+            if (next.id === source.id) throw new Error('invalid level progression: a level cannot lead to itself');
+            if (!programs.has(source.programId) || !programs.has(next.programId)) throw new Error('invalid level progression: the programme no longer exists');
+            source.end = false;
+            source.nextLevelId = next.id;
+          } else {
+            source.end = false;
+            source.nextLevelId = null;
+          }
+        }
+        const cycle = findProgressionCycle(new Map(levels.map((l) => [l.id, l.nextLevelId])));
+        if (cycle) {
+          throw new Error(`invalid level progression: these levels lead back to themselves (${cycle.map((id) => byId.get(id)?.labels[0] ?? id).join(' → ')})`);
+        }
+        for (const id of changed) {
+          const level = byId.get(id)!;
+          await t.query('UPDATE students__level SET next_level_id = $2, end_of_curriculum = $3, updated_at = now() WHERE id = $1', [level.id, level.nextLevelId, level.end]);
+        }
+      });
+      ctx.logger.info('level progression saved', { rules: parsed.data.rules.length });
+      return { saved: parsed.data.rules.length };
+    });
+
+    /**
+     * The school says that a class label names an existing level of the same programme ("1" is
+     * "1A"). Never automatic. A label that already carries its own rule is not moved.
+     */
+    reg.onRequest('setLevelAlias', 1, async (payload, ctx) => {
+      const parsed = LevelAliasSchema.safeParse(payload ?? {});
+      if (!parsed.success) throw new Error(`invalid alias: ${parsed.error.issues[0]?.message ?? 'bad request'}`);
+      const { programId, label, levelId } = parsed.data;
+      const key = levelKey(label);
+      const classLabels = await readClassLabels(ctx);
+      await ctx.tx(async (t) => {
+        await t.query(LOCK_LEVELS);
+        const levels = await readLevels(t);
+        const level = levels.find((l) => l.id === levelId);
+        if (!level) throw new Error('level not found');
+        if (level.programId !== programId) throw new Error('invalid alias: a label can only name a level of its own programme');
+        const current = levelOfLabel(levels, programId, label);
+        if (current?.id === level.id) return;
+        if (current) {
+          const alone = current.labels.length === 1;
+          const used = current.end || !!current.nextLevelId || levels.some((l) => l.nextLevelId === current.id);
+          if (alone && used) throw new Error('invalid alias: this label has its own progression rule, or is the next level of another; remove that first');
+          await t.query('UPDATE students__level_alias SET level_id = $1 WHERE program_id = $2 AND label_key = $3', [level.id, programId, key]);
+          if (alone) await t.query('DELETE FROM students__level WHERE id = $1', [current.id]);
+          return;
+        }
+        const known = (classLabels.get(programId) ?? []).find((x) => levelKey(x) === key);
+        if (!known) throw new Error(`invalid alias: no class of this programme is at level "${label}"`);
+        await t.query('INSERT INTO students__level_alias (level_id, program_id, label, label_key) VALUES ($1, $2, $3, $4)', [level.id, programId, known, key]);
+      });
+      return { ok: true };
+    });
+
+    /** Detaches a label from its level; the label is then unconfigured again. A level keeps at least one label. */
+    reg.onRequest('removeLevelAlias', 1, async (payload, ctx) => {
+      const parsed = LevelAliasRemoveSchema.safeParse(payload ?? {});
+      if (!parsed.success) throw new Error(`invalid alias: ${parsed.error.issues[0]?.message ?? 'bad request'}`);
+      const { programId, label } = parsed.data;
+      await ctx.tx(async (t) => {
+        await t.query(LOCK_LEVELS);
+        const current = levelOfLabel(await readLevels(t), programId, label);
+        if (!current) throw new Error('label not found');
+        if (current.labels.length === 1) throw new Error('invalid alias: a level must keep at least one label');
+        await t.query('DELETE FROM students__level_alias WHERE program_id = $1 AND label_key = $2', [programId, levelKey(label)]);
+      });
+      return { ok: true };
     });
 
     /**

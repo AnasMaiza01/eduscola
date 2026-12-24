@@ -1590,6 +1590,36 @@ model StudentsEnrollment {
 /// IS NOT NULL) — Postgres has no partial UNIQUE constraint, and Prisma cannot
 /// express partial indexes, so it lives in migration.sql and the plugin manifest
 /// only, like the other partial indexes in this template.
+/// A level of study of ONE programme (students 0018): where it leads when a student is re-enrolled
+/// (next_level_id) or that it ends the curriculum. Shared by every academic year. program_id and
+/// next_level_id are plain scalars with no relation, matching this schema's convention.
+model StudentsLevel {
+  id                BigInt   @id @default(autoincrement())
+  program_id        String
+  next_level_id     BigInt?
+  end_of_curriculum Boolean  @default(false)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([program_id], map: "students__level_program_id_idx")
+  @@map("students__level")
+}
+
+/// A class label ("1A", "L1") that names a level, declared by the school: one level per label of a
+/// programme. label_key is the label without case or spacing differences.
+model StudentsLevelAlias {
+  id         BigInt   @id @default(autoincrement())
+  level_id   BigInt
+  program_id String
+  label      String
+  label_key  String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([program_id, label_key], map: "students__level_alias_program_label_key")
+  @@index([level_id], map: "students__level_alias_level_id_idx")
+  @@map("students__level_alias")
+}
+
 model StudentsPerson {
   id               BigInt    @id @default(autoincrement())
   cin              String?

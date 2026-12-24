@@ -569,6 +569,7 @@ const classes: PluginModule = {
       { operation: 'getByTeacher', version: 1 },
       { operation: 'getByStudent', version: 1 },
       { operation: 'listCohorts', version: 1 },
+      { operation: 'listLevelLabels', version: 1 },
       { operation: 'deleteCohort', version: 1 },
       { operation: 'getGradingFormula', version: 1 },
       { operation: 'setGradingFormula', version: 1 },
@@ -1050,6 +1051,32 @@ const classes: PluginModule = {
         yearId ? [yearId] : [],
       );
       return { cohorts };
+    });
+
+    /**
+     * Every (programme, level label) written on a class, in any academic year: what Scolarité ›
+     * level progression offers to configure. Same source as `list`: cohorts only when the school
+     * has no `classes__class` row at all.
+     */
+    reg.onRequest('listLevelLabels', 1, async (_payload, ctx) => {
+      const db = ctx.db.allYears();
+      const pick = (table: 'classes__class' | 'classes__cohort') =>
+        table === 'classes__class'
+          ? db.query<{ programId: string; level: string }>(
+              `SELECT DISTINCT program_id AS "programId", btrim(level) AS level FROM classes__class
+                WHERE program_id IS NOT NULL AND btrim(coalesce(level, '')) <> ''`,
+            )
+          : db.query<{ programId: string; level: string }>(
+              `SELECT DISTINCT program_id AS "programId", btrim(level) AS level FROM classes__cohort
+                WHERE deleted_at IS NULL AND program_id IS NOT NULL AND btrim(coalesce(level, '')) <> ''`,
+            );
+      const present = await db.query<{ present: boolean }>('SELECT EXISTS(SELECT 1 FROM classes__class) AS present');
+      if (present[0]?.present) return { labels: await pick('classes__class') };
+      try {
+        return { labels: await pick('classes__cohort') };
+      } catch {
+        return { labels: [] }; // a tenant from before the cohort table
+      }
     });
 
     /**
