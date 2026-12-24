@@ -10,6 +10,7 @@ import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
+import { useAuth } from '../auth';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
@@ -33,6 +34,9 @@ export function CompetenciesPage() {
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('competencies');
   const { t } = useI18n();
+  const { user } = useAuth();
+  // Assessing is the school's work: the server refuses it to students and parents (feedback #747).
+  const mayAssess = user?.role !== 'Student' && user?.role !== 'Parent';
   const [tab, setTab] = useState<'list' | 'assess'>('list');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -40,17 +44,19 @@ export function CompetenciesPage() {
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">{t('Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).')}</p>
       </div>
-      <PageTabs
-        label={t('Competency sections')}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'list' as const, label: t('Competencies'), icon: <Target size={16} /> },
-          { key: 'assess' as const, label: t('Assess Students'), icon: <ClipboardCheck size={16} /> },
-        ]}
-      >
-        {tab === 'list' ? <CompetencyList /> : <AssessTab />}
-      </PageTabs>
+      {mayAssess ? (
+        <PageTabs
+          label={t('Competency sections')}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: 'list' as const, label: t('Competencies'), icon: <Target size={16} /> },
+            { key: 'assess' as const, label: t('Assess Students'), icon: <ClipboardCheck size={16} /> },
+          ]}
+        >
+          {tab === 'list' ? <CompetencyList /> : <AssessTab />}
+        </PageTabs>
+      ) : <CompetencyList />}
     </div>
   );
 }
