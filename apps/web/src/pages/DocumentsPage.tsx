@@ -244,11 +244,6 @@ const PAGE_INTRO: Record<'staff' | 'student' | 'parent', TranslationKey> = {
   student: msg('Ask the school for a document. Download it here once the school marks it ready.'),
   parent: msg('Ask for a document for your child, and sign it when the school needs your signature.'),
 };
-const LEARNER_STEPS: TranslationKey[] = [
-  msg('Choose a document'),
-  msg('The school prepares it'),
-  msg('Download it when it is ready'),
-];
 /** One sentence under the status chip, for the person who asked. */
 const LEARNER_STATUS_HINT: Record<DocumentRequestStatus, TranslationKey> = {
   requested: msg('The school is preparing this document.'),
@@ -399,16 +394,6 @@ export function DocumentsPage() {
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 max-w-2xl text-sm text-surface-500">{t(PAGE_INTRO[audience])}</p>
       </div>
-      {!isStaff && activeTab === 'requests' && (
-        <ol className="grid gap-2 sm:grid-cols-3">
-          {LEARNER_STEPS.map((step, index) => (
-            <li key={step} className="flex items-center gap-3 rounded-xl border border-surface-200 bg-white px-3 py-2.5 text-sm dark:border-surface-800 dark:bg-surface-900">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">{index + 1}</span>
-              <span className="font-medium">{t(step)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
       <PageTabs
         label={t('Document sections')}
         value={activeTab}
@@ -978,25 +963,28 @@ function RequestsTab() {
           <p className="mt-1 text-xs text-surface-500">{t('Pick a document. The school fills it in and tells you when it is ready.')}</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {types.map((type) => (
-              <article key={type.id} className="flex items-center gap-3 rounded-lg border border-surface-200 px-3 py-2.5 dark:border-surface-800">
+              <article key={type.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-surface-200 px-3 py-2.5 dark:border-surface-800">
                 <FileText size={18} className="shrink-0 text-brand-600" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{documentTypeName(type.name)}</p>
-                  {type.description && <p className="truncate text-xs text-surface-500">{type.description}</p>}
+                {/* A basis, so that the buttons move under the name instead of squeezing it away (feedback #750). */}
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="break-words text-sm font-medium">{documentTypeName(type.name)}</p>
+                  {type.description && <p className="break-words text-xs text-surface-500">{type.description}</p>}
                 </div>
-                {mayRequest && (
-                  <button type="button" onClick={() => askFor(type.id)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700">
-                    <Plus size={14} /> {t('Ask for this')}
-                  </button>
-                )}
-                {type.templateFilename && (
-                  <button type="button"
-                    onClick={() => apiDownloadDocumentTypeTemplate(type.id).catch((e) => setError((e as Error).message))}
-                    title={t('Download the empty form')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
-                    <Download size={14} /> {t('Empty form')}
-                  </button>
-                )}
+                <div className="ml-auto flex flex-wrap justify-end gap-2">
+                  {mayRequest && (
+                    <button type="button" onClick={() => askFor(type.id)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700">
+                      <Plus size={14} /> {t('Ask for this')}
+                    </button>
+                  )}
+                  {type.templateFilename && (
+                    <button type="button"
+                      onClick={() => apiDownloadDocumentTypeTemplate(type.id).catch((e) => setError((e as Error).message))}
+                      title={t('Download the empty form')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                      <Download size={14} /> {t('Empty form')}
+                    </button>
+                  )}
+                </div>
               </article>
             ))}
           </div>
