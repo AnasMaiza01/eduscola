@@ -1052,7 +1052,7 @@ function ReEnrollmentTab() {
       )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
-      <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <input type="search" className="field w-full" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search by name or email')} aria-label={t('Search by name or email')} />
         <select className="field" value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} aria-label={t('All programs')}>
           <option value="">{t('All programs')}</option>
