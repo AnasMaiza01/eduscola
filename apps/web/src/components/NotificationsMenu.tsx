@@ -152,9 +152,11 @@ export function NotificationsMenu({
 
   function openMessage(m: Message) {
     if (!m.isRead) {
-      apiMarkMessageRead(m.id).catch(() => undefined);
+      // Recount after the write, not beside it (feedback #748).
+      apiMarkMessageRead(m.id)
+        .then(() => window.dispatchEvent(new Event('messages:changed')))
+        .catch(() => undefined);
       setMessages((list) => (list ?? []).map((x) => (x.id === m.id ? { ...x, isRead: true } : x)));
-      window.dispatchEvent(new Event('messages:changed'));
     }
     go('/dashboard/messages');
   }

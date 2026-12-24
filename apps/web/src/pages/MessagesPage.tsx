@@ -108,9 +108,12 @@ export function MessagesPage() {
     setOpen(m);
     setThread([]);
     if (!m.isRead && m.recipientEmail === myEmail) {
-      apiMarkMessageRead(m.id).catch(() => undefined);
+      // The badge is recounted only once the read is saved: asked earlier, the count wins the race
+      // and stays one behind (feedback #748).
+      apiMarkMessageRead(m.id)
+        .then(() => window.dispatchEvent(new Event('messages:changed')))
+        .catch(() => undefined);
       setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, isRead: true } : x)));
-      window.dispatchEvent(new Event('messages:changed'));
     }
     try {
       const t = await apiMessageThread(m.id);
