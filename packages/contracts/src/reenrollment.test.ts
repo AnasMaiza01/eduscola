@@ -78,6 +78,28 @@ describe('resolveProgression', () => {
   });
 });
 
+describe('a next level the programme itself has no class at (feedback #755)', () => {
+  // CORE teaches years 1 and 2; its year 3 exists only as the next level of year 2. SPEC teaches year 3.
+  const core: ProgressionData = {
+    levels: [level('20', 'CORE', ['Year 2'], '21'), level('21', 'CORE', ['Year 3']), level('22', 'SPEC', ['year 3'], null, true)],
+    activePrograms: new Set(['CORE', 'SPEC', 'BARE']),
+    classLabels: new Map([['CORE', ['Year 1', 'Year 2']], ['SPEC', ['year 3']], ['BARE', ['Year 1']]]),
+  };
+  const from = { programId: 'CORE', level: 'Year 2' };
+  test('is not an enrolment into that programme: the target programme has to be chosen', () => {
+    expect(resolveProgression(from, core)).toEqual({ status: 'program_conflict' });
+    expect(resolveProgression({ ...from, programOverride: 'CORE' }, core)).toEqual({ status: 'program_conflict' });
+  });
+  test('leads to the chosen programme when it has the level, and only then', () => {
+    expect(resolveProgression({ ...from, programOverride: 'SPEC' }, core)).toMatchObject({ status: 'ready', target: { programId: 'SPEC', levelId: '22' } });
+    expect(resolveProgression({ ...from, programOverride: 'BARE' }, core)).toEqual({ status: 'program_conflict' });
+  });
+  test('is an ordinary next level once the programme has a class at it', () => {
+    const opened = { ...core, classLabels: new Map([['CORE', ['Year 2', 'YEAR 3']]]) };
+    expect(resolveProgression(from, opened)).toMatchObject({ status: 'ready', target: { programId: 'CORE', levelId: '21' } });
+  });
+});
+
 describe('findProgressionCycle', () => {
   test('a chain has none', () => {
     expect(findProgressionCycle(new Map([['1', '2'], ['2', '3'], ['3', null]]))).toBeNull();

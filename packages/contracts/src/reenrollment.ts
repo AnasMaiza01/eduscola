@@ -44,8 +44,8 @@ export type ReEnrollDto = z.infer<typeof ReEnrollSchema>;
  * of the curriculum · unknown_level = no programme or level to start from ·
  * missing_rule = the level has no configured next level · invalid_rule = the
  * configured next level or its programme no longer exists · program_conflict =
- * the chosen target filière does not have the configured level (or has it
- * twice) · already_enrolled = has a row in the target year · not_found = no
+ * the target filière (the chosen one, or the student's own when none is chosen)
+ * does not have the configured level (or has it twice) · already_enrolled = has a row in the target year · not_found = no
  * such student. Only `ready` is ever enrolled.
  */
 export type ReEnrollPlanStatus =
@@ -134,6 +134,11 @@ export interface LevelProgressionRow {
   cycle: string | null;
   /** The class labels that name this level, oldest first. */
   labels: string[];
+  /**
+   * False for a level no class of the programme carries: it exists only as the next level of
+   * another (a common core's last year leads to a year only the specialisations have).
+   */
+  hasClasses: boolean;
   nextLevelId: string | null;
   end: boolean;
   status: LevelProgressionStatus;
@@ -187,6 +192,10 @@ export function levelOfLabel(levels: readonly ProgressionLevel[], programId: str
  * `programOverride` (the operator's target filière) keeps the configured LEVEL and changes the
  * programme: it is accepted only when that programme has exactly one level, or one unattached
  * class label, written like the configured level.
+ *
+ * A rule may name a level its own programme has no class at (feedback #755: the next level is "3rd
+ * year", not a filière). The programme is then the operator's to choose: without an override the
+ * answer is `program_conflict`, never an enrolment into a year that programme does not teach.
  */
 export function resolveProgression(
   from: { programId: string | null; level: string | null; programOverride?: string | null },
@@ -202,6 +211,10 @@ export function resolveProgression(
 
   const override = from.programOverride || null;
   if (!override || override === dest.programId) {
+    const taught = data.classLabels.get(dest.programId);
+    if (dest.programId === from.programId && taught && !taught.some((x) => dest.labels.some((l) => levelKey(l) === levelKey(x)))) {
+      return { status: 'program_conflict' };
+    }
     return { status: 'ready', target: { programId: dest.programId, levelId: dest.id, labels: [...dest.labels] } };
   }
   if (!data.activePrograms.has(override)) return { status: 'program_conflict' };

@@ -1,12 +1,15 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, test } from 'vitest';
 import { openApp } from './app';
 import { GATEWAY, server } from './server';
 
+/** The open picker's own list: the page's native selects have options too. */
+const list = async () => within(await screen.findByRole('listbox'));
+
 const row = (id: string | null, label: string, over: Record<string, unknown> = {}) => ({
-  id, programId: '10', programName: 'Engineering', cycle: 'Cycle A', labels: [label], nextLevelId: null, end: false, status: 'unconfigured', ...over,
+  id, programId: '10', programName: 'Engineering', cycle: 'Cycle A', labels: [label], hasClasses: true, nextLevelId: null, end: false, status: 'unconfigured', ...over,
 });
 
 test('level progression: shows each level with its status and saves the edited rules together', async () => {
@@ -27,7 +30,7 @@ test('level progression: shows each level with its status and saves the edited r
   const picker = screen.getByLabelText('Next level for Engineering · 1A');
   await userEvent.click(picker);
   await userEvent.type(picker, '2A');
-  await userEvent.click(await screen.findByRole('option', { name: /Engineering · 2A/ }));
+  await userEvent.click((await list()).getByRole('option', { name: '2A' }));
   expect(screen.getByText('1 unsaved change(s)')).toBeTruthy();
   expect(save.disabled).toBe(false);
 
@@ -44,10 +47,71 @@ test('level progression: a refused save is shown and the edit is kept', async ()
 
   const picker = await screen.findByLabelText('Next level for Engineering · 1A');
   await userEvent.click(picker);
-  await userEvent.click(await screen.findByRole('option', { name: /Engineering · 2A/ }));
+  await userEvent.click((await list()).getByRole('option', { name: '2A' }));
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect((await screen.findByRole('alert')).textContent).toContain('lead back to themselves');
   expect(screen.getByText('1 unsaved change(s)')).toBeTruthy();
+});
+
+test('level progression: the next level is a level, not a programme (feedback #755)', async () => {
+  let saved: any = null;
+  const other = { programId: '20', programName: 'Finance' };
+  const levels = [row('1', 'Year 1'), row(null, 'Year 2'), row(null, 'Year 3', other), row('9', 'Year 2', other)];
+  server.use(
+    http.get(`${GATEWAY}/students/level-progressions`, () => HttpResponse.json({ levels })),
+    http.put(`${GATEWAY}/students/level-progressions`, async ({ request }) => { saved = await request.json(); return HttpResponse.json({ saved: 2 }); }),
+  );
+  await openApp('/dashboard/scolarite/level-progression', { role: 'Admin' });
+  const names = async () => (await list()).getAllByRole('option').map((o) => o.textContent);
+
+  // Each level once, by its name, whatever programmes have it.
+  await userEvent.click(await screen.findByLabelText('Next level for Engineering · Year 1'));
+  expect(await names()).toEqual(['Year 2', 'Year 3', 'End of curriculum', 'Level of another programme…']);
+  await userEvent.click((await list()).getByRole('option', { name: 'Year 2' }));
+  expect(screen.queryByText(/This programme has no class at this level/)).toBeNull();
+
+  // Engineering has no Year 3 class: the rule keeps the level and says where the programme is chosen.
+  await userEvent.click(screen.getByLabelText('Next level for Engineering · Year 2'));
+  await userEvent.click((await list()).getByRole('option', { name: 'Year 3' }));
+  expect(screen.getByText(/This programme has no class at this level/)).toBeTruthy();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(saved?.rules).toEqual([
+    { source: { levelId: '1' }, target: { programId: '10', label: 'Year 2' } },
+    { source: { programId: '10', label: 'Year 2' }, target: { programId: '10', label: 'Year 3' } },
+  ]));
+});
+
+test('level progression: a level of one other programme stays reachable; a level without classes is no row', async () => {
+  let saved: any = null;
+  const levels = [
+    row('1', 'Year 2', { nextLevelId: '2', status: 'configured' }), row('2', 'Year 3', { hasClasses: false }),
+    row('5', 'Year 1', { programId: '20', programName: 'Finance' }),
+  ];
+  server.use(
+    http.get(`${GATEWAY}/students/level-progressions`, () => HttpResponse.json({ levels })),
+    http.put(`${GATEWAY}/students/level-progressions`, async ({ request }) => { saved = await request.json(); return HttpResponse.json({ saved: 1 }); }),
+  );
+  await openApp('/dashboard/scolarite/level-progression', { role: 'Admin' });
+
+  const picker = await screen.findByLabelText('Next level for Engineering · Year 2') as HTMLInputElement;
+  expect(picker.value).toBe('Year 3');
+  expect(screen.queryByLabelText('Next level for Engineering · Year 3')).toBeNull();
+  expect(screen.getByText('1 level(s) have no usable rule')).toBeTruthy();
+
+  await userEvent.click(picker);
+  await userEvent.click((await list()).getByRole('option', { name: 'Level of another programme…' }));
+  await userEvent.click(picker);
+  await userEvent.click((await list()).getByRole('option', { name: /Finance · Year 1/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(saved?.rules).toEqual([{ source: { levelId: '1' }, target: { levelId: '5' } }]));
+});
+
+test('level progression: the save bar scrolls with the page (feedback #756)', async () => {
+  server.use(http.get(`${GATEWAY}/students/level-progressions`, () => HttpResponse.json({ levels: [row('1', '1A')] })));
+  await openApp('/dashboard/scolarite/level-progression', { role: 'Admin' });
+  const save = await screen.findByRole('button', { name: 'Save' });
+  expect(save.closest('.sticky, .fixed')).toBeNull();
 });
 
 test('re-enrollments: the level is configured, not picked; missing rules are announced', async () => {

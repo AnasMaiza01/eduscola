@@ -857,7 +857,7 @@ const PLAN_STATUS_LABEL: Record<Exclude<ReEnrollPlanStatus, 'ready'>, Translatio
   unknown_level: msg('Programme or level unknown: not re-enrolled'),
   missing_rule: msg('No progression rule for this level'),
   invalid_rule: msg('The configured next level no longer exists'),
-  program_conflict: msg('The target programme does not have the configured level'),
+  program_conflict: msg('No class at the configured level in this programme: choose a target programme that has it'),
   already_enrolled: msg('Already enrolled in this year'),
   not_found: msg('Student not found'),
 };

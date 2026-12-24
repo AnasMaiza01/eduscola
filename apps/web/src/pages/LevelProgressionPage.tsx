@@ -11,10 +11,20 @@ import { msg, useI18n, type TranslationKey } from '../i18n';
 
 const BACK = '/dashboard/scolarite?tab=re-enrollments';
 const END = 'end';
+/** Not a destination: opens the row's list to the levels of every programme. */
+const OTHER = 'other';
 
 /** A row's identity on this page: its level id, or its programme and label while it has no level. */
 const keyOf = (r: Pick<LevelProgressionRow, 'id' | 'programId' | 'labels'>) => (r.id ? `L${r.id}` : `P${r.programId}:${r.labels[0]}`);
 const refOf = (r: LevelProgressionRow): LevelRef => (r.id ? { levelId: r.id } : { programId: r.programId, label: r.labels[0] });
+/** The reference behind a destination value, `L<level id>` or `P<programme id>:<label>` (the shapes of `keyOf`). */
+const refOfValue = (value: string): LevelRef => {
+  if (value.startsWith('L')) return { levelId: value.slice(1) };
+  const at = value.indexOf(':');
+  return { programId: value.slice(1, at), label: value.slice(at + 1) };
+};
+/** Same comparison as the server's `levelKey` (contracts/reenrollment.ts): only case and spacing are ignored. */
+const labelKey = (label: string) => label.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const savedValue = (r: LevelProgressionRow) => (r.end ? END : r.nextLevelId ? `L${r.nextLevelId}` : '');
 
 const STATUS_LABEL: Record<LevelProgressionStatus, TranslationKey> = {
@@ -35,12 +45,18 @@ const STATUS_CLASS: Record<LevelProgressionStatus, string> = {
  * re-enrolled student moves to, or "end of curriculum". The server holds the
  * rules and checks them (contracts/reenrollment.ts); nothing here is read from
  * a level's name. Edits are kept on the page and saved together.
+ *
+ * The next level is picked as a level ("2nd year"), not as a programme (feedback #755): the row's
+ * own programme is kept, and a level only other programmes have is offered by its name too. The
+ * level of one given other programme (preparatory cycle → engineering) is behind a last choice.
  */
 export function LevelProgressionPage() {
   const { t } = useI18n();
   const toast = useToast();
   const [rows, setRows] = useState<LevelProgressionRow[] | null>(null);
   const [draft, setDraft] = useState<Map<string, string>>(new Map());
+  /** Rows whose list shows the levels of every programme. */
+  const [wide, setWide] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +66,7 @@ export function LevelProgressionPage() {
     try {
       setRows(await apiListLevelProgressions());
       setDraft(new Map());
+      setWide(new Set());
       setError(null);
     } catch (err) {
       setRows((cur) => cur ?? []);
@@ -75,18 +92,51 @@ export function LevelProgressionPage() {
     return () => { window.removeEventListener('beforeunload', onUnload); document.removeEventListener('click', onClick, true); };
   }, [dirty, t]);
 
-  const all = useMemo(() => rows ?? [], [rows]);
-  const byKey = useMemo(() => new Map(all.map((r) => [keyOf(r), r])), [all]);
+  const known = useMemo(() => rows ?? [], [rows]);
+  // A level no class carries is only a destination: it has nothing to configure until it has a rule of its own.
+  const all = useMemo(() => known.filter((r) => r.hasClasses || r.status !== 'unconfigured'), [known]);
+  const byKey = useMemo(() => new Map(known.map((r) => [keyOf(r), r])), [known]);
   const title = useCallback((r: LevelProgressionRow) => `${r.programName ?? t('Deleted programme')} · ${r.labels.join(' / ')}`, [t]);
   const programs = useMemo(() => {
     const seen = new Map<string, string>();
     for (const r of all) if (!seen.has(r.programId)) seen.set(r.programId, r.programName ?? t('Deleted programme'));
     return [...seen].map(([id, name]) => ({ id, name }));
   }, [all, t]);
-  const destinations = useMemo<PickerOption[]>(
+  const everyLevel = useMemo<PickerOption[]>(
     () => [{ id: END, label: t('End of curriculum') }, ...all.filter((r) => r.programName != null).map((r) => ({ id: keyOf(r), label: title(r), hint: r.cycle }))],
     [all, t, title],
   );
+  /** One entry per label in use anywhere in the school. */
+  const schoolLabels = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of all) for (const label of r.labels) if (r.programName != null && !seen.has(labelKey(label))) seen.set(labelKey(label), label);
+    return [...seen.values()];
+  }, [all]);
+
+  /** What a row may lead to: the levels by name, in the row's own programme. */
+  function destinationsOf(row: LevelProgressionRow, value: string): PickerOption[] {
+    if (wide.has(keyOf(row))) {
+      const options = everyLevel.filter((o) => o.id !== keyOf(row));
+      if (!value || options.some((o) => o.id === value)) return options;
+      const chosen = byKey.get(value);
+      return [{ id: value, label: chosen ? title(chosen) : value.slice(value.indexOf(':') + 1) }, ...options];
+    }
+    const own = known.filter((r) => r.programId === row.programId);
+    const taken = new Set(own.flatMap((r) => r.labels.map(labelKey)));
+    const levels = [
+      ...own.filter((r) => keyOf(r) !== keyOf(row)).map((r) => ({ id: keyOf(r), label: r.labels.join(' / ') })),
+      ...schoolLabels.filter((label) => !taken.has(labelKey(label))).map((label) => ({ id: `P${row.programId}:${label}`, label })),
+    ].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    const current = byKey.get(value);
+    if (current && current.programId !== row.programId) levels.unshift({ id: value, label: title(current) });
+    return [...levels, { id: END, label: t('End of curriculum') }, { id: OTHER, label: t('Level of another programme…') }];
+  }
+  /** The chosen level is one the row's own programme has no class at, so re-enrolling needs a target programme. */
+  const needsProgram = (row: LevelProgressionRow, value: string) => {
+    if (!value || value === END) return false;
+    const target = byKey.get(value);
+    return target ? target.programId === row.programId && !target.hasClasses : true;
+  };
 
   const shown = useMemo(() => {
     const fold = (v: string) => v.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -103,6 +153,10 @@ export function LevelProgressionPage() {
   }, [shown]);
 
   function choose(row: LevelProgressionRow, value: string) {
+    if (value === OTHER) {
+      setWide((cur) => new Set(cur).add(keyOf(row)));
+      return;
+    }
     setDraft((cur) => {
       const next = new Map(cur);
       if (value === savedValue(row)) next.delete(keyOf(row)); else next.set(keyOf(row), value);
@@ -115,8 +169,7 @@ export function LevelProgressionPage() {
     for (const [key, value] of draft) {
       const source = byKey.get(key);
       if (!source) continue;
-      const target = value && value !== END ? byKey.get(value) : null;
-      rules.push(value === END ? { source: refOf(source), end: true } : { source: refOf(source), target: target ? refOf(target) : null });
+      rules.push(value === END ? { source: refOf(source), end: true } : { source: refOf(source), target: value ? refOfValue(value) : null });
     }
     if (!rules.length) return;
     setSaving(true);
@@ -217,15 +270,20 @@ export function LevelProgressionPage() {
                         </select>
                       )}
                     </div>
-                    <EntityPicker
-                      options={destinations.filter((o) => o.id !== key)}
-                      value={value}
-                      onChange={(id) => choose(r, id)}
-                      label={t('Next level for {level}', { level: title(r) })}
-                      hideLabel
-                      placeholder={t('Choose the next level…')}
-                      disabled={saving || r.programName == null}
-                    />
+                    <div className="min-w-0">
+                      <EntityPicker
+                        options={destinationsOf(r, value)}
+                        value={value}
+                        onChange={(id) => choose(r, id)}
+                        label={t('Next level for {level}', { level: title(r) })}
+                        hideLabel
+                        placeholder={wide.has(key) ? t('Choose a programme and its level…') : t('Choose the next level…')}
+                        disabled={saving || r.programName == null}
+                      />
+                      {needsProgram(r, value) && (
+                        <p className="mt-1 text-xs text-surface-500">{t('This programme has no class at this level: choose the target programme when you re-enroll.')}</p>
+                      )}
+                    </div>
                     <span className={`inline-flex items-center gap-1 self-center rounded px-2 py-1 text-xs font-medium ${edited ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300' : STATUS_CLASS[r.status]}`}>
                       {edited ? t('Not saved') : (
                         <>
@@ -242,9 +300,9 @@ export function LevelProgressionPage() {
         </div>
       )}
 
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-t border-surface-200 bg-white/90 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/90">
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-surface-200 py-3 dark:border-surface-800">
         {dirty && <span className="mr-auto text-sm text-surface-500">{t('{n} unsaved change(s)', { n: draft.size })}</span>}
-        <button type="button" className="btn-secondary" disabled={!dirty || saving} onClick={() => setDraft(new Map())}>{t('Discard changes')}</button>
+        <button type="button" className="btn-secondary" disabled={!dirty || saving} onClick={() => { setDraft(new Map()); setWide(new Set()); }}>{t('Discard changes')}</button>
         <button type="button" className="btn-primary" disabled={!dirty || saving} onClick={() => void save()}>
           {saving ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />} {t('Save')}
         </button>

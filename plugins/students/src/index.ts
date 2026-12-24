@@ -2140,7 +2140,8 @@ const students: PluginModule = {
           id: l.id, programId: l.programId,
           programName: programs.get(l.programId)?.name ?? goneNames.get(l.programId) ?? null,
           cycle: programs.get(l.programId)?.cycle ?? null,
-          labels: l.labels, nextLevelId: l.nextLevelId, end: l.end, status,
+          labels: l.labels, hasClasses: (classLabels.get(l.programId) ?? []).some((x) => levelOfLabel([l], l.programId, x)),
+          nextLevelId: l.nextLevelId, end: l.end, status,
         };
       });
       for (const [programId, labels] of classLabels) {
@@ -2148,7 +2149,7 @@ const students: PluginModule = {
         if (!prog) continue;
         for (const label of labels) {
           if (levelOfLabel(levels, programId, label)) continue;
-          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], nextLevelId: null, end: false, status: 'unconfigured' });
+          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], hasClasses: true, nextLevelId: null, end: false, status: 'unconfigured' });
         }
       }
       out.sort((a, b) => String(a.programName ?? '').localeCompare(String(b.programName ?? '')) || a.programId.localeCompare(b.programId)
@@ -2158,8 +2159,10 @@ const students: PluginModule = {
 
     /**
      * Saves several rules at once, all or nothing. A source or destination given as a class
-     * label gets its level created here. Refused: a level or programme that does not exist, a
-     * label no class carries, a level leading to itself, and any loop the rules would form.
+     * label gets its level created here. A destination may be a label only OTHER programmes'
+     * classes carry (a common core's last year → the specialisations' next one). Refused: a level
+     * or programme that does not exist, a label no class carries, a level leading to itself, and
+     * any loop the rules would form.
      */
     reg.onRequest('saveLevelProgressions', 1, async (payload, ctx) => {
       const parsed = SaveLevelProgressionsSchema.safeParse(payload ?? {});
@@ -2169,7 +2172,7 @@ const students: PluginModule = {
         await t.query(LOCK_LEVELS);
         const levels = await readLevels(t);
         const byId = new Map(levels.map((l) => [l.id, l]));
-        const resolve = async (ref: LevelRef): Promise<ProgressionLevel> => {
+        const resolve = async (ref: LevelRef, asTarget = false): Promise<ProgressionLevel> => {
           if ('levelId' in ref) {
             const level = byId.get(ref.levelId);
             if (!level) throw new Error('level not found');
@@ -2178,8 +2181,9 @@ const students: PluginModule = {
           const found = levelOfLabel(levels, ref.programId, ref.label);
           if (found) return found;
           if (!programs.has(ref.programId)) throw new Error('invalid level: its programme does not exist');
-          const label = (classLabels.get(ref.programId) ?? []).find((x) => levelKey(x) === levelKey(ref.label));
-          if (!label) throw new Error(`invalid level: no class of this programme is at level "${ref.label}"`);
+          const labels = asTarget ? [...(classLabels.get(ref.programId) ?? []), ...[...classLabels.values()].flat()] : classLabels.get(ref.programId) ?? [];
+          const label = labels.find((x) => levelKey(x) === levelKey(ref.label));
+          if (!label) throw new Error(`invalid level: no class of ${asTarget ? 'any' : 'this'} programme is at level "${ref.label}"`);
           const row = (await t.query<{ id: string }>('INSERT INTO students__level (program_id) VALUES ($1) RETURNING id::text AS id', [ref.programId]))[0];
           await t.query('INSERT INTO students__level_alias (level_id, program_id, label, label_key) VALUES ($1, $2, $3, $4)', [row.id, ref.programId, label, levelKey(label)]);
           const level: ProgressionLevel = { id: row.id, programId: ref.programId, nextLevelId: null, end: false, labels: [label] };
@@ -2196,7 +2200,7 @@ const students: PluginModule = {
             source.end = true;
             source.nextLevelId = null;
           } else if (rule.target) {
-            const next = await resolve(rule.target);
+            const next = await resolve(rule.target, true);
             if (next.id === source.id) throw new Error('invalid level progression: a level cannot lead to itself');
             if (!programs.has(source.programId) || !programs.has(next.programId)) throw new Error('invalid level progression: the programme no longer exists');
             source.end = false;

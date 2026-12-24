@@ -1338,6 +1338,8 @@ export interface LevelProgressionRow {
   cycle: string | null;
   /** The class labels that name this level. */
   labels: string[];
+  /** False for a level that exists only as the next level of another: no class of the programme is at it. */
+  hasClasses: boolean;
   nextLevelId: string | null;
   end: boolean;
   status: LevelProgressionStatus;
