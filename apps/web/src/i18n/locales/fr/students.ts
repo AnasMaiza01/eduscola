@@ -73,6 +73,10 @@ const students = {
   'Select a source year': 'Sélectionner l\'année source',
   'Select a target year': 'Sélectionner l\'année de destination',
   'Re-enroll selected': 'Réinscrire la sélection',
+  'Search by name or email': 'Rechercher par nom ou e-mail',
+  'Can be re-enrolled': 'Réinscriptibles',
+  'Will be skipped': 'Seront ignorés',
+  '{n} selected not shown': '{n} sélectionné(s) non affiché(s)',
   'Re-enrolled {n} student(s)': '{n} étudiant(s) réinscrit(s)',
   // Réinscriptions: next level by default, previewed before it runs (feedback #677).
   'Final year: not re-enrolled': 'Dernière année : non réinscrit',

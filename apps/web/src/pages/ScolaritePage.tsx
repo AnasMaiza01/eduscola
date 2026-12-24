@@ -30,6 +30,7 @@ import { AddStudentModal } from '../components/AddStudentModal';
 import { STUDENT_STATUS_LABEL, StudentStatusBadge } from '../components/StudentStatusBadge';
 import { useAuth } from '../auth';
 import { PageTabs } from '../components/ui/Tabs';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { ClassesPage } from './ClassesPage';
 import { StudentRequestsPage } from './StudentRequestsPage';
 import { StudentClassAssignment } from '../components/StudentClassAssignment';
@@ -935,13 +936,39 @@ function ReEnrollmentTab() {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [students, options, optionsReady]);
 
+  // Feedback #752: search, filters and pages. The plan and the selection still cover the whole list;
+  // these only decide what is on screen (and what the header checkbox ticks).
+  const [query, setQuery] = useState('');
+  const [programFilter, setProgramFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'ready' | 'skipped'>('');
+  const shown = useMemo(() => {
+    const fold = (v: string) => v.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    const words = fold(query).split(/\s+/).filter(Boolean);
+    return students.filter((st) => {
+      const hay = fold(`${st.name} ${st.email}`);
+      if (!words.every((w) => hay.includes(w))) return false;
+      if (programFilter && String(st.program_id ?? '') !== programFilter) return false;
+      const status = plan.get(String(st.id))?.status;
+      return !statusFilter || (!!status && (status === 'ready') === (statusFilter === 'ready'));
+    });
+  }, [students, query, programFilter, statusFilter, plan]);
+  const paged = usePaged(shown, 20);
+  const { setPage } = paged;
+  useEffect(() => { setPage(1); }, [query, programFilter, statusFilter, sourceYearId, classId, setPage]);
+  const allShownSelected = shown.length > 0 && shown.every((st) => selected.has(String(st.id)));
+  const hiddenSelected = selected.size - shown.filter((st) => selected.has(String(st.id))).length;
+
   const readyCount = [...selected].filter((id) => plan.get(id)?.status === 'ready').length;
 
   function toggle(id: string) {
     setSelected((s) => { const next = new Set(s); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   }
   function toggleAll() {
-    setSelected((s) => (s.size === students.length ? new Set() : new Set(students.map((st) => String(st.id)))));
+    setSelected((s) => {
+      const next = new Set(s);
+      for (const st of shown) { if (allShownSelected) next.delete(String(st.id)); else next.add(String(st.id)); }
+      return next;
+    });
   }
 
   async function onReenroll() {
@@ -1025,14 +1052,28 @@ function ReEnrollmentTab() {
       )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+        <input type="search" className="field w-full" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search by name or email')} aria-label={t('Search by name or email')} />
+        <select className="field" value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} aria-label={t('All programs')}>
+          <option value="">{t('All programs')}</option>
+          {programs.filter((p) => students.some((st) => String(st.program_id ?? '') === String(p.id))).map((p) => (<option key={p.id} value={String(p.id)}>{p.name}</option>))}
+        </select>
+        <select className="field" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | 'ready' | 'skipped')} aria-label={t('All students')}>
+          <option value="">{t('All students')}</option>
+          <option value="ready">{t('Can be re-enrolled')}</option>
+          <option value="skipped">{t('Will be skipped')}</option>
+        </select>
+      </div>
+
       <div className="card overflow-hidden p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={students.length > 0 && selected.size === students.length} onChange={toggleAll} disabled={students.length === 0} />
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={allShownSelected} onChange={toggleAll} disabled={shown.length === 0} />
             {t('{selected} / {total} selected', { selected: selected.size, total: students.length })}
             {selected.size > 0 && readyCount < selected.size && (
               <span className="font-normal text-amber-700 dark:text-amber-300">{t('{n} will be skipped', { n: selected.size - readyCount })}</span>
             )}
+            {hiddenSelected > 0 && <span className="font-normal text-surface-500">{t('{n} selected not shown', { n: hiddenSelected })}</span>}
           </label>
           <button className="btn-primary py-1.5 text-xs" onClick={onReenroll} disabled={busy || planning || readyCount === 0 || !optionsReady}>
             {busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <RefreshCw size={14} className="mr-1.5" />} {t('Re-enroll selected')}
@@ -1055,7 +1096,9 @@ function ReEnrollmentTab() {
                 <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('Pick a source academic year to list its students.')}</td></tr>
               ) : students.length === 0 ? (
                 <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('No students found.')}</td></tr>
-              ) : students.map((s) => {
+              ) : shown.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('No student matches this search.')}</td></tr>
+              ) : paged.rows.map((s) => {
                 const item = plan.get(String(s.id));
                 return (
                   <tr key={s.id} className="border-b border-surface-100 align-top last:border-0 dark:border-surface-800/60">
@@ -1099,6 +1142,7 @@ function ReEnrollmentTab() {
             </tbody>
           </table>
         </div>
+        <Pager paged={paged} />
       </div>
     </div>
   );
