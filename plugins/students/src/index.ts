@@ -42,6 +42,28 @@ export const STUDENT_REQUEST_TYPES = ['document', 'change', 'other'] as const;
 export const STUDENT_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 
 /**
+ * What a re-enrolment (and the new-year copy) appends to the PREVIOUS year's row, so that the new
+ * row can take the address while the old one stays live. It is bookkeeping, never an address: no
+ * answer of this plugin may show it (feedback #746).
+ */
+const ARCHIVED_EMAIL = /(\+prev-\d+@history\.internal)+$/;
+const realEmail = (value: string) => value.replace(ARCHIVED_EMAIL, '');
+
+/** Restores the real address on every row of an answer: `{ student }`, `{ students }`, `{ requests }`… */
+function withRealEmails<T extends Record<string, unknown>>(answer: T): T {
+  for (const value of Object.values(answer)) {
+    for (const row of (Array.isArray(value) ? value : [value]) as Array<Record<string, unknown> | null>) {
+      if (!row || typeof row !== 'object') continue;
+      for (const key of ['email', 'studentEmail']) {
+        const email = row[key];
+        if (typeof email === 'string') row[key] = realEmail(email);
+      }
+    }
+  }
+  return answer;
+}
+
+/**
  * Every column of students__student, in a stable order. Used by `get`/`update`
  * so the API surface is explicit rather than a `SELECT *` that silently changes
  * shape when a migration lands.
@@ -1034,7 +1056,7 @@ const students: PluginModule = {
       onRequest: (operation, version, handler) =>
         rawReg.onRequest(operation, version, async (payload, ctx) => {
           try {
-            return await handler(payload, ctx);
+            return withRealEmails(await handler(payload, ctx));
           } catch (e) {
             throw friendlyDbError(e);
           }
@@ -1474,6 +1496,12 @@ const students: PluginModule = {
         const value = raw === '' || raw === undefined ? (REQUIRED_COLUMNS.has(key) ? undefined : null) : raw;
         if (value === undefined) continue;
         values.push(value);
+        if (key === 'email') {
+          // A previous year's row is shown without its archive suffix, and saved back that way.
+          values.push(ARCHIVED_EMAIL.source);
+          sets.push(`email = CASE WHEN regexp_replace(email, $${values.length}, '') = $${values.length - 1} THEN email ELSE $${values.length - 1} END`);
+          continue;
+        }
         sets.push(`${key} = $${values.length}`);
       }
       if (sets.length === 0) throw new Error('no editable fields supplied');
@@ -1814,10 +1842,11 @@ const students: PluginModule = {
       if (String(src.academic_year_id ?? '') === academicYearId) {
         throw new Error(`this student is already enrolled in academic year #${academicYearId}`);
       }
+      const email = realEmail(String(src.email ?? ''));
       const dup = await ctx.db.query<{ id: string }>(
         `SELECT id FROM students__student
           WHERE academic_year_id = $1 AND (previous_student_id = $2 OR (email = $3 AND previous_student_id IS NOT NULL)) LIMIT 1`,
-        [academicYearId, id, src.email],
+        [academicYearId, id, email],
       );
       if (dup[0]) throw new Error(`this student already has an enrollment in academic year #${academicYearId}`);
 
@@ -1831,11 +1860,11 @@ const students: PluginModule = {
         // email first (still unique, still recognisable, never re-collides)
         // so the new row can take over the real address.
         await t.inYear(String(src.academic_year_id ?? ALL_YEARS), () =>
-          t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${src.email}+prev-${id}@history.internal`]),
+          t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${email}+prev-${id}@history.internal`]),
         );
         const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
         const vals: unknown[] = [
-          src.name, src.email, programOverride ?? src.program_id, noClass ? null : classOverride ?? src.class_id,
+          src.name, email, programOverride ?? src.program_id, noClass ? null : classOverride ?? src.class_id,
           src.first_name, src.last_name, src.gender, src.nationality, src.date_of_birth, src.place_of_birth,
           src.cin, src.passport, src.photo, src.photo_thumb,
           src.phone1, src.phone2, src.address, src.email_pro,
