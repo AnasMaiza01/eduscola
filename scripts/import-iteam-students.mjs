@@ -65,7 +65,7 @@ function programmeKind(name) {
   if (/^(licence|bachelor)/.test(norm(name))) return ['Licence', 3];
   throw new Error(`cannot tell the level of programme "${name}"`);
 }
-const LEVELS = { '1ère année': '1ère année', '2ème année': '2ème année', '3ème année': '3ème année', '1st grade': '1ère année', '2nd grade': '2ème année' };
+const LEVELS = { '1ère année': '1ère année', '2ème année': '2ème année', '3ème année': '3ème année', '1st grade': '1ère année', '2nd grade': '2ème année', '3rd grade': '3ème année' };
 const GENDERS = { mr: 'M', mme: 'F', mlle: 'F' };
 
 function readRows() {
