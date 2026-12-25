@@ -91,8 +91,8 @@ export function LevelProgressionPage() {
   }, [dirty, t]);
 
   const known = useMemo(() => rows ?? [], [rows]);
-  // A level no class carries is only a destination: it has nothing to configure until it has a rule of its own.
-  const all = useMemo(() => known.filter((r) => r.hasClasses || r.status !== 'unconfigured'), [known]);
+  // A level no class carries is only a destination, unless it is a year below one the programme teaches.
+  const all = useMemo(() => known.filter((r) => r.hasClasses || r.implied || r.status !== 'unconfigured'), [known]);
   const byKey = useMemo(() => new Map(known.map((r) => [keyOf(r), r])), [known]);
   const title = useCallback((r: LevelProgressionRow) => `${r.programName ?? t('Deleted programme')} · ${r.labels.join(' / ')}`, [t]);
   const programs = useMemo(() => {
@@ -188,7 +188,7 @@ export function LevelProgressionPage() {
     }
   }
 
-  const missing = all.filter((r) => r.status === 'unconfigured' || r.status === 'unavailable').length;
+  const missing = all.filter((r) => (r.status === 'unconfigured' && !r.implied) || r.status === 'unavailable').length;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -251,7 +251,8 @@ export function LevelProgressionPage() {
                           </span>
                         ))}
                       </div>
-                      {r.labels.length === 1 && r.status === 'unconfigured' && siblings.length > 0 && (
+                      {r.implied && <p className="mt-1 text-xs text-surface-500">{t('No class at this level yet')}</p>}
+                      {r.labels.length === 1 && r.hasClasses && r.status === 'unconfigured' && siblings.length > 0 && (
                         <select className="mt-1.5 w-full rounded border border-surface-200 bg-transparent px-1.5 py-1 text-xs text-surface-500 dark:border-surface-700" value="" disabled={saving || dirty}
                           title={dirty ? t('Save your changes first') : undefined} aria-label={t('Same level as…')}
                           onChange={(e) => { const levelId = e.target.value; if (levelId) void alias(() => apiSetLevelAlias({ programId: r.programId, label: r.labels[0], levelId })); }}>

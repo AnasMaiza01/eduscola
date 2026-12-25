@@ -96,6 +96,31 @@ export function levelKey(label: string | null | undefined): string {
   return String(label ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+const SUFFIXED_NUMBER = /\d{1,2}(\s*(ère|ere|er|ème|eme|éme)(?![a-zà-ÿ]))?/i;
+/** Highest year filled in: above it a number is a school grade, not a year of a degree. */
+const MAX_CURRICULUM_YEAR = 5;
+
+/**
+ * A programme with a 3rd year has a 1st and a 2nd (feedback #758): labels for the years below its
+ * classes' highest one that `covered` does not already name. Nothing is added above that year.
+ * Each is written as the school writes that year, preferably like the highest one.
+ */
+export function missingYearLabels(own: readonly string[], covered: readonly string[], school: readonly string[]): string[] {
+  const top = Math.max(0, ...own.map((l) => levelNumber(l) ?? 0));
+  if (top < 2 || top > MAX_CURRICULUM_YEAR) return [];
+  const template = own.find((l) => levelNumber(l) === top)!.trim();
+  const shape = (label: string) => levelKey(label).replace(SUFFIXED_NUMBER, '#');
+  const have = new Set([...own, ...covered].map(levelNumber));
+  const out: string[] = [];
+  for (let year = 1; year < top; year += 1) {
+    if (have.has(year)) continue;
+    const written = school.filter((l) => levelNumber(l) === year);
+    out.push(written.find((l) => shape(l) === shape(template)) ?? written[0]
+      ?? template.replace(SUFFIXED_NUMBER, (_m, suffix) => `${year}${suffix ? (year === 1 ? 'ère' : 'ème') : ''}`));
+  }
+  return out;
+}
+
 // --- Level progression (configuration) ---------------------------------------
 
 /** A level by its id, or a class label of a programme that has no level yet (saving creates it). */
@@ -139,6 +164,8 @@ export interface LevelProgressionRow {
    * another (a common core's last year leads to a year only the specialisations have).
    */
   hasClasses: boolean;
+  /** A year without classes below the programme's highest one: listed and configurable all the same. */
+  implied: boolean;
   nextLevelId: string | null;
   end: boolean;
   status: LevelProgressionStatus;

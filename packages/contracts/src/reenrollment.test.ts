@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   findProgressionCycle, levelKey, levelOfLabel, ReEnrollSchema, resolveProgression, SaveLevelProgressionsSchema,
-  type ProgressionData, type ProgressionLevel,
-} from './reenrollment';
+  type ProgressionData, type ProgressionLevel, missingYearLabels } from './reenrollment';
 
 const level = (id: string, programId: string, labels: string[], next: string | null = null, end = false): ProgressionLevel => ({ id, programId, labels, nextLevelId: next, end });
 
@@ -121,4 +120,12 @@ describe('request shapes', () => {
     expect(SaveLevelProgressionsSchema.safeParse({ rules: [{ source, target: { programId: 'GL', label: '2A' } }] }).success).toBe(true);
     expect(SaveLevelProgressionsSchema.safeParse({ rules: [] }).success).toBe(false);
   });
+});
+
+test('years below a programme\'s highest are filled in the school\'s own wording (feedback #758)', () => {
+  const school = ['1', '1ère année', '2ème année'];
+  expect(missingYearLabels(['3ème année'], [], school)).toEqual(['1ère année', '2ème année']);
+  expect(missingYearLabels(['3ème année'], ['1ère année'], [])).toEqual(['2ème année']);
+  expect(missingYearLabels(['1', '2'], [], school)).toEqual([]);
+  expect(missingYearLabels(['12'], [], school)).toEqual([]);
 });

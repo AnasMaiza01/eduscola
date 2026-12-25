@@ -142,3 +142,12 @@ test('re-enrollments: the level is configured, not picked; missing rules are ann
   await userEvent.click(screen.getByRole('checkbox', { name: 'Repeating the year (same level)' }));
   await waitFor(() => expect(body.levelMode).toBe('same'));
 });
+
+test('level progression: an empty year below a taught one is a row, without counting as missing a rule (feedback #758)', async () => {
+  const levels = [row(null, 'Year 1', { hasClasses: false, implied: true }), row('3', 'Year 2')];
+  server.use(http.get(`${GATEWAY}/students/level-progressions`, () => HttpResponse.json({ levels })));
+  await openApp('/dashboard/scolarite/level-progression', { role: 'Admin' });
+  expect(await screen.findByLabelText('Next level for Engineering · Year 1')).toBeTruthy();
+  expect(screen.getByText('No class at this level yet')).toBeTruthy();
+  expect(screen.getByText('1 level(s) have no usable rule')).toBeTruthy();
+});

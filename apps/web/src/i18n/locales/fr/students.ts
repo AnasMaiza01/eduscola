@@ -116,6 +116,7 @@ const students = {
   'Level of another programme…': 'Niveau d’une autre filière…',
   'Choose a programme and its level…': 'Choisir une filière et son niveau…',
   'This programme has no class at this level: choose the target programme when you re-enroll.': 'Cette filière n’a pas de classe à ce niveau : choisissez la filière cible lors de la réinscription.',
+  'No class at this level yet': 'Pas encore de classe à ce niveau',
   '{n} unsaved change(s)': '{n} modification(s) non enregistrée(s)',
   'Discard changes': 'Annuler les modifications',
   'Level progression saved': 'Passages de niveau enregistrés',

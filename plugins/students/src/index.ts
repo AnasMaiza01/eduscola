@@ -13,6 +13,7 @@ import {
   levelNumber,
   levelKey,
   levelOfLabel,
+  missingYearLabels,
   resolveProgression,
   findProgressionCycle,
   SaveLevelProgressionsSchema,
@@ -2141,7 +2142,7 @@ const students: PluginModule = {
           programName: programs.get(l.programId)?.name ?? goneNames.get(l.programId) ?? null,
           cycle: programs.get(l.programId)?.cycle ?? null,
           labels: l.labels, hasClasses: (classLabels.get(l.programId) ?? []).some((x) => levelOfLabel([l], l.programId, x)),
-          nextLevelId: l.nextLevelId, end: l.end, status,
+          implied: false, nextLevelId: l.nextLevelId, end: l.end, status,
         };
       });
       for (const [programId, labels] of classLabels) {
@@ -2149,7 +2150,18 @@ const students: PluginModule = {
         if (!prog) continue;
         for (const label of labels) {
           if (levelOfLabel(levels, programId, label)) continue;
-          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], hasClasses: true, nextLevelId: null, end: false, status: 'unconfigured' });
+          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], hasClasses: true, implied: false, nextLevelId: null, end: false, status: 'unconfigured' });
+        }
+      }
+      const school = [...classLabels.values()].flat();
+      for (const [programId, labels] of classLabels) {
+        const prog = programs.get(programId);
+        if (!prog) continue;
+        const rows = out.filter((r) => r.programId === programId);
+        const top = Math.max(0, ...labels.map((l) => levelNumber(l) ?? 0));
+        for (const r of rows) r.implied = !r.hasClasses && r.labels.some((l) => (levelNumber(l) ?? top) < top);
+        for (const label of missingYearLabels(labels, rows.flatMap((r) => r.labels), school)) {
+          out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], hasClasses: false, implied: true, nextLevelId: null, end: false, status: 'unconfigured' });
         }
       }
       out.sort((a, b) => String(a.programName ?? '').localeCompare(String(b.programName ?? '')) || a.programId.localeCompare(b.programId)
@@ -2181,7 +2193,10 @@ const students: PluginModule = {
           const found = levelOfLabel(levels, ref.programId, ref.label);
           if (found) return found;
           if (!programs.has(ref.programId)) throw new Error('invalid level: its programme does not exist');
-          const labels = asTarget ? [...(classLabels.get(ref.programId) ?? []), ...[...classLabels.values()].flat()] : classLabels.get(ref.programId) ?? [];
+          const school = [...classLabels.values()].flat();
+          const own = classLabels.get(ref.programId) ?? [];
+          const offered = [...own, ...missingYearLabels(own, [], school)];
+          const labels = asTarget ? [...offered, ...school] : offered;
           const label = labels.find((x) => levelKey(x) === levelKey(ref.label));
           if (!label) throw new Error(`invalid level: no class of ${asTarget ? 'any' : 'this'} programme is at level "${ref.label}"`);
           const row = (await t.query<{ id: string }>('INSERT INTO students__level (program_id) VALUES ($1) RETURNING id::text AS id', [ref.programId]))[0];

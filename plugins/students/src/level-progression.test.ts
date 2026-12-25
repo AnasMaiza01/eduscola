@@ -50,3 +50,13 @@ test('a rule cannot start from a label its programme does not have, nor lead to 
   await expect(call('saveLevelProgressions', { rules: [{ source: { programId: '10', label: 'Year 3' }, end: true }] })).rejects.toThrow('no class of this programme');
   await expect(call('saveLevelProgressions', { rules: [{ source: { programId: '10', label: 'Year 2' }, target: { programId: '10', label: 'Year 9' } }] })).rejects.toThrow('no class of any programme');
 });
+
+test('a programme with a 3rd year lists its 1st and 2nd, which take rules; none is added above (feedback #758)', async () => {
+  const { call } = plugin();
+  const list = async () => (await call('listLevelProgressions', {})).levels as Array<Record<string, any>>;
+  const of = (rows: Array<Record<string, any>>, programId: string) => rows.filter((r) => r.programId === programId).map((r) => [r.labels[0], r.implied]);
+  expect(of(await list(), '20')).toEqual([['Year 1', true], ['Year 2', true], ['Year 3', false]]);
+  expect(of(await list(), '10')).toEqual([['Year 1', false], ['Year 2', false]]);
+  await call('saveLevelProgressions', { rules: [{ source: { programId: '20', label: 'Year 1' }, target: { programId: '20', label: 'Year 2' } }] });
+  expect(of(await list(), '20')).toEqual([['Year 1', true], ['Year 2', true], ['Year 3', false]]);
+});
