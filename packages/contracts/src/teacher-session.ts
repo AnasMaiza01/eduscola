@@ -20,6 +20,7 @@ export type TeacherAttendanceStatus = (typeof TEACHER_ATTENDANCE_STATUSES)[numbe
 export const CreateTeacherSessionSchema = z.object({
   teacherId: z.string().min(1),
   classId: z.string().min(1).optional(),
+  courseId: z.string().min(1).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   plannedStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   plannedEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
@@ -40,6 +41,8 @@ export interface TeacherSessionResponse {
   teacherName: string | null;
   classId: string | null;
   className: string | null;
+  courseId: string | null;
+  courseName: string | null;
   date: string;
   plannedStart: string | null;
   plannedEnd: string | null;

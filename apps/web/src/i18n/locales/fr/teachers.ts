@@ -115,7 +115,6 @@ const teachers = {
   Planned: 'Prévu',
   'Start and end each session you teach — the hours recorded here are the ones used for your pay.': 'Démarrez et terminez chaque séance que vous assurez — les heures enregistrées ici sont celles retenues pour vos honoraires.',
   'Teaching-session clock (actual hours for pay) and teacher attendance.': 'Pointage des séances d’enseignement (heures réelles pour les honoraires) et présence des enseignants.',
-  'Teacher session sections': 'Sections des séances enseignants',
   'My sessions': 'Mes séances',
   'My attendance': 'Ma présence',
   'Hours recorded': 'Heures enregistrées',

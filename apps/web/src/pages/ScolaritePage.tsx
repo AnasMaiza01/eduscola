@@ -1176,6 +1176,7 @@ function DocumentsAdminTab() {
   const [exams, setExams] = useState<Exam[]>([]);
   const [examId, setExamId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1230,12 +1231,16 @@ function DocumentsAdminTab() {
     (kind === 'payment-receipt' && !paymentId) || (kind === 'exam-convocation' && !examId);
 
   async function onPreview() {
-    if (!singleStudentId || missingRequiredField) return;
+    if (!singleStudentId || missingRequiredField || previewing) return;
     setError(null);
+    // The PDF can be slow: without this, every impatient click opens one more preview (feedback #763).
+    setPreviewing(true);
     try {
       await apiOpenDocumentPdf(kind, paramsFor(singleStudentId));
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setPreviewing(false);
     }
   }
 
@@ -1321,7 +1326,9 @@ function DocumentsAdminTab() {
         </div>
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button onClick={onPreview} disabled={!singleStudentId || missingRequiredField} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">{t('Preview')}</button>
+          <button onClick={onPreview} disabled={!singleStudentId || missingRequiredField || previewing} aria-busy={previewing} className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
+            {previewing && <Loader2 size={16} className="mr-1.5 animate-spin" />}{t('Preview')}
+          </button>
           <button onClick={onGenerate} disabled={selected.size === 0 || missingRequiredField || busy} className="btn-primary">
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Printer size={16} className="mr-1.5" />} {selected.size > 1 ? t('Generate all') : t('Generate')}
           </button>

@@ -29,6 +29,7 @@ interface SessionRow {
   id: string;
   teacher_id: string;
   class_id: string | null;
+  course_id: string | null;
   date: string;
   planned_start: string | null;
   planned_end: string | null;
@@ -55,7 +56,7 @@ interface AttendanceRow {
 
 const ATTENDANCE_COLUMNS = `id, teacher_id, date::text AS date, status, justification, class_id, replacement_teacher_id, created_at, updated_at`;
 
-const SESSION_COLUMNS = `id, teacher_id, class_id, date::text AS date,
+const SESSION_COLUMNS = `id, teacher_id, class_id, course_id, date::text AS date,
   to_char(planned_start,'HH24:MI') AS planned_start, to_char(planned_end,'HH24:MI') AS planned_end,
   actual_start::text AS actual_start, actual_end::text AS actual_end,
   session_type, status, actual_hours::float8 AS actual_hours, notes, created_at, updated_at`;
@@ -199,12 +200,20 @@ const teacherSessions: PluginModule = {
         const c = res.ok ? (res.payload as { class?: { name?: string } }).class : null;
         if (c?.name) classes.set(id, c.name);
       }
+      const courses = new Map<string, string>();
+      for (const id of new Set(rows.map((r) => r.course_id).filter((x): x is string => !!x))) {
+        const res = await ctx.request('courses', 'getById', 1, { id });
+        const c = res.ok ? (res.payload as { course?: { name?: string } }).course : null;
+        if (c?.name) courses.set(id, c.name);
+      }
       return rows.map((r) => ({
         id: r.id,
         teacherId: r.teacher_id,
         teacherName: teachers.get(r.teacher_id) ?? null,
         classId: r.class_id,
         className: r.class_id ? (classes.get(r.class_id) ?? null) : null,
+        courseId: r.course_id,
+        courseName: r.course_id ? (courses.get(r.course_id) ?? null) : null,
         date: r.date,
         plannedStart: r.planned_start,
         plannedEnd: r.planned_end,
@@ -265,9 +274,9 @@ const teacherSessions: PluginModule = {
       await assertTeacher(ctx, p.teacherId);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO teacher_sessions__session (teacher_id, class_id, date, planned_start, planned_end, session_type, notes)
-           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7) RETURNING id`,
-          [p.teacherId, p.classId ?? null, p.date, p.plannedStart ?? null, p.plannedEnd ?? null, p.sessionType, p.notes?.trim() ?? null],
+          `INSERT INTO teacher_sessions__session (teacher_id, class_id, date, planned_start, planned_end, session_type, notes, course_id)
+           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8) RETURNING id`,
+          [p.teacherId, p.classId ?? null, p.date, p.plannedStart ?? null, p.plannedEnd ?? null, p.sessionType, p.notes?.trim() ?? null, p.courseId ?? null],
         );
         t.emit('teacher-sessions.session.created', 1, { id: rows[0].id, teacherId: p.teacherId });
         return rows[0].id;

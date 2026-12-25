@@ -12,6 +12,7 @@ import {
   Database,
 } from '@eduscola/core';
 import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import coursesPlugin from '@eduscola/plugin-courses';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import teacherPaymentsPlugin from '@eduscola/plugin-teacher-payments';
 import teacherSessionsPlugin from '@eduscola/plugin-teacher-sessions';
@@ -68,7 +69,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachersPlugin, teacherPaymentsPlugin, teacherSessionsPlugin];
+  const plugins = [teachersPlugin, coursesPlugin, teacherPaymentsPlugin, teacherSessionsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['teacher_sessions__attendance', 'teacher_sessions__session', 'teacher_payments__payment', 'teacher_payments__rate', 'teachers__teacher']) {
+    for (const tbl of ['teacher_sessions__attendance', 'teacher_sessions__session', 'teacher_payments__payment', 'teacher_payments__rate', 'teachers__teacher', 'courses__course']) {
       await db.tenantQueryForTenant(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -125,6 +126,10 @@ async function main(): Promise<void> {
   });
   const session = created.body.session;
   check('create → planned + teacherName resolved', created.ok && session.status === 'planned' && session.teacherName === 'Prof Hourly');
+  const course = (await send('POST', '/courses', acme, { code: 'E2E-SUBJ', name: 'Algorithmique', credits: 3 })).body.course;
+  const withSubject = (await send('POST', '/teacher-sessions', acme, { teacherId: other.id, courseId: String(course?.id), date: '2026-06-01' })).body.session;
+  check('create with a subject → courseName resolved', withSubject?.courseName === 'Algorithmique');
+  check('create without a subject → courseName null', session.courseId === null && session.courseName === null);
   check('unknown teacher → 404', (await send('POST', '/teacher-sessions', acme, { teacherId: '999999', date: '2026-07-01' })).status === 404);
   check('end before start → 400 (cannot end a planned session)', (await send('POST', `/teacher-sessions/${session.id}/end`, acme, {})).status === 400);
 

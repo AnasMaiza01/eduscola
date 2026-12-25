@@ -8,11 +8,13 @@ import {
   apiDeleteTeacherSession,
   apiListTeacherAttendance,
   apiListTeacherSessions,
+  apiListCourses,
   apiListTeachers,
   apiMarkTeacherAttendance,
   apiSessionAction,
   apiTeacherAttendanceStats,
   apiTeacherHoursSummary,
+  Course,
   Teacher,
   TeacherAttendanceRecord,
   TeacherAttendanceStatus,
@@ -20,12 +22,13 @@ import {
   TeacherSessionStatus,
   TeacherSessionType,
 } from '../api';
-import { PageTabs } from '../components/ui/Tabs';
+import { EntityPicker } from '../components/EntityPicker';
 import { useAuth } from '../auth';
 import { useI18n, msg, type TranslationKey } from '../i18n';
 
 /**
- * Teacher sessions administration (/dashboard/teacher-sessions) — two tabs:
+ * Teacher sessions administration (/dashboard/teacher-sessions) — two sections on
+ * one page (feedback #766 merged the former tabs):
  *  - Sessions: planned teaching sessions with a start/end clock; clocked hours
  *    feed hourly pay (Teacher Pay → “from sessions” calculation).
  *  - Attendance: per-day teacher presence (present/absent/late/justified).
@@ -63,7 +66,6 @@ export function TeacherSessionsPage() {
   const { t } = useI18n();
   const { user } = useAuth();
   const self = user?.role === 'Teacher';
-  const [tab, setTab] = useState<'sessions' | 'attendance'>('sessions');
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
@@ -74,22 +76,19 @@ export function TeacherSessionsPage() {
             : t('Teaching-session clock (actual hours for pay) and teacher attendance.')}
         </p>
       </div>
-      <PageTabs
-        label={t('Teacher session sections')}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'sessions' as const, label: self ? t('My sessions') : t('Sessions'), icon: <CalendarClock size={16} /> },
-          { key: 'attendance' as const, label: self ? t('My attendance') : t('Teacher attendance'), icon: <CheckCircle2 size={16} /> },
-        ]}
-      >
-        {tab === 'sessions' ? <SessionsTab self={self} /> : <AttendanceTab self={self} />}
-      </PageTabs>
+      <section className="flex flex-col gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><CalendarClock size={18} /> {self ? t('My sessions') : t('Sessions')}</h2>
+        <SessionsSection self={self} />
+      </section>
+      <section className="flex flex-col gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><CheckCircle2 size={18} /> {self ? t('My attendance') : t('Teacher attendance')}</h2>
+        <AttendanceSection self={self} />
+      </section>
     </div>
   );
 }
 
-function SessionsTab({ self }: { self: boolean }) {
+function SessionsSection({ self }: { self: boolean }) {
   const { t } = useI18n();
   const [sessions, setSessions] = useState<TeacherSession[]>([]);
   const [hours, setHours] = useState<{ totalHours: number; sessionCount: number } | null>(null);
@@ -182,25 +181,27 @@ function SessionsTab({ self }: { self: boolean }) {
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                 {!self && <th className="px-4 py-3">{t('Teacher')}</th>}
+                <th className="px-4 py-3">{t('Course')}</th>
                 <th className="px-4 py-3">{t('Class')}</th>
                 <th className="px-4 py-3">{t('Date')}</th>
                 <th className="px-4 py-3">{t('Planned')}</th>
                 <th className="px-4 py-3">{t('Type')}</th>
                 <th className="px-4 py-3">{t('Status')}</th>
-                <th className="px-4 py-3">{t('Hours')}</th>
+                {self && <th className="px-4 py-3">{t('Hours')}</th>}
                 <th className="px-4 py-3 text-right">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {sessions.map((s) => (
                 <tr key={s.id}>
-                  {!self && <td className="px-4 py-3 font-medium">{s.teacherName ?? s.teacherId}</td>}
+                  {!self && <td className="px-4 py-3 font-medium">{s.teacherName ?? <span className="text-surface-400">{t('Unknown teacher')}</span>}</td>}
+                  <td className="px-4 py-3">{s.courseName ?? '—'}</td>
                   <td className="px-4 py-3">{s.className ?? '—'}</td>
                   <td className="px-4 py-3">{s.date}</td>
                   <td className="px-4 py-3 text-xs">{s.plannedStart && s.plannedEnd ? `${s.plannedStart}–${s.plannedEnd}` : '—'}</td>
                   <td className="px-4 py-3 text-xs">{TYPE_LABEL[s.sessionType] ? t(TYPE_LABEL[s.sessionType]) : s.sessionType}</td>
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${SESSION_STATUS_CLS[s.status]}`}>{STATUS_LABEL[s.status] ? t(STATUS_LABEL[s.status]) : s.status}</span></td>
-                  <td className="px-4 py-3 text-xs font-semibold">{s.actualHours !== null ? `${s.actualHours}h` : '—'}</td>
+                  {self && <td className="px-4 py-3 text-xs font-semibold">{s.actualHours !== null ? `${s.actualHours}h` : '—'}</td>}
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
                       {s.status === 'planned' && (
@@ -230,6 +231,12 @@ function SessionsTab({ self }: { self: boolean }) {
 function SessionModal({ self, teachers, onClose, onSaved }: { self: boolean; teachers: Teacher[]; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const [teacherId, setTeacherId] = useState('');
+  const [courseId, setCourseId] = useState('');
+  const [courses, setCourses] = useState<Course[]>([]);
+  const { academicYearId } = useAcademicYear();
+  useEffect(() => {
+    apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined);
+  }, [academicYearId]);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [plannedStart, setPlannedStart] = useState('');
   const [plannedEnd, setPlannedEnd] = useState('');
@@ -253,6 +260,7 @@ function SessionModal({ self, teachers, onClose, onSaved }: { self: boolean; tea
     try {
       await apiCreateTeacherSession({
         teacherId,
+        courseId: courseId || undefined,
         date,
         plannedStart: plannedStart || undefined,
         plannedEnd: plannedEnd || undefined,
@@ -284,6 +292,15 @@ function SessionModal({ self, teachers, onClose, onSaved }: { self: boolean; tea
             </select>
           </label>
         )}
+        <EntityPicker
+          label={t('Course')}
+          options={courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }))}
+          value={courseId}
+          onChange={setCourseId}
+          placeholder={t('Search for a subject…')}
+          emptyText={t('No courses match your search.')}
+          allowClear
+        />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="text-sm font-medium">
             {t('Date')}
@@ -321,7 +338,7 @@ function SessionModal({ self, teachers, onClose, onSaved }: { self: boolean; tea
   );
 }
 
-function AttendanceTab({ self }: { self: boolean }) {
+function AttendanceSection({ self }: { self: boolean }) {
   const { t } = useI18n();
   const [records, setRecords] = useState<TeacherAttendanceRecord[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -442,7 +459,7 @@ function AttendanceTab({ self }: { self: boolean }) {
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {records.map((r) => (
                 <tr key={r.id}>
-                  {!self && <td className="px-4 py-3 font-medium">{r.teacherName ?? r.teacherId}</td>}
+                  {!self && <td className="px-4 py-3 font-medium">{r.teacherName ?? <span className="text-surface-400">{t('Unknown teacher')}</span>}</td>}
                   <td className="px-4 py-3">{r.date}</td>
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ATT_STATUS_CLS[r.status]}`}>{ATT_LABEL[r.status] ? t(ATT_LABEL[r.status]) : r.status}</span></td>
                   <td className="px-4 py-3 text-surface-500">{r.justification ?? '—'}</td>

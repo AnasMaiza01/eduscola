@@ -7549,12 +7549,24 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
 /** `invoice` renders ONE charge; `student-invoice` renders the multi-line invoice entity. */
 export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip' | 'payment-sheet';
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
-export async function apiOpenDocumentPdf(
+export function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
   params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string; session?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
-  const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
+  const path = `${kind}?${qs}`;
+  // A PDF can take 10+ s: a repeated click joins the pending request instead of opening a second preview (feedback #763).
+  let pending = pendingDocumentPdfs.get(path);
+  if (!pending) {
+    pending = openDocumentPdf(kind, path).finally(() => pendingDocumentPdfs.delete(path));
+    pendingDocumentPdfs.set(path, pending);
+  }
+  return pending;
+}
+const pendingDocumentPdfs = new Map<string, Promise<void>>();
+
+async function openDocumentPdf(kind: string, path: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/pdf/${path}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
   const url = URL.createObjectURL(await res.blob());
   const filename = `${kind}.pdf`;
@@ -7851,6 +7863,8 @@ export interface TeacherSession {
   teacherName: string | null;
   classId: string | null;
   className: string | null;
+  courseId: string | null;
+  courseName: string | null;
   date: string;
   plannedStart: string | null;
   plannedEnd: string | null;
@@ -7891,7 +7905,7 @@ export async function apiListTeacherSessions(filters?: { teacherId?: string; fro
   if (!res.ok) return teacherSessionError(res, msg('Failed to load sessions'));
   return (await res.json()).sessions as TeacherSession[];
 }
-export async function apiCreateTeacherSession(input: { teacherId: string; classId?: string; date: string; plannedStart?: string; plannedEnd?: string; sessionType?: TeacherSessionType; notes?: string }): Promise<TeacherSession> {
+export async function apiCreateTeacherSession(input: { teacherId: string; classId?: string; courseId?: string; date: string; plannedStart?: string; plannedEnd?: string; sessionType?: TeacherSessionType; notes?: string }): Promise<TeacherSession> {
   const res = await fetch(`${BASE}/teacher-sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return teacherSessionError(res, msg('Failed to create session'));
   return (await res.json()).session as TeacherSession;
