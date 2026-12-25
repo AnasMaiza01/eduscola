@@ -8,9 +8,9 @@ pgBackRest copies the whole PostgreSQL cluster to Cloudflare R2, encrypted befor
 
 One encrypted file with the database, its roles, the stored files and the configuration that holds the encryption keys. Use it before the continuous backup exists, and before every risky operation. The live database is only read; users notice nothing.
 ```bash
-install -m 600 /dev/null /root/snapshot.pass && openssl rand -hex 32 > /root/snapshot.pass
-cat /root/snapshot.pass         # into the password manager NOW: without it the file is worthless
-/opt/node24/bin/node deploy/backup/snapshot.mjs create --passphrase-file /root/snapshot.pass
+install -m 600 /dev/null /root/.config/eduscola2/snapshot.pass && openssl rand -hex 32 > /root/.config/eduscola2/snapshot.pass
+cat /root/.config/eduscola2/snapshot.pass         # into the password manager NOW: without it the file is worthless
+/opt/node24/bin/node deploy/backup/snapshot.mjs create --passphrase-file /root/.config/eduscola2/snapshot.pass
 ```
 It ends with `verified` only after decrypting the finished file, restoring it into a temporary PostgreSQL, and finding every row, definition, permission and file identical. Files are in `/var/lib/eduscola-snapshots`, root only.
 

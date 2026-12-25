@@ -467,9 +467,11 @@ const parts = {
     await activate();
     // ---- disk safeguard: the queue limit is 1 GiB here ----
     await control('/down');
-    for (let i = 0; i < 68; i++) sql(`INSERT INTO public.bulk (v) VALUES ('x'); SELECT pg_switch_wal()`);
+    const fill = (files) => { for (let i = 0; i < files; i++) sql(`INSERT INTO public.bulk (v) VALUES ('x'); SELECT pg_switch_wal()`); };
+    fill(56); // 16 MB each: under the limit, where nothing may be dropped however slow this machine is
     const queued = status();
     check('full queue: warned before anything is dropped', codes(queued).includes('wal_queue') && !existsSync('/var/spool/pgbackrest/wal-dropped'), queued.alerts.find((a) => a.code === 'wal_queue')?.message);
+    fill(12); // over it
     await until(() => existsSync('/var/spool/pgbackrest/wal-dropped'), 300, 'the queue limit');
     await sleep(1500);
     sql(`INSERT INTO public.mark (v) VALUES ('still writable')`);

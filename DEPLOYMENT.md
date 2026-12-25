@@ -221,6 +221,32 @@ volume-level backups.
 
 ---
 
+### Changing the Redis password
+
+The instance `redis-server@eduscola2` (port 6380, this machine only) serves production and dev. Redis accepts both
+passwords during the change, so queued jobs are not interrupted. Use a separate SSH session, and one shell for all of it:
+the passwords stay in its variables and are never displayed.
+```bash
+export PORT=6380 CONF=/etc/redis/redis-eduscola2.conf
+FILES="/root/eduscola2-prod.config.cjs /root/eduscola/eduscola2/.env /root/eduscola2-ai-import/.env"   # links to .env need nothing
+export OLD=$(sed -n 's/^requirepass //p' $CONF | tr -d '"') NEW=$(openssl rand -hex 32)
+printf 'ACL SETUSER default >%s\n' "$NEW" | REDISCLI_AUTH=$OLD redis-cli -p $PORT          # OK: both work now
+perl -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g if /requirepass|redis:/' $CONF $(readlink -f $FILES | sort -u)
+REDISCLI_AUTH=$NEW redis-cli -p $PORT ping                                                  # PONG
+```
+Restart production **from its configuration file** (a plain `pm2 restart` keeps the old address), and dev:
+```bash
+pm2 startOrRestart /root/eduscola2-prod.config.cjs --update-env && pm2 save
+pm2 restart eduscola2-backend eduscola2-worker-email eduscola2-worker-pdf eduscola2-worker-import eduscola2-worker-report
+```
+Once a sign-in and a PDF export work, refuse the old password:
+```bash
+printf 'ACL SETUSER default <%s\n' "$OLD" | REDISCLI_AUTH=$NEW redis-cli -p $PORT
+REDISCLI_AUTH=$OLD redis-cli -p $PORT ping                                                  # must fail
+unset OLD NEW
+```
+Snapshots taken before the change contain the old password.
+
 ## 8. Scaling
 
 The app is **stateless** behind the JWT and the bus, so it scales horizontally:
