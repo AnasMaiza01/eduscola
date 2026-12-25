@@ -91,7 +91,7 @@ export function LevelProgressionPage() {
   }, [dirty, t]);
 
   const known = useMemo(() => rows ?? [], [rows]);
-  // A level no class carries is only a destination, unless it is a year below one the programme teaches.
+  // A level no class carries is only a destination, unless it is one of the programme's years.
   const all = useMemo(() => known.filter((r) => r.hasClasses || r.implied || r.status !== 'unconfigured'), [known]);
   const byKey = useMemo(() => new Map(known.map((r) => [keyOf(r), r])), [known]);
   const title = useCallback((r: LevelProgressionRow) => `${r.programName ?? t('Deleted programme')} · ${r.labels.join(' / ')}`, [t]);

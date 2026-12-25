@@ -97,22 +97,33 @@ export function levelKey(label: string | null | undefined): string {
 }
 
 const SUFFIXED_NUMBER = /\d{1,2}(\s*(ère|ere|er|ème|eme|éme)(?![a-zà-ÿ]))?/i;
-/** Highest year filled in: above it a number is a school grade, not a year of a degree. */
+/** Last year filled in: above it a number is a school grade, not a year of a degree. */
 const MAX_CURRICULUM_YEAR = 5;
 
 /**
- * A programme with a 3rd year has a 1st and a 2nd (feedback #758): labels for the years below its
- * classes' highest one that `covered` does not already name. Nothing is added above that year.
- * Each is written as the school writes that year, preferably like the highest one.
+ * The last year a programme goes to: its set duration (feedback #759), or its classes' highest year
+ * when that is later. 0 when its classes name no year, or name school grades.
  */
-export function missingYearLabels(own: readonly string[], covered: readonly string[], school: readonly string[]): string[] {
+export function curriculumYears(own: readonly string[], durationYears = 0): number {
   const top = Math.max(0, ...own.map((l) => levelNumber(l) ?? 0));
-  if (top < 2 || top > MAX_CURRICULUM_YEAR) return [];
+  if (!top || top > MAX_CURRICULUM_YEAR) return 0;
+  return durationYears <= MAX_CURRICULUM_YEAR ? Math.max(top, durationYears) : top;
+}
+
+/**
+ * A programme lists all its years, taught or not (feedbacks #758, #759): labels for the years up to
+ * `curriculumYears` that neither a class nor `covered` names, each written as the school writes
+ * that year, preferably like the programme's highest one.
+ */
+export function missingYearLabels(own: readonly string[], covered: readonly string[], school: readonly string[], durationYears = 0): string[] {
+  const last = curriculumYears(own, durationYears);
+  if (!last) return [];
+  const top = Math.max(...own.map((l) => levelNumber(l) ?? 0));
   const template = own.find((l) => levelNumber(l) === top)!.trim();
   const shape = (label: string) => levelKey(label).replace(SUFFIXED_NUMBER, '#');
   const have = new Set([...own, ...covered].map(levelNumber));
   const out: string[] = [];
-  for (let year = 1; year < top; year += 1) {
+  for (let year = 1; year <= last; year += 1) {
     if (have.has(year)) continue;
     const written = school.filter((l) => levelNumber(l) === year);
     out.push(written.find((l) => shape(l) === shape(template)) ?? written[0]
@@ -164,7 +175,7 @@ export interface LevelProgressionRow {
    * another (a common core's last year leads to a year only the specialisations have).
    */
   hasClasses: boolean;
-  /** A year without classes below the programme's highest one: listed and configurable all the same. */
+  /** A year of the programme without classes: listed and configurable all the same. */
   implied: boolean;
   nextLevelId: string | null;
   end: boolean;

@@ -1340,7 +1340,7 @@ export interface LevelProgressionRow {
   labels: string[];
   /** False for a level that exists only as the next level of another: no class of the programme is at it. */
   hasClasses: boolean;
-  /** A year without classes below the programme's highest one (feedback #758). */
+  /** A year of the programme without classes (feedbacks #758, #759). */
   implied?: boolean;
   nextLevelId: string | null;
   end: boolean;

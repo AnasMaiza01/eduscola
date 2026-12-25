@@ -129,3 +129,10 @@ test('years below a programme\'s highest are filled in the school\'s own wording
   expect(missingYearLabels(['1', '2'], [], school)).toEqual([]);
   expect(missingYearLabels(['12'], [], school)).toEqual([]);
 });
+
+test('a programme lists the years of its duration, even above the classes it has (feedback #759)', () => {
+  const school = ['1ère année', '2ème année', '3ème année'];
+  expect(missingYearLabels(['1ère année'], [], school, 3)).toEqual(['2ème année', '3ème année']);
+  expect(missingYearLabels(['1ère année', '2ème année'], [], school, 2)).toEqual([]);
+  expect(missingYearLabels([], [], school, 3)).toEqual([]);
+});

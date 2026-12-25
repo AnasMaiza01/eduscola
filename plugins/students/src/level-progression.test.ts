@@ -5,7 +5,7 @@ import students from './index';
 type Handler = (payload: Record<string, unknown>, ctx: unknown) => Promise<Record<string, any>>;
 
 /** The level handlers over an in-memory pair of level tables. Programme 10 teaches years 1 and 2, programme 20 year 3. */
-function plugin() {
+function plugin(years: Record<string, number> = {}) {
   const handlers = new Map<string, Handler>();
   students.register({ onEvent: () => undefined, onRequest: (name, _version, handler) => void handlers.set(name, handler as Handler) } as PluginRegistration);
   const levels: Array<{ id: string; program_id: string; next_level_id: string | null; end_of_curriculum: boolean }> = [];
@@ -24,7 +24,7 @@ function plugin() {
   };
   const answers: Record<string, unknown> = {
     listLevelLabels: { labels: [{ programId: '10', level: 'Year 1' }, { programId: '10', level: 'Year 2' }, { programId: '20', level: 'Year 3' }] },
-    list: { programs: [{ id: '10', name: 'Core' }, { id: '20', name: 'Special' }] },
+    list: { programs: [{ id: '10', name: 'Core', durationYears: years['10'] ?? 2 }, { id: '20', name: 'Special', durationYears: 3 }] },
   };
   const ctx = {
     db: { query, allYears: () => ({ query }) },
@@ -59,4 +59,10 @@ test('a programme with a 3rd year lists its 1st and 2nd, which take rules; none 
   expect(of(await list(), '10')).toEqual([['Year 1', false], ['Year 2', false]]);
   await call('saveLevelProgressions', { rules: [{ source: { programId: '20', label: 'Year 1' }, target: { programId: '20', label: 'Year 2' } }] });
   expect(of(await list(), '20')).toEqual([['Year 1', true], ['Year 2', true], ['Year 3', false]]);
+});
+
+test('a programme lists the years of its duration that no class has yet (feedback #759)', async () => {
+  const { call } = plugin({ '10': 3 });
+  const rows = (await call('listLevelProgressions', {})).levels as Array<Record<string, any>>;
+  expect(rows.filter((r) => r.programId === '10').map((r) => [r.labels[0], r.implied])).toEqual([['Year 1', false], ['Year 2', false], ['Year 3', true]]);
 });

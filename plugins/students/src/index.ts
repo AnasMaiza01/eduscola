@@ -14,6 +14,7 @@ import {
   levelKey,
   levelOfLabel,
   missingYearLabels,
+  curriculumYears,
   resolveProgression,
   findProgressionCycle,
   SaveLevelProgressionsSchema,
@@ -209,11 +210,11 @@ async function readClassLabels(ctx: PluginExecutionContext): Promise<Map<string,
 }
 
 /** Programmes that exist and are not deleted. */
-async function readPrograms(ctx: PluginExecutionContext): Promise<Map<string, { name: string | null; cycle: string | null }>> {
+async function readPrograms(ctx: PluginExecutionContext): Promise<Map<string, { name: string | null; cycle: string | null; years: number }>> {
   const res = await ctx.request('programs', 'list', 1, {});
   if (!res.ok) throw new Error('the programmes could not be read');
-  const list = (res.payload as { programs?: Array<{ id: unknown; name?: string | null; level?: string | null }> })?.programs ?? [];
-  return new Map(list.map((p) => [String(p.id), { name: p.name ?? null, cycle: p.level ?? null }]));
+  const list = (res.payload as { programs?: Array<{ id: unknown; name?: string | null; level?: string | null; durationYears?: number | null }> })?.programs ?? [];
+  return new Map(list.map((p) => [String(p.id), { name: p.name ?? null, cycle: p.level ?? null, years: Number(p.durationYears) || 0 }]));
 }
 
 /** Serialises writers of the level tables for the transaction. */
@@ -2158,9 +2159,9 @@ const students: PluginModule = {
         const prog = programs.get(programId);
         if (!prog) continue;
         const rows = out.filter((r) => r.programId === programId);
-        const top = Math.max(0, ...labels.map((l) => levelNumber(l) ?? 0));
-        for (const r of rows) r.implied = !r.hasClasses && r.labels.some((l) => (levelNumber(l) ?? top) < top);
-        for (const label of missingYearLabels(labels, rows.flatMap((r) => r.labels), school)) {
+        const last = curriculumYears(labels, prog.years);
+        for (const r of rows) r.implied = !r.hasClasses && r.labels.some((l) => (levelNumber(l) ?? Infinity) <= last);
+        for (const label of missingYearLabels(labels, rows.flatMap((r) => r.labels), school, prog.years)) {
           out.push({ id: null, programId, programName: prog.name, cycle: prog.cycle, labels: [label], hasClasses: false, implied: true, nextLevelId: null, end: false, status: 'unconfigured' });
         }
       }
@@ -2195,7 +2196,7 @@ const students: PluginModule = {
           if (!programs.has(ref.programId)) throw new Error('invalid level: its programme does not exist');
           const school = [...classLabels.values()].flat();
           const own = classLabels.get(ref.programId) ?? [];
-          const offered = [...own, ...missingYearLabels(own, [], school)];
+          const offered = [...own, ...missingYearLabels(own, [], school, programs.get(ref.programId)?.years)];
           const labels = asTarget ? [...offered, ...school] : offered;
           const label = labels.find((x) => levelKey(x) === levelKey(ref.label));
           if (!label) throw new Error(`invalid level: no class of ${asTarget ? 'any' : 'this'} programme is at level "${ref.label}"`);
