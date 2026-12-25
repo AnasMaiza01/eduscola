@@ -1,0 +1,18 @@
+diff --git a/scripts/sync-tenant-certs.sh b/scripts/sync-tenant-certs.sh
+index 3e3d0cae..df39b9af 100755
+--- a/scripts/sync-tenant-certs.sh
++++ b/scripts/sync-tenant-certs.sh
+@@ -30,8 +30,12 @@ CERT_PEM="/etc/letsencrypt/live/$CERT_NAME/cert.pem"
+ # Active (non-deleted) tenant slugs, hostname-validated. A slug that is not a
+ # valid DNS label (defensive — registration forbids these shapes) is skipped
+ # loudly rather than poisoning the whole issuance.
+-mapfile -t slugs < <(sudo -u postgres psql -d "$DB" -tAc \
++# The database has its own PostgreSQL cluster once isolated (deploy/postgres): follow the application's address.
++PG_PORT="${EDUSCOLA_PG_PORT:-$(node -e 'process.stdout.write(new URL(require("/root/eduscola2-prod.config.cjs").apps.find((a) => a.name === "eduscola2-prod").env.DATABASE_URL).port)' 2>/dev/null || true)}"
++# Assigned first, so that a failed query stops the script instead of reading as "no tenants".
++rows=$(sudo -u postgres psql -p "${PG_PORT:-5432}" -d "$DB" -tAc \
+   "SELECT replace(id, '_', '-') FROM control_plane.tenants WHERE deleted_at IS NULL ORDER BY 1")
++mapfile -t slugs < <(printf '%s' "$rows")
+ 
+ desired=()
+ for s in "${slugs[@]}"; do

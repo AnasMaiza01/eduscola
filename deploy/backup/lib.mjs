@@ -37,14 +37,15 @@ function int(env, key, fallback, min, max) {
 }
 
 export function readConfig(env) {
+  const list = (key) => (env[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   return {
     enabled: env.OFFSITE_BACKUP_ENABLED === 'true',
     pgUser: env.OFFSITE_BACKUP_PG_USER || 'postgres',
-    pgData: env.OFFSITE_BACKUP_PG_DATA || '/var/lib/postgresql/16/main',
+    pgData: env.OFFSITE_BACKUP_PG_DATA || '/var/lib/postgresql/16/eduscola',
     pgBin: env.OFFSITE_BACKUP_PG_BIN || '/usr/lib/postgresql/16/bin',
     pgSocket: env.OFFSITE_BACKUP_PG_SOCKET || '/var/run/postgresql',
-    pgPort: int(env, 'OFFSITE_BACKUP_PG_PORT', 5432, 1, 65535),
-    pgConfDir: env.OFFSITE_BACKUP_PG_CONF_DIR || '/etc/postgresql/16/main/conf.d',
+    pgPort: int(env, 'OFFSITE_BACKUP_PG_PORT', 5433, 1, 65535),
+    pgConfDir: env.OFFSITE_BACKUP_PG_CONF_DIR || '/etc/postgresql/16/eduscola/conf.d',
     database: env.OFFSITE_BACKUP_DATABASE || 'eduscola2_prod',
     workDir: env.OFFSITE_BACKUP_WORK_DIR || '/var/lib/eduscola-backup-restore',
     bucket: env.PGBACKREST_REPO1_S3_BUCKET || '',
@@ -59,9 +60,11 @@ export function readConfig(env) {
     heartbeatUrl: env.OFFSITE_BACKUP_HEARTBEAT_URL || '',
     priceGbMonth: Number(env.OFFSITE_BACKUP_PRICE_GB_MONTH || '0.0185'),
     files: {
-      dir: env.OFFSITE_BACKUP_FILES_DIR || '',
+      intervalMinutes: int(env, 'OFFSITE_BACKUP_FILES_INTERVAL_MINUTES', 5, 1, 1440),
+      dirs: list('OFFSITE_BACKUP_FILES_DIRS'),
       endpoint: env.OFFSITE_BACKUP_FILES_ENDPOINT || '',
-      bucket: env.OFFSITE_BACKUP_FILES_BUCKET || '',
+      buckets: list('OFFSITE_BACKUP_FILES_BUCKETS'),
+      ignoredBuckets: list('OFFSITE_BACKUP_FILES_IGNORED_BUCKETS'),
       accessKey: env.OFFSITE_BACKUP_FILES_ACCESS_KEY || '',
       secretKey: env.OFFSITE_BACKUP_FILES_SECRET_KEY || '',
     },
@@ -278,6 +281,7 @@ export function evaluateAlerts(s, now) {
       if (s.wal.diskFreeBytes < (s.wal.queueMaxBytes - s.wal.queueBytes) * 1.2) add('critical', 'queue_exceeds_disk', 'The WAL queue limit is larger than the free disk space: an R2 outage could fill the disk. Lower OFFSITE_BACKUP_WAL_QUEUE_MAX_GB.');
     }
   }
+  if (s.foreignDatabases?.length) add('critical', 'cluster_shared', `The backed-up cluster holds ${s.foreignDatabases.length} database(s) of other applications: ${s.foreignDatabases.join(', ')}.`);
   if (s.walGapAt) add('critical', 'wal_gap', `WAL was dropped at ${s.walGapAt}: no recovery point exists between then and the next backup.`);
   if (s.repository && !s.repository.ok) add('critical', 'repository', `The backup repository is not healthy: ${s.repository.message}`);
   if (age(now, s.lastBackup?.finishedAt) > 30 * HOUR) add('critical', 'backup_stale', 'No backup has finished in the last 30 hours.');
@@ -287,7 +291,14 @@ export function evaluateAlerts(s, now) {
   if (s.expiry?.held) add('warning', 'expiry_held', 'Old backups are kept past the retention because no recent backup has been proven restorable; storage will grow.');
   if (s.tenants?.missing?.length) add('critical', 'tenant_missing', `${s.tenants.missing.length} tenant schema(s) were missing from the last restore test.`);
   if (!s.files?.configured) add('warning', 'files_not_configured', 'Uploaded files are not backed up: OFFSITE_BACKUP_FILES_* is not set.');
-  else if (age(now, s.files.checkedAt) > HOUR) add('critical', 'files_stale', 'Uploaded files have not been copied for over an hour.');
+  else {
+    const late = age(now, s.files.checkedAt);
+    const every = s.files.intervalMinutes * 60_000;
+    if (late > Math.max(12 * every, HOUR)) add('critical', 'files_stale', 'Uploaded files have not been copied for over an hour.');
+    else if (late > 3 * every + 60_000) add('warning', 'files_stale', 'The last copies of uploaded files were missed.');
+    if (s.files.shrunk) add('critical', 'files_shrunk', `The stored files went from ${s.files.shrunk.from} to ${s.files.shrunk.to} at once. Nothing is expired until this is confirmed with \`files-accept\`; earlier files can be restored.`);
+    if (s.files.uncovered?.length) add('warning', 'files_uncovered', `Object storage has buckets that are not backed up: ${s.files.uncovered.join(', ')}.`);
+  }
   for (const [name, job] of Object.entries(s.jobs ?? {})) {
     if (job.failures >= 2 && name !== 'verify') add('warning', `job_${name}`, `${name} has failed ${job.failures} times in a row: ${job.lastError}`);
   }
@@ -321,7 +332,11 @@ export function manifestsFor(names, time) {
   return { before: sorted.filter((n) => at(n) < t).at(-1) ?? null, after: sorted.find((n) => at(n) >= t) ?? null };
 }
 
-/** Merge the two: a file changed or removed just after `time` comes from the manifest before it. */
+/**
+ * Merge the two: a file changed or removed just after `time` comes from the snapshot before it. A file first
+ * seen after `time` is included even if its date is later: it may have existed and been overwritten since.
+ * One file too many can be ignored; a missing one would go unnoticed.
+ */
 export function filesAt(before, after, time) {
   const files = new Map((before?.files ?? []).map((f) => [f.key, f]));
   for (const f of after?.files ?? []) {
@@ -330,17 +345,17 @@ export function filesAt(before, after, time) {
   return [...files.values()];
 }
 
-/**
- * Manifests to delete: those older than the oldest recovery point (always keeping the newest of
- * them), and past a day all but the last of each hour, or a busy school would fill the free tier.
- */
-export function expiredManifests(names, oldestNeeded, now) {
+/** Snapshots to delete: those older than the oldest recovery point, always keeping the newest of them. */
+export function expiredManifests(names, oldestNeeded) {
   const { before } = manifestsFor(names, oldestNeeded);
-  const day = `files/manifests/${new Date(now.getTime() - DAY).toISOString().replace(/:/g, '_')}`;
-  const hour = (n) => n.slice(0, -'_MM_SS.mmmZ.enc'.length);
-  const sorted = [...names].sort();
-  return sorted.filter((n, i) => (before && n < before) || (n !== before && n < day && sorted[i + 1] && hour(sorted[i + 1]) === hour(n)));
+  return before ? names.filter((n) => n < before) : [];
 }
+
+/** Half of the files gone at once is more often an accident than a clean-up. */
+export const shrunk = (before, after) => before >= 20 && after < before / 2;
+
+/** Databases of the cluster that are not EduScola's. A backup of the cluster would take them along. */
+export const foreignDatabases = (names, database) => names.filter((n) => n !== database && n !== 'postgres' && !n.startsWith(`${database}_moved_`));
 
 export const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 export { MIB, GIB, DAY, HOUR };

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  activationBlockers, archiveLag, dueJobs, evaluateAlerts, expireAllowed, expiredManifests, filesAt, manifestsFor, parseEnvFile,
-  readConfig, redact, renderPgbackrestConf, renderPostgresConf, retryDelayMs, systemIds, usageSummary, versionAtLeast,
+  activationBlockers, archiveLag, dueJobs, evaluateAlerts, expireAllowed, expiredManifests, filesAt, foreignDatabases, manifestsFor, parseEnvFile,
+  readConfig, redact, renderPgbackrestConf, renderPostgresConf, retryDelayMs, shrunk, systemIds, usageSummary, versionAtLeast,
 } from '../deploy/backup/lib.mjs';
 
 const H = 3600_000;
@@ -89,7 +89,7 @@ const healthy = () => ({
   enabled: true, blockers: [], archive: { mode: 'on', commandInstalled: true, lagSeconds: 20 },
   wal: { queueBytes: 0, queueMaxBytes: 20e9, diskFreeBytes: 300e9, diskTotalBytes: 480e9 },
   repository: { ok: true }, lastBackup: { finishedAt: ago(H) }, lastFull: { finishedAt: ago(D) }, verify: { ok: true, at: ago(D) },
-  tenants: { missing: [] }, files: { configured: true, checkedAt: ago(60_000) }, jobs: {}, usage: null,
+  tenants: { missing: [] }, files: { configured: true, intervalMinutes: 5, checkedAt: ago(60_000) }, jobs: {}, usage: null,
 });
 const codes = (change) => evaluateAlerts({ ...healthy(), ...change }, now).map((a) => `${a.level}:${a.code}`);
 
@@ -105,6 +105,21 @@ test('alerts', () => {
   assert.deepEqual(codes({ walGapAt: ago(H) }), ['critical:wal_gap']);
   assert.deepEqual(codes({ enabled: false, archive: { commandInstalled: true } }), ['critical:disabled_but_archiving']);
   assert.deepEqual(codes({ enabled: false, archive: { commandInstalled: false } }), []);
+});
+
+test('stored files: late copies, mass deletion and unlisted buckets are reported', () => {
+  const files = (change) => codes({ files: { configured: true, intervalMinutes: 5, checkedAt: ago(60_000), ...change } });
+  assert.deepEqual(files({}), []);
+  assert.deepEqual(files({ checkedAt: ago(20 * 60_000) }), ['warning:files_stale']);
+  assert.deepEqual(files({ checkedAt: ago(61 * 60_000) }), ['critical:files_stale']);
+  assert.deepEqual(files({ intervalMinutes: 60, checkedAt: ago(61 * 60_000) }), []);
+  assert.deepEqual(files({ shrunk: { from: 100, to: 3 }, uncovered: ['other'] }), ['critical:files_shrunk', 'warning:files_uncovered']);
+  assert.deepEqual([shrunk(100, 49), shrunk(100, 50), shrunk(10, 0)], [true, false, false]);
+});
+
+test('a cluster shared with other applications is reported', () => {
+  assert.deepEqual(foreignDatabases(['eduscola2_prod', 'postgres', 'eduscola2_prod_moved_2027', 'finance'], 'eduscola2_prod'), ['finance']);
+  assert.deepEqual(codes({ foreignDatabases: ['finance'] }), ['critical:cluster_shared']);
 });
 
 test('free tier: warning at 80 %, critical at 90 %, cost beyond it', () => {
@@ -126,16 +141,13 @@ test('secrets never reach a message', () => {
 });
 
 test('files as of a moment: before it from the older list, never a later version', () => {
-  const name = (t) => `files/manifests/${t.replace(/:/g, '_')}.enc`;
+  const name = (t) => `files/snapshots/${t.replace(/:/g, '_')}.enc`;
   const names = ['2027-01-01T10:00:00.000Z', '2027-01-01T11:00:00.000Z', '2027-01-01T12:00:00.000Z'].map(name);
   assert.deepEqual(manifestsFor(names, '2027-01-01T11:30:00Z'), { before: names[1], after: names[2] });
   assert.deepEqual(manifestsFor(names), { before: null, after: names[2] });
   const T = '2027-01-01T11:30:00Z';
   const f = (key, blob, modifiedAt) => ({ key, blob, modifiedAt });
-  const files = filesAt({ files: [f('a', 'a1', '2027-01-01T10:30:00Z'), f('gone', 'g', '2027-01-01T10:00:00Z')] }, { files: [f('a', 'a2', '2027-01-01T11:45:00Z'), f('new', 'n', '2027-01-01T11:20:00Z')] }, T);
-  assert.deepEqual(files.map((x) => x.blob).sort(), ['a1', 'g', 'n']);
-  assert.deepEqual(expiredManifests(names, T, new Date('2027-01-01T12:30:00Z')), [names[0]], 'the last list before the oldest recovery point stays');
-  const busy = ['10:05', '10:20', '10:50', '11:10'].map((t) => name(`2027-01-05T${t}:00.000Z`));
-  assert.deepEqual(expiredManifests(busy, '2027-01-01T00:00:00Z', new Date('2027-01-05T12:00:00Z')), [], 'every list of the last day stays');
-  assert.deepEqual(expiredManifests(busy, '2027-01-01T00:00:00Z', new Date('2027-01-07T12:00:00Z')), busy.slice(0, 2), 'then the last of each hour');
+  const files = filesAt({ files: [f('a', 'a1', '2027-01-01T10:30:00Z'), f('gone', 'g', '2027-01-01T10:00:00Z')] }, { files: [f('a', 'a2', '2027-01-01T11:45:00Z'), f('new', 'n', '2027-01-01T11:20:00Z'), f('unsure', 'u', '2027-01-01T11:50:00Z')] }, T);
+  assert.deepEqual(files.map((x) => x.blob).sort(), ['a1', 'g', 'n', 'u'], 'a file that may have existed is never left out');
+  assert.deepEqual(expiredManifests(names, T), [names[0]], 'the last snapshot before the oldest recovery point stays');
 });

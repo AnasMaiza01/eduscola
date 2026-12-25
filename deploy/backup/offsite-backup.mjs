@@ -12,13 +12,18 @@
  *   verify                   restore the latest backup in isolation, check it, remove it
  *   status                   print the current status
  *   escrow                   print the fingerprint of the recovery secret
- *   restore --to DIR [--time T] [--set LABEL] [--start [--port N]]
+ *   restore --to DIR [--time T] [--set LABEL] [--files] [--start [--port N]]
  *   restore-stop --to DIR [--remove]
- *   files-restore --to DIR [--time T]
- *   tenant-export --from DIR --tenant ID --to DIR [--port N]
+ *   files-list [--tenant ID] [--time T]          stored files (object storage and directories)
+ *   files-versions --file KEY                    every content one file had
+ *   files-restore --to DIR [--time T] [--tenant ID | --file KEY]
+ *   files-accept                                 confirm that many files were deleted on purpose
+ *   documents-list --from DIR --tenant ID        documents kept in the database, from an isolated restore
+ *   document-export --from DIR --tenant ID --table S.T --row JSON --column C --to FILE
+ *   tenant-export --from DIR --tenant ID --to DIR [--port N]   the school's data and its files
  *   restore-production --approve eduscola [--time T] [--set LABEL]
  *   deactivate [--apply]     stop archiving and the timers; keeps every existing backup
- *   monitor | jobs | files   what the three timers run
+ *   monitor | jobs | files [--now]   what the three timers run
  */
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -27,7 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  activationBlockers, archiveLag, dueJobs, evaluateAlerts, expireAllowed, parseEnvFile, parseInfo, readConfig, redact,
+  activationBlockers, archiveLag, dueJobs, evaluateAlerts, expireAllowed, foreignDatabases, parseEnvFile, parseInfo, readConfig, redact,
   renderPgbackrestConf, renderPostgresConf, SCHEMA_NAME, STANZA, systemIds, usageSummary, versionAtLeast,
 } from './lib.mjs';
 
@@ -77,6 +82,13 @@ const blockers = () => activationBlockers({ ...env, EDUSCOLA_DEPLOYMENT: env.EDU
 function requireActive() {
   const b = blockers();
   if (b.length) refuse(`not authorized to upload:\n  - ${b.join('\n  - ')}`);
+}
+
+const DATABASES = "SELECT json_agg(datname ORDER BY datname) FROM pg_database WHERE datallowconn AND datname !~ '^template'";
+/** The backup takes the whole cluster, so the cluster must be EduScola's own (deploy/postgres). */
+async function requireDedicated() {
+  const foreign = foreignDatabases(await json(DATABASES), cfg.database);
+  if (foreign.length) refuse(`this cluster also holds databases of other applications (${foreign.join(', ')}); they would be uploaded too. Move EduScola to its own cluster first: deploy/postgres/README.md`);
 }
 
 // ---- state: one writer per file, so the three timers never overwrite each other ----
@@ -206,16 +218,24 @@ async function files() {
   if (!filesConfigured(cfg)) return;
   await locked('files', async () => {
     const state = load('files');
+    // The timer ticks every minute; a failed copy is retried at the next one, a good one waits for its turn.
+    if (!flag('--now') && !state.lastError && Date.now() - Date.parse(state.checkedAt ?? 0) < cfg.files.intervalMinutes * 60_000 - 15_000) return;
     const store = fileStore(cfg, env);
     try {
       requireActive();
-      const result = await store.sync(state.index);
-      Object.assign(state, { index: result.files, checkedAt: new Date().toISOString(), count: result.files.length, lastError: null });
-      if (result.changed) state.lastCopyAt = state.checkedAt;
+      const startedAt = new Date();
+      const r = await store.sync(state.index, startedAt);
+      // Everything stored before the listing began is safe: that is the recovery point.
+      Object.assign(state, { index: r.index, checkedAt: startedAt.toISOString(), count: r.count, bytes: r.bytes, uncovered: r.uncovered, lastError: null });
+      if (r.changed) Object.assign(state, { lastCopyAt: state.checkedAt, snapshots: (state.snapshots ?? 0) + 1 });
+      if (r.shrunk) state.shrunk = r.shrunk;
+      state.storedBytes = (state.storedBytes ?? 0) + store.ops.uploadedBytes;
       if (!state.prunedAt || Date.now() - Date.parse(state.prunedAt) > 86_400_000) {
+        // Nothing expires while a mass deletion is unexplained, or while database expiry is held.
+        const held = Boolean(state.shrunk) || load('jobs').expiry?.held !== false;
         const { backups } = await info();
-        state.repositoryBytes = (await store.prune(backups[0]?.startedAt)).bytes;
-        state.prunedAt = new Date().toISOString();
+        const p = await store.prune(held ? null : backups[0]?.startedAt);
+        Object.assign(state, { storedBytes: p.storedBytes, snapshots: p.snapshots, prunedAt: new Date().toISOString() });
       }
     } catch (err) {
       state.lastError = redact(err.message, env);
@@ -283,6 +303,7 @@ async function monitor() {
 
   const pg = await attempt('postgresql', () => json(PG_STATUS));
   const commandInstalled = Boolean(pg?.command?.includes(WRAPPER));
+  const foreign = cfg.enabled ? foreignDatabases((await attempt('databases', () => json(DATABASES))) ?? [], cfg.database) : [];
   const tenants = cfg.enabled ? await attempt('tenants', () => json(TENANTS, { db: cfg.database })) : null;
 
   if (cfg.enabled && blockers().length === 0) {
@@ -299,7 +320,8 @@ async function monitor() {
     if (m.repository.ok && (asked || m.daily?.[today] === undefined || lastJob > Date.parse(m.sizeAt ?? 0))) {
       await attempt('usage', async () => {
         const list = Object.values(JSON.parse(await asPg(WRAPPER, ['repo-ls', '--recurse', '--output=json'], { timeout: 300_000 })));
-        const bytes = list.reduce((s, f) => s + (f.size ?? 0), 0) + (load('files').repositoryBytes ?? 0);
+        m.databaseBytes = list.reduce((s, f) => s + (f.size ?? 0), 0);
+        const bytes = m.databaseBytes + (load('files').storedBytes ?? 0); // one free tier for both
         countOps(m, Math.ceil(list.length / 1000) + 1, 0, now);
         m.daily = Object.fromEntries(Object.entries({ ...m.daily, [today]: Math.max(bytes, m.daily?.[today] ?? 0) }).sort().slice(-62));
         m.sizeAt = now.toISOString();
@@ -345,6 +367,7 @@ async function monitor() {
       bytes: Number(pg.wal_bytes ?? 0), queueBytes: pg.ready_count * WAL_SEGMENT, queueMaxBytes: cfg.walQueueMaxBytes,
       diskFreeBytes: disk.bavail * disk.bsize, diskTotalBytes: disk.blocks * disk.bsize,
     },
+    foreignDatabases: foreign,
     walGapAt: j.walGapAt ?? null,
     repository: m.repository ? { ok: m.repository.ok, message: m.repository.message, checkedAt: m.repositoryAt, reachedAt: m.reachedAt ?? null } : null,
     connectionTest: j.jobs?.connection ? { ok: !j.jobs.connection.lastError, at: j.jobs.connection.lastAttemptAt, error: j.jobs.connection.lastError ?? null } : null,
@@ -352,7 +375,7 @@ async function monitor() {
     lastFull: backups.filter((b) => b.type === 'full').at(-1) ?? null,
     backups: backups.slice(-40),
     recovery: { earliest: backups[0]?.finishedAt ?? null, latest: backups.length ? recoveredTo : null },
-    verify: j.verify ? { ok: j.verify.ok, at: j.verify.at, label: j.verify.label, durationSeconds: j.verify.durationSeconds, recoveredTo: j.verify.recoveredTo, databases: j.verify.databases, tenants: j.verify.schemas?.length ?? 0, error: j.verify.error ?? null } : null,
+    verify: j.verify ? { ok: j.verify.ok, at: j.verify.at, label: j.verify.label, durationSeconds: j.verify.durationSeconds, recoveredTo: j.verify.recoveredTo, databases: j.verify.databases, tenants: j.verify.schemas?.length ?? 0, documents: j.verify.documents ?? null, files: j.verify.files ?? null, error: j.verify.error ?? null } : null,
     rpo: { targetSeconds: 60, currentSeconds: lag, worst24hSeconds: Object.values(m.lagByHour ?? {}).reduce((a, b) => Math.max(a, b), 0) || null },
     rto: { targetSeconds: 3600, measuredSeconds: j.verify?.ok ? j.verify.durationSeconds : null },
     tenants: tenants && {
@@ -361,7 +384,13 @@ async function monitor() {
       proven: tenants.filter((t) => verifiedSchemas.has(t.schema)).length,
       missing: j.verify?.ok ? tenants.filter((t) => Date.parse(t.createdAt) < verifyStart && !verifiedSchemas.has(t.schema)).map((t) => t.id) : [],
     },
-    files: { configured: Boolean(cfg.files.dir || cfg.files.endpoint), checkedAt: f.checkedAt ?? null, lastCopyAt: f.lastCopyAt ?? null, count: f.count ?? 0, error: f.lastError ?? null },
+    files: {
+      configured: cfg.files.dirs.length + cfg.files.buckets.length > 0, intervalMinutes: cfg.files.intervalMinutes,
+      sources: [...cfg.files.buckets.map((b) => `bucket ${b}`), ...cfg.files.dirs], checkedAt: f.checkedAt ?? null, lastCopyAt: f.lastCopyAt ?? null,
+      count: f.count ?? 0, bytes: f.bytes ?? 0, storedBytes: f.storedBytes ?? 0, snapshots: f.snapshots ?? 0,
+      shrunk: f.shrunk ?? null, uncovered: f.uncovered ?? [], error: f.lastError ?? null,
+    },
+    storedBytes: { database: m.databaseBytes ?? 0, files: f.storedBytes ?? 0 },
     usage: cfg.enabled ? usageSummary({
       daily: m.cloudflare?.daily ?? m.daily ?? {},
       ops: m.cloudflare?.ops ?? { classA: ops(m).classA + ops(f).classA, classB: ops(m).classB + ops(f).classB },
@@ -413,6 +442,8 @@ async function restoreIsolated(dir, target = {}) {
   const s = statfsSync(dir);
   // Keep what the live cluster may still need if both are on one disk.
   if (s.bavail * s.bsize < need + 2 * 1024 ** 3) refuse('not enough free disk space for an isolated restore');
+  // The moment restored: files exported from this copy later must be those of the same moment.
+  writeFileSync(`${dir}.work/target.json`, JSON.stringify({ time: target.time ? new Date(quoteTime(target.time)).toISOString() : new Date().toISOString() }));
   // Own lock and spool: a restore must never make the live cluster's archiving wait.
   const own = [`--pg1-path=${dir}`, `--lock-path=${dir}.work/lock`, `--spool-path=${dir}.work/spool`];
   await pgbr([...own, '--archive-mode=off', `--tablespace-map-all=${dir}.work/tblspc`, ...targetArgs(target),
@@ -441,7 +472,17 @@ async function startIsolated(dir, port = 5499) {
   }
 }
 const stopIsolated = (dir) => asPg(path.join(cfg.pgBin, 'pg_ctl'), ['-D', dir, '-m', 'fast', '-w', 'stop']);
-const removeIsolated = (dir) => { for (const d of [dir, `${dir}.work`]) rmSync(d, { recursive: true, force: true }); };
+const removeIsolated = (dir) => { for (const d of [dir, `${dir}.work`, `${dir}.files`]) rmSync(d, { recursive: true, force: true }); };
+
+/** Every column that holds file contents, in every schema: a new plugin's are found without a list to maintain. */
+async function byteaColumns(at, schemas = null) {
+  const found = await json(`SELECT coalesce(json_agg(json_build_object('schema', n.nspname, 'table', c.relname, 'column', a.attname,
+      'key', (SELECT json_agg(k.attname ORDER BY k.attnum) FROM pg_index i JOIN pg_attribute k ON k.attrelid = c.oid AND k.attnum = ANY (i.indkey) WHERE i.indrelid = c.oid AND i.indisprimary),
+      'name', (SELECT min(k.attname::text) FROM pg_attribute k WHERE k.attrelid = c.oid AND k.attname ~ '(original_name|file_?name)$')) ORDER BY n.nspname, c.relname, a.attname), '[]')
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE a.atttypid = 'bytea'::regtype AND c.relkind = 'r' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`, { db: cfg.database, ...at });
+  return found.filter((c) => (!schemas || schemas.includes(c.schema)) && [c.schema, c.table, c.column, ...(c.key ?? [])].every((x) => SCHEMA_NAME.test(x)));
+}
 
 async function verify(state) {
   requireActive();
@@ -456,7 +497,7 @@ async function verify(state) {
     const at = await startIsolated(dir);
     // Restore + WAL replay until it accepts connections: the measured part of the RTO.
     const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
-    const databases = await json(`SELECT json_agg(datname ORDER BY datname) FROM pg_database WHERE datallowconn AND datname !~ '^template'`, at);
+    const databases = await json(DATABASES, at);
     const recoveredTo = /last completed transaction was at log time (.+)/.exec(readFileSync(`${dir}.work/postgres.log`, 'utf8').split('\n').reverse().find((l) => l.includes('last completed transaction')) ?? '')?.[1] ?? null;
     const restored = await json(TENANTS, { db: cfg.database, ...at });
     const schemas = restored.map((t) => t.schema);
@@ -464,10 +505,16 @@ async function verify(state) {
     if (missing.length) throw new Error(`${missing.length} tenant schema(s) missing after the restore`);
     // Reads every row of the application database, so a damaged page or an unreadable table fails here.
     await asPg(path.join(cfg.pgBin, 'pg_dump'), ['-h', at.socket, '-p', String(at.port), '-Fc', '-Z0', '--no-sync', '-f', '/dev/null', cfg.database]);
+    const documents = { count: 0, bytes: 0 };
+    for (const c of await byteaColumns(at)) {
+      const [r] = await json(`SELECT json_agg(x) FROM (SELECT count("${c.column}") n, coalesce(sum(octet_length("${c.column}")), 0) b FROM ONLY "${c.schema}"."${c.table}") x`, { db: cfg.database, ...at });
+      documents.count += r.n;
+      documents.bytes += Number(r.b);
+    }
     const { fileStore, filesConfigured } = await import('./files.mjs');
     let checkedFiles = null;
     if (filesConfigured(cfg)) checkedFiles = await fileStore(cfg, env).check();
-    state.verify = { ok: true, at: new Date().toISOString(), startedAt: startedAt.toISOString(), label, durationSeconds, recoveredTo, databases: databases.length, schemas, files: checkedFiles };
+    state.verify = { ok: true, at: new Date().toISOString(), startedAt: startedAt.toISOString(), label, durationSeconds, recoveredTo, databases: databases.length, schemas, documents, files: checkedFiles };
   } catch (err) {
     // `label` of the last success is kept apart so expiry still knows what is proven.
     state.verify = { ...state.verify, ok: false, at: new Date().toISOString(), error: redact(err.message, env) };
@@ -503,11 +550,11 @@ async function restoreProduction() {
   log('next: start PostgreSQL, check it, run files-restore, start the applications, then `backup full`');
 }
 
-async function tenantExport() {
+/** The running isolated restore named by --from, and the schemas of --tenant in it. */
+async function restoredTenant() {
   const from = opt('--from');
-  const to = opt('--to');
   const tenant = opt('--tenant');
-  if (!from || !to || !tenant) refuse('--from, --tenant and --to are required');
+  if (!from || !tenant) refuse('--from and --tenant are required');
   if (inside(cfg.pgData, from)) refuse('--from must be an isolated restore, not the live cluster');
   const at = { socket: `${from}.work`, port: Number(opt('--port') ?? 5499) };
   const db = { db: cfg.database, ...at };
@@ -516,6 +563,38 @@ async function tenantExport() {
     UNION SELECT schema_name FROM control_plane.tenant_year_schemas WHERE tenant_id = :'t') x`, { ...db, vars: { t: tenant } });
   if (!schemas) refuse(`no tenant ${tenant} at that recovery point`);
   if (!schemas.every((s) => SCHEMA_NAME.test(s))) refuse('unexpected schema name');
+  return { from, tenant, at, db, schemas };
+}
+
+async function documentsList() {
+  const { at, schemas, db } = await restoredTenant();
+  for (const c of await byteaColumns(at, schemas)) {
+    const key = (c.key ?? []).map((k) => `'${k}', "${k}"::text`).join(', ');
+    const out = await psql(`SELECT json_build_object('table', '${c.schema}.${c.table}', 'column', '${c.column}', 'row', json_build_object(${key}), 'bytes', octet_length("${c.column}")${c.name ? `, 'name', "${c.name}"` : ''}) FROM ONLY "${c.schema}"."${c.table}" WHERE "${c.column}" IS NOT NULL`, db);
+    if (out) process.stdout.write(out);
+  }
+}
+
+/** One document's bytes, exactly as stored (the application encrypts some of them itself). */
+async function documentExport() {
+  const { at, schemas, db } = await restoredTenant();
+  const [schema, table] = (opt('--table') ?? '').split('.');
+  const col = (await byteaColumns(at, schemas)).find((c) => c.schema === schema && c.table === table && c.column === opt('--column'));
+  if (!col?.key) refuse('no such document column for this school: see documents-list');
+  const row = JSON.parse(opt('--row') ?? '{}');
+  if (!col.key.every((k) => typeof row[k] === 'string')) refuse(`--row must name ${col.key.join(', ')}, as printed by documents-list`);
+  const to = opt('--to') ?? refuse('--to is required');
+  if (existsSync(to)) refuse(`${to} exists`);
+  const where = col.key.map((k, i) => `"${k}"::text = :'k${i}'`).join(' AND ');
+  const out = (await psql(`SELECT encode("${col.column}", 'base64') FROM ONLY "${schema}"."${table}" WHERE ${where}`, { ...db, vars: Object.fromEntries(col.key.map((k, i) => [`k${i}`, row[k]])) })).trim();
+  if (!out) refuse('no such document at that recovery point');
+  writeFileSync(to, Buffer.from(out, 'base64'), { mode: 0o600 });
+  log(`${statSync(to).size} bytes written to ${to}`);
+}
+
+async function tenantExport() {
+  const { from, tenant, at, db, schemas } = await restoredTenant();
+  const to = opt('--to') ?? refuse('--to is required');
   makeDir(to);
   const run = (tool, argv) => asPg(path.join(cfg.pgBin, tool), ['-h', at.socket, '-p', String(at.port), ...argv]);
   const dump = path.join(to, 'tenant.dump');
@@ -542,6 +621,14 @@ async function tenantExport() {
   } finally {
     await run('dropdb', ['--if-exists', scratch]);
   }
+  // Its stored files at the same moment as the restored database.
+  const { fileStore, filesConfigured } = await import('./files.mjs');
+  if (!filesConfigured(cfg)) return;
+  const { time } = JSON.parse(readFileSync(`${from}.work/target.json`, 'utf8'));
+  const store = fileStore(cfg, env);
+  const has = (await store.list({ time, tenant })).length;
+  if (has) await store.restore(path.join(to, 'files'), { time, tenant });
+  log(`${has} stored file(s) of ${tenant} exported`);
 }
 
 // ---- deploy and activation ---------------------------------------------------------
@@ -591,6 +678,10 @@ async function setup() {
     return;
   }
   requireActive();
+  // A server being rebuilt has no running cluster yet. `init` checks again, before anything is uploaded.
+  const running = await psql('SELECT 1').then(() => true, () => false);
+  if (running) await requireDedicated();
+  else log('PostgreSQL is not running: the databases of this cluster were not checked');
   if (!existsSync(cfg.pgConfDir)) refuse(`${cfg.pgConfDir} does not exist`);
   const other = (await psql('SHOW archive_command').catch(() => '')).trim();
   if (other && other !== '(disabled)' && other !== '/bin/true' && !other.includes(WRAPPER)) refuse(`PostgreSQL already archives with another command: ${redact(other, env)}`);
@@ -612,6 +703,7 @@ async function setup() {
 
 async function init() {
   requireActive();
+  await requireDedicated();
   if ((await psql('SHOW archive_mode')).trim() !== 'on') refuse('archive_mode is off: restart PostgreSQL first');
   await pgbr(['stanza-create']);
   await pgbr(['check'], { timeout: 300_000 });
@@ -637,6 +729,12 @@ async function manual(fn) {
   if (!ok) process.exitCode = 1;
 }
 
+const when = () => (opt('--time') ? new Date(quoteTime(opt('--time'))).toISOString() : undefined);
+async function store() {
+  requireActive();
+  return (await import('./files.mjs')).fileStore(cfg, env);
+}
+
 const commands = {
   setup, init, preflight: deployPreflight, 'pre-migration': preMigration, jobs, files, deactivate, 'tenant-export': tenantExport, 'restore-production': restoreProduction,
   monitor: async () => { await monitor(); },
@@ -660,6 +758,10 @@ const commands = {
     const t = Date.now();
     await restoreIsolated(dir, { time: opt('--time'), set: opt('--set') });
     log(`restored into ${dir}`);
+    if (flag('--files')) {
+      const r = await (await store()).restore(`${dir}.files`, { time: when() });
+      log(`${r.restored} stored file(s) of the same moment in ${dir}.files`);
+    }
     if (flag('--start')) {
       const at = await startIsolated(dir, Number(opt('--port') ?? 5499));
       log(`running, isolated, after ${Math.round((Date.now() - t) / 1000)} s: psql -h ${at.socket} -p ${at.port} (as ${cfg.pgUser})`);
@@ -671,14 +773,25 @@ const commands = {
     if (existsSync(path.join(dir, 'postmaster.pid'))) await stopIsolated(dir);
     if (flag('--remove')) removeIsolated(dir);
   },
+  'files-list': async () => {
+    for (const f of await (await store()).list({ time: when(), tenant: opt('--tenant') })) console.log(JSON.stringify(f));
+  },
+  'files-versions': async () => {
+    for (const v of await (await store()).versions(opt('--file') ?? refuse('--file is required'))) console.log(JSON.stringify(v));
+  },
   'files-restore': async () => {
-    requireActive();
     const dir = opt('--to') ?? refuse('--to is required');
     if (existsSync(dir) && readdirSync(dir).length) refuse(`${dir} is not empty`);
-    const { fileStore } = await import('./files.mjs');
-    const r = await fileStore(cfg, env).restore(dir, opt('--time') && new Date(quoteTime(opt('--time'))).toISOString());
+    const r = await (await store()).restore(dir, { time: when(), tenant: opt('--tenant'), file: opt('--file') });
     log(`${r.restored} file(s) restored into ${dir}`);
   },
+  'files-accept': async () => {
+    const done = await locked('files', async () => save('files', { ...load('files'), shrunk: null }));
+    if (!done) refuse('a file copy is running: try again');
+    log('noted: expiry of old file snapshots resumes');
+  },
+  'documents-list': documentsList,
+  'document-export': documentExport,
 };
 
 const command = commands[args[0]];

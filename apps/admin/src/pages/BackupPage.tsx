@@ -149,7 +149,7 @@ export function BackupPage() {
               {s.lastBackup ? `${s.lastBackup.type === 'full' ? 'Full' : 'Incremental'}, ${duration(s.lastBackup.durationSeconds)}. ` : ''}Last full {when(s.lastFull?.finishedAt)}.
             </Tile>
             <Tile label="Last restore test" tone={has('verify_failed', 'verify_stale', 'tenant_missing')} value={s.verify ? `${s.verify.ok ? 'Passed' : 'Failed'} ${when(s.verify.at)}` : 'Never'}>
-              {s.verify?.ok && `${s.verify.databases ?? 0} databases restored; all rows of ${s.verify.tenants} schools read back.`}
+              {s.verify?.ok && `${s.verify.databases ?? 0} database(s) restored; all rows of ${s.verify.tenants} schools read back.${s.verify.files ? ` ${s.verify.files.checked} of ${s.verify.files.total} files read back.` : ''}`}
             </Tile>
             <Tile label="Schools covered" tone={has('tenant_missing')} value={s.tenants ? `${s.tenants.covered} of ${s.tenants.total}` : 'Unknown'}>
               {s.tenants && `${s.tenants.proven} proven by the last restore test.`}
@@ -166,8 +166,11 @@ export function BackupPage() {
             <Tile label="WAL on disk" tone={has('wal_queue', 'disk', 'queue_exceeds_disk')} value={s.wal ? bytes(s.wal.bytes) : 'Unknown'}>
               {s.wal && `${bytes(s.wal.queueBytes)} waiting of ${bytes(s.wal.queueMaxBytes)} allowed. ${bytes(s.wal.diskFreeBytes)} free on the disk.`}
             </Tile>
-            <Tile label="Uploaded files" tone={s.files.configured ? has('files_stale') : 'warning'} value={s.files.configured ? `${s.files.count} copied` : 'Not backed up'}>
-              {s.files.configured && `Checked ${when(s.files.checkedAt)}.`} {s.files.error}
+            <Tile label="Stored files" tone={s.files.configured ? has('files_stale', 'files_shrunk', 'files_uncovered') : 'warning'} value={s.files.configured ? `${s.files.count.toLocaleString()} protected` : 'Not backed up'}>
+              {s.files.configured && `${bytes(s.files.bytes)}, checked every ${s.files.intervalMinutes} min, last ${when(s.files.checkedAt)}. ${s.files.snapshots} recovery points.`} {s.files.error}
+            </Tile>
+            <Tile label="Documents in the database" tone={s.verify?.documents ? 'ok' : 'off'} value={s.verify?.documents ? `${s.verify.documents.count.toLocaleString()} protected` : 'Not counted yet'}>
+              {s.verify?.documents ? `${bytes(s.verify.documents.bytes)} in the last restore test.` : 'Counted by the restore test.'} Templates, archives, photos and attachments, backed up with the database.
             </Tile>
           </section>
 
@@ -177,7 +180,7 @@ export function BackupPage() {
                 <h2 className="font-semibold text-surface-900">R2 free tier</h2>
                 <span className="text-sm text-surface-600">Estimated this month: ${s.usage.estimatedMonthlyCostUsd.toFixed(2)}</span>
               </div>
-              <Meter label="Storage" metric={s.usage.storage} format={bytes} note={s.usage.storage.growthBytesPerDay === null ? undefined : `Growth ${bytes(Math.max(s.usage.storage.growthBytesPerDay, 0))} a day`} />
+              <Meter label="Storage" metric={s.usage.storage} format={bytes} note={`Database ${bytes(s.storedBytes.database)}, files ${bytes(s.storedBytes.files)}${s.usage.storage.growthBytesPerDay === null ? '' : `. Growth ${bytes(Math.max(s.usage.storage.growthBytesPerDay, 0))} a day`}`} />
               <Meter label="Class A requests (writes and lists)" metric={s.usage.classA} format={(n) => n.toLocaleString()} />
               <Meter label="Class B requests (reads)" metric={s.usage.classB} format={(n) => n.toLocaleString()} />
               <p className="text-xs text-surface-500">

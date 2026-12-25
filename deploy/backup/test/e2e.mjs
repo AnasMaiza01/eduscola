@@ -1,6 +1,6 @@
 /* End-to-end test of the off-site backup, one part per container (run.sh runs them side by side), never on a host. */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, openSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 if (!existsSync('/.dockerenv')) throw new Error('run this through deploy/backup/test/run.sh');
@@ -61,7 +61,8 @@ const writeEnv = (extra = {}) => {
     PGBACKREST_REPO1_S3_BUCKET: 'backup', PGBACKREST_REPO1_S3_ENDPOINT: 'r2.test:9443',
     PGBACKREST_REPO1_S3_KEY: secrets.key, PGBACKREST_REPO1_S3_KEY_SECRET: secrets.secret, PGBACKREST_REPO1_CIPHER_PASS: secrets.pass,
     OFFSITE_BACKUP_CA_FILE: '/tls/cert.pem', OFFSITE_BACKUP_ARCHIVE_TIMEOUT: '10', OFFSITE_BACKUP_HOUR: '0',
-    OFFSITE_BACKUP_WAL_QUEUE_MAX_GB: '1', PGBACKREST_IO_TIMEOUT: '5', OFFSITE_BACKUP_FILES_DIR: FILES, ...extra,
+    OFFSITE_BACKUP_WAL_QUEUE_MAX_GB: '1', PGBACKREST_IO_TIMEOUT: '5', OFFSITE_BACKUP_FILES_DIRS: FILES,
+    OFFSITE_BACKUP_PG_DATA: DATA, OFFSITE_BACKUP_PG_CONF_DIR: CONF, OFFSITE_BACKUP_PG_PORT: '5432', ...extra,
   };
   writeFileSync(ENV, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
 };
@@ -110,7 +111,7 @@ async function activate(extra = {}) {
   must('setup', '--apply');
   stopPg(); startPg();
   must('init');
-  must('files');
+  must('files', '--now');
 }
 
 const parts = {
@@ -119,7 +120,7 @@ const parts = {
     writeEnv({ OFFSITE_BACKUP_ENABLED: 'false' });
     check('disabled: setup --apply refuses', cli('setup', '--apply').code === 1 && !existsSync(`${CONF}/eduscola-backup.conf`));
     check('disabled: a deploy is not blocked, and is told', /not enabled/.test(must('pre-migration')));
-    must('jobs'); must('files');
+    must('jobs'); must('files', '--now');
     check('disabled: nothing was uploaded', (await control('/')).classA === 0);
     writeEnv();
     check('no escrow: refused', /ESCROW_FINGERPRINT/.test(cli('setup', '--apply').out));
@@ -143,7 +144,8 @@ const parts = {
     sql(`INSERT INTO public.bulk (v) SELECT repeat(md5(random()::text), 20) FROM generate_series(1, 60000)`);
     // A new school, a new plugin's tables and a migration, after the full backup.
     sql(`CREATE SCHEMA t_newschool; CREATE TABLE t_newschool.newplugin__thing (id text PRIMARY KEY, note text); INSERT INTO t_newschool.newplugin__thing SELECT i::text, 'n' || i FROM generate_series(1, 500) i;
-      INSERT INTO control_plane.tenants (id, name, schema_name) VALUES ('newschool', 'New', 't_newschool'); ALTER TABLE public.mark ADD COLUMN added_later int DEFAULT 7`);
+      CREATE TABLE t_newschool.newplugin__attachment (id bigserial PRIMARY KEY, original_name text, data bytea); INSERT INTO t_newschool.newplugin__attachment (original_name, data) VALUES ('scan.pdf', 'attached bytes');
+    INSERT INTO control_plane.tenants (id, name, schema_name) VALUES ('newschool', 'New', 't_newschool'); ALTER TABLE public.mark ADD COLUMN added_later int DEFAULT 7`);
     must('backup', 'incr');
     s = status();
     check('incremental backup, smaller than the full', s.lastBackup.type === 'incr' && s.lastBackup.repositoryBytes < s.lastFull.repositoryBytes, `${s.lastFull.repositoryBytes} → ${s.lastBackup.repositoryBytes} bytes`);
@@ -154,6 +156,7 @@ const parts = {
     s = status();
     check('scheduler: no second backup the same day', s.backups.length === before);
     check('scheduler: ran the first restore test', s.verify?.ok === true, `${s.verify?.durationSeconds} s, ${s.verify?.databases} databases, ${s.verify?.tenants} schools`);
+    check('documents kept in the database are counted by the restore test', s.verify.documents?.count >= 1 && s.verify.files?.total === 1, JSON.stringify(s.verify.documents));
     check('restore test removed its copy', !existsSync('/var/lib/eduscola-backup-restore/verify'));
     check('every school covered and proven, the new one included', s.tenants.covered === s.tenants.total && s.tenants.proven === s.tenants.total && s.tenants.missing.length === 0, `${s.tenants.total}`);
     check('no alert on a healthy system', s.alerts.length === 0, codes(s).join(','));
@@ -167,28 +170,45 @@ const parts = {
       }
     })();
     await sleep(2000);
-    must('files');
+    mkdirSync(`${FILES}/newschool/pdf`, { recursive: true });
+    writeFileSync(`${FILES}/newschool/pdf/n.pdf`, 'of the new school');
+    must('files', '--now');
     const T = sql('SELECT clock_timestamp()');
     await sleep(1500);
     sql(`INSERT INTO public.mark (v) VALUES ('after the target'); DROP SCHEMA t_newschool CASCADE`);
     writeFileSync(`${FILES}/one/pdf/a.pdf`, 'overwritten after T');
     utimesSync(`${FILES}/one/pdf/a.pdf`, new Date(), new Date());
     writeFileSync(`${FILES}/one/pdf/b.pdf`, 'created after T');
-    must('files');
+    must('files', '--now');
     await switchAndWait();
-    must('restore', '--to', '/restore/pitr', '--time', T, '--start');
+    must('restore', '--to', '/restore/pitr', '--time', T, '--files', '--start');
     const at = isolated('/restore/pitr');
     check('PITR: nothing after the target', sql('SELECT count(*) FROM public.mark', at) === '0' && sql(`SELECT count(*) FROM public.beat WHERE at > '${T}'`, at) === '0');
     const last = Number(sql(`SELECT extract(epoch FROM '${T}'::timestamptz - max(at)) FROM public.beat`, at));
     check('PITR: concurrent writes kept up to the target', last < 1.5, `last write ${last.toFixed(2)} s before it`);
     check('PITR: the school dropped later is back', sql('SELECT count(*) FROM t_newschool.newplugin__thing', at) === '500');
+    check('restore --files: database and files of one moment, in one command', readFileSync('/restore/pitr.files/dir/files/one/pdf/a.pdf', 'utf8') === 'first version' && existsSync('/restore/pitr.files/dir/files/one/pdf/b.pdf') /* first copied after T: kept, it may have existed */);
     must('files-restore', '--to', '/restore/files', '--time', T);
-    check('files at the same moment as the database', readFileSync('/restore/files/one/pdf/a.pdf', 'utf8') === 'first version');
+    check('files at the same moment as the database', readFileSync('/restore/files/dir/files/one/pdf/a.pdf', 'utf8') === 'first version');
+
+    const lines = (...args) => must(...args).trim().split('\n').map((l) => JSON.parse(l));
+    const versions = lines('files-versions', '--file', 'one/pdf/a.pdf');
+    must('files-restore', '--to', '/restore/version', '--file', 'one/pdf/a.pdf', '--time', versions[0].time);
+    check('one file: listed, its versions, and an earlier one brought back', lines('files-list', '--tenant', 'one').length === 2 && versions.length === 2 && readFileSync('/restore/version/dir/files/one/pdf/a.pdf', 'utf8') === 'first version');
+    const copiedAt = status().files.checkedAt;
+    must('files');
+    check('file copies wait for the configured interval', status().files.checkedAt === copiedAt);
+    must('files-accept');
 
     // ---- single tenant ----
     must('tenant-export', '--from', '/restore/pitr', '--tenant', 'newschool', '--to', '/restore/newschool');
     pg(`${BIN}/pg_restore`, ['-h', SOCK, '-d', DB, '--exit-on-error', '--no-owner', '/restore/newschool/tenant.dump']);
     check('single tenant: exported, load-tested and put back', sql('SELECT count(*) FROM t_newschool.newplugin__thing') === '500' && existsSync('/restore/newschool/control_plane.tenants.jsonl'));
+    check('single tenant: its stored files of the same moment, and only its own', readFileSync('/restore/newschool/files/dir/files/newschool/pdf/n.pdf', 'utf8') === 'of the new school' && !existsSync('/restore/newschool/files/dir/files/one'));
+    const doc = JSON.parse(must('documents-list', '--from', '/restore/pitr', '--tenant', 'newschool').trim());
+    must('document-export', '--from', '/restore/pitr', '--tenant', 'newschool', '--table', doc.table, '--column', doc.column, '--row', JSON.stringify(doc.row), '--to', '/restore/scan.pdf');
+    check('one document out of the database', doc.name === 'scan.pdf' && readFileSync('/restore/scan.pdf', 'utf8') === 'attached bytes');
+    check('one document: another school’s table is refused', cli('document-export', '--from', '/restore/pitr', '--tenant', 'newschool', '--table', 'control_plane.tenants', '--column', 'name', '--row', '{}', '--to', '/restore/x').code === 1);
     if (real) {
       const other = sql(`SELECT id FROM control_plane.tenants WHERE id <> 'newschool' ORDER BY id LIMIT 1`);
       check('single tenant: a real application schema', /identical row counts/.test(must('tenant-export', '--from', '/restore/pitr', '--tenant', other, '--to', '/restore/other')), other);
@@ -228,35 +248,161 @@ const parts = {
     must('backup', 'incr');
   },
   async objects() {
-    // The application's MinIO as the source of the files, and their expiry. No PostgreSQL needed.
-    mkdirSync('/minio/docs', { recursive: true });
+    // The application's MinIO and a plugin's folder as sources, against the simulated R2. No PostgreSQL needed.
+    for (const b of ['docs', 'forgotten']) mkdirSync(`/minio/${b}`, { recursive: true });
+    mkdirSync('/srv/plugin-assets/iteam/logo', { recursive: true });
+    writeFileSync('/srv/plugin-assets/iteam/logo/l.png', 'logo');
     const { fileStore } = await import('../files.mjs');
-    const { PutObjectCommand, S3Client } = await import('@aws-sdk/client-s3');
+    const { DeleteObjectsCommand, PutObjectCommand, S3Client } = await import('@aws-sdk/client-s3');
     const minio = new S3Client({ endpoint: 'http://127.0.0.1:9100', region: 'us-east-1', forcePathStyle: true, credentials: { accessKeyId: secrets.key, secretAccessKey: secrets.secret } });
     const upload = (Key, Body) => minio.send(new PutObjectCommand({ Bucket: 'docs', Key, Body, ContentType: 'application/pdf' }));
     const env = { PGBACKREST_REPO1_CIPHER_PASS: secrets.pass, PGBACKREST_REPO1_S3_KEY: secrets.key, PGBACKREST_REPO1_S3_KEY_SECRET: secrets.secret };
-    const store = fileStore({ endpoint: 'r2.test:9443', bucket: 'backup', files: { endpoint: 'http://127.0.0.1:9100', bucket: 'docs', accessKey: secrets.key, secretKey: secrets.secret } }, env);
-    await upload('school/pdf/1.pdf', 'one');
-    await upload('school/pdf/same.pdf', 'one');
+    const cfg = { endpoint: 'r2.test:9443', bucket: 'backup', files: { dirs: ['/srv/plugin-assets'], endpoint: 'http://127.0.0.1:9100', buckets: ['docs'], ignoredBuckets: ['backup'], accessKey: secrets.key, secretKey: secrets.secret } };
+    const store = fileStore(cfg, env);
+    const text = (...p) => readFileSync(p.join('/'), 'utf8');
+    for (let i = 0; i < 30; i++) await upload(`other/pdf/${i}.pdf`, `other ${i}`);
+    await upload('iteam/pdf/1.pdf', 'one');
+    await upload('iteam/pdf/same.pdf', 'one');
     const first = await store.sync(null);
-    check('MinIO files: copied, identical content stored once', first.files.length === 2 && first.uploaded === 1);
-    check('MinIO files: nothing to do, nothing written', !(await store.sync(first.files)).changed);
+    check('files: buckets and directories, identical content stored once', first.count === 33 && first.uploaded === 32);
+    check('files: a bucket nobody configured is reported', first.uncovered.join() === 'forgotten');
+    const before = { ...store.ops };
+    const idle = await store.sync(first.index);
+    check('files: nothing changed, no request sent to R2', !idle.changed && store.ops.classA === before.classA);
     await sleep(1100);
-    const T = new Date();
+    const T = new Date().toISOString();
     await sleep(1100);
-    await upload('school/pdf/1.pdf', 'two');
-    const second = await store.sync(first.files);
-    const lostIndex = await store.sync(null);
-    check('MinIO files: a lost local index re-uploads nothing', second.uploaded === 1 && lostIndex.uploaded === 0);
-    await store.restore('/restore/then', T.toISOString());
+    await upload('iteam/pdf/1.pdf', 'two');
+    const second = await store.sync(idle.index);
+    check('files: one change costs three uploads (file, school list, snapshot)', store.ops.classA - before.classA === 3, `${store.ops.uploadedBytes - before.uploadedBytes} bytes`);
+    const again = await store.sync(null);
+    check('files: a lost local index re-uploads nothing', again.uploaded === 0);
+    await store.restore('/restore/then', { time: T });
     await store.restore('/restore/now');
-    check('MinIO files: each moment gets its own version', readFileSync('/restore/then/school/pdf/1.pdf', 'utf8') === 'one' && readFileSync('/restore/now/school/pdf/1.pdf', 'utf8') === 'two');
-    await upload('school/pdf/same.pdf', 'three');
-    await store.sync(second.files);
+    check('files: everything, each moment with its own version', text('/restore/then/bucket/docs/iteam/pdf/1.pdf') === 'one' && text('/restore/now/bucket/docs/iteam/pdf/1.pdf') === 'two' && text('/restore/now/dir/plugin-assets/iteam/logo/l.png') === 'logo');
+    const school = await store.restore('/restore/school', { tenant: 'iteam' });
+    check('files: one school, from every source, nothing of another', school.restored === 3 && !existsSync('/restore/school/bucket/docs/other'));
+    const versions = await store.versions('iteam/pdf/1.pdf');
+    await store.restore('/restore/one', { file: 'iteam/pdf/1.pdf', time: versions[0].time });
+    check('files: one file, any earlier version', versions.length === 2 && text('/restore/one/bucket/docs/iteam/pdf/1.pdf') === 'one');
+    check('files: an unknown school is an error, not an empty success', await store.restore('/restore/none', { tenant: 'nobody' }).then(() => false, () => true));
+    await minio.send(new DeleteObjectsCommand({ Bucket: 'docs', Delete: { Objects: Array.from({ length: 30 }, (_, i) => ({ Key: `other/pdf/${i}.pdf` })) } }));
+    const less = await store.sync(second.index);
+    check('files: a mass deletion is noticed, and still restorable', less.shrunk?.from === 33 && (await store.restore('/restore/undeleted', { tenant: 'other', time: T })).restored === 30);
+    const gone = fileStore({ ...cfg, files: { ...cfg.files, dirs: ['/srv/not-mounted'] } }, env);
+    check('files: an unreadable source fails, and writes no partial snapshot', await gone.sync(less.index).then(() => false, () => true) && (await store.snapshots()).at(-1) === (await gone.snapshots()).at(-1));
     const later = new Date(Date.now() + 3 * 86_400_000);
+    check('files: nothing expires without a recovery point to measure from', (await store.prune(null, later)).deleted === 0);
     const pruned = await store.prune(new Date(Date.now() + 2 * 86_400_000).toISOString(), later);
     await store.restore('/restore/kept');
-    check('MinIO files: expiry drops what no recovery point needs, keeps the rest', pruned.deleted > 1 && (await store.manifests()).length === 1 && readFileSync('/restore/kept/school/pdf/1.pdf', 'utf8') === 'two' && (await store.check()).checked === 2);
+    check('files: expiry drops what no recovery point needs, keeps the rest', pruned.deleted > 30 && pruned.snapshots === 1 && text('/restore/kept/bucket/docs/iteam/pdf/1.pdf') === 'two' && (await store.check()).checked === 3);
+    check('files: the lists are encrypted too', spawnSync('grep', ['-rqa', 'iteam/pdf', '/minio/backup']).status === 1);
+  },
+  async isolation() {
+    const NEWDATA = '/var/lib/postgresql/16/eduscola';
+    const iso = (...args) => { const r = spawnSync(process.execPath, ['/repo/deploy/postgres/isolate.mjs', ...args], { encoding: 'utf8', cwd: '/' }); return { code: r.status, out: r.stdout + r.stderr }; };
+    const okIso = (...args) => { const r = iso(...args); if (r.code !== 0) throw new Error(`isolate ${args.join(' ')}: ${r.out}`); return r.out; };
+    const fresh = { port: 5433 };
+    const as = (user, q, port) => pg(`${BIN}/psql`, ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-h', SOCK, '-p', String(port), '-U', user, '-d', DB], q).trim();
+    // The production permission model: a migrator that owns everything, an application role that only uses it.
+    if (!real) sql('CREATE ROLE eduscola2_user');
+    sql(`CREATE ROLE app_migrator LOGIN PASSWORD 'old-migrator-pw'; ALTER ROLE eduscola2_user LOGIN PASSWORD 'old-app-pw'; ALTER ROLE eduscola2_user SET statement_timeout = '90s';
+      ALTER DATABASE ${DB} OWNER TO app_migrator; GRANT CONNECT, TEMPORARY ON DATABASE ${DB} TO eduscola2_user; ALTER DATABASE ${DB} SET lock_timeout = '7s'; ALTER ROLE app_migrator IN DATABASE ${DB} SET work_mem = '9MB';
+      CREATE EXTENSION citext; CREATE SEQUENCE public.odd START 41 INCREMENT 5; SELECT nextval('public.odd'), nextval('public.odd');
+      CREATE SCHEMA y1; CREATE TABLE public.base (id int, v citext); CREATE TABLE y1.base (CHECK (id > 0)) INHERITS (public.base); INSERT INTO public.base VALUES (1, 'shared'); INSERT INTO y1.base VALUES (2, 'per year');
+      CREATE TABLE public.docs (id int PRIMARY KEY, data bytea); INSERT INTO public.docs SELECT i, decode(md5(i::text), 'hex') FROM generate_series(1, 5000) i; SELECT lo_from_bytea(0, 'large object')`);
+    sql(`SELECT format('ALTER SCHEMA %I OWNER TO app_migrator', nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' \\gexec
+      SELECT format('ALTER TABLE %I.%I OWNER TO app_migrator', schemaname, tablename) FROM pg_tables WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema' \\gexec
+      SELECT format('GRANT USAGE ON SCHEMA %I TO eduscola2_user', nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' \\gexec
+      SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO eduscola2_user; ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA %I GRANT SELECT ON TABLES TO eduscola2_user', nspname, nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' \\gexec`);
+    pg('createdb', ['-h', SOCK, 'finance']);
+    sql(`CREATE TABLE secret AS SELECT 'finance-only-row' v`, { db: 'finance' });
+    writeEnv();
+    escrow = /FINGERPRINT=(\w+)/.exec(must('escrow'))[1];
+    writeEnv({ OFFSITE_BACKUP_ESCROW_FINGERPRINT: escrow });
+    check('backup refuses a cluster shared with another application', /other applications \(finance\)/.test(cli('setup', '--apply').out));
+
+    const boot = sql('SELECT pg_postmaster_start_time()');
+    check('assess: reads, finds nothing in the way', /nothing stands in the way/.test(okIso('assess')));
+    check('prepare without --apply changes nothing', /Run again with --apply/.test(okIso('prepare')) && !existsSync(NEWDATA));
+    okIso('prepare', '--apply');
+    okIso('prepare', '--apply');
+    const passwords = JSON.parse(readFileSync('/var/lib/eduscola-pg-isolation/state.json', 'utf8')).passwords;
+    check('prepare: own port, directory and passwords; repeatable', sql('SHOW data_directory', { db: 'postgres', ...fresh }) === NEWDATA && sql('SHOW data_checksums', { db: 'postgres', ...fresh }) === 'on' && passwords.app_migrator !== 'old-migrator-pw' && (statSync('/var/lib/eduscola-pg-isolation/state.json').mode & 0o077) === 0);
+
+    const write = () => as('eduscola2_user', 'INSERT INTO public.beat VALUES (clock_timestamp()) RETURNING at', 5432);
+    // Its own process: the tool is run synchronously, which would pause a writer living in this one.
+    // Every insert the server acknowledged is noted, so each one can be looked for afterwards.
+    const ACKED = '/tmp/acked';
+    const client = `${BIN}/psql -X -At -q -h ${SOCK} -U eduscola2_user -d ${DB}`;
+    const writer = spawn('runuser', ['-u', 'postgres', '--', 'bash', '-c', `while :; do ${client} -c 'INSERT INTO public.beat VALUES (clock_timestamp()) RETURNING at' 2>/dev/null; sleep 0.05; done`], { cwd: '/', detached: true, stdio: ['ignore', openSync(ACKED, 'w'), 'ignore'] });
+    const acked = () => readFileSync(ACKED, 'utf8').split('\n').filter(Boolean);
+    const rehearsal = okIso('rehearse');
+    check('rehearse on the live database: identical, then deleted', /identical/.test(rehearsal) && sql(`SELECT count(*) FROM pg_database WHERE datname = '${DB}'`, { db: 'postgres', ...fresh }) === '0', rehearsal.trim().slice(10, 130));
+    check('cutover refused without approval', /--approve/.test(iso('cutover').out) && write() !== '');
+
+    sql(`CREATE FUNCTION public.positive(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true'; CREATE TABLE public.broken (i int CHECK (public.positive(i))); INSERT INTO public.broken VALUES (-1); CREATE OR REPLACE FUNCTION public.positive(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT $1 > 0'`);
+    const refused = iso('cutover', '--approve', DB);
+    check('a copy that fails reopens the old database at once', refused.code === 1 && /open again/.test(refused.out) && write() !== '' && sql(`SELECT count(*) FROM pg_database WHERE datname = '${DB}'`, { db: 'postgres', ...fresh }) === '0');
+    sql('DROP TABLE public.broken; DROP FUNCTION public.positive(int)');
+
+    const killed = spawn(process.execPath, ['/repo/deploy/postgres/isolate.mjs', 'cutover', '--approve', DB], { stdio: 'ignore', cwd: '/', detached: true });
+    await until(() => sql(`SELECT count(*) FROM pg_database WHERE datname = '${DB}'`, { db: 'postgres', ...fresh }) === '1', 60, 'the copy to start');
+    process.kill(-killed.pid, 'SIGKILL');
+    await sleep(1000);
+    check('killed half-way: nothing else runs before recover', /run recover/.test(iso('rehearse').out));
+    check('killed half-way: recover reopens the old database', /undone/.test(okIso('recover')) && write() !== '');
+
+    const unfinished = spawn('runuser', ['-u', 'postgres', '--', 'bash', '-c', `${client} -c "BEGIN; INSERT INTO public.mark VALUES ('uncommitted'); SELECT pg_sleep(600)"`], { cwd: '/', detached: true, stdio: 'ignore' });
+    await until(() => sql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'BEGIN%pg_sleep%' AND pid <> pg_backend_pid()") === '1', 20, 'the open transaction');
+    await sleep(1000);
+    const [ackedBefore, cutAt] = [acked().length, Date.now()];
+    const moved = okIso('cutover', '--approve', DB);
+    await sleep(500);
+    process.kill(-writer.pid, 'SIGKILL');
+    try { process.kill(-unfinished.pid, 'SIGKILL'); } catch { /* disconnected by the cutover */ }
+    const all = acked();
+    const lastAck = (Date.parse(`${all.at(-1).replace(' ', 'T')}:00`) - cutAt) / 1000;
+    check('cutover under load: identical, writers active until the database closed', /identical/.test(moved) && ackedBefore > 20 && all.length >= ackedBefore, `${all.length} acknowledged writes, the last ${lastAck.toFixed(2)} s after the cutover began`);
+    const missing = sql(`SELECT count(*) FROM unnest('{${all.map((t) => `"${t}"`).join(',')}}'::timestamptz[]) a WHERE NOT EXISTS (SELECT 1 FROM public.beat b WHERE b.at = a)`, fresh);
+    check('cutover: every acknowledged write is on the new cluster, an uncommitted one is not', missing === '0' && sql("SELECT count(*) FROM public.mark WHERE v = 'uncommitted'", fresh) === '0', `${missing} missing`);
+    const rowsOld = sql('SELECT count(*) FROM public.beat', { db: JSON.parse(okIso('status').slice(10)).keptAside.name });
+    check('cutover: not one committed row lost', rowsOld === sql('SELECT count(*) FROM public.beat', fresh), `${rowsOld} rows`);
+    check('cutover: a program left on the old server fails, not reads old data', spawnSync('runuser', ['-u', 'postgres', '--', `${BIN}/psql`, '-h', SOCK, '-U', 'eduscola2_user', '-d', DB, '-c', 'SELECT 1'], { cwd: '/' }).status !== 0);
+    const url = (user, pw) => `postgres://${user}:${pw}@localhost:5433/${DB}`;
+    const login = (user, pw, q) => spawnSync(`${BIN}/psql`, [url(user, pw), '-X', '-At', '-c', q], { encoding: 'utf8' });
+    check('credentials: the new password works, the old one does not', login('eduscola2_user', passwords.eduscola2_user, 'SELECT 1').stdout.trim() === '1' && login('eduscola2_user', 'old-app-pw', 'SELECT 1').status !== 0);
+    check('permissions: the application can write rows, not change the schema', login('eduscola2_user', passwords.eduscola2_user, "INSERT INTO public.mark VALUES ('x') RETURNING 1").status === 0 && /permission denied/.test(login('eduscola2_user', passwords.eduscola2_user, 'CREATE TABLE y1.nope (i int)').stderr) && login('app_migrator', passwords.app_migrator, 'CREATE TABLE y1.yes (i int); DROP TABLE y1.yes').status === 0);
+    check('settings, extension, inheritance, sequence and large object kept', login('eduscola2_user', passwords.eduscola2_user, 'SHOW statement_timeout').stdout.trim() === '90s' && login('eduscola2_user', passwords.eduscola2_user, 'SHOW lock_timeout').stdout.trim() === '7s' && login('app_migrator', passwords.app_migrator, 'SHOW work_mem').stdout.trim() === '9MB' && sql("SELECT nextval('public.odd'), (SELECT count(*) FROM public.base), (SELECT count(*) FROM pg_largeobject_metadata), (SELECT v = 'PER YEAR' FROM y1.base)", fresh) === '51|2|1|t');
+    check('the shared server never restarted, its other database untouched', sql('SELECT pg_postmaster_start_time()', { db: 'postgres' }) === boot && sql('SELECT v FROM secret', { db: 'finance' }) === 'finance-only-row');
+    check('abort refused once the new database was written to', /Use rollback/.test(iso('abort', '--approve', DB).out) && login('eduscola2_user', passwords.eduscola2_user, 'SELECT 1').status === 0);
+
+    const config = `module.exports = { a: 'postgres://eduscola2_user:old-app-pw@localhost:5432/${DB}', m: 'postgres://app_migrator:old-migrator-pw@localhost:5432/${DB}', dev: 'postgres://eduscola2_user:old-app-pw@localhost:5432/eduscola2' };\n`;
+    writeFileSync('/tmp/app.cjs', config, { mode: 0o600 });
+    okIso('repoint', '--config', '/tmp/app.cjs');
+    check('repoint: a dry run by default', readFileSync('/tmp/app.cjs', 'utf8') === config);
+    okIso('repoint', '--config', '/tmp/app.cjs', '--apply');
+    const now = readFileSync('/tmp/app.cjs', 'utf8');
+    check('repoint: both production addresses, not the dev one', now.includes(url('eduscola2_user', passwords.eduscola2_user)) && now.includes(url('app_migrator', passwords.app_migrator)) && now.includes(':5432/eduscola2\''));
+
+    const rb = okIso('rollback', '--approve', DB);
+    okIso('repoint', '--back', '--config', '/tmp/app.cjs', '--apply');
+    check('rollback: rows written after the cutover come back with it', /identical/.test(rb) && as('eduscola2_user', "SELECT count(*) FROM public.mark WHERE v = 'x'", 5432) === '1' && readFileSync('/tmp/app.cjs', 'utf8') === config);
+    okIso('cutover', '--approve', DB);
+    check('abort, while nothing was written: straight back', /open again/.test(okIso('abort', '--approve', DB)) && write() !== '');
+    okIso('cutover', '--approve', DB);
+
+    // The backup's own defaults now point at the dedicated cluster.
+    writeEnv({ OFFSITE_BACKUP_ESCROW_FINGERPRINT: escrow, OFFSITE_BACKUP_PG_DATA: '', OFFSITE_BACKUP_PG_CONF_DIR: '', OFFSITE_BACKUP_PG_PORT: '' });
+    must('setup', '--apply');
+    execFileSync('pg_ctlcluster', ['16', 'eduscola', 'restart']);
+    must('init');
+    must('files', '--now');
+    must('verify');
+    s = status();
+    check('backup of the dedicated cluster: healthy and restored, nothing of another application in it', s.verify.ok && s.verify.databases === 3 && sql('SELECT string_agg(datname, chr(44) ORDER BY datname) FROM pg_database WHERE datallowconn AND NOT datistemplate', { db: 'postgres', ...fresh }).replace(/_moved_\d+/, '_moved') === `${DB},${DB}_moved,postgres` /* the rollback above set one aside there */ && s.foreignDatabases.length === 0 && s.alerts.length === 0, JSON.stringify({ alerts: codes(s), verify: s.verify, on: sql('SELECT string_agg(datname, chr(44)) FROM pg_database', { db: 'postgres', ...fresh }) }));
+    pg('createdb', ['-h', SOCK, '-p', '5433', 'intruder']);
+    check('a foreign database created there later is reported', codes(status()).includes('cluster_shared'));
   },
   async queue() {
     await activate();
@@ -312,7 +458,7 @@ const parts = {
   async corruption() {
     await activate();
     // ---- corruption ----
-    must('files');
+    must('files', '--now');
     const blobDir = '/minio/backup/files/blobs';
     const blob = readdirSync(blobDir)[0];
     const part = execFileSync('find', [`${blobDir}/${blob}`, '-type', 'f']).toString().trim().split('\n')[0];
@@ -372,7 +518,7 @@ const parts = {
     check('total loss: RPO within 60 s (simulated)', lost <= 60, `${lost.toFixed(1)} s of writes lost, archive_timeout 30 s`);
     check('total loss: RTO (simulated, small database, local storage)', rto < 3600, `${rto.toFixed(0)} s`);
     must('files-restore', '--to', '/restore/after-loss');
-    check('total loss: files back', readFileSync('/restore/after-loss/one/pdf/b.pdf', 'utf8') === 'second file');
+    check('total loss: files back', readFileSync('/restore/after-loss/dir/files/one/pdf/b.pdf', 'utf8') === 'second file');
     must('backup', 'full');
     check('total loss: archiving and backups resume on the new timeline', status().lastBackup.type === 'full');
 

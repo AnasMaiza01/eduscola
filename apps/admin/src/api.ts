@@ -154,11 +154,25 @@ export interface BackupStatus {
   lastFull: BackupSet | null;
   backups: BackupSet[];
   recovery: { earliest: string | null; latest: string | null };
-  verify: { ok: boolean; at: string; label?: string; durationSeconds?: number; databases?: number; tenants: number; error: string | null } | null;
+  verify: { ok: boolean; at: string; label?: string; durationSeconds?: number; databases?: number; tenants: number; documents?: { count: number; bytes: number } | null; files?: { total: number; checked: number } | null; error: string | null } | null;
   rpo: { targetSeconds: number; currentSeconds: number | null; worst24hSeconds: number | null };
   rto: { targetSeconds: number; measuredSeconds: number | null };
   tenants: { total: number; covered: number; proven: number; missing: string[] } | null;
-  files: { configured: boolean; checkedAt: string | null; lastCopyAt: string | null; count: number; error: string | null };
+  files: {
+    configured: boolean;
+    checkedAt: string | null;
+    lastCopyAt: string | null;
+    count: number;
+    error: string | null;
+    intervalMinutes: number;
+    sources: string[];
+    bytes: number;
+    storedBytes: number;
+    snapshots: number;
+    shrunk: { from: number; to: number; at: string } | null;
+    uncovered: string[];
+  };
+  storedBytes: { database: number; files: number };
   usage: {
     source: 'cloudflare' | 'estimate';
     storage: BackupUsageMetric & { growthBytesPerDay: number | null };

@@ -39,6 +39,7 @@ const flag = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const DB = flag('db', 'eduscola2_prod');
+const PORT = flag('port', process.env.EDUSCOLA_PG_PORT ?? '5432'); // 5433 once isolated (deploy/postgres)
 const JSON_OUT = args.includes('--json');
 const ONLY_TENANT = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--db')?.replace(/-/g, '_'); // hyphen form accepted
 const ONLY_SCHEMA = ONLY_TENANT ? tenantSchemaFor(ONLY_TENANT) : null;
@@ -47,7 +48,7 @@ const ONLY_SCHEMA = ONLY_TENANT ? tenantSchemaFor(ONLY_TENANT) : null;
 const SEP = '\x1f';
 
 function q(sql, variables = {}) {
-  const out = execFileSync('sudo', ['-u', 'postgres', 'psql', '-d', DB, '-tAF', SEP, ...psqlVariableArgs(variables), '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+  const out = execFileSync('sudo', ['-u', 'postgres', 'psql', '-p', PORT, '-d', DB, '-tAF', SEP, ...psqlVariableArgs(variables), '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
     input: sql,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
