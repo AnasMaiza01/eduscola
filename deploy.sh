@@ -52,6 +52,24 @@ if [ -f "$PM2_CONF" ]; then
 fi
 echo "   using node $(node -v) ($(command -v node)), npm $(npm -v)"
 
+# Production runs releases: a commit built in a folder of its own (deploy/release/README.md). Started from a
+# checkout, this script builds one and continues inside it. Until PM2's configuration is moved over
+# (`release.mjs adopt`), production still runs from this folder and the old path below applies.
+pm2_conf() { node -e 'const a=require(process.argv[1]).apps||[];const m=a.find((x)=>x.name===process.argv[2]);process.stdout.write(process.argv[3]==="cwd"?(m&&m.cwd)||"":a.map((x)=>x.name).join(" "))' "$PM2_CONF" "$PM2_APP" "$1"; }
+PM2_NAMES=$PM2_APP
+SOURCE_ENV=.env                          # the dev stack's file, read only to refuse its database
+if [ -f .release ]; then
+  RELEASE_ID=$(node -p 'JSON.parse(require("fs").readFileSync(".release","utf8")).id')
+  SOURCE_ENV=$(node -p 'JSON.parse(require("fs").readFileSync(".release","utf8")).source')/.env
+  PM2_NAMES=$(pm2_conf names)            # the workers too: their old folder is deleted some deployments later
+  case "$(pm2_conf cwd)" in */current) ;; *) echo "❌ production has not been moved to releases: deploy/release/README.md"; exit 1 ;; esac
+elif case "$(pm2_conf cwd)" in */current) true ;; *) false ;; esac; then
+  RELEASE_DIR=$(node deploy/release/release.mjs build HEAD | tail -1)
+  exec "$RELEASE_DIR/deploy.sh"
+else
+  echo "   ! production still runs from this checkout: every saved edit goes live at its next restart (deploy/release/README.md)"
+fi
+
 echo "▶ 1/7  Config"
 # Production's PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from PM2, never from .env:
 # .env is the DEV stack's file (dev runs on loopback with PUBLIC_DOMAIN empty on
@@ -81,14 +99,17 @@ echo "▶ 1c/7 Off-site backup"
 node deploy/backup/offsite-backup.mjs preflight
 
 echo "▶ 2/7  Dependencies"
-npm install --no-audit --no-fund
+[ -f .release ] || npm install --no-audit --no-fund   # a release installed its own when it was built
 
 echo "▶ 3/7  Database migrations"
+# The database in .env is the dev stack's: a release has none, leaves it alone, and generated its clients when built.
+if [ ! -f .release ]; then
 npm run prisma:generate
 npm run prisma:migrate                   # control-plane + every tenant schema
 # Plugin-owned tables (not in the Prisma template). The script takes its database from
 # the environment only, never .env, so name dev's explicitly here (prod's is step 4d).
 DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)" npm run plugins:migrate
+fi
 
 echo "▶ 4/7  Build"
 npm run build                            # typecheck — stops here if the tree is broken
@@ -172,7 +193,7 @@ read_pm2_env() {
 }
 PROD_MIGRATOR_URL=$(read_pm2_env MIGRATOR_DATABASE_URL)
 PROD_APP_URL=$(read_pm2_env DATABASE_URL)
-DEV_URL=$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
+DEV_URL=$(grep -E '^DATABASE_URL=' "$SOURCE_ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true)
 if [ -z "$PROD_MIGRATOR_URL" ]; then
   echo "❌ $PM2_CONF sets no MIGRATOR_DATABASE_URL for $PM2_APP; prod cannot be migrated, so it is not restarted"; exit 1
 elif [ "$PROD_MIGRATOR_URL" = "$PROD_APP_URL" ]; then
@@ -218,7 +239,9 @@ rsync -a --delete apps/web/dist/ "$WEB_ROOT"/
 rsync -a --delete apps/admin/dist/ "$BACKOFFICE_ROOT"/
 # --update-env merges THIS shell's environment over the app's saved env (it does
 # not re-read $PM2_CONF) — which is exactly what step 1 modelled.
-pm2 restart "$PM2_APP" --update-env
+[ -z "${RELEASE_ID:-}" ] || node deploy/release/release.mjs activate "$RELEASE_ID"
+# shellcheck disable=SC2086 # a list of names
+pm2 restart $PM2_NAMES --update-env
 
 echo "▶ 6/7  Health"
 # ts-node compiles on boot. Until it listens, nginx returns 502 to every
@@ -238,7 +261,7 @@ for i in $(seq 1 $((BOOT_BUDGET / 2))); do
   if curl -fsS --max-time 3 http://127.0.0.1:4020/health >/dev/null 2>&1; then
     break
   fi
-  [ "$i" = "$((BOOT_BUDGET / 2))" ] && { echo "❌ gateway did not come up in ${BOOT_BUDGET}s — pm2 logs $PM2_APP"; exit 1; }
+  [ "$i" = "$((BOOT_BUDGET / 2))" ] && { echo "❌ gateway did not come up in ${BOOT_BUDGET}s — pm2 logs $PM2_APP"; [ -z "${RELEASE_ID:-}" ] || echo "   to go back: node deploy/release/release.mjs rollback --apply"; exit 1; }
   printf '\r   waiting for the gateway to boot… %ss' "$((i * 2))"
   sleep 2
 done
@@ -323,5 +346,6 @@ PY
   fi
 fi
 
+[ -z "${RELEASE_ID:-}" ] || node deploy/release/release.mjs prune || true
 echo "✅ Deployed → https://$DOMAIN   (backoffice: https://$ADMIN_DOMAIN — super admins only)"
 echo "   users on an old tab still need one refresh; the cached shell is only replaced on reload"

@@ -297,6 +297,8 @@ export function evaluateAlerts(s, now) {
     if (late > Math.max(12 * every, HOUR)) add('critical', 'files_stale', 'Uploaded files have not been copied for over an hour.');
     else if (late > 3 * every + 60_000) add('warning', 'files_stale', 'The last copies of uploaded files were missed.');
     if (s.files.shrunk) add('critical', 'files_shrunk', `The stored files went from ${s.files.shrunk.from} to ${s.files.shrunk.to} at once. Nothing is expired until this is confirmed with \`files-accept\`; earlier files can be restored.`);
+    if (s.files.unregistered?.length) add('critical', 'files_unregistered', `The application stores files in places the backup leaves out: ${s.files.unregistered.join(', ')}. Add them to OFFSITE_BACKUP_FILES_BUCKETS or OFFSITE_BACKUP_FILES_DIRS.`);
+    if (s.files.stray?.length) add('warning', 'files_stray', `The application wrote files in its own release folder. They are in no backup and the next deployment leaves them behind: ${s.files.stray.slice(0, 3).join(', ')}${s.files.stray.length > 3 ? '…' : ''}.`);
     if (s.files.uncovered?.length) add('warning', 'files_uncovered', `Object storage has buckets that are not backed up: ${s.files.uncovered.join(', ')}.`);
   }
   for (const [name, job] of Object.entries(s.jobs ?? {})) {

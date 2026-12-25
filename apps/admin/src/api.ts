@@ -171,6 +171,8 @@ export interface BackupStatus {
     snapshots: number;
     shrunk: { from: number; to: number; at: string } | null;
     uncovered: string[];
+    unregistered: string[];
+    stray: string[];
   };
   storedBytes: { database: number; files: number };
   usage: {

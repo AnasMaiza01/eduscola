@@ -114,6 +114,7 @@ test('stored files: late copies, mass deletion and unlisted buckets are reported
   assert.deepEqual(files({ checkedAt: ago(61 * 60_000) }), ['critical:files_stale']);
   assert.deepEqual(files({ intervalMinutes: 60, checkedAt: ago(61 * 60_000) }), []);
   assert.deepEqual(files({ shrunk: { from: 100, to: 3 }, uncovered: ['other'] }), ['critical:files_shrunk', 'warning:files_uncovered']);
+  assert.deepEqual(files({ unregistered: ['/srv/plugin-assets'], stray: ['uploads/logo.png'] }), ['critical:files_unregistered', 'warning:files_stray']);
   assert.deepEqual([shrunk(100, 49), shrunk(100, 50), shrunk(10, 0)], [true, false, false]);
 });
 

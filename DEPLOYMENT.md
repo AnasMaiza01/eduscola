@@ -201,6 +201,7 @@ background, page title (Phase 23) — plus a one-click **theme** (Phase 24):
 **Off-site (whole cluster, point-in-time, uploaded files):** pgBackRest to Cloudflare R2, off until
 configured. Setup, activation checklist and every recovery procedure: `deploy/backup/README.md`.
 It needs EduScola's own PostgreSQL cluster: `deploy/postgres/README.md`.
+What production runs, and how to go back to the previous release: `deploy/release/README.md`.
 The local dumps below stay as they are.
 
 `scripts/backup.sh` runs `pg_dump` with daily/weekly/monthly rotation (keeps 7/4/12),

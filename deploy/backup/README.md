@@ -2,7 +2,32 @@
 
 pgBackRest copies the whole PostgreSQL cluster to Cloudflare R2, encrypted before it leaves: weekly full, daily incremental, WAL every 30 s at most. A small agent (`offsite-backup.mjs`) schedules it, copies stored files every 5 minutes, tests a restore every week and publishes the status shown in the backoffice under **Backup & Recovery**. Existing local backups (`scripts/backup.sh`, `deploy/local/`) are unchanged.
 
-`ob` below stands for `/opt/node24/bin/node /root/eduscola2/deploy/backup/offsite-backup.mjs`, run as root.
+`ob` below stands for `/opt/node24/bin/node /root/eduscola-prod/current/deploy/backup/offsite-backup.mjs`, run as root. `setup` refuses to run from a development checkout, where every edit would reach the production backup at once.
+
+## Immediate backup
+
+One encrypted file with the database, its roles, the stored files and the configuration that holds the encryption keys. Use it before the continuous backup exists, and before every risky operation. The live database is only read; users notice nothing.
+```bash
+install -m 600 /dev/null /root/snapshot.pass && openssl rand -hex 32 > /root/snapshot.pass
+cat /root/snapshot.pass         # into the password manager NOW: without it the file is worthless
+/opt/node24/bin/node deploy/backup/snapshot.mjs create --passphrase-file /root/snapshot.pass
+```
+It ends with `verified` only after decrypting the finished file, restoring it into a temporary PostgreSQL, and finding every row, definition, permission and file identical. Files are in `/var/lib/eduscola-snapshots`, root only.
+
+**Copy it off this server**, from your own computer (Linux, macOS or Windows):
+```bash
+scp root@<server>:/var/lib/eduscola-snapshots/eduscola2_prod-<time>.tar.gpg .
+sha256sum eduscola2_prod-<time>.tar.gpg            # macOS: shasum -a 256; Windows: certutil -hashfile <file> SHA256
+```
+Then on the server, with the checksum **your computer** printed: `node deploy/backup/snapshot.mjs confirm-copy <checksum>`. Keep the copy on an encrypted disk: it holds the personal data of every school. Delete old ones here and there by hand.
+
+**Rebuild from it**, with nothing but gpg and PostgreSQL 16:
+```bash
+gpg --decrypt eduscola2_prod-<time>.tar.gpg | tar -x -C /root/rebuild      # an empty folder, chmod 700
+sudo -u postgres psql -p <port> -f - < /root/rebuild/roles.sql             # roles without passwords: set those named in config/
+sudo -u postgres pg_restore -p <port> --exit-on-error --create -d postgres < /root/rebuild/db.dump
+mc mirror /root/rebuild/files/bucket/eduscola-documents <alias>/eduscola-documents
+```
 
 ## Know before activating
 
@@ -19,14 +44,18 @@ pgBackRest copies the whole PostgreSQL cluster to Cloudflare R2, encrypted befor
 | Object storage (MinIO) | generated PDFs and reports, all schools | `files` timer, every `OFFSITE_BACKUP_FILES_INTERVAL_MINUTES` (5) |
 | Directories | anything listed in `OFFSITE_BACKUP_FILES_DIRS` | same |
 
-A plugin that starts writing to a new **directory** must have it added there: nothing can detect that. A new bucket is reported.
+**A new place must be registered** in `deploy/backup/storage.json`. `npm run test:unit` fails when code starts writing files or opening object storage somewhere unregistered. At run time the page reports a registered place missing from `backup.env` (critical), a bucket nobody configured, and files the application left in its own release folder. What cannot be detected: a marketplace plugin or a program outside this repository that writes to a folder of its own.
 
 Files are encrypted, compressed and stored once per content; only changes travel, and every snapshot is kept as long as the database backups. If half of the files disappear at once, that is critical and nothing expires until `ob files-accept`. This is not Restic: it does the same with the secret, bucket, scheduler and alerts already in place.
 
 ## Activation checklist
 
 1. **Own cluster**: `deploy/postgres/README.md`, finished. **Privacy**: get the schools' agreement, choose the bucket's jurisdiction, and record Cloudflare as a processor.
-2. **R2**: create a bucket, class **Standard**, jurisdiction **EU** (it cannot be changed later). No public access, no lifecycle rule except the default abort of incomplete uploads. Create an API token: *Object Read & Write*, **this bucket only**. Set a Cloudflare billing notification.
+2. **R2**, in the Cloudflare dashboard:
+   1. *R2 object storage* → **Create bucket**. Name: `eduscola-backup`. **Location** → *Specify jurisdiction* → **European Union** (it cannot be changed later). Storage class **Standard**. Leave public access off, add no lifecycle rule, and no **bucket lock**: it would refuse the deletion of expired backups.
+   2. *R2* → *Overview* → *Account Details* → **Manage** next to *API Tokens* → **Create Account API token**. Permission **Object Read & Write**, *Apply to specific buckets only* → `eduscola-backup`.
+   3. Copy the *Access Key ID* and the *Secret Access Key*: the secret is shown once. The endpoint is `<account id>.eu.r2.cloudflarestorage.com`, with `.eu.`: an EU bucket does not answer on the other one.
+   4. *Notifications* → add a billing usage alert for R2.
 3. **pgBackRest ≥ 2.59.3**, from apt.postgresql.org (Ubuntu's 2.50 is refused: it can create weak encryption keys):
    ```bash
    apt install -y postgresql-common && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
@@ -34,7 +63,7 @@ Files are encrypted, compressed and stored once per content; only changes travel
    apt update && apt install -y pgbackrest
    ```
    The pin keeps PostgreSQL itself on Ubuntu's packages.
-4. **Secrets**: `install -D -m 600 deploy/backup/backup.env.example /etc/eduscola-backup/backup.env`, fill it in, set `OFFSITE_BACKUP_ENABLED=true`.
+4. **Secrets**: `install -D -m 600 /root/eduscola-prod/current/deploy/backup/backup.env.example /etc/eduscola-backup/backup.env`, fill it in, set `OFFSITE_BACKUP_ENABLED=true`.
 5. **Escrow**: `ob escrow`, then store in a password manager **off this server**: `backup.env`, the application's PM2 configuration (`DATA_ENCRYPTION_KEY` above all: without it the restored personal data stays unreadable), and access to the Cloudflare account. Copy the printed fingerprint into `backup.env`.
 6. `ob setup` (prints everything), then `ob setup --apply`.
 7. In an agreed window: `systemctl restart postgresql@16-eduscola`, then `ob init`.

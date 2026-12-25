@@ -64,7 +64,7 @@ async function listAll(client, bucket, prefix, ops) {
 const read = async (client, bucket, key) => Buffer.from(await (await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToByteArray());
 
 /** Where files live. `name` is also the folder they are restored into. */
-function sources({ dirs, buckets, endpoint, accessKey, secretKey }) {
+export function sources({ dirs, buckets, endpoint, accessKey, secretKey }) {
   const out = dirs.map((dir) => ({
     name: `dir/${path.basename(dir)}`,
     async list() {

@@ -166,7 +166,7 @@ export function BackupPage() {
             <Tile label="WAL on disk" tone={has('wal_queue', 'disk', 'queue_exceeds_disk')} value={s.wal ? bytes(s.wal.bytes) : 'Unknown'}>
               {s.wal && `${bytes(s.wal.queueBytes)} waiting of ${bytes(s.wal.queueMaxBytes)} allowed. ${bytes(s.wal.diskFreeBytes)} free on the disk.`}
             </Tile>
-            <Tile label="Stored files" tone={s.files.configured ? has('files_stale', 'files_shrunk', 'files_uncovered') : 'warning'} value={s.files.configured ? `${s.files.count.toLocaleString()} protected` : 'Not backed up'}>
+            <Tile label="Stored files" tone={s.files.configured ? has('files_stale', 'files_shrunk', 'files_uncovered', 'files_unregistered', 'files_stray') : 'warning'} value={s.files.configured ? `${s.files.count.toLocaleString()} protected` : 'Not backed up'}>
               {s.files.configured && `${bytes(s.files.bytes)}, checked every ${s.files.intervalMinutes} min, last ${when(s.files.checkedAt)}. ${s.files.snapshots} recovery points.`} {s.files.error}
             </Tile>
             <Tile label="Documents in the database" tone={s.verify?.documents ? 'ok' : 'off'} value={s.verify?.documents ? `${s.verify.documents.count.toLocaleString()} protected` : 'Not counted yet'}>

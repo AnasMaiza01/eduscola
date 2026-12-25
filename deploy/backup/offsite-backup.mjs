@@ -31,6 +31,7 @@ import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, readdirSync,
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { strayFiles, uncoveredLocations } from './storage.mjs';
 import {
   activationBlockers, archiveLag, dueJobs, evaluateAlerts, expireAllowed, foreignDatabases, parseEnvFile, parseInfo, readConfig, redact,
   renderPgbackrestConf, renderPostgresConf, SCHEMA_NAME, STANZA, systemIds, usageSummary, versionAtLeast,
@@ -388,7 +389,8 @@ async function monitor() {
       configured: cfg.files.dirs.length + cfg.files.buckets.length > 0, intervalMinutes: cfg.files.intervalMinutes,
       sources: [...cfg.files.buckets.map((b) => `bucket ${b}`), ...cfg.files.dirs], checkedAt: f.checkedAt ?? null, lastCopyAt: f.lastCopyAt ?? null,
       count: f.count ?? 0, bytes: f.bytes ?? 0, storedBytes: f.storedBytes ?? 0, snapshots: f.snapshots ?? 0,
-      shrunk: f.shrunk ?? null, uncovered: f.uncovered ?? [], error: f.lastError ?? null,
+      shrunk: f.shrunk ?? null, uncovered: f.uncovered ?? [],
+      unregistered: uncoveredLocations(cfg.files), stray: strayFiles(process.env.EDUSCOLA_RELEASE_DIR || path.resolve(HERE, '../..')).slice(0, 20), error: f.lastError ?? null,
     },
     storedBytes: { database: m.databaseBytes ?? 0, files: f.storedBytes ?? 0 },
     usage: cfg.enabled ? usageSummary({
@@ -658,7 +660,8 @@ async function preMigration() {
 }
 
 function units() {
-  const self = path.join(HERE, 'offsite-backup.mjs');
+  // The release in use, not the one that happened to run `setup`: that one is deleted some deployments later.
+  const self = path.join(HERE, 'offsite-backup.mjs').replace(/\/releases\/[^/]+\//, '/current/');
   const service = `[Unit]\nDescription=EduScola off-site backup (%i)\nAfter=network-online.target postgresql.service\nWants=network-online.target\n
 [Service]\nType=oneshot\nExecStart=${process.execPath} ${self} %i\nNice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\nTimeoutStartSec=6h\nPrivateTmp=yes\n`;
   const out = { 'eduscola-backup@.service': service };
@@ -677,6 +680,7 @@ async function setup() {
     log(b.length ? `not ready to apply:\n  - ${b.join('\n  - ')}` : 'ready: run again with --apply');
     return;
   }
+  if (existsSync(path.join(HERE, '../../.git'))) refuse('this is a development checkout: every edit here would reach the production backup at once. Run setup from the release in use (deploy/release/README.md)');
   requireActive();
   // A server being rebuilt has no running cluster yet. `init` checks again, before anything is uploaded.
   const running = await psql('SELECT 1').then(() => true, () => false);

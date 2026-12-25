@@ -62,6 +62,8 @@ const writeEnv = (extra = {}) => {
     PGBACKREST_REPO1_S3_KEY: secrets.key, PGBACKREST_REPO1_S3_KEY_SECRET: secrets.secret, PGBACKREST_REPO1_CIPHER_PASS: secrets.pass,
     OFFSITE_BACKUP_CA_FILE: '/tls/cert.pem', OFFSITE_BACKUP_ARCHIVE_TIMEOUT: '10', OFFSITE_BACKUP_HOUR: '0',
     OFFSITE_BACKUP_WAL_QUEUE_MAX_GB: '1', PGBACKREST_IO_TIMEOUT: '5', OFFSITE_BACKUP_FILES_DIRS: FILES,
+    OFFSITE_BACKUP_FILES_ENDPOINT: 'http://127.0.0.1:9100', OFFSITE_BACKUP_FILES_BUCKETS: 'eduscola-documents', OFFSITE_BACKUP_FILES_IGNORED_BUCKETS: 'backup',
+    OFFSITE_BACKUP_FILES_ACCESS_KEY: secrets.key, OFFSITE_BACKUP_FILES_SECRET_KEY: secrets.secret,
     OFFSITE_BACKUP_PG_DATA: DATA, OFFSITE_BACKUP_PG_CONF_DIR: CONF, OFFSITE_BACKUP_PG_PORT: '5432', ...extra,
   };
   writeFileSync(ENV, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
@@ -71,6 +73,7 @@ const isolated = (dir) => ({ sock: `${dir}.work`, port: 5499 });
 // ---- the world ----
 appendFileSync('/etc/hosts', '\n127.0.0.1 r2.test\n');
 mkdirSync('/minio/backup', { recursive: true });
+mkdirSync('/minio/eduscola-documents', { recursive: true });
 spawn('minio', ['server', '--address', '127.0.0.1:9100', '/minio'], { stdio: 'ignore', env: { ...process.env, MINIO_ROOT_USER: secrets.key, MINIO_ROOT_PASSWORD: secrets.secret } });
 spawn(process.execPath, ['/repo/deploy/backup/test/r2-proxy.mjs', '9443', '9101', '9100', '/tls/key.pem', '/tls/cert.pem'], { stdio: 'inherit' });
 await until(() => fetch('http://127.0.0.1:9100/minio/health/live').then((r) => r.ok, () => false), 30, 'the S3 server');
@@ -247,6 +250,38 @@ const parts = {
     check('outage + crash: the queue drained by itself', s.archive.waitingFiles === 0 && s.repository.ok && !s.walGapAt);
     must('backup', 'incr');
   },
+  async timers() {
+    // Under a real systemd (run.sh starts this container with it): the units exactly as `setup` writes them.
+    const ctl = (...args) => execFileSync('systemctl', args, { encoding: 'utf8' });
+    mkdirSync('/etc/systemd/system.conf.d', { recursive: true });
+    writeFileSync('/etc/systemd/system.conf.d/test.conf', '[Manager]\nDefaultEnvironment=NODE_EXTRA_CA_CERTS=/tls/cert.pem\n');
+    ctl('daemon-reexec');
+    await activate();
+    ctl('daemon-reload');
+    const names = ['monitor', 'jobs', 'files'];
+    const lint = spawnSync('systemd-analyze', ['verify', ...names.map((n) => `/etc/systemd/system/eduscola-backup@${n}.timer`)], { encoding: 'utf8' });
+    check('units: accepted by systemd without a warning', lint.status === 0 && !/eduscola/.test(lint.stderr), lint.stderr.trim().slice(0, 200));
+    rmSync(`${STATE}/status.json`, { force: true });
+    writeFileSync(`${FILES}/one/pdf/timer.pdf`, 'copied by the timer');
+    writeFileSync(ENV, readFileSync(ENV, 'utf8') + 'OFFSITE_BACKUP_FILES_INTERVAL_MINUTES=1\n');
+    ctl('enable', '--now', ...names.map((n) => `eduscola-backup@${n}.timer`));
+    const prop = (n, p) => ctl('show', `eduscola-backup@${n}.service`, '-p', p, '--value').trim();
+    await until(() => names.every((n) => prop(n, 'ExecMainExitTimestampMonotonic') !== '0' && prop(n, 'ActiveState') === 'inactive'), 150, 'the three timers');
+    check('timers: each ran by itself and succeeded', names.every((n) => prop(n, 'Result') === 'success' && prop(n, 'ExecMainStatus') === '0'), names.map((n) => `${n} ${prop(n, 'Result')}`).join(', '));
+    const again = names.map((n) => prop(n, 'ExecMainStartTimestampMonotonic'));
+    await until(() => names.every((n, i) => prop(n, 'ExecMainStartTimestampMonotonic') !== again[i] && prop(n, 'ActiveState') === 'inactive'), 130, 'the next minute');
+    s = JSON.parse(readFileSync(`${STATE}/status.json`, 'utf8'));
+    check('timers: again a minute later; status, restore test and file copies are theirs', s.files.count === 2 && s.verify?.ok === true && s.alerts.length === 0, JSON.stringify({ files: s.files.count, verify: s.verify?.ok, alerts: codes(s) }));
+    check('timers: come back after a reboot', names.every((n) => ctl('is-enabled', `eduscola-backup@${n}.timer`).trim() === 'enabled'));
+    // Storage nobody registered.
+    mkdirSync('/srv/release/uploads', { recursive: true });
+    writeFileSync('/srv/release/.release-files', 'deploy.sh');
+    writeFileSync('/srv/release/uploads/logo.png', 'x');
+    process.env.EDUSCOLA_RELEASE_DIR = '/srv/release';
+    writeFileSync(ENV, readFileSync(ENV, 'utf8').replace(/^OFFSITE_BACKUP_FILES_BUCKETS=.*$/m, 'OFFSITE_BACKUP_FILES_BUCKETS=backup'));
+    s = status();
+    check('coverage: a registered place left out, and files written in the release, are reported', codes(s).includes('files_unregistered') && codes(s).includes('files_stray'), codes(s).join());
+  },
   async objects() {
     // The application's MinIO and a plugin's folder as sources, against the simulated R2. No PostgreSQL needed.
     for (const b of ['docs', 'forgotten']) mkdirSync(`/minio/${b}`, { recursive: true });
@@ -265,7 +300,7 @@ const parts = {
     await upload('iteam/pdf/same.pdf', 'one');
     const first = await store.sync(null);
     check('files: buckets and directories, identical content stored once', first.count === 33 && first.uploaded === 32);
-    check('files: a bucket nobody configured is reported', first.uncovered.join() === 'forgotten');
+    check('files: a bucket nobody configured is reported', first.uncovered.join() === 'eduscola-documents,forgotten');
     const before = { ...store.ops };
     const idle = await store.sync(first.index);
     check('files: nothing changed, no request sent to R2', !idle.changed && store.ops.classA === before.classA);
@@ -323,6 +358,29 @@ const parts = {
     check('backup refuses a cluster shared with another application', /other applications \(finance\)/.test(cli('setup', '--apply').out));
 
     const boot = sql('SELECT pg_postmaster_start_time()');
+    // ---- the backup taken before anything else ----
+    const { PutObjectCommand, S3Client } = await import('@aws-sdk/client-s3');
+    await new S3Client({ endpoint: 'http://127.0.0.1:9100', region: 'us-east-1', forcePathStyle: true, credentials: { accessKeyId: secrets.key, secretAccessKey: secrets.secret } })
+      .send(new PutObjectCommand({ Bucket: 'eduscola-documents', Key: 'acme/pdf/report/1.pdf', Body: 'a stored report' }));
+    const PLAIN = 'data-key-that-must-not-leak';
+    writeFileSync('/root/eduscola2-prod.config.cjs', `module.exports = { apps: [{ name: 'eduscola2-prod', env: { DATABASE_URL: 'x', DATA_ENCRYPTION_KEY: '${PLAIN}', MINIO_ENDPOINT: 'http://127.0.0.1:9100', MINIO_ACCESS_KEY: '${secrets.key}', MINIO_SECRET_KEY: '${secrets.secret}' } }] };`, { mode: 0o600 });
+    writeFileSync('/root/pass', `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+    writeFileSync('/root/other', `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+    const snap = (...args) => { const r = spawnSync(process.execPath, ['/repo/deploy/backup/snapshot.mjs', ...args], { encoding: 'utf8', cwd: '/' }); return { code: r.status, out: r.stdout + r.stderr }; };
+    const latest = () => JSON.parse(readFileSync('/var/lib/eduscola-snapshots/latest.json', 'utf8'));
+    const busy = spawn('runuser', ['-u', 'postgres', '--', 'bash', '-c', `while :; do ${BIN}/psql -X -q -h ${SOCK} -d ${DB} -c "INSERT INTO public.beat VALUES (clock_timestamp()); SELECT nextval('public.odd')" >/dev/null; sleep 0.02; done`], { cwd: '/', detached: true, stdio: 'ignore' });
+    const taken = snap('create', '--passphrase-file', '/root/pass');
+    process.kill(-busy.pid, 'SIGKILL');
+    sql(`ALTER SEQUENCE public.odd RESTART 41; SELECT nextval('public.odd'), nextval('public.odd')`); // what a later check counts on
+    check('snapshot under constant writes: restored in isolation, identical', taken.code === 0 && /verified/.test(taken.out), taken.out.trim().split('\n').at(-3)?.slice(0, 190));
+    const { file } = latest();
+    const show = (q) => spawnSync('bash', ['-c', `gpg --batch --quiet --pinentry-mode loopback --passphrase-file /root/pass -d ${file} 2>/dev/null | tar -xOf - ${q}`], { encoding: 'utf8' }).stdout;
+    check('snapshot: files, roles and the encryption key are in it, readable with gpg and tar alone', show('./files/bucket/eduscola-documents/acme/pdf/report/1.pdf') === 'a stored report' && /CREATE ROLE "app_migrator"/.test(show('./roles.sql')) && show('./config/root/eduscola2-prod.config.cjs').includes(PLAIN));
+    check('snapshot: nothing readable without the passphrase, nothing left behind', spawnSync('grep', ['-qa', PLAIN, file]).status === 1 && (statSync(file).mode & 0o077) === 0 && !readdirSync('/var/lib/postgresql').some((f) => f.startsWith('snapshot-')) && readdirSync('/var/lib/eduscola-snapshots').length === 2, `${readdirSync('/var/lib/postgresql')} | ${readdirSync('/var/lib/eduscola-snapshots')}`);
+    const damaged = readFileSync(file);
+    damaged[Math.floor(damaged.length / 2)] ^= 1;
+    writeFileSync('/root/damaged.gpg', damaged);
+    check('snapshot: a damaged file and a wrong passphrase are refused', snap('verify', '/root/damaged.gpg', '--passphrase-file', '/root/pass').code === 1 && snap('verify', file, '--passphrase-file', '/root/other').code === 1 && latest().file === file);
     check('assess: reads, finds nothing in the way', /nothing stands in the way/.test(okIso('assess')));
     check('prepare without --apply changes nothing', /Run again with --apply/.test(okIso('prepare')) && !existsSync(NEWDATA));
     okIso('prepare', '--apply');
@@ -339,6 +397,7 @@ const parts = {
     const acked = () => readFileSync(ACKED, 'utf8').split('\n').filter(Boolean);
     const rehearsal = okIso('rehearse');
     check('rehearse on the live database: identical, then deleted', /identical/.test(rehearsal) && sql(`SELECT count(*) FROM pg_database WHERE datname = '${DB}'`, { db: 'postgres', ...fresh }) === '0', rehearsal.trim().slice(10, 130));
+    check('cutover refused until that backup is confirmed off this server', /not confirmed as copied/.test(iso('cutover', '--approve', DB).out) && snap('confirm-copy', '0'.repeat(64)).code === 1 && snap('confirm-copy', latest().sha256).code === 0);
     check('cutover refused without approval', /--approve/.test(iso('cutover').out) && write() !== '');
 
     sql(`CREATE FUNCTION public.positive(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true'; CREATE TABLE public.broken (i int CHECK (public.positive(i))); INSERT INTO public.broken VALUES (-1); CREATE OR REPLACE FUNCTION public.positive(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT $1 > 0'`);

@@ -20,14 +20,13 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { applySetting, BIN, databaseFacts, definitions, differences, fail, FINGERPRINT, fingerprint, hasDb, hide, on, pg, rolesOf, rows, setAcl, SOCKET, sql, up } from './database.mjs';
 
 const DB = process.env.ISOLATE_DATABASE || 'eduscola2_prod';
 const VERSION = '16';
 const NAME = 'eduscola';
 const OLD = { label: 'shared server', port: Number(process.env.ISOLATE_OLD_PORT || 5432) };
 const NEW = { label: 'dedicated cluster', port: Number(process.env.ISOLATE_NEW_PORT || 5433) };
-const BIN = `/usr/lib/postgresql/${VERSION}/bin`;
-const SOCKET = '/var/run/postgresql';
 const STATE_DIR = process.env.ISOLATE_STATE_DIR || '/var/lib/eduscola-pg-isolation'; // root only: passwords, old URLs
 const STATE = path.join(STATE_DIR, 'state.json');
 const JOBS = '4';
@@ -37,9 +36,7 @@ const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opts = (n) => args.flatMap((a, i) => (a === n && args[i + 1] ? [args[i + 1]] : []));
 const log = (m) => console.log(`[isolate] ${m}`);
-const fail = (m) => { throw new Error(m); };
 const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-const hide = (t) => String(t).replace(/(:\/\/[^:\s/]+:)[^@\s]+@/g, '$1***@').replace(/PASSWORD '[^']*'/g, "PASSWORD '***'");
 
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : { phase: 'none' };
 function save(change) {
@@ -47,81 +44,6 @@ function save(change) {
   mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
   writeFileSync(`${STATE}.tmp`, JSON.stringify(state, null, 1), { mode: 0o600 });
   renameSync(`${STATE}.tmp`, STATE);
-}
-
-function pg(command, argv, input) {
-  const r = spawnSync('runuser', ['-u', 'postgres', '--', command, ...argv], { cwd: '/', input, encoding: 'utf8', maxBuffer: 1024 ** 3 });
-  if (r.status !== 0) fail(hide(`${path.basename(command)}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n').slice(-6).join('\n')}`));
-  return r.stdout;
-}
-const on = (server) => ['-h', SOCKET, '-p', String(server.port)];
-const sql = (server, db, text, vars = {}) =>
-  pg(`${BIN}/psql`, ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1', ...Object.entries(vars).flatMap(([k, v]) => ['-v', `${k}=${v}`]), ...on(server), '-d', db], text).trim();
-const rows = (server, db, text, vars) => JSON.parse(sql(server, db, `SELECT coalesce(json_agg(x), '[]') FROM (${text}) x`, vars));
-const hasDb = (server, name) => sql(server, 'postgres', "SELECT count(*) FROM pg_database WHERE datname = :'d'", { d: name }) === '1';
-const up = (server) => spawnSync(`${BIN}/pg_isready`, ['-q', ...on(server)]).status === 0;
-
-// ---- what belongs to the database but lives outside its dump --------------------------------
-
-function databaseFacts(server, name = DB) {
-  const v = { d: name };
-  return {
-    props: rows(server, 'postgres', "SELECT pg_get_userbyid(datdba) owner, pg_encoding_to_char(encoding) encoding, datcollate, datctype, datlocprovider::text, daticulocale, datconnlimit, shobj_description(oid, 'pg_database') comment FROM pg_database WHERE datname = :'d'", v)[0],
-    acl: rows(server, 'postgres', "SELECT coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC') grantee, a.privilege_type privilege, a.is_grantable grantable FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a WHERE datname = :'d' ORDER BY 1, 2", v),
-    settings: rows(server, 'postgres', "SELECT coalesce(nullif(setrole, 0)::regrole::text, '') role, unnest(setconfig) setting FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = :'d' ORDER BY 1, 2", v),
-  };
-}
-
-/** Every role that owns something in the database or was granted something, plus those that log in to it. */
-function rolesOf(server, name = DB) {
-  return rows(server, name, `SELECT DISTINCT r.rolname, r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolbypassrls, r.rolconnlimit,
-      (SELECT jsonb_agg(s ORDER BY s) FROM pg_db_role_setting g, unnest(g.setconfig) s WHERE g.setrole = r.oid AND g.setdatabase = 0) settings,
-      (SELECT jsonb_agg(m.roleid::regrole::text ORDER BY 1) FROM pg_auth_members m WHERE m.member = r.oid) member_of
-    FROM pg_roles r
-    WHERE r.rolname !~ '^pg_' AND r.rolname <> 'postgres' AND (
-      EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()))
-      OR EXISTS (SELECT 1 FROM pg_shdepend d JOIN pg_database b ON b.oid = d.objid WHERE d.classid = 'pg_database'::regclass AND b.datname = current_database() AND d.refobjid = r.oid)
-      OR EXISTS (SELECT 1 FROM pg_database b WHERE b.datname = current_database() AND b.datdba = r.oid))
-    ORDER BY 1`);
-}
-
-// Role and database names go through psql's :"x" quoting, settings through format(); nothing is pasted into SQL.
-const grantSql = (acl) => acl.map((a, i) => ({
-  text: `GRANT ${/^(CREATE|TEMPORARY|CONNECT)$/.test(a.privilege) ? a.privilege : fail('unexpected privilege')} ON DATABASE :"d" TO ${a.grantee === 'PUBLIC' ? 'PUBLIC' : `:"g${i}"`}${a.grantable ? ' WITH GRANT OPTION' : ''};`,
-  vars: a.grantee === 'PUBLIC' ? {} : { [`g${i}`]: a.grantee.replace(/^"|"$/g, '') },
-}));
-function setAcl(server, name, acl) {
-  const revoke = `SELECT format('REVOKE ALL ON DATABASE %I FROM %s', :'d', coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC')) FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a WHERE datname = :'d' GROUP BY 1 \\gexec\n`;
-  const g = grantSql(acl);
-  sql(server, 'postgres', `BEGIN;\n${revoke}${g.map((x) => x.text).join('\n')}\nCOMMIT;`, Object.assign({ d: name }, ...g.map((x) => x.vars)));
-}
-function applySetting(server, { role, database, setting }) {
-  const [key, ...rest] = setting.split('=');
-  const who = role && database ? "format('ROLE %I IN DATABASE %I', :'r', :'d')" : role ? "format('ROLE %I', :'r')" : "format('DATABASE %I', :'d')";
-  sql(server, 'postgres', `SELECT format('ALTER %s SET %I = %L', ${who}, :'k', :'v') \\gexec`, { r: role ?? '', d: database ?? '', k: key, v: rest.join('=') });
-}
-
-// ---- comparison --------------------------------------------------------------------------------
-
-/** psql script: one line per table (rows + order-independent hash of their full content), sequence and large object. */
-const FINGERPRINT = `SET datestyle = 'ISO, YMD'; SET timezone = 'UTC'; SET intervalstyle = 'postgres'; SET extra_float_digits = 3; SET bytea_output = 'hex'; SET search_path = '';
-SELECT format('SELECT %L, count(*), coalesce(sum(pg_catalog.hashtextextended(t::text, 0)::numeric), 0) FROM ONLY %I.%I t', 'table ' || n.nspname || '.' || c.relname, n.nspname, c.relname)
-  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind IN ('r', 'm') AND c.relpersistence <> 't' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' ORDER BY n.nspname, c.relname \\gexec
-SELECT format('SELECT %L, last_value, is_called FROM %I.%I', 'sequence ' || n.nspname || '.' || c.relname, n.nspname, c.relname)
-  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname !~ '^pg_' ORDER BY 1 \\gexec
-SELECT 'large object ' || oid, pg_catalog.md5(pg_catalog.lo_get(oid)) FROM pg_catalog.pg_largeobject_metadata ORDER BY oid;
-SELECT 'extension ' || extname, extversion FROM pg_catalog.pg_extension ORDER BY 1;
-`;
-const fingerprint = (server, name = DB) => sql(server, name, FINGERPRINT).split('\n');
-
-/** Every definition, owner and permission, as statements in no particular order. */
-const definitions = (server, name = DB) =>
-  pg(`${BIN}/pg_dump`, [...on(server), '--schema-only', name]).split('\n').filter((l) => l.trim() && !/^(--|\\(un)?restrict|SET |SELECT pg_catalog\.set_config)/.test(l)).sort();
-
-function differences(a, b) {
-  const [x, y] = [new Set(a), new Set(b)];
-  return [...a.filter((l) => !y.has(l)).map((l) => `source: ${l}`), ...b.filter((l) => !x.has(l)).map((l) => `copy:   ${l}`)];
 }
 
 // ---- closing, copying --------------------------------------------------------------------------
@@ -209,6 +131,16 @@ function move(from, to, phase) {
   setAcl(to, DB, facts.acl);
   save({ phase, moving: null, aside: { port: from.port, name: aside }, movedAt: new Date().toISOString() });
   log(`${describe(result)}. ${DB} now lives on the ${to.label} (port ${to.port}); the old one is kept, closed, as ${aside}`);
+}
+
+/** The move never loses data by itself; this is for everything else that can go wrong the same evening. */
+function requireSnapshot() {
+  const file = path.join(process.env.EDUSCOLA_SNAPSHOT_DIR || '/var/lib/eduscola-snapshots', 'latest.json');
+  const last = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  const how = 'See "Immediate backup" in deploy/backup/README.md';
+  if (last?.database !== DB) fail(`no verified encrypted backup of ${DB}. ${how}`);
+  if (Date.now() - Date.parse(last.verifiedAt) > 86_400_000) fail(`the last verified backup is from ${last.verifiedAt}, more than a day ago. ${how}`);
+  if (!last.copiedAt) fail(`the backup of ${last.verifiedAt} was not confirmed as copied off this server. ${how}`);
 }
 
 // ---- commands ----------------------------------------------------------------------------------
@@ -350,7 +282,11 @@ const commands = {
   repoint,
   abort,
   recover,
-  cutover: () => (['prepared', 'rolled-back'].includes(state.phase) ? move(OLD, NEW, 'moved') : fail(`run prepare first (phase: ${state.phase})`)),
+  cutover: () => {
+    if (!['prepared', 'rolled-back'].includes(state.phase)) fail(`run prepare first (phase: ${state.phase})`);
+    requireSnapshot();
+    move(OLD, NEW, 'moved');
+  },
   rollback: () => (state.phase === 'moved' ? move(NEW, OLD, 'rolled-back') : fail(`nothing to roll back (phase: ${state.phase})`)),
   status: () => log(JSON.stringify({ phase: state.phase, movedAt: state.movedAt, keptAside: state.aside, interrupted: state.moving ?? undefined })),
 };

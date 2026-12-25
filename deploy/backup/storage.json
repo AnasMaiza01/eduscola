@@ -1,0 +1,18 @@
+{
+  "persistent": [
+    { "kind": "database", "name": "eduscola2_prod", "holds": "all records, and every document kept in a bytea column" },
+    { "kind": "bucket", "name": "eduscola-documents", "holds": "generated PDFs and reports, one folder per school" }
+  ],
+  "scratch": [".tmp-doc-render", ".tmp-upload-scan"],
+  "writers": {
+    "apps/core/src/lib/storage.ts": "bucket eduscola-documents",
+    "apps/core/src/lib/local-file-storage.ts": "a school's own installation: LOCAL_DATA_DIR, backed up by deploy/local",
+    "apps/core/src/jobs/file-job-queue.ts": "a school's own installation: LOCAL_DATA_DIR, backed up by deploy/local",
+    "apps/core/src/export/data-export.service.ts": "temporary: an export being downloaded",
+    "apps/gateway/src/admin/admin-backup.controller.ts": "a request to the backup agent, consumed at once",
+    "apps/gateway/src/documents/template-renderer.service.ts": "temporary: .tmp-doc-render",
+    "apps/gateway/src/internships/upload-guard.ts": "temporary: .tmp-upload-scan",
+    "apps/gateway/src/import/assisted-import.parse.ts": "temporary: an uploaded file being read",
+    "apps/server/src/split-tenant-years.ts": "operator command: its report"
+  }
+}

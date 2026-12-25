@@ -49,7 +49,7 @@ export const BackupAgentStatusSchema = z.object({
   files: z.object({
     configured: z.boolean(), checkedAt: when, lastCopyAt: when, count: z.number(), error: when,
     intervalMinutes: z.number().default(5), sources: z.array(z.string()).default([]), bytes: z.number().default(0), storedBytes: z.number().default(0), snapshots: z.number().default(0),
-    shrunk: z.object({ from: z.number(), to: z.number(), at: z.string() }).nullable().default(null), uncovered: z.array(z.string()).default([]),
+    shrunk: z.object({ from: z.number(), to: z.number(), at: z.string() }).nullable().default(null), uncovered: z.array(z.string()).default([]), unregistered: z.array(z.string()).default([]), stray: z.array(z.string()).default([]),
   }),
   storedBytes: z.object({ database: z.number(), files: z.number() }).default({ database: 0, files: 0 }),
   usage: z.object({
