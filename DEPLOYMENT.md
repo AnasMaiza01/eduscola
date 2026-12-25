@@ -198,6 +198,10 @@ background, page title (Phase 23) — plus a one-click **theme** (Phase 24):
 
 ## 7. Backups & recovery
 
+**Off-site (whole cluster, point-in-time, uploaded files):** pgBackRest to Cloudflare R2, off until
+configured. Setup, activation checklist and every recovery procedure: `deploy/backup/README.md`.
+The local dumps below stay as they are.
+
 `scripts/backup.sh` runs `pg_dump` with daily/weekly/monthly rotation (keeps 7/4/12),
 optionally uploading to S3 (`S3_BUCKET`). Schedule via cron:
 

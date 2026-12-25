@@ -28,6 +28,7 @@ import { LocalWorkerService } from './jobs/local-worker.service';
 import { StripeBillingService } from './billing/stripe-billing.service';
 import { RegistrationRepo } from './registration/registration.repo';
 import { DayStartedService } from './jobs/day-started.service';
+import { BackupAlertService } from './jobs/backup-alert.service';
 import { SelfRegistrationService } from './registration/self-registration.service';
 import { SelfRegistrationRpc } from './registration/self-registration.rpc';
 
@@ -88,6 +89,7 @@ import { SelfRegistrationRpc } from './registration/self-registration.rpc';
     LocalSetupService,
     LocalWorkerService,
     DayStartedService,
+    BackupAlertService,
     StripeBillingService,
     RegistrationRepo,
     SelfRegistrationService,

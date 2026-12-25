@@ -218,7 +218,7 @@ export const ADMIN_PROFILE_CAPABILITIES: Record<AdminProfile, readonly string[] 
   /** null = unrestricted. */
   super_admin: null,
   /** Environments, security and incidents. */
-  technique: ['health', 'audit', 'tenants:read', 'users:read'],
+  technique: ['health', 'backups', 'audit', 'tenants:read', 'users:read'],
   /** Modules, institutions and users. */
   fonctionnel: ['tenants', 'users', 'stats', 'audit'],
   /** Consultation and ticket handling. */

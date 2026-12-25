@@ -1,7 +1,7 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, ShieldAlert, Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard, UserPlus } from 'lucide-react';
-import { AdminMeResponse, adminMe, api, clearSession, getAdminEmail, profileAllows } from './api';
+import { Menu, ShieldAlert, Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard, UserPlus, DatabaseBackup } from 'lucide-react';
+import { AdminMeResponse, BackupOverviewResponse, adminMe, api, clearSession, getAdminEmail, profileAllows } from './api';
 import { AssistantWidget } from './AssistantWidget';
 import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
 
@@ -26,12 +26,13 @@ const NAV: { to: string; label: string; icon: typeof Users; cap?: string }[] = [
   { to: '/analytics', label: 'Site Analytics', icon: BarChart3, cap: 'analytics' },
   { to: '/audit', label: 'Audit Log', icon: ScrollText, cap: 'audit' },
   { to: '/health', label: 'System Health', icon: Activity, cap: 'health' },
+  { to: '/backup', label: 'Backup & Recovery', icon: DatabaseBackup, cap: 'backups' },
   { to: '/security', label: 'Security', icon: ShieldCheck },
 ];
 
 /** Work waiting for an operator, keyed by the nav route that handles it. A key is
  *  absent when its count could not be read (e.g. the admin profile has no access). */
-export type PendingCounts = Partial<Record<'/plan-requests' | '/leads' | '/feedback' | '/registrations', number>>;
+export type PendingCounts = Partial<Record<'/plan-requests' | '/leads' | '/feedback' | '/registrations' | '/backup', number>>;
 const PendingContext = createContext<PendingCounts>({});
 export const usePendingCounts = () => useContext(PendingContext);
 
@@ -54,6 +55,7 @@ function useFetchPending(): PendingCounts {
       api
         .get<{ counts: Record<string, number> }>('/admin/registrations?limit=1')
         .then((r) => set('/registrations')((r.counts.failed ?? 0) + (r.counts.flagged ?? 0)), () => {});
+      api.get<BackupOverviewResponse>('/admin/backup').then((r) => set('/backup')(r.status?.alerts.filter((a) => a.level === 'critical').length ?? 0), () => {});
     };
     run(); // also on every navigation, so handling an item updates its badge
     const t = setInterval(run, REFRESH_MS);

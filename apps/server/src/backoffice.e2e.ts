@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
@@ -214,6 +217,32 @@ async function main(): Promise<void> {
     check('gateway + core + database are up', health.body.services?.gateway === 'up' && health.body.services?.core === 'up' && health.body.services?.database === 'up');
     const stats = await send('GET', '/admin/stats', superToken);
     check('stats: ≥ 2 tenants and ≥ 1 super admin', stats.body.stats?.totalTenants >= 2 && stats.body.stats?.superAdmins >= 1);
+
+    // ========================================================================
+    banner('10b. Off-site backup (status file and requests of a stand-in agent)');
+    const backupDir = mkdtempSync(join(tmpdir(), 'backoffice-backup-'));
+    process.env.OFFSITE_BACKUP_STATE_DIR = backupDir;
+    try {
+      check('backup: no token → 401, tenant Admin → 403', (await send('GET', '/admin/backup')).status === 401 && (await send('GET', '/admin/backup', notSuperToken)).status === 403);
+      check('backup: a tenant Admin cannot request one', (await send('POST', '/admin/backup/actions', notSuperToken, { action: 'backup' })).status === 403);
+      const none = await send('GET', '/admin/backup', superToken);
+      check('backup: never installed → status null, action refused (409)', none.ok && none.body.status === null && (await send('POST', '/admin/backup/actions', superToken, { action: 'backup' })).status === 409);
+      mkdirSync(join(backupDir, 'requests'));
+      writeFileSync(join(backupDir, 'status.json'), JSON.stringify({
+        version: 1, generatedAt: new Date().toISOString(), enabled: true, alertEmail: 'ops@platform.test', blockers: [], archive: null, wal: null, walGapAt: null, repository: null,
+        connectionTest: null, lastBackup: null, lastFull: null, backups: [], recovery: { earliest: null, latest: null }, verify: null,
+        rpo: { targetSeconds: 60, currentSeconds: null, worst24hSeconds: null }, rto: { targetSeconds: 3600, measuredSeconds: null }, tenants: null,
+        files: { configured: false, checkedAt: null, lastCopyAt: null, count: 0, error: null }, usage: null, errors: [], alerts: [],
+      }));
+      const asked = await send('POST', '/admin/backup/actions', superToken, { action: 'backup' });
+      check('backup: request accepted and handed to the agent', asked.status === 202 && existsSync(join(backupDir, 'requests', 'backup.json')));
+      check('backup: there is no restore action', (await send('POST', '/admin/backup/actions', superToken, { action: 'restore' })).status === 400);
+      const logged = await send('GET', '/admin/audit?action=backup.backup', superToken);
+      check('backup: the request is in the audit log, with its author', logged.body.entries?.[0]?.action === 'backup.backup' && Boolean(logged.body.entries[0].actorEmail));
+    } finally {
+      delete process.env.OFFSITE_BACKUP_STATE_DIR;
+      rmSync(backupDir, { recursive: true, force: true });
+    }
 
     // ========================================================================
     banner('11. Audit logging (who / what / when)');

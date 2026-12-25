@@ -129,6 +129,50 @@ export interface SystemHealthResponse {
   };
   checkedAt: string;
 }
+// --- off-site backup (mirrors packages/contracts/src/backup.ts) ---
+export type BackupAction = 'test-connection' | 'backup' | 'refresh';
+export interface BackupUsageMetric { used: number; projected: number; limit: number; percent: number }
+export interface BackupSet {
+  label: string;
+  type: string;
+  startedAt: string;
+  finishedAt: string;
+  durationSeconds: number;
+  databaseBytes: number;
+  repositoryBytes: number;
+}
+export interface BackupStatus {
+  generatedAt: string;
+  enabled: boolean;
+  blockers: string[];
+  archive: { mode: string; commandInstalled: boolean; lagSeconds: number | null; lastArchivedAt: string | null; lastFailedAt: string | null; waitingFiles: number } | null;
+  wal: { bytes: number; queueBytes: number; queueMaxBytes: number; diskFreeBytes: number; diskTotalBytes: number } | null;
+  walGapAt: string | null;
+  repository: { ok: boolean; message?: string; checkedAt: string; reachedAt: string | null } | null;
+  connectionTest: { ok: boolean; at: string; error: string | null } | null;
+  lastBackup: BackupSet | null;
+  lastFull: BackupSet | null;
+  backups: BackupSet[];
+  recovery: { earliest: string | null; latest: string | null };
+  verify: { ok: boolean; at: string; label?: string; durationSeconds?: number; databases?: number; tenants: number; error: string | null } | null;
+  rpo: { targetSeconds: number; currentSeconds: number | null; worst24hSeconds: number | null };
+  rto: { targetSeconds: number; measuredSeconds: number | null };
+  tenants: { total: number; covered: number; proven: number; missing: string[] } | null;
+  files: { configured: boolean; checkedAt: string | null; lastCopyAt: string | null; count: number; error: string | null };
+  usage: {
+    source: 'cloudflare' | 'estimate';
+    storage: BackupUsageMetric & { growthBytesPerDay: number | null };
+    classA: BackupUsageMetric;
+    classB: BackupUsageMetric;
+    estimatedMonthlyCostUsd: number;
+  } | null;
+  errors: { at: string; source: string; message: string }[];
+  alerts: { level: 'warning' | 'critical'; code: string; message: string }[];
+}
+export interface BackupOverviewResponse {
+  status: BackupStatus | null;
+  pending: BackupAction[];
+}
 export interface SystemStatsResponse {
   totalTenants: number;
   suspendedTenants: number;

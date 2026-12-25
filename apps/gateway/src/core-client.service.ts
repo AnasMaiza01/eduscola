@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventBus } from '@eduscola/bus';
 import {
+  BackupAction,
   AiCompleteRpcStatus,
   AiErrorCode,
   ListTenantsDto,
@@ -499,6 +500,11 @@ export class CoreClient {
   }
   async adminGetAuditLogs(q: ListAuditDto): Promise<ListAuditResult> {
     return (await this.call('adminGetAuditLogs', { limit: q.limit, offset: q.offset, excludeTechnical: q.excludeTechnical, actor: q.actor, action: q.action, target: q.target, from: q.from, to: q.to })) as unknown as ListAuditResult;
+  }
+
+  /** Audit an operator's backup request; it is only passed on once this succeeded. */
+  async adminAuditBackupAction(action: BackupAction, actor: AdminActor): Promise<void> {
+    await this.call('adminAuditBackupAction', { action, actorUserId: actor.userId, actorEmail: actor.email });
   }
 
   // Cross-tenant feedback triage.

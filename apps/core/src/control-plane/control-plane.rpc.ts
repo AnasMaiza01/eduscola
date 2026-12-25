@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import {
+  BackupActionSchema,
   RequestEnvelope,
   ResponseEnvelope,
   SubscriptionTier,
@@ -1105,6 +1106,15 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
+    // Off-site backup: an operator's request is recorded here BEFORE the gateway hands it to the agent.
+    await this.bus.respond('core', 'adminAuditBackupAction', 1, (req) =>
+      this.handle(req, async (p) => {
+        const action = BackupActionSchema.parse({ action: p.action }).action;
+        await this.repo.insertSuperAdminAudit({ ...actorOf(p), action: `backup.${action}`, targetType: 'backup', targetId: 'cluster' });
+        return { ok: true };
+      }),
+    );
+
     await this.bus.respond('core', 'adminQueueFeedbackFix', 1, (req) =>
       this.handle(req, async (p) => {
         const tenantId = String(p.tenantId);
@@ -1427,7 +1437,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 101 });
+    this.log.info('control-plane RPC responders registered', { operations: 102 });
   }
 
   /**

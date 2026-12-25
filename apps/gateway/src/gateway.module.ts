@@ -92,6 +92,7 @@ import { AdministrationController } from './administration/administration.contro
 import { DataExportController } from './administration/data-export.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
+import { AdminBackupController } from './admin/admin-backup.controller';
 import { AdminSystemController } from './admin/admin-system.controller';
 import { AdminAssistantController } from './admin/admin-assistant.controller';
 import { AdminFeedbackController } from './admin/admin-feedback.controller';
@@ -211,6 +212,7 @@ import { MobileAppMiddleware } from './mobile/mobile-app.middleware';
     AdminTenantsController,
     AdminUsersController,
     AdminSystemController,
+    AdminBackupController,
     AdminAssistantController,
     AdminFeedbackController,
     AdminLeadsController,

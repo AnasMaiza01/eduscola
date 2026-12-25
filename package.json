@@ -50,6 +50,7 @@
     "test:internships-rules": "vitest run --project unit plugins/internships",
     "test:health-availability": "vitest run --project unit plugins/health-internships",
     "test:deploy-preflight": "node --test scripts/check-deploy-config.test.mjs scripts/check-node-runtime.test.mjs",
+    "test:offsite-backup": "deploy/backup/test/run.sh",
     "test:prisma-align": "node --test scripts/prisma-align-preserve-drops.test.mjs",
     "i18n:check": "node scripts/check-i18n.mjs",
     "test:i18n": "node --test scripts/check-i18n.test.mjs scripts/i18n-runtime.test.mjs scripts/notification-text.test.mjs",

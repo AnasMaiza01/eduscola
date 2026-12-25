@@ -75,6 +75,11 @@ echo "▶ 1b/7 Node.js runtime"
 # both must be a supported Node and the same major (see DEPLOYMENT.md "Node.js").
 node scripts/check-node-runtime.mjs --app "$PM2_APP"
 
+echo "▶ 1c/7 Off-site backup"
+# Passes with a notice while off-site backup is not enabled; once it is, an unhealthy one
+# stops the deploy here, before anything is built (deploy/backup/README.md).
+node deploy/backup/offsite-backup.mjs preflight
+
 echo "▶ 2/7  Dependencies"
 npm install --no-audit --no-fund
 
@@ -175,6 +180,9 @@ elif [ "$PROD_MIGRATOR_URL" = "$PROD_APP_URL" ]; then
 elif [ -n "$DEV_URL" ] && [ "$PROD_MIGRATOR_URL" = "$DEV_URL" ]; then
   echo "❌ MIGRATOR_DATABASE_URL points at the DEV database (.env); refusing to treat it as prod"; exit 1
 fi
+# Everything committed so far must be recoverable off-site before prod's schema changes; it
+# prints the time to restore to. Exits non-zero (and so stops the deploy) if that fails.
+node deploy/backup/offsite-backup.mjs pre-migration
 DATABASE_URL="$PROD_MIGRATOR_URL" MIGRATOR_DATABASE_URL="$PROD_MIGRATOR_URL" npm run prisma:migrate
 # Marketplace plugins whose tables are NOT in the Prisma template (health-internships) are
 # created only by their own manifest migrations, which nothing else runs on an

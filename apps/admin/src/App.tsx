@@ -13,6 +13,7 @@ import { SubscriptionRequestsPage } from './pages/SubscriptionRequestsPage';
 import { RegistrationsPage } from './pages/RegistrationsPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { AuditPage } from './pages/AuditPage';
+import { BackupPage } from './pages/BackupPage';
 import { HealthPage } from './pages/HealthPage';
 import { CmsPage } from './pages/CmsPage';
 import { SiteAnalyticsPage } from './pages/SiteAnalyticsPage';
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/feedback" element={<Protected><FeedbackPage /></Protected>} />
         <Route path="/audit" element={<Protected><AuditPage /></Protected>} />
         <Route path="/health" element={<Protected><HealthPage /></Protected>} />
+        <Route path="/backup" element={<Protected><BackupPage /></Protected>} />
         <Route path="/cms" element={<Protected><CmsPage /></Protected>} />
         <Route path="/analytics" element={<Protected><SiteAnalyticsPage /></Protected>} />
         <Route path="/security" element={<Protected><SecurityPage /></Protected>} />
