@@ -264,7 +264,7 @@ const academics = {
   'Affected class (optional)': 'Classe concernée (optionnel)',
   'Replacement teacher (optional)': 'Enseignant remplaçant (optionnel)',
   'Record': 'Enregistrer',
-  'Replacement': 'Remplacement',
+  'Unknown teacher': 'Enseignant inconnu',
   'No records yet.': 'Aucun enregistrement pour le moment.',
   'All modules': 'Tous les modules',
   'Check': 'Vérifier',

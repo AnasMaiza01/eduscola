@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarCheck, CalendarDays, GraduationCap, Users2, CalendarClock, CalendarRange, FileSpreadsheet,
   Loader2, CheckCircle2, AlertTriangle,
@@ -128,6 +128,8 @@ function TeacherAbsences() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [records, setRecords] = useState<TeacherAttendanceRecord[] | null>(null);
+  // This is the absences list: a teacher marked present does not belong in it (feedback #761).
+  const absences = records?.filter((r) => r.status !== 'present') ?? null;
   const [form, setForm] = useState({ teacherId: '', date: new Date().toISOString().slice(0, 10), status: 'absent' as TeacherAttendanceStatus, justification: '', classId: '', replacementTeacherId: '' });
 
   async function reload() {
@@ -186,21 +188,24 @@ function TeacherAbsences() {
                 <th className="px-4 py-3 font-medium">{t('Date')}</th>
                 <th className="px-4 py-3 font-medium">{t('Status')}</th>
                 <th className="px-4 py-3 font-medium">{t('Class')}</th>
-                <th className="px-4 py-3 font-medium">{t('Replacement')}</th>
               </tr>
             </thead>
             <tbody>
-              {records === null ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : records.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400">{t('No records yet.')}</td></tr>
-              ) : records.slice(0, 20).map((r) => (
+              {absences === null ? (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
+              ) : absences.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('No records yet.')}</td></tr>
+              ) : absences.slice(0, 20).map((r) => (
                 <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{r.teacherName ?? r.teacherId}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {/* No name means no teacher record, so there is no profile to open (feedback #760). */}
+                    {r.teacherName
+                      ? <Link to={`/dashboard/teachers/${r.teacherId}`} className="text-brand-600 hover:underline dark:text-brand-300">{r.teacherName}</Link>
+                      : <span className="text-surface-400">{t('Unknown teacher')}</span>}
+                  </td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{formatDate(r.date)}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ATTENDANCE_STATUS_LABEL[r.status] ? t(ATTENDANCE_STATUS_LABEL[r.status]) : r.status}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r.className ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r.replacementTeacherName ?? '—'}</td>
                 </tr>
               ))}
             </tbody>
