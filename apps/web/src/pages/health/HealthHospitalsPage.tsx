@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Download, ExternalLink, Building2, Loader2, Lock, LockOpen, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, ChevronDown, ClipboardList, Download, ExternalLink, Building2, LayoutDashboard, Loader2, Settings, Lock, LockOpen, Pencil, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import {
   apiDownloadHealthDepartmentAuthorization,
   apiDownloadHealthHospitalConvention,
@@ -35,9 +35,12 @@ import { Pager, usePaged } from '../../components/ui/Pager';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../auth';
 import { HealthPluginLayout } from './HealthPluginLayout';
-import { MyPlacementCard, PendingApplicationsPanel } from './HealthPlacements';
+import { MyPlacementCard } from './HealthPlacements';
+import { HealthOverview, HealthTab } from './HealthOverview';
+import { AvailabilityFilter, HealthPlacementsTab } from './HealthPlacementsTab';
+import { HealthFollowUp } from './HealthFollowUp';
 import { ClinicalAssignWizard } from './ClinicalAssignWizard';
-import { approvalDocumentInput, clearanceLabel, HEALTH_APPROVAL_ACCEPT, healthErrorText, PlacesInput } from './healthShared';
+import { approvalDocumentInput, AvailabilityPills, bookablePlaces, clearanceLabel, DepartmentBlock, departmentBlocks, HEALTH_APPROVAL_ACCEPT, healthErrorText, OccupancyBar, Pill, PlacesInput } from './healthShared';
 import { useToast } from '../../toast';
 import { Modal } from '../../components/ui/Modal';
 
@@ -54,12 +57,14 @@ export function HealthHospitalsPage() {
   );
 }
 
-const CLINICAL_TABS = ['planning', 'assignments', 'sites', 'authorizations'] as const;
-type ClinicalTab = (typeof CLINICAL_TABS)[number];
-
-function clinicalTab(value: string | null): ClinicalTab | null {
-  return CLINICAL_TABS.includes(value as ClinicalTab) ? value as ClinicalTab : null;
-}
+const TABS: HealthTab[] = ['overview', 'hospitals', 'placements', 'follow-up', 'settings'];
+/** Links saved before the five-tab layout keep landing on the matching screen. */
+const LEGACY_TABS: Record<string, { tab: HealthTab; view?: string }> = {
+  planning: { tab: 'placements' },
+  assignments: { tab: 'placements', view: 'students' },
+  sites: { tab: 'hospitals' },
+  authorizations: { tab: 'settings' },
+};
 
 function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
   const { t } = useI18n();
@@ -71,52 +76,20 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
   const [quotasLoading, setQuotasLoading] = useState(true);
   const [quotasError, setQuotasError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [assigning, setAssigning] = useState(false);
-  const [placementsVersion, setPlacementsVersion] = useState(0);
+  const [assigning, setAssigning] = useState<{ initial?: { hospitalId: string; departmentId: string } } | null>(null);
   const [summary, setSummary] = useState<HealthCapacitySummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [placements, setPlacements] = useState<HealthPlacement[] | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [search, setSearch] = useState('');
 
-  const filteredHospitals = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return hospitals.filter((h) => {
-      if (!q) return true;
-      const matchesHospital =
-        h.nameFr.toLowerCase().includes(q) ||
-        (h.nameAr && h.nameAr.toLowerCase().includes(q)) ||
-        h.region.toLowerCase().includes(q) ||
-        (h.address && h.address.toLowerCase().includes(q)) ||
-        h.type.toLowerCase().includes(q);
-      const matchesSpeciality = h.departments.some(
-        (d) =>
-          d.name.toLowerCase().includes(q) ||
-          (d.nameAr && d.nameAr.toLowerCase().includes(q)) ||
-          (d.chefDeServiceName && d.chefDeServiceName.toLowerCase().includes(q)),
-      );
-      return matchesHospital || matchesSpeciality;
-    });
-  }, [hospitals, search]);
-
-  const pagedHospitals = usePaged(filteredHospitals, 10);
-
-  const regionNames = useMemo(
-    () => [...new Set([...hospitals.map((hospital) => hospital.region), ...quotas.map((quota) => quota.region)])].sort(),
-    [hospitals, quotas],
-  );
-  const configuredRegions = regionNames.filter(
-    (region) => quotas.find((quota) => quota.region === region)?.maxQuota != null,
-  ).length;
-  const hasAnyRegionalCap = configuredRegions > 0;
-  const tab = clinicalTab(params.get('tab'));
+  const rawTab = params.get('tab');
+  const tab: HealthTab = TABS.includes(rawTab as HealthTab) ? rawTab as HealthTab : 'overview';
   const regionFilter = params.get('region') ?? 'all';
   const statusFilter = params.get('status') ?? 'all';
 
   // `loading` is only the first load: hiding the list on every save closed the hospital being edited.
   async function reload() {
-    setError(null);
     try {
       setHospitals(await apiListHealthHospitals());
     } catch (e) {
@@ -147,72 +120,92 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
     }
   }
 
+  async function reloadPlacements() {
+    try {
+      setPlacements(await apiListHealthPlacements());
+    } catch (e) {
+      setError((e as Error).message);
+      setPlacements((current) => current ?? []);
+    }
+  }
+
+  /** A change to a place moves the department counter, the totals and the placement list together. */
+  async function reloadSeats() {
+    setError(null);
+    await Promise.all([reload(), reloadSummary(), reloadPlacements()]);
+  }
+
   useEffect(() => {
-    void reload();
+    void reloadSeats();
     void reloadQuotas();
-    void reloadSummary();
   }, []);
 
   useEffect(() => {
-    if (loading || quotasLoading || tab) return;
+    const legacy = rawTab ? LEGACY_TABS[rawTab] : undefined;
+    if (!legacy) return;
+    setParams({ tab: legacy.tab, ...(legacy.view ? { view: legacy.view } : {}) }, { replace: true });
+  }, [rawTab, setParams]);
+
+  function patchParams(changes: Record<string, string | null>) {
     setParams((current) => {
       const next = new URLSearchParams(current);
-      next.set('tab', !hasAnyRegionalCap && hospitals.length === 0 ? 'authorizations' : 'planning');
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null || value === 'all') next.delete(key);
+        else next.set(key, value);
+      }
       return next;
-    }, { replace: true });
-  }, [loading, quotasLoading, tab, hasAnyRegionalCap, hospitals.length, setParams]);
-
-  useEffect(() => {
-    if (tab !== 'planning' || placements) return;
-    apiListHealthPlacements().then(setPlacements).catch((e) => setError((e as Error).message));
-  }, [tab, placements]);
-
-  function openTab(next: ClinicalTab) {
-    setParams((current) => {
-      const copy = new URLSearchParams(current);
-      copy.set('tab', next);
-      return copy;
     }, { replace: true });
   }
 
-  const planningRows = useMemo(() => {
+  /** Opening a tab drops the filters of the one being left. */
+  function openTab(next: HealthTab, filters: Record<string, string> = {}) {
+    setSearch('');
+    setParams({ tab: next, ...filters });
+  }
+
+  const regionNames = useMemo(
+    () => [...new Set([...hospitals.map((hospital) => hospital.region), ...quotas.map((quota) => quota.region)])].sort(),
+    [hospitals, quotas],
+  );
+
+  const filteredHospitals = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows: Array<{
-      hospital: HealthHospital;
-      department: HealthDepartment;
-      free: number;
-      statusLabel: 'Open' | 'Full' | 'Not authorized';
-      period: string | null;
-    }> = [];
-    for (const hospital of hospitals) {
-      if (regionFilter !== 'all' && hospital.region !== regionFilter) continue;
-      for (const department of hospital.departments) {
-        const free = Math.max(0, department.maxQuota - department.currentEnrolled);
-        const authorised = Boolean(hospital.conventionDocFilename && department.isChefApproved && department.authorizationDocFilename);
-        const statusLabel: 'Open' | 'Full' | 'Not authorized' = !authorised ? 'Not authorized' : free === 0 ? 'Full' : 'Open';
-        if (statusFilter !== 'all' && statusFilter !== statusLabel) continue;
-        const hay = `${hospital.nameFr} ${department.name} ${hospital.region}`.toLowerCase();
-        if (q && !hay.includes(q)) continue;
-        const dated = (placements ?? []).find((placement) => (
-          placement.departmentId === department.id && placement.status === 'accepted' && placement.startDate && placement.endDate
-        ));
-        rows.push({
-          hospital,
-          department,
-          free,
-          statusLabel,
-          period: dated?.startDate && dated.endDate ? `${dated.startDate} – ${dated.endDate}` : null,
-        });
+    return hospitals.filter((h) => {
+      if (regionFilter !== 'all' && h.region !== regionFilter) return false;
+      if (statusFilter !== 'all') {
+        const blocks = h.departments.map((department) => departmentBlocks(h, department));
+        const matches = statusFilter === 'available'
+          ? blocks.some((list) => list.length === 0)
+          : statusFilter === 'convention'
+            ? !h.conventionDocFilename
+            : blocks.some((list) => list.includes(statusFilter as DepartmentBlock));
+        if (!matches) return false;
       }
-    }
-    return rows;
-  }, [hospitals, placements, regionFilter, statusFilter, search]);
+      if (!q) return true;
+      const matchesHospital =
+        h.nameFr.toLowerCase().includes(q) ||
+        (h.nameAr && h.nameAr.toLowerCase().includes(q)) ||
+        h.region.toLowerCase().includes(q) ||
+        (h.address && h.address.toLowerCase().includes(q)) ||
+        h.type.toLowerCase().includes(q);
+      const matchesSpeciality = h.departments.some(
+        (d) =>
+          d.name.toLowerCase().includes(q) ||
+          (d.nameAr && d.nameAr.toLowerCase().includes(q)) ||
+          (d.chefDeServiceName && d.chefDeServiceName.toLowerCase().includes(q)),
+      );
+      return matchesHospital || matchesSpeciality;
+    });
+  }, [hospitals, search, regionFilter, statusFilter]);
+
+  const pagedHospitals = usePaged(filteredHospitals, 10);
 
   async function seedPresets() {
     setSeeding(true);
     setError(null);
     try {
       setHospitals(await apiSeedTunisiaHealthHospitals());
+      await reloadSummary();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -220,311 +213,149 @@ function HospitalsAdminView({ canConfigureDRS }: { canConfigureDRS: boolean }) {
     }
   }
 
+  const tabs: Array<[HealthTab, string, typeof LayoutDashboard]> = [
+    ['overview', t('Overview'), LayoutDashboard],
+    ['hospitals', t('Hospitals'), Building2],
+    ['placements', t('Placements'), ClipboardList],
+    ['follow-up', t('Follow-up'), CalendarCheck],
+    ['settings', t('Settings'), Settings],
+  ];
+
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-surface-500">{t('Assignments are not split by academic year. The year selected in the header does not filter this page.')}</p>
-        <button type="button" className="btn-primary" onClick={() => setAssigning(true)}>
-          <UserPlus size={16} /> {t('New assignment')}
-        </button>
-      </div>
-      <CapacityIndicators summary={summary} loading={summaryLoading} />
-      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-      <div role="tablist" aria-label={t('Clinical Internships')} className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-700">
-        {([
-          ['planning', t('Clinical planning')],
-          ['assignments', t('Assignments')],
-          ['sites', t('Training sites')],
-          ['authorizations', t('Authorizations')],
-        ] as const).map(([id, label]) => (
+      <div role="tablist" aria-label={t('Clinical Internships')} className="flex gap-1 overflow-x-auto border-b border-surface-200 dark:border-surface-700">
+        {tabs.map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"
             role="tab"
             id={`clinical-tab-${id}`}
             aria-selected={tab === id}
-            aria-controls={`clinical-panel-${id}`}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? 'border-brand-600 font-semibold text-surface-900 dark:text-surface-100' : 'border-transparent text-surface-500'}`}
+            aria-controls="clinical-panel"
+            className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm ${tab === id ? 'border-brand-600 font-semibold text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100'}`}
             onClick={() => openTab(id)}
           >
-            {label}
+            <Icon size={16} aria-hidden="true" /> {label}
           </button>
         ))}
       </div>
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">
+          <span>{error}</span>
+          <button type="button" className="inline-flex items-center gap-1 font-medium underline" onClick={() => { void reloadSeats(); void reloadQuotas(); }}>
+            <RefreshCw size={14} aria-hidden="true" /> {t('Retry')}
+          </button>
+        </div>
+      )}
 
-      {tab === 'planning' && (
-        <div role="tabpanel" id="clinical-panel-planning" aria-labelledby="clinical-tab-planning" className="space-y-3">
-          <PlanningFilters
-            regions={regionNames}
-            region={regionFilter}
-            status={statusFilter}
-            search={search}
-            onSearch={setSearch}
-            onRegion={(region) => setParams((current) => { const next = new URLSearchParams(current); next.set('region', region); return next; }, { replace: true })}
-            onStatus={(status) => setParams((current) => { const next = new URLSearchParams(current); next.set('status', status); return next; }, { replace: true })}
+      <div role="tabpanel" id="clinical-panel" aria-labelledby={`clinical-tab-${tab}`}>
+        {tab === 'overview' && (
+          <HealthOverview
+            summary={summary}
+            hospitals={hospitals}
+            placements={placements}
+            loading={loading || summaryLoading}
+            onOpen={openTab}
+            onAddHospital={() => { openTab('hospitals'); setShowCreate(true); }}
+            onAssign={() => setAssigning({})}
           />
-          {loading ? (
-            <div className="flex items-center gap-2 py-8 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
-          ) : planningRows.length === 0 ? (
-            <EmptyHint
-              title={hospitals.length === 0 ? t('No hospital registered.') : t('No department matches these filters.')}
-              action={hospitals.length === 0 ? t('Add an establishment') : t('Authorizations')}
-              onAction={() => hospitals.length === 0 ? openTab('sites') : openTab('authorizations')}
-            />
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-surface-200 dark:border-surface-700">
-              <table className="w-full min-w-[760px] text-sm">
-                <thead className="text-left text-xs font-semibold uppercase tracking-wide text-surface-500">
-                  <tr>
-                    <th className="px-3 py-2">{t('Establishment')}</th>
-                    <th className="px-3 py-2">{t('Clinical department')}</th>
-                    <th className="px-3 py-2">{t('Period')}</th>
-                    <th className="px-3 py-2">{t('Places')}</th>
-                    <th className="px-3 py-2">{t('Status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {planningRows.map((row) => {
-                    const ratio = row.department.maxQuota > 0 ? Math.round((row.department.currentEnrolled / row.department.maxQuota) * 100) : 0;
-                    const period = row.period ?? t('Dates not set');
-                    return (
-                      <tr key={row.department.id} className="border-t border-surface-100 dark:border-surface-800">
-                        <td className="px-3 py-2">
-                          <button type="button" className="text-left font-medium hover:underline" onClick={() => setDetailId(row.department.id)}>
-                            {row.hospital.nameFr}
-                          </button>
-                          <div className="text-xs text-surface-500">{t(row.hospital.type)} · {row.hospital.region}</div>
-                        </td>
-                        <td className="px-3 py-2">{row.department.name}</td>
-                        <td className="px-3 py-2">{period}</td>
-                        <td className="px-3 py-2">
-                          <div className="tabular-nums">{row.department.currentEnrolled}/{row.department.maxQuota}</div>
-                          <div className="mt-1 h-1.5 w-24 overflow-hidden rounded bg-surface-200 dark:bg-surface-700" aria-hidden="true">
-                            <div className="h-full bg-brand-600" style={{ width: `${Math.min(ratio, 100)}%` }} />
-                          </div>
-                          <span className="sr-only">{t('{ratio}% occupied', { ratio })}</span>
-                          <div className="text-xs text-surface-500">{t('{n} place(s) left', { n: row.free })} · {ratio}%</div>
-                        </td>
-                        <td className="px-3 py-2">{t(row.statusLabel)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+        )}
 
-      {tab === 'assignments' && (
-        <div role="tabpanel" id="clinical-panel-assignments" aria-labelledby="clinical-tab-assignments" className="card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-semibold">{t('Assignments')}</h2>
-            <button type="button" className="btn-primary" onClick={() => setAssigning(true)}>
-              <UserPlus size={16} /> {t('New assignment')}
-            </button>
+        {tab === 'hospitals' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <div className="relative min-w-48 flex-1">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" aria-hidden="true" />
+                <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Search by hospital or speciality…')} className="field pl-9" aria-label={t('Search by hospital or speciality…')} />
+              </div>
+              <select className="field w-auto" value={regionFilter} onChange={(event) => patchParams({ region: event.target.value })} aria-label={t('Region')}>
+                <option value="all">{t('All regions')}</option>
+                {regionNames.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+              <AvailabilityFilter value={statusFilter} onChange={(value) => patchParams({ status: value })} />
+              <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>
+                <Plus size={16} /> {t('Add hospital')}
+              </button>
+            </div>
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+            ) : hospitals.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-surface-300 p-6 text-center dark:border-surface-700">
+                <p className="font-medium">{t('No hospital registered.')}</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> {t('Add hospital')}</button>
+                  <button type="button" className="btn-secondary" onClick={() => void seedPresets()} disabled={seeding}>
+                    {seeding && <Loader2 size={15} className="animate-spin" />}
+                    {t('Load Tunisian university hospitals')}
+                  </button>
+                </div>
+              </div>
+            ) : filteredHospitals.length === 0 ? (
+              <p className="py-8 text-center text-sm text-surface-500">{t('No hospitals match your search.')}</p>
+            ) : (
+              <div className="space-y-2">
+                {pagedHospitals.rows.map((hospital) => (
+                  <HospitalAdminCard
+                    key={hospital.id}
+                    hospital={hospital}
+                    activeSearch={search}
+                    activeSpeciality="all"
+                    onAssign={(departmentId) => setAssigning({ initial: { hospitalId: hospital.id, departmentId } })}
+                    onChanged={async () => { await Promise.all([reload(), reloadSummary()]); }}
+                  />
+                ))}
+                <Pager paged={pagedHospitals} />
+              </div>
+            )}
           </div>
-          {hospitals.every((hospital) => hospital.departments.length === 0) ? (
-            <EmptyHint title={t('Add an establishment and a department before assigning students.')} action={t('Training sites')} onAction={() => openTab('sites')} />
-          ) : (
-            <PendingApplicationsPanel key={placementsVersion} onChanged={() => { void reload(); void reloadSummary(); }} />
-          )}
-        </div>
-      )}
+        )}
 
-      {tab === 'sites' && (
-        <div role="tabpanel" id="clinical-panel-sites" aria-labelledby="clinical-tab-sites" className="card space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h2 className="font-semibold">{t('Training sites')}</h2>
-            <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>
-              <Plus size={16} /> {t('Add an establishment')}
-            </button>
-          </div>
-          {hospitals.length > 0 && (
-            <div className="relative min-w-64">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Search by hospital or speciality…')} className="field pl-9" aria-label={t('Search by hospital or speciality…')} />
-            </div>
-          )}
-          {loading ? (
-            <div className="flex items-center gap-2 py-8 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
-          ) : hospitals.length === 0 ? (
-            <EmptyHint title={t('No hospital registered.')} action={t('Add an establishment')} onAction={() => setShowCreate(true)} />
-          ) : filteredHospitals.length === 0 ? (
-            <p className="text-sm text-surface-500">{t('No hospitals match your search.')}</p>
-          ) : (
-            <div className="space-y-3">
-              {pagedHospitals.rows.map((hospital) => (
-                <HospitalAdminCard key={hospital.id} hospital={hospital} activeSearch={search} activeSpeciality="all" onChanged={async () => { await reload(); await reloadSummary(); }} />
-              ))}
-              <Pager paged={pagedHospitals} />
-            </div>
-          )}
-          {hospitals.length === 0 && (
-            <button type="button" className="btn-secondary" onClick={() => void seedPresets()} disabled={seeding}>
-              {seeding && <Loader2 size={15} className="animate-spin" />}
-              {t('Load Tunisian university hospitals')}
-            </button>
-          )}
-        </div>
-      )}
+        {tab === 'placements' && (
+          <HealthPlacementsTab
+            hospitals={hospitals}
+            placements={placements}
+            loading={loading}
+            params={params}
+            onParams={patchParams}
+            onAssign={(initial) => setAssigning({ initial })}
+            onChanged={() => void reloadSeats()}
+          />
+        )}
 
-      {tab === 'authorizations' && (
-        <div role="tabpanel" id="clinical-panel-authorizations" aria-labelledby="clinical-tab-authorizations">
+        {tab === 'follow-up' && (
+          <HealthFollowUp placements={placements} summary={summary} params={params} onParams={patchParams} onChanged={() => void reloadSeats()} />
+        )}
+
+        {tab === 'settings' && (
           <RegionalCapsSection
             regions={regionNames}
             quotas={quotas}
+            capacity={summary?.regions ?? []}
             loading={quotasLoading}
             loadError={quotasError}
             canConfigure={canConfigureDRS}
-            onReload={async () => { await reloadQuotas(); await reloadSummary(); }}
+            onReload={async () => { await Promise.all([reloadQuotas(), reloadSummary(), reload()]); }}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       {assigning && (
         <ClinicalAssignWizard
           hospitals={hospitals}
-          onClose={() => setAssigning(false)}
-          onDone={() => { setAssigning(false); setPlacements(null); setPlacementsVersion((n) => n + 1); void reload(); void reloadSummary(); }}
+          initial={assigning.initial}
+          onClose={() => setAssigning(null)}
+          onDone={() => { setAssigning(null); void reloadSeats(); }}
         />
       )}
-      {showCreate && <CreateHospitalModal onClose={() => setShowCreate(false)} onCreated={async () => { setShowCreate(false); await reload(); await reloadSummary(); }} />}
-      {detailId && (
-        <DepartmentDetail
-          hospitals={hospitals}
-          placements={placements ?? []}
-          departmentId={detailId}
-          onClose={() => setDetailId(null)}
-        />
-      )}
+      {showCreate && <CreateHospitalModal onClose={() => setShowCreate(false)} onCreated={async () => { setShowCreate(false); await Promise.all([reload(), reloadSummary()]); }} />}
     </section>
-  );
-}
-
-function CapacityIndicators({ summary, loading }: { summary: HealthCapacitySummary | null; loading: boolean }) {
-  const { t } = useI18n();
-  const cards: Array<{ label: string; value: string; hint: string }> = [
-    {
-      label: t('Authorised places'),
-      value: loading ? '…' : summary?.authorizedPlaces == null ? '—' : String(summary.authorizedPlaces),
-      hint: summary && !summary.authorizedPlacesComplete ? t('Some regions have no cap, or the opened places already exceed it.') : t('Cap on opened places, by region.'),
-    },
-    {
-      label: t('Available places'),
-      value: loading ? '…' : summary ? String(summary.availableSeats) : '—',
-      hint: t('Free seats in authorised departments.'),
-    },
-    {
-      label: t('Assigned students'),
-      value: loading ? '…' : summary ? String(summary.assignedStudents) : '—',
-      hint: t('Accepted assignments. A place stays taken until it is completed or cancelled.'),
-    },
-    {
-      label: t('Students to assign'),
-      value: '—',
-      hint: t('Assignments are not linked to an academic year, so this total is not calculated.'),
-    },
-  ];
-  return (
-    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-      {cards.map((card) => (
-        <div key={card.label} className="rounded-xl border border-surface-200 px-3 py-2 dark:border-surface-700">
-          <div className="text-xs text-surface-500">{card.label}</div>
-          <div className="text-xl font-semibold tabular-nums">{card.value}</div>
-          <p className="text-xs text-surface-500">{card.hint}</p>
-        </div>
-      ))}
-      {summary && !summary.seatsMatchAcceptedPlacements && (
-        <p role="status" className="sm:col-span-2 xl:col-span-4 text-sm text-amber-700 dark:text-amber-300">
-          {t('The seat counter and the accepted assignments do not match. Check the departments before assigning.')}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function PlanningFilters({
-  regions, region, status, search, onSearch, onRegion, onStatus,
-}: {
-  regions: string[];
-  region: string;
-  status: string;
-  search: string;
-  onSearch: (value: string) => void;
-  onRegion: (value: string) => void;
-  onStatus: (value: string) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="flex flex-wrap gap-2">
-      <input className="field min-w-48 flex-1" value={search} onChange={(event) => onSearch(event.target.value)} placeholder={t('Search by hospital or speciality…')} aria-label={t('Search by hospital or speciality…')} />
-      <select className="field w-auto" value={region} onChange={(event) => onRegion(event.target.value)} aria-label={t('Region')}>
-        <option value="all">{t('All regions')}</option>
-        {regions.map((item) => <option key={item} value={item}>{item}</option>)}
-      </select>
-      <select className="field w-auto" value={status} onChange={(event) => onStatus(event.target.value)} aria-label={t('Status')}>
-        <option value="all">{t('Any status')}</option>
-        <option value="Open">{t('Open')}</option>
-        <option value="Full">{t('Full')}</option>
-        <option value="Not authorized">{t('Not authorized')}</option>
-      </select>
-    </div>
-  );
-}
-
-function EmptyHint({ title, action, onAction }: { title: string; action: string; onAction: () => void }) {
-  return (
-    <div className="rounded-xl border border-dashed border-surface-300 p-6 text-center dark:border-surface-700">
-      <p className="font-medium">{title}</p>
-      <button type="button" className="btn-primary mt-3" onClick={onAction}>{action}</button>
-    </div>
-  );
-}
-
-function DepartmentDetail({
-  hospitals, placements, departmentId, onClose,
-}: {
-  hospitals: HealthHospital[];
-  placements: HealthPlacement[];
-  departmentId: string;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const hospital = hospitals.find((item) => item.departments.some((department) => department.id === departmentId));
-  const department = hospital?.departments.find((item) => item.id === departmentId);
-  if (!hospital || !department) return null;
-  const mine = placements.filter((placement) => placement.departmentId === departmentId && (placement.status === 'accepted' || placement.status === 'pending'));
-  return (
-    <Modal onClose={onClose} title={department.name} description={`${hospital.nameFr} · ${hospital.region}`}>
-      <div className="space-y-3 text-sm">
-        <p>{t('Places')}: {department.currentEnrolled}/{department.maxQuota}</p>
-        <p>{hospital.conventionDocFilename ? t('Convention on file') : t('Hospital framework convention missing')}</p>
-        <p>{department.isChefApproved && department.authorizationDocFilename ? t('Head of department approval on file') : t('Head of department approval pending')}</p>
-        {department.supervisors && department.supervisors.length > 0 && (
-          <ul className="space-y-1">
-            {department.supervisors.map((supervisor) => (
-              <li key={supervisor.id}>{supervisor.name}{supervisor.classLabel ? ` · ${supervisor.classLabel}` : ''}</li>
-            ))}
-          </ul>
-        )}
-        {mine.length > 0 && (
-          <ul className="space-y-1">
-            {mine.map((placement) => (
-              <li key={placement.id}>
-                {placement.studentName ?? t('Student')} · {placement.startDate && placement.endDate ? `${placement.startDate} – ${placement.endDate}` : t('Dates not set')}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </Modal>
   );
 }
 
 function RegionalCapsSection({
   regions,
   quotas,
+  capacity,
   loading,
   loadError,
   canConfigure,
@@ -532,6 +363,7 @@ function RegionalCapsSection({
 }: {
   regions: string[];
   quotas: HealthRegionalQuota[];
+  capacity: HealthCapacitySummary['regions'];
   loading: boolean;
   loadError: string | null;
   canConfigure: boolean;
@@ -636,7 +468,7 @@ function RegionalCapsSection({
     <section className="card space-y-4" aria-labelledby="health-regional-caps-heading">
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h2 id="health-regional-caps-heading" className="text-lg font-semibold">{t('Authorizations')}</h2>
+          <h2 id="health-regional-caps-heading" className="text-lg font-semibold">{t('Regional capacity')}</h2>
           {canConfigure && (
             <button type="button" className="btn-primary" onClick={() => setShowAddRegion(true)}>{t('Add an authorization')}</button>
           )}
@@ -709,7 +541,9 @@ function RegionalCapsSection({
                       <th className="pb-2 pr-3">{t('Region')}</th>
                       <th className="pb-2 pr-3">{t('Authorised places')}</th>
                       <th className="pb-2 pr-3">{t('State')}</th>
-                      <th className="pb-2">{t('Opened places')}</th>
+                      <th className="pb-2 pr-3 text-right">{t('Opened places')}</th>
+                      <th className="pb-2 pr-3 text-right">{t('Occupied')}</th>
+                      <th className="pb-2 text-right">{t('Remaining under the cap')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -741,11 +575,9 @@ function RegionalCapsSection({
                           <td className="py-3 pr-3">
                             <StatusPill good={defined} label={defined ? t('Defined') : t('Not defined')} />
                           </td>
-                          <td className="py-3 text-surface-600 dark:text-surface-300">
-                            {cap != null
-                              ? t('{opened} opened places out of {authorized}', { opened: allocated, authorized: cap })
-                              : t('{opened} opened places', { opened: allocated })}
-                          </td>
+                          <td className="py-3 pr-3 text-right tabular-nums">{allocated}</td>
+                          <td className="py-3 pr-3 text-right tabular-nums">{capacity.find((item) => item.region === region)?.occupied ?? 0}</td>
+                          <td className={`py-3 text-right tabular-nums ${cap != null && cap - allocated < 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>{cap != null ? cap - allocated : '—'}</td>
                         </tr>
                       );
                     })}
@@ -776,11 +608,13 @@ function HospitalAdminCard({
   hospital,
   activeSearch,
   activeSpeciality,
+  onAssign,
   onChanged,
 }: {
   hospital: HealthHospital;
   activeSearch?: string;
   activeSpeciality?: string;
+  onAssign: (departmentId: string) => void;
   onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -899,10 +733,6 @@ function HospitalAdminCard({
     }
   }
 
-  const allDepartmentsVerified = hospital.departments.length > 0 &&
-    hospital.departments.every((department) =>
-      department.isChefApproved && Boolean(department.authorizationDocFilename),
-    );
   const isDepartmentMatch = (department: HealthDepartment) => {
     const q = activeSearch?.trim().toLowerCase();
     return Boolean(
@@ -913,14 +743,12 @@ function HospitalAdminCard({
   const matchingDepartments = hospital.departments.filter(isDepartmentMatch);
   const supervisorCount = hospital.departments.reduce((total, department) => total + (department.supervisors?.length ?? 0), 0);
   const hasActivePlacements = hospital.departments.some((department) => department.currentEnrolled > 0);
-  const hospitalCardTone = !hospital.isInstitutionallyApproved
-    ? ''
-    : allDepartmentsVerified
-      ? 'bg-emerald-50 dark:bg-emerald-500/5'
-      : 'bg-red-50 dark:bg-red-500/5';
+  const totalPlaces = hospital.departments.reduce((total, department) => total + department.maxQuota, 0);
+  const takenPlaces = hospital.departments.reduce((total, department) => total + department.currentEnrolled, 0);
+  const bookable = hospital.departments.reduce((total, department) => total + bookablePlaces(hospital, department), 0);
 
   return (
-    <details className={`group card p-0 ${hospitalCardTone}`}>
+    <details className="group rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
       {/* The flex row is inside the summary. iOS paints the open card on top of a
           summary that is itself a flex box, so the name cannot be opened (feedback #60). */}
       <summary className="cursor-pointer list-none p-4 [&::-webkit-details-marker]:hidden">
@@ -944,8 +772,13 @@ function HospitalAdminCard({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <StatusPill good={hospital.isInstitutionallyApproved} label={hospital.isInstitutionallyApproved ? t('Institutionally approved') : t('Convention approval required')} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="whitespace-nowrap">
+            <span className="tabular-nums">{t('{occupied} of {quota} places occupied', { occupied: takenPlaces, quota: totalPlaces })}</span>{' '}
+            <OccupancyBar value={takenPlaces} max={totalPlaces} className="w-16" />
+          </span>
+          <Pill tone={bookable > 0 ? 'good' : 'idle'}>{t('{count} bookable now', { count: bookable })}</Pill>
+          <Pill tone={hospital.conventionDocFilename ? 'good' : 'bad'}>{hospital.conventionDocFilename ? t('Convention on file') : t('Missing convention')}</Pill>
           <ChevronDown size={18} className="shrink-0 text-surface-400 transition-transform group-open:rotate-180" />
         </div>
         </div>
@@ -966,7 +799,7 @@ function HospitalAdminCard({
             ) : hospital.conventionDocUrl
               ? <a className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline" href={hospital.conventionDocUrl} target="_blank" rel="noreferrer">{t('Open document')} <ExternalLink size={13} /></a>
               : <p className="font-medium">{t('No uploaded document')}</p>}
-            <label className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-brand-600 hover:underline">
+            <label className="mt-2 flex w-fit cursor-pointer items-center gap-1 text-sm font-medium text-brand-600 hover:underline">
               <Upload size={13} />
               {uploadingConvention ? t('Uploading…') : hospital.conventionDocFilename ? t('Replace document') : t('Upload convention document')}
               <input
@@ -987,6 +820,8 @@ function HospitalAdminCard({
             <DepartmentAdminRow
               key={department.id}
               department={department}
+              blocks={departmentBlocks(hospital, department)}
+              onAssign={() => onAssign(department.id)}
               highlight={isDepartmentMatch(department)}
               busy={busy}
               onUpdate={(patch) => updateDepartment(department, patch)}
@@ -1036,6 +871,8 @@ function HospitalAdminCard({
 
 function DepartmentAdminRow({
   department,
+  blocks,
+  onAssign,
   highlight = false,
   busy,
   onUpdate,
@@ -1045,6 +882,8 @@ function DepartmentAdminRow({
   onChanged,
 }: {
   department: HealthDepartment;
+  blocks: DepartmentBlock[];
+  onAssign: () => void;
   highlight?: boolean;
   busy: boolean;
   onUpdate: (patch: { isChefApproved?: boolean; maxQuota?: number; placesLocked?: boolean }) => Promise<boolean>;
@@ -1086,9 +925,7 @@ function DepartmentAdminRow({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-surface-500">
           <span>{t('Supervisors: {count}', { count: department.supervisors?.length ?? 0 })}</span>
           <span>{t('Places: {enrolled}/{quota}', { enrolled: department.currentEnrolled, quota: department.maxQuota })}</span>
-          {department.isChefApproved
-            ? <StatusPill good label={t('Approved')} />
-            : <StatusPill good={false} label={t('Authorisation to validate')} />}
+          <AvailabilityPills blocks={blocks} />
           <ChevronDown size={16} className="shrink-0 text-surface-400 transition-transform group-open/department:rotate-180" />
         </div>
         </div>
@@ -1098,6 +935,9 @@ function DepartmentAdminRow({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span>{t('Total places')} <strong className="tabular-nums">{department.maxQuota}</strong></span>
         <span className="text-surface-500">{t('{taken} taken, {free} free', { taken: department.currentEnrolled, free: freePlaces })}</span>
+        <button type="button" className="btn-secondary" disabled={busy || blocks.length > 0} onClick={onAssign} aria-label={`${t('Assign')}: ${department.name}`}>
+          <UserPlus size={14} /> {t('Assign')}
+        </button>
         {department.placesLocked ? (
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirmUnlock(true)} aria-label={`${t('Unlock')}: ${department.name}`}>
             <Lock size={14} /> {t('Locked')}

@@ -432,10 +432,11 @@ export default function App() {
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="health-plugin/hospitals" element={<FeatureGate feature="internships" title={msg('Clinical Internships')}><HealthHospitalsAccess><HealthHospitalsPage /></HealthHospitalsAccess></FeatureGate>} />
-                {/* Dossier sanitaire, carnet d'évaluation and suivi were removed (feedback #38, #39): old links land on the hospitals. */}
+                {/* Dossier sanitaire and carnet d'évaluation were removed (feedback #38, #39): old links land on the module.
+                    Follow-up is a tab of the module again (dates, completion, cancellation; no notes, no evaluations). */}
                 <Route path="health-plugin/health-file" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
                 <Route path="health-plugin/evaluations" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
-                <Route path="health-plugin/follow-up" element={<Navigate to="/dashboard/health-plugin/hospitals" replace />} />
+                <Route path="health-plugin/follow-up" element={<Navigate to="/dashboard/health-plugin/hospitals?tab=follow-up" replace />} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests
                     is role-gated on the gateway). It lives in Scolarité → Demandes

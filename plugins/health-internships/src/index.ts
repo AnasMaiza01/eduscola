@@ -400,18 +400,17 @@ const HealthUniversityInternshipsModule: PluginModule = {
       const hospitals = hospitalRows.map(hospitalResponse);
       // Supervisors are people outside the school: a student's listing never reads them.
       const supervisors = isStudent ? null : await supervisorsByDepartment(ctx.db);
-      const clearances = isStudent ? await clearancesByDepartment(ctx) : null;
+      // Staff read the same gates as a student: one source for "why is this place not bookable".
+      const clearances = await clearancesByDepartment(ctx);
       const departmentsByHospital = new Map<string, HealthDepartment[]>();
       for (const row of departmentRows) {
         const department = departmentResponse(row);
         if (supervisors) department.supervisors = supervisors.get(department.id) ?? [];
         const list = departmentsByHospital.get(department.hospitalId) ?? [];
-        if (isStudent && clearances) {
-          const missing = clearances.get(department.id) ?? ['Convention Hospitalière manquante'];
-          department.isAvailableForApply = missing.length === 0;
-          department.missingClearances = missing;
-          department.authorizationDocFilename = null;
-        }
+        const missing = clearances.get(department.id) ?? ['Convention Hospitalière manquante'];
+        department.isAvailableForApply = missing.length === 0;
+        department.missingClearances = missing;
+        if (isStudent) department.authorizationDocFilename = null;
         list.push(department);
         departmentsByHospital.set(department.hospitalId, list);
       }

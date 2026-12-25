@@ -232,6 +232,10 @@ async function main(): Promise<void> {
     const hospitalsForAda = (await send('GET', '/hospitals', adaTok)).body.hospitals as any[];
     const adaDept = hospitalsForAda.find((h) => h.id === hospital.id)?.departments[0];
     check('department is open to the verified student', adaDept?.isAvailableForApply === true);
+    // Staff read the same gate list as a student (one source for "why is this place not bookable").
+    const gatesForStaff = async () => ((await send('GET', '/hospitals', admin)).body.hospitals as any[]).find((h) => h.id === hospital.id)?.departments.find((d: any) => d.id === dept.id);
+    const openForStaff = await gatesForStaff();
+    check('staff listing reports the department bookable, with no blocking reason', openForStaff?.isAvailableForApply === true && Array.isArray(openForStaff.missingClearances) && openForStaff.missingClearances.length === 0);
     // Feedback #38: the dossier sanitaire is no longer a gate (Bob has none yet).
     const bobDept = ((await send('GET', '/hospitals', bobTok)).body.hospitals as any[]).find((h) => h.id === hospital.id)?.departments[0];
     check('department is open to a student without a health file', bobDept?.isAvailableForApply === true && !(bobDept?.missingClearances ?? []).some((m: string) => /sanitaire|RC Stage|vaccination/i.test(m)));
@@ -265,6 +269,8 @@ async function main(): Promise<void> {
     }
     await send('POST', `/health-files/${bob.id}/review`, admin, { decision: 'verify' });
     check('a full department refuses the next student', (await send('POST', '/placements', bobTok, { hospitalId: hospital.id, departmentId: dept.id })).status === 400);
+    const fullForStaff = await gatesForStaff();
+    check('staff listing names the full department as the blocking reason', fullForStaff?.isAvailableForApply === false && fullForStaff.missingClearances.length === 1 && /Quota du service atteint/.test(fullForStaff.missingClearances[0]));
     const mine = await send('GET', '/placements/mine', adaTok);
     check('student sees only their own placements', mine.ok && mine.body.placements.length === 2 && (await send('GET', '/placements/mine', bobTok)).body.placements.length === 0);
 

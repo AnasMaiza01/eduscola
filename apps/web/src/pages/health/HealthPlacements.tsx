@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
   apiAssignHealthPlacement,
   apiCancelMyHealthPlacement,
   apiDecideHealthPlacement,
-  apiListHealthPlacements,
-  apiUpdateHealthPlacement,
   apiListStudents,
   HealthHospital,
   HealthPlacement,
@@ -81,108 +78,7 @@ export function MyPlacementCard({ placement, onChanged }: { placement: HealthPla
  * Staff: who holds a place (students take them directly since feedback #45)
  * and any older request still waiting for a decision. Hidden when empty.
  */
-export function PendingApplicationsPanel({ onChanged }: { onChanged: () => void }) {
-  const { t, formatDate } = useI18n();
-  const toast = useToast();
-  const [pending, setPending] = useState<HealthPlacement[]>([]);
-  const [held, setHeld] = useState<HealthPlacement[]>([]);
-  const [releasing, setReleasing] = useState<HealthPlacement | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<{ placement: HealthPlacement; decision: 'accept' | 'refuse' } | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const all = await apiListHealthPlacements();
-      setPending(all.filter((p) => p.status === 'pending'));
-      setHeld(all.filter((p) => p.status === 'accepted'));
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-
-  async function release() {
-    if (!releasing) return;
-    setBusy(true);
-    try {
-      await apiUpdateHealthPlacement(releasing.id, { status: 'cancelled' });
-      toast(t('Place released'), 'success');
-      setReleasing(null);
-      void load();
-      onChanged();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!pending.length && !held.length && !error) return null;
-  return (
-    <section className="card space-y-3">
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {held.length > 0 && (
-        <details open={held.length <= 8}>
-          <summary className="cursor-pointer text-lg font-semibold">{t('Places taken by students ({count})', { count: held.length })}</summary>
-          <ul className="mt-2 divide-y divide-surface-100 dark:divide-surface-800">
-            {held.map((placement) => (
-              <li key={placement.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="font-medium">{placement.studentName ?? t('Student #{id}', { id: placement.studentId })}</p>
-                  <p className="text-sm text-surface-500">
-                    {placement.hospitalName ?? '—'} · {placement.departmentName ?? '—'} · {formatDate(placement.createdAt)}
-                    {placement.startDate && placement.endDate && ` · ${t('From {start} to {end}', { start: formatDate(placement.startDate), end: formatDate(placement.endDate) })}`}
-                  </p>
-                  {placement.motivation && <p className="mt-1 text-sm">{placement.motivation}</p>}
-                </div>
-                <button type="button" className="btn-secondary" onClick={() => setReleasing(placement)}><X size={15} /> {t('Release the place')}</button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {releasing && (
-        <ConfirmModal
-          title={t('Release this place?')}
-          description={t('{student} loses the place in {department} and it becomes free again.', { student: releasing.studentName ?? t('Student #{id}', { id: releasing.studentId }), department: releasing.departmentName ?? '—' })}
-          confirmLabel={t('Release the place')}
-          cancelLabel={t('Keep it')}
-          busy={busy}
-          onConfirm={() => void release()}
-          onClose={() => setReleasing(null)}
-        />
-      )}
-      {pending.length > 0 && <h2 className="text-lg font-semibold">{t('Applications awaiting a decision ({count})', { count: pending.length })}</h2>}
-      <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-        {pending.map((placement) => (
-          <li key={placement.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="min-w-0">
-              <p className="font-medium">{placement.studentName ?? t('Student #{id}', { id: placement.studentId })}</p>
-              <p className="text-sm text-surface-500">{placement.hospitalName ?? '—'} · {placement.departmentName ?? '—'} · {formatDate(placement.createdAt)}</p>
-              {placement.motivation && <p className="mt-1 text-sm">{placement.motivation}</p>}
-            </div>
-            <div className="flex gap-2">
-              <button type="button" className="btn-secondary" onClick={() => setDeciding({ placement, decision: 'refuse' })}><X size={15} /> {t('Refuse')}</button>
-              <button type="button" className="btn-primary" onClick={() => setDeciding({ placement, decision: 'accept' })}><Check size={15} /> {t('Accept')}</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {deciding && (
-        <DecisionModal
-          placement={deciding.placement}
-          decision={deciding.decision}
-          onClose={() => setDeciding(null)}
-          onDone={() => { setDeciding(null); void load(); onChanged(); }}
-        />
-      )}
-    </section>
-  );
-}
-
-function DecisionModal({
+export function DecisionModal({
   placement,
   decision,
   onClose,

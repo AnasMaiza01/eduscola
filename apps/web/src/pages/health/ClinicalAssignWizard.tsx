@@ -12,11 +12,12 @@ import { EntityPicker } from '../../components/EntityPicker';
 import { Modal } from '../../components/ui/Modal';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../toast';
-import { clearanceLabel, ErrorNote, healthErrorText } from './healthShared';
+import { clearanceLabel, DEPARTMENT_BLOCK_LABEL, departmentBlocks, ErrorNote, healthErrorText } from './healthShared';
 
 /**
- * Three steps: students, an authorised department, then a confirmation that
- * the server checks again. Several students are one transaction.
+ * Department → students (one or a group) → dates → a confirmation that the
+ * server checks again. Several students are one transaction.
+ * Opened from a department (`initial`), the first step is already answered.
  */
 export function ClinicalAssignWizard({
   hospitals,
@@ -31,7 +32,7 @@ export function ClinicalAssignWizard({
 }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [step, setStep] = useState<1 | 2 | 3>(initial ? 2 : 1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(initial ? 2 : 1);
   const [students, setStudents] = useState<Student[]>([]);
   const [picked, setPicked] = useState('');
   const [selected, setSelected] = useState<Array<{ id: string; name: string }>>([]);
@@ -53,11 +54,8 @@ export function ClinicalAssignWizard({
 
   const hospital = hospitals.find((item) => item.id === hospitalId);
   const freePlaces = (item: { maxQuota: number; currentEnrolled: number }) => Math.max(0, item.maxQuota - item.currentEnrolled);
-  const reasons = (itemHospital: HealthHospital, department: HealthHospital['departments'][number]) => [
-    ...(itemHospital.conventionDocFilename ? [] : [t(clearanceLabel('Convention Hospitalière manquante'))]),
-    ...(department.isChefApproved && department.authorizationDocFilename ? [] : [t(clearanceLabel('Accord Chef de Service en attente'))]),
-    ...(freePlaces(department) > 0 ? [] : [t(clearanceLabel('Quota du service atteint'))]),
-  ];
+  const reasons = (itemHospital: HealthHospital, department: HealthHospital['departments'][number]) =>
+    departmentBlocks(itemHospital, department).map((block) => t(DEPARTMENT_BLOCK_LABEL[block]));
   const department = hospital?.departments.find((item) => item.id === departmentId);
   const openDepartments = hospital?.departments.filter((item) => reasons(hospital, item).length === 0) ?? [];
   const blockedDepartments = hospital?.departments.filter((item) => reasons(hospital, item).length > 0) ?? [];
@@ -65,7 +63,7 @@ export function ClinicalAssignWizard({
   const selectionKey = useMemo(() => selected.map((item) => item.id).join(','), [selected]);
 
   useEffect(() => {
-    if (step !== 3 || !hospitalId || !departmentId || !selected.length) return;
+    if (step !== 4 || !hospitalId || !departmentId || !selected.length) return;
     let cancelled = false;
     setPreview(null);
     setPreviewError(null);
@@ -98,7 +96,7 @@ export function ClinicalAssignWizard({
     }
     requestId.current = crypto.randomUUID();
     setError(null);
-    setStep(3);
+    setStep(4);
   }
 
   async function confirm(event: FormEvent) {
@@ -125,25 +123,28 @@ export function ClinicalAssignWizard({
     }
   }
 
-  const titles = [t('Select students'), t('Select a department'), t('Confirm the assignment')] as const;
+  const titles = [t('Select a department'), t('Select students'), t('Set the dates'), t('Confirm the assignment')] as const;
 
   return (
     <Modal
       onClose={onClose}
-      onSubmit={step === 3 ? confirm : (event) => event.preventDefault()}
+      onSubmit={step === 4 ? confirm : (event) => event.preventDefault()}
       title={t('New assignment')}
-      description={t('Step {step} of 3 — {title}', { step, title: titles[step - 1] })}
+      description={t('Step {step} of {total} — {title}', { step, total: 4, title: titles[step - 1] })}
       footer={(
         <>
-          <button type="button" className="btn-secondary" onClick={step === 1 ? onClose : () => { setError(null); setStep((step - 1) as 1 | 2); }}>
+          <button type="button" className="btn-secondary" onClick={step === 1 ? onClose : () => { setError(null); setStep((step - 1) as 1 | 2 | 3); }}>
             {step === 1 ? t('Cancel') : t('Back')}
           </button>
-          {step < 3 ? (
+          {step < 4 ? (
             <button
               type="button"
               className="btn-primary"
-              disabled={step === 1 ? selected.length === 0 : !department || (hospital ? reasons(hospital, department).length > 0 : true) || freePlaces(department) < selected.length}
-              onClick={() => (step === 1 ? setStep(2) : goReview())}
+              disabled={
+                !hospital || !department || reasons(hospital, department).length > 0
+                || (step === 2 && (selected.length === 0 || freePlaces(department) < selected.length))
+              }
+              onClick={() => (step === 3 ? goReview() : setStep((step + 1) as 2 | 3))}
             >
               {t('Continue')}
             </button>
@@ -156,24 +157,12 @@ export function ClinicalAssignWizard({
       )}
     >
       <div className="space-y-4">
-        {step === 1 && (
-          <>
-            <StudentPicker students={students} value={picked} onChange={setPicked} label={t('Student')} placeholder={t('Name, e-mail or code…')} />
-            <button type="button" className="btn-secondary" disabled={!picked} onClick={addStudent}>{t('Add to the selection')}</button>
-            {selected.length > 0 && (
-              <ul className="space-y-1 text-sm">
-                {selected.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-50 px-3 py-1.5 dark:bg-surface-800">
-                    <span>{item.name}</span>
-                    <button type="button" className="text-surface-500 underline" onClick={() => setSelected((current) => current.filter((row) => row.id !== item.id))}>{t('Remove')}</button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-sm text-surface-500">{t('{count} student(s) selected', { count: selected.length })}</p>
-          </>
+        {step > 1 && hospital && department && (
+          <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm dark:bg-surface-800">
+            <span className="font-medium">{department.name}</span> · {hospital.nameFr} — {t('{n} place(s) left', { n: freePlaces(department) })}
+          </p>
         )}
-        {step === 2 && (
+        {step === 1 && (
           <>
             <EntityPicker
               options={hospitals.map((item) => ({ id: item.id, label: item.nameFr, hint: item.region }))}
@@ -210,11 +199,32 @@ export function ClinicalAssignWizard({
                 {reasons(hospital, department).join(' · ')}
               </p>
             )}
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <StudentPicker students={students} value={picked} onChange={setPicked} label={t('Student')} placeholder={t('Name, e-mail or code…')} />
+            <button type="button" className="btn-secondary" disabled={!picked} onClick={addStudent}>{t('Add to the selection')}</button>
+            {selected.length > 0 && (
+              <ul className="space-y-1 text-sm">
+                {selected.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-50 px-3 py-1.5 dark:bg-surface-800">
+                    <span>{item.name}</span>
+                    <button type="button" className="text-surface-500 underline" onClick={() => setSelected((current) => current.filter((row) => row.id !== item.id))}>{t('Remove')}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-sm text-surface-500">{t('{count} student(s) selected', { count: selected.length })}</p>
             {department && freePlaces(department) < selected.length && (
               <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
                 {t('{count} students selected and {free} place(s) left.', { count: selected.length, free: freePlaces(department) })}
               </p>
             )}
+          </>
+        )}
+        {step === 3 && (
+          <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="clinical-assign-start">{t('Start date')}</label>
@@ -232,7 +242,7 @@ export function ClinicalAssignWizard({
             </div>
           </>
         )}
-        {step === 3 && (
+        {step === 4 && (
           <div className="space-y-2 text-sm">
             <ReviewRow label={t('Students')} value={String(selected.length)} />
             <ReviewRow label={t('Establishment')} value={hospital?.nameFr ?? '—'} />

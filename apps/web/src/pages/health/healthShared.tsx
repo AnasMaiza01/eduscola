@@ -1,6 +1,9 @@
 import { ReactNode } from 'react';
 import { Loader2, Minus, Plus } from 'lucide-react';
 import type {
+  HealthDepartment,
+  HealthHospital,
+  HealthPlacement,
   HealthClearanceDocumentKind,
   HealthClearanceMissing,
   HealthClearanceStatus,
@@ -53,6 +56,7 @@ export const FOLLOW_UP_KIND_LABEL: Record<HealthFollowUpKind, TranslationKey> = 
 };
 
 const TONES = {
+  active: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
   good: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   wait: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
   bad: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
@@ -176,4 +180,111 @@ export async function approvalDocumentInput(file: File): Promise<{ filename: str
   if (file.size > HEALTH_APPROVAL_MAX_BYTES) throw new Error(translate(msg('This file is larger than 10 MB.')));
   if (file.size === 0) throw new Error(translate(msg('This file is empty.')));
   return readFileInput(file);
+}
+
+/** Local calendar day, the unit placement dates are stored in. */
+export function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** Why a department cannot take a student now. Empty = bookable. */
+export type DepartmentBlock = 'convention' | 'authorization' | 'regional_unset' | 'regional' | 'full';
+export const DEPARTMENT_BLOCK_LABEL: Record<DepartmentBlock, TranslationKey> = {
+  convention: msg('Missing convention'),
+  authorization: msg('Missing authorization'),
+  regional_unset: msg('Regional cap not set'),
+  regional: msg('Regional limit reached'),
+  full: msg('Full'),
+};
+
+/**
+ * The server's own gates (`missingClearances`, the list a booking is refused with).
+ * The fields are only read when a listing carries no gate list.
+ */
+export function departmentBlocks(hospital: HealthHospital, department: HealthDepartment): DepartmentBlock[] {
+  const missing = department.missingClearances;
+  if (!missing) {
+    return [
+      ...(hospital.conventionDocFilename ? [] : ['convention' as const]),
+      ...(department.isChefApproved && department.authorizationDocFilename ? [] : ['authorization' as const]),
+      ...(department.currentEnrolled < department.maxQuota ? [] : ['full' as const]),
+    ];
+  }
+  const blocks: DepartmentBlock[] = [];
+  for (const item of missing) {
+    if (item.includes('Convention Hospitalière')) blocks.push('convention');
+    else if (item.includes('Accord Chef de Service')) blocks.push('authorization');
+    else if (item.includes('non configuré')) blocks.push('regional_unset');
+    else if (item.includes('Quota DRS')) blocks.push('regional');
+    else blocks.push('full');
+  }
+  return blocks;
+}
+
+/** Places a student can take now: free seats of a department with no blocking reason. */
+export function bookablePlaces(hospital: HealthHospital, department: HealthDepartment): number {
+  return departmentBlocks(hospital, department).length ? 0 : Math.max(0, department.maxQuota - department.currentEnrolled);
+}
+
+export function AvailabilityPills({ blocks }: { blocks: DepartmentBlock[] }) {
+  const { t } = useI18n();
+  if (!blocks.length) return <Pill tone="good">{t('Available')}</Pill>;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {blocks.map((block) => <Pill key={block} tone={block === 'full' ? 'wait' : 'bad'}>{t(DEPARTMENT_BLOCK_LABEL[block])}</Pill>)}
+    </span>
+  );
+}
+
+/** Where a placement stands today. Derived from its status and dates; nothing is stored. */
+export type PlacementPhase = 'pending' | 'scheduled' | 'in_progress' | 'to_close' | 'completed' | 'cancelled' | 'refused';
+export const PLACEMENT_PHASE_LABEL: Record<PlacementPhase, TranslationKey> = {
+  pending: msg('Awaiting decision'),
+  scheduled: msg('Scheduled'),
+  in_progress: msg('In progress'),
+  to_close: msg('To close'),
+  completed: msg('Completed'),
+  cancelled: msg('Placement cancelled'),
+  refused: msg('Refused'),
+};
+export function placementPhase(placement: HealthPlacement, today: string): PlacementPhase {
+  if (placement.status !== 'accepted') return placement.status;
+  if (placement.endDate && placement.endDate < today) return 'to_close';
+  if (placement.startDate && placement.startDate <= today) return 'in_progress';
+  return 'scheduled';
+}
+export function PlacementPhasePill({ phase }: { phase: PlacementPhase }) {
+  const { t } = useI18n();
+  const tone = phase === 'in_progress' ? 'active' : phase === 'scheduled' || phase === 'completed' ? 'good' : phase === 'pending' || phase === 'to_close' ? 'wait' : 'bad';
+  return <Pill tone={tone}>{t(PLACEMENT_PHASE_LABEL[phase])}</Pill>;
+}
+
+/** Occupancy bar: decorative, the figures are always written next to it. */
+export function OccupancyBar({ value, max, className = 'w-24' }: { value: number; max: number; className?: string }) {
+  const ratio = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  return (
+    <span className={`inline-block h-1.5 overflow-hidden rounded-full bg-surface-200 align-middle dark:bg-surface-700 ${className}`} aria-hidden="true">
+      <span className={`block h-full rounded-full ${ratio >= 100 ? 'bg-amber-500' : 'bg-brand-600'}`} style={{ width: `${ratio}%` }} />
+    </span>
+  );
+}
+
+/** A titled panel of the module: compact card with an icon heading and an optional action. */
+export function Panel({ icon, title, action, children, className = '' }: { icon?: ReactNode; title: string; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900 ${className}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold"><span className="text-brand-600" aria-hidden="true">{icon}</span>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function placementPeriod(placement: HealthPlacement, formatDate: (value: string) => string): string | null {
+  if (placement.startDate && placement.endDate) return `${formatDate(placement.startDate)} – ${formatDate(placement.endDate)}`;
+  if (placement.startDate) return formatDate(placement.startDate);
+  return null;
 }
