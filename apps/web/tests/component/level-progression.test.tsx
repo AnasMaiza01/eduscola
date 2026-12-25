@@ -64,21 +64,23 @@ test('level progression: the next level is a level, not a programme (feedback #7
   await openApp('/dashboard/scolarite/level-progression', { role: 'Admin' });
   const names = async () => (await list()).getAllByRole('option').map((o) => o.textContent);
 
-  // Each level once, by its name, whatever programmes have it.
+  // The list holds the programme's own levels; a level only another programme has is not offered here (feedback #757).
   await userEvent.click(await screen.findByLabelText('Next level for Engineering · Year 1'));
-  expect(await names()).toEqual(['Year 2', 'Year 3', 'End of curriculum', 'Level of another programme…']);
+  expect(await names()).toEqual(['Year 2', 'End of curriculum', 'Level of another programme…']);
   await userEvent.click((await list()).getByRole('option', { name: 'Year 2' }));
   expect(screen.queryByText(/This programme has no class at this level/)).toBeNull();
 
-  // Engineering has no Year 3 class: the rule keeps the level and says where the programme is chosen.
+  // Year 3 is reached through another programme, which has the class: no programme needs choosing.
   await userEvent.click(screen.getByLabelText('Next level for Engineering · Year 2'));
-  await userEvent.click((await list()).getByRole('option', { name: 'Year 3' }));
-  expect(screen.getByText(/This programme has no class at this level/)).toBeTruthy();
+  await userEvent.click((await list()).getByRole('option', { name: 'Level of another programme…' }));
+  await userEvent.click(screen.getByLabelText('Next level for Engineering · Year 2'));
+  await userEvent.click((await list()).getByRole('option', { name: /Finance · Year 3/ }));
+  expect(screen.queryByText(/This programme has no class at this level/)).toBeNull();
 
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(saved?.rules).toEqual([
     { source: { levelId: '1' }, target: { programId: '10', label: 'Year 2' } },
-    { source: { programId: '10', label: 'Year 2' }, target: { programId: '10', label: 'Year 3' } },
+    { source: { programId: '10', label: 'Year 2' }, target: { programId: '20', label: 'Year 3' } },
   ]));
 });
 

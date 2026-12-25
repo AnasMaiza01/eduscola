@@ -23,8 +23,6 @@ const refOfValue = (value: string): LevelRef => {
   const at = value.indexOf(':');
   return { programId: value.slice(1, at), label: value.slice(at + 1) };
 };
-/** Same comparison as the server's `levelKey` (contracts/reenrollment.ts): only case and spacing are ignored. */
-const labelKey = (label: string) => label.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const savedValue = (r: LevelProgressionRow) => (r.end ? END : r.nextLevelId ? `L${r.nextLevelId}` : '');
 
 const STATUS_LABEL: Record<LevelProgressionStatus, TranslationKey> = {
@@ -106,14 +104,7 @@ export function LevelProgressionPage() {
     () => [{ id: END, label: t('End of curriculum') }, ...all.filter((r) => r.programName != null).map((r) => ({ id: keyOf(r), label: title(r), hint: r.cycle }))],
     [all, t, title],
   );
-  /** One entry per label in use anywhere in the school. */
-  const schoolLabels = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const r of all) for (const label of r.labels) if (r.programName != null && !seen.has(labelKey(label))) seen.set(labelKey(label), label);
-    return [...seen.values()];
-  }, [all]);
-
-  /** What a row may lead to: the levels by name, in the row's own programme. */
+  /** What a row may lead to: the levels of its own programme. Other programmes' levels are reached through "another programme". */
   function destinationsOf(row: LevelProgressionRow, value: string): PickerOption[] {
     if (wide.has(keyOf(row))) {
       const options = everyLevel.filter((o) => o.id !== keyOf(row));
@@ -122,11 +113,10 @@ export function LevelProgressionPage() {
       return [{ id: value, label: chosen ? title(chosen) : value.slice(value.indexOf(':') + 1) }, ...options];
     }
     const own = known.filter((r) => r.programId === row.programId);
-    const taken = new Set(own.flatMap((r) => r.labels.map(labelKey)));
-    const levels = [
-      ...own.filter((r) => keyOf(r) !== keyOf(row)).map((r) => ({ id: keyOf(r), label: r.labels.join(' / ') })),
-      ...schoolLabels.filter((label) => !taken.has(labelKey(label))).map((label) => ({ id: `P${row.programId}:${label}`, label })),
-    ].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    const levels = own
+      .filter((r) => keyOf(r) !== keyOf(row))
+      .map((r) => ({ id: keyOf(r), label: r.labels.join(' / ') }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
     const current = byKey.get(value);
     if (current && current.programId !== row.programId) levels.unshift({ id: value, label: title(current) });
     return [...levels, { id: END, label: t('End of curriculum') }, { id: OTHER, label: t('Level of another programme…') }];
