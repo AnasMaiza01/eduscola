@@ -102,3 +102,18 @@ describe('class assignment (feedback #776)', () => {
     expect(screen.queryByText('Edsger DIJKSTRA')).toBeNull();
   });
 });
+
+describe('Notes subject list (feedback #779)', () => {
+  test('a class with no teacher affectation offers its year’s subjects from the study plan', async () => {
+    const user = userEvent.setup();
+    await openApp('/dashboard/scolarite?tab=grades', { role: 'Admin' });
+    const classSelect = await waitFor(() => screen.getByRole('option', { name: 'ING SSIR 2 G1' }).closest('select') as HTMLSelectElement);
+    await user.selectOptions(classSelect, 'c1');
+    // One subject for the year, so it is picked and the list is usable.
+    const subject = await waitFor(() => screen.getByRole('option', { name: 'Select a subject…' }).closest('select') as HTMLSelectElement);
+    await waitFor(() => expect(subject.value).toBe('k1'));
+    expect(subject.disabled).toBe(false);
+    expect([...subject.options].map((o) => o.textContent)).not.toContain('Projet de fin d’études');
+    expect(listedCourses.length).toBeGreaterThan(0);
+  });
+});

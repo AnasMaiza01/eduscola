@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle, Search, AlertTriangle, Users, ChevronRight } from 'lucide-react';
@@ -32,6 +32,7 @@ import {
   ImportResult,
 } from '../api';
 import { msg, renderRich, useI18n, type TranslationKey } from '../i18n';
+import { loadClassSubjects } from '../hooks/useClassSubjects';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -327,7 +328,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     return pending === 0 || window.confirm(t('You have unsaved grades. Switch anyway and discard them?'));
   }
 
+  // The class picked last: a slower answer for an earlier pick must not replace its subjects.
+  const latestClass = useRef('');
+
   async function loadClass(classId: string) {
+    latestClass.current = classId;
     setSelected(classId);
     setSubjects([]);
     setSelectedCourse('');
@@ -343,18 +348,26 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     }
     setLoading(true);
     try {
-      const [r, g, affectations] = await Promise.all([
+      const klass = classes.find((c) => String(c.id) === String(classId));
+      const assigned = apiListCourseTeachers(classId).catch(() => [] as CourseTeacherAssignment[]);
+      const [r, g, affectations, classSubjects] = await Promise.all([
         apiGetClassStudents(classId),
         apiGradesByClass(classId, academicYearId),
-        apiListCourseTeachers(classId).catch(() => [] as CourseTeacherAssignment[]),
+        assigned,
+        // Most classes have no affectation: the subjects then come from the filière's
+        // study plan, as everywhere else (feedback #779).
+        assigned.then((list) => (klass ? loadClassSubjects(klass, { academicYearId, assigned: list }) : [])),
       ]);
+      if (latestClass.current !== classId) return;
       setRoster(r);
       setGrades(g);
       // A teacher sees the subjects THEY teach in this class; if none names them
       // (e.g. authority via a course-level assignment) every subject is offered.
       const mine = myTeacherId ? affectations.filter((a) => String(a.teacherId) === String(myTeacherId)) : [];
-      const pool = mine.length ? mine : affectations;
-      const unique = [...new Map(pool.map((a) => [String(a.courseId), { id: String(a.courseId), name: a.courseName ?? `#${a.courseId}` }])).values()]
+      const own = new Set(mine.map((a) => String(a.courseId)));
+      const unique = classSubjects
+        .filter((c) => own.size === 0 || own.has(c.id))
+        .map((c) => ({ id: c.id, name: c.name }))
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
       // The subject's coefficient is set ONCE on the course (fiche matière) and
       // applied to every mark entered for it — teachers no longer retype it per
@@ -362,13 +375,14 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       const withCoef = await Promise.all(
         unique.map(async (c) => ({ ...c, coefficient: await apiGetCourse(c.id).then((co) => co.coefficient ?? null).catch(() => null) })),
       );
+      if (latestClass.current !== classId) return;
       setSubjects(withCoef);
       if (withCoef.length === 1) setSelectedCourse(withCoef[0].id);
       apiGetPublication(classId).then((ps) => setPublication(ps?.[0] ?? null)).catch(() => undefined);
     } catch (e) {
-      setError((e as Error).message);
+      if (latestClass.current === classId) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (latestClass.current === classId) setLoading(false);
     }
   }
 
