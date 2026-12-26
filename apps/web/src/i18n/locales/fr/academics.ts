@@ -271,7 +271,7 @@ const academics = {
   'All modules': 'Tous les modules',
   'Check': 'Vérifier',
   'Check for conflicts': 'Vérifier les conflits',
-  'Absences, assignments, planning and exams — in one place.': 'Absences, affectations, planification et examens — en un seul endroit.',
+  'Absences, assignments, the academic calendar and exams — in one place.': 'Absences, affectations, calendrier universitaire et examens — en un seul endroit.',
   'No complaints.': 'Aucune réclamation.',
   'No conflicts.': 'Aucun conflit.',
   'Open the full Calendar': 'Ouvrir le calendrier complet',

@@ -1,15 +1,15 @@
 import { Fragment, useEffect, useMemo, useState, FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  CalendarCheck, CalendarDays, GraduationCap, Users2, CalendarClock, CalendarRange, FileSpreadsheet,
-  Loader2, CheckCircle2, AlertTriangle,
+  CalendarCheck, GraduationCap, Users2, CalendarRange, FileSpreadsheet,
+  Loader2, AlertTriangle,
 } from 'lucide-react';
 import {
   apiListModules, apiListCourses, Course, Module,
   apiListClasses, ClassItem, apiListTeachers, Teacher,
   apiListCourseTeachers, apiListAllCourseTeachers,
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
-  apiListSeances, apiCheckSeanceConflicts, Seance, SeanceConflict, SeanceConflictKind,
+  apiListSeances,
   apiListCalendarEvents, CalendarEvent,
   CourseTeacherAssignment, apiAssignCourseTeacher,
 } from '../api';
@@ -28,7 +28,7 @@ import { GroupAssignments } from '../components/GroupAssignments';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 
-type Tab = 'absences' | 'teachers' | 'affectation' | 'planning' | 'calendar' | 'exams';
+type Tab = 'absences' | 'teachers' | 'affectation' | 'calendar' | 'exams';
 
 // "Structure académique" (Program → Modules → Courses, with a level-filtered
 // accordion) was removed outright — not redesigned — at the user's explicit
@@ -49,7 +49,6 @@ const TABS: Array<{ key: Tab; label: TranslationKey; icon: React.ReactNode }> = 
   { key: 'absences', label: msg('Teacher absences'), icon: <CalendarCheck size={16} /> },
   { key: 'teachers', label: msg('Teachers'), icon: <GraduationCap size={16} /> },
   { key: 'affectation', label: msg('Group assignments'), icon: <Users2 size={16} /> },
-  { key: 'planning', label: msg('Course planning'), icon: <CalendarClock size={16} /> },
   { key: 'calendar', label: msg('Academic calendar'), icon: <CalendarRange size={16} /> },
   { key: 'exams', label: msg('Exams / tests'), icon: <FileSpreadsheet size={16} /> },
 ];
@@ -61,8 +60,10 @@ export function PedagogiquesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('tab');
   // Réclamations left this page for Communication (feedback #59). Keep the old tab link.
+  // Course planning lives only in the Planning module (feedback #774).
   useEffect(() => {
     if (requested === 'complaints') navigate('/dashboard/complaints', { replace: true });
+    if (requested === 'planning') navigate('/dashboard/planning', { replace: true });
   }, [requested, navigate]);
   const requestedTab = requested && TABS.some((tb) => tb.key === requested) ? (requested as Tab) : null;
   const [tab, setTabState] = useState<Tab>(requestedTab ?? 'absences');
@@ -77,7 +78,7 @@ export function PedagogiquesPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Pédagogiques')}</h1>
-        <p className="mt-1 text-surface-500">{t('Absences, assignments, planning and exams — in one place.')}</p>
+        <p className="mt-1 text-surface-500">{t('Absences, assignments, the academic calendar and exams — in one place.')}</p>
       </div>
       {/*
         Eight tabs used to wrap onto two ragged rows on anything narrower than
@@ -95,7 +96,6 @@ export function PedagogiquesPage() {
         {tab === 'absences' && <AbsencesTab />}
         {tab === 'teachers' && <TeachersTab />}
         {tab === 'affectation' && <AffectationTab />}
-        {tab === 'planning' && <PlanningTab />}
         {tab === 'calendar' && <CalendarTab />}
         {tab === 'exams' && <ExamsTabContent />}
       </PageTabs>
@@ -644,247 +644,6 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-/* ======================== 3. Planning des cours ======================== */
-
-// Feedback #465: this tab used to read `scheduling__timetable_slot`, the
-// table the retired drag-and-drop builder wrote. Nothing writes it any more —
-// the schedule is the Planning module's SÉANCES (Phase 37) — so every class
-// showed "Aucun créneau planifié" while its week was full, and the conflict
-// check compared against the same dead table. Both now read séances, with the
-// same 1 = Monday … 7 = Sunday numbering the planning plugin uses.
-const SEANCE_DAYS: TranslationKey[] = [msg('Monday'), msg('Tuesday'), msg('Wednesday'), msg('Thursday'), msg('Friday'), msg('Saturday'), msg('Sunday')];
-const CONFLICT_KIND_LABEL: Record<SeanceConflictKind, TranslationKey> = {
-  professeur: msg('Teacher'),
-  classe: msg('Class'),
-  salle: msg('Room'),
-};
-
-function PlanningTab() {
-  const { t, plural, formatNumber } = useI18n();
-  const navigate = useNavigate();
-  const { academicYearId } = useAcademicYear();
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [classId, setClassId] = useState('');
-  const [seances, setSeances] = useState<Seance[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [conflictForm, setConflictForm] = useState({ teacherId: '', dayOfWeek: '1', startTime: '08:00', endTime: '09:30' });
-  const [conflictResult, setConflictResult] = useState<{ hasConflict: boolean; conflicts: SeanceConflict[] } | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [checkError, setCheckError] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiListClasses(academicYearId).then(setClasses).catch(() => undefined);
-    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined);
-  }, [academicYearId]);
-
-  useEffect(() => {
-    if (!classId || !academicYearId) { setSeances(null); return; }
-    let cancelled = false;
-    setLoading(true);
-    apiListSeances({ classeId: classId, academicYearId })
-      .then((rows) => { if (!cancelled) setSeances(rows); })
-      .catch(() => { if (!cancelled) setSeances([]); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [classId, academicYearId]);
-
-  // A result describes the inputs it was computed from; editing any of them
-  // makes it stale, so drop it rather than leave a misleading verdict up.
-  useEffect(() => { setConflictResult(null); setCheckError(null); }, [conflictForm, classId, academicYearId]);
-
-  const classOptions = useMemo(
-    () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })),
-    [classes],
-  );
-  const teacherOptions = useMemo(
-    () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
-    [teachers],
-  );
-
-  const byDay = useMemo(() => {
-    const groups = new Map<number, Seance[]>();
-    for (const s of seances ?? []) {
-      const list = groups.get(s.dayOfWeek) ?? [];
-      list.push(s);
-      groups.set(s.dayOfWeek, list);
-    }
-    for (const list of groups.values()) list.sort((a, b) => a.startTime.localeCompare(b.startTime));
-    return [...groups.entries()].sort((a, b) => a[0] - b[0]);
-  }, [seances]);
-
-  const weeklyHours = useMemo(() => (seances ?? []).reduce((sum, s) => {
-    const [sh, sm] = s.startTime.split(':').map(Number);
-    const [eh, em] = s.endTime.split(':').map(Number);
-    const minutes = (eh * 60 + em) - (sh * 60 + sm);
-    // An odd/even séance happens one week in two.
-    return sum + (minutes > 0 ? minutes : 0) * (s.weekParity === 'all' ? 1 : 0.5);
-  }, 0) / 60, [seances]);
-
-  const canCheck = !!academicYearId && (!!conflictForm.teacherId || !!classId)
-    && conflictForm.startTime < conflictForm.endTime;
-
-  async function onCheck() {
-    if (!academicYearId) return;
-    setChecking(true);
-    setConflictResult(null);
-    setCheckError(null);
-    try {
-      setConflictResult(await apiCheckSeanceConflicts({
-        academicYearId,
-        professeurId: conflictForm.teacherId || undefined,
-        classeId: classId || undefined,
-        dayOfWeek: Number(conflictForm.dayOfWeek),
-        startTime: conflictForm.startTime,
-        endTime: conflictForm.endTime,
-      }));
-    } catch (err) {
-      setCheckError(err instanceof Error ? err.message : t('Conflict check failed.'));
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  const fmt = (time: string) => time.slice(0, 5);
-  const selectedClass = classes.find((c) => String(c.id) === classId);
-
-  return (
-    <div className="space-y-6">
-      <section className="card">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">{t('Class schedule')}</h2>
-            <p className="mt-0.5 text-sm text-surface-500">{t('The weekly sessions planned for a class in the selected academic year.')}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button onClick={() => navigate('/dashboard/timetable')} className="btn-secondary inline-flex items-center gap-1.5 text-sm">
-              <CalendarDays size={15} /> {t('Weekly timetable')}
-            </button>
-            <button onClick={() => navigate('/dashboard/planning')} className="btn-primary inline-flex items-center gap-1.5 text-sm">
-              <CalendarClock size={15} /> {t('Edit sessions in Planning')}
-            </button>
-          </div>
-        </div>
-
-        <div className="max-w-md">
-          <EntityPicker
-            label={t('Class')}
-            options={classOptions}
-            value={classId}
-            onChange={setClassId}
-            placeholder={t('Search classes…')}
-            emptyText={t('No class matches that search.')}
-            allowClear
-          />
-        </div>
-
-        {!academicYearId ? (
-          <p className="mt-4 rounded-lg bg-surface-50 px-4 py-6 text-center text-sm text-surface-500 dark:bg-surface-800/40">{t('Select an academic year in the header to see its schedule.')}</p>
-        ) : !classId ? (
-          <p className="mt-4 rounded-lg bg-surface-50 px-4 py-6 text-center text-sm text-surface-500 dark:bg-surface-800/40">{t('Pick a class to see its schedule.')}</p>
-        ) : loading && seances === null ? (
-          <p className="mt-4 flex items-center justify-center gap-2 py-6 text-sm text-surface-400"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</p>
-        ) : !seances || seances.length === 0 ? (
-          <div className="mt-4 rounded-lg bg-surface-50 px-4 py-6 text-center text-sm text-surface-500 dark:bg-surface-800/40">
-            <p>{t('No session is planned for this class yet.')}</p>
-            <button onClick={() => navigate('/dashboard/planning')} className="mt-2 text-sm font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Plan sessions in Planning')}</button>
-          </div>
-        ) : (
-          <>
-            <div className="mt-4 flex flex-wrap gap-2 text-xs">
-              {selectedClass?.program_name && (
-                <span className="rounded-full bg-surface-100 px-2.5 py-1 text-surface-600 dark:bg-surface-800 dark:text-surface-300">{selectedClass.program_name}</span>
-              )}
-              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{plural(seances.length, { one: '{count} session per week', other: '{count} sessions per week' })}</span>
-              <span className="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{t('{hours} h / week', { hours: formatNumber(weeklyHours, { maximumFractionDigits: 1 }) })}</span>
-            </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {byDay.map(([day, list]) => (
-                <div key={day} className="rounded-xl border border-surface-200 dark:border-surface-700">
-                  <p className="border-b border-surface-100 px-3 py-2 text-sm font-semibold dark:border-surface-800">{SEANCE_DAYS[day - 1] ? t(SEANCE_DAYS[day - 1]) : ''}</p>
-                  <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-                    {list.map((s) => (
-                      <li key={s.id} className="px-3 py-2.5 text-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-medium text-surface-600 dark:text-surface-300">{fmt(s.startTime)}–{fmt(s.endTime)}</span>
-                          {s.weekParity !== 'all' && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-                              {s.weekParity === 'even' ? t('Even weeks') : t('Odd weeks')}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 font-medium">{s.matiereName ?? '—'}</p>
-                        <p className="text-xs text-surface-500">{s.professeurName ?? t('No teacher')}{s.salleName ? ` · ${s.salleName}` : ''}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
-
-      <section className="card">
-        <h2 className="text-base font-semibold">{t('Check for conflicts')}</h2>
-        <p className="mt-0.5 mb-4 text-sm text-surface-500">{t('Before planning a session, check whether the teacher (or the class selected above) is already busy at that time.')}</p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-          <EntityPicker
-            label={t('Teacher')}
-            options={teacherOptions}
-            value={conflictForm.teacherId}
-            onChange={(id) => setConflictForm((f) => ({ ...f, teacherId: id }))}
-            placeholder={t('Search teachers…')}
-            emptyText={t('No teacher matches that search.')}
-            allowClear
-          />
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium">{t('Day')}</span>
-            <select className="field w-full" value={conflictForm.dayOfWeek} onChange={(e) => setConflictForm((f) => ({ ...f, dayOfWeek: e.target.value }))}>
-              {SEANCE_DAYS.map((d, i) => (<option key={d} value={i + 1}>{t(d)}</option>))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium">{t('Start')}</span>
-            <input type="time" className="field w-full" value={conflictForm.startTime} onChange={(e) => setConflictForm((f) => ({ ...f, startTime: e.target.value }))} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium">{t('End')}</span>
-            <input type="time" className="field w-full" value={conflictForm.endTime} onChange={(e) => setConflictForm((f) => ({ ...f, endTime: e.target.value }))} />
-          </label>
-          <button className="btn-primary inline-flex items-center justify-center" onClick={onCheck} disabled={checking || !canCheck}>
-            {checking ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Check')}
-          </button>
-        </div>
-        {!canCheck && academicYearId && (
-          <p className="mt-2 text-xs text-surface-400">
-            {conflictForm.startTime >= conflictForm.endTime ? t('The end time must be after the start time.') : t('Pick a teacher, or a class above.')}
-          </p>
-        )}
-        {checkError && (
-          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{checkError}</p>
-        )}
-        {conflictResult && (
-          conflictResult.hasConflict ? (
-            <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">
-              <p className="font-medium"><AlertTriangle size={14} className="mr-1.5 inline" /> {plural(conflictResult.conflicts.length, { one: '{count} conflict found', other: '{count} conflicts found' })}</p>
-              <ul className="mt-1 space-y-0.5">
-                {conflictResult.conflicts.map((c) => (
-                  <li key={`${c.kind}-${c.seance.id}`}>
-                    <span className="font-medium">{t(CONFLICT_KIND_LABEL[c.kind])}</span> — {fmt(c.seance.startTime)}–{fmt(c.seance.endTime)} · {c.seance.classeName ?? '—'} · {c.seance.matiereName ?? '—'} · {c.seance.professeurName ?? '—'}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><CheckCircle2 size={14} className="mr-1.5 inline" /> {t('No conflicts.')}</p>
-          )
-        )}
-      </section>
     </div>
   );
 }
