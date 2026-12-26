@@ -19,6 +19,19 @@ export const FEEDBACK_STATUSES = ['pending', 'analyzing', 'fixing', 'resolved', 
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
 
 /**
+ * `failed` is the closed, "won't fix" state: a rejected report, or one the fixer gave up on.
+ * A resolved report cannot be rejected, and a rejected one is reopened (pending or queued)
+ * before anything else happens to it. Every other move stays free: the watcher, the scripts
+ * and the backoffice rely on it.
+ */
+export function canMoveFeedback(from: FeedbackStatus, to: FeedbackStatus): boolean {
+  if (from === to) return true;
+  if (to === 'failed') return from !== 'resolved';
+  if (from === 'failed') return to === 'pending' || to === 'analyzing';
+  return true;
+}
+
+/**
  * A screenshot MUST be an inline base64 image data URI — never an external URL
  * or a file path. This is a security boundary, not a convenience: the value is
  * both rendered as an <img src> in the admin console AND handed to the AI-Fixer

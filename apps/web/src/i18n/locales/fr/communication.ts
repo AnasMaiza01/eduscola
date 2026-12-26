@@ -233,6 +233,8 @@ const communication = {
   'Feedback screenshot': 'Capture d’écran du retour',
   'Resolution log': 'Journal de résolution',
   'Set status manually': 'Définir le statut manuellement',
+  'Reject this report?': 'Rejeter ce retour ?',
+  'It leaves the open list and stays under “Rejected”, where it can be reopened.': 'Il quitte la liste en cours et reste dans « Rejeté », d’où il peut être rouvert.',
   // Feedback widget, screenshot selector, post composer
   'The message will be visible to the students enrolled in this course.': 'Le message sera visible par les étudiants inscrits à ce cours.',
   'Posting…': 'Publication…',

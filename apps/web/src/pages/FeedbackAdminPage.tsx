@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { modalHost } from '../components/ui/Modal';
+import { ConfirmModal, modalHost } from '../components/ui/Modal';
 import { Bug, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
 import { apiAdminListFeedback, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 import { msg, useI18n, type TranslationKey } from '../i18n';
@@ -19,7 +19,7 @@ const STATUS_META: Record<FeedbackStatus, { label: TranslationKey; cls: string }
   analyzing: { label: msg('Analyzing'), cls: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300' },
   fixing: { label: msg('Fixing'), cls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
   resolved: { label: msg('feedback::Resolved'), cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' },
-  failed: { label: msg('Failed'), cls: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300' },
+  failed: { label: msg('Rejected'), cls: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300' },
 };
 const TYPE_META: Record<FeedbackType, { label: TranslationKey; icon: typeof Bug }> = {
   bug: { label: msg('Bug'), icon: Bug },
@@ -29,14 +29,15 @@ const TYPE_META: Record<FeedbackType, { label: TranslationKey; icon: typeof Bug 
 // Legacy rows may carry older type strings (e.g. 'feature'); render them safely (as stored).
 const typeMeta = (type: FeedbackType): { label: TranslationKey | null; raw: string; icon: typeof Bug } =>
   TYPE_META[type] ? { ...TYPE_META[type], raw: type } : { label: null, raw: String(type), icon: Wrench };
-// Pending reports were previously hidden entirely (mirroring the end-user
-// widget), but that left a submitted report invisible until the out-of-band
-// `fix next feedback` workflow or the automation watcher happened to pick it
-// up — with no UI signal that anything was waiting. Pending is now visible so
-// an Admin can see a new report as soon as it arrives; "won't-fix" (failed)
-// stays hidden, matching the widget's own submit-only framing.
-const HIDDEN_STATUSES: FeedbackStatus[] = ['failed'];
-const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'pending', 'analyzing', 'fixing', 'resolved'];
+// `failed` is shown to the school as "Rejected": it leaves the open list ("All")
+// and stays, with its history, under its own filter.
+const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'pending', 'analyzing', 'fixing', 'resolved', 'failed'];
+const listed = (list: Feedback[], filter: FeedbackStatus | 'all') => (filter === 'all' ? list.filter((f) => f.status !== 'failed') : list);
+// Mirrors the server's rules (canMoveFeedback): rejecting is its own button, and a
+// rejected report can only be reopened.
+const OPEN_STATUSES: FeedbackStatus[] = ['pending', 'analyzing', 'fixing', 'resolved'];
+const statusChoices = (status: FeedbackStatus): FeedbackStatus[] => (status === 'failed' ? ['failed', 'pending', 'analyzing'] : OPEN_STATUSES);
+const REJECTABLE: FeedbackStatus[] = ['pending', 'analyzing'];
 const ACTIVE: FeedbackStatus[] = ['analyzing', 'fixing'];
 const PAGE_SIZE = 15;
 
@@ -58,6 +59,7 @@ export function FeedbackAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Feedback | null>(null);
+  const [rejecting, setRejecting] = useState<Feedback | null>(null);
   const openRef = useRef<Feedback | null>(null);
   openRef.current = open;
 
@@ -66,9 +68,7 @@ export function FeedbackAdminPage() {
     setError(null);
     try {
       const list = await apiAdminListFeedback(filter === 'all' ? undefined : filter);
-      // Never show failed here; "all" doesn't offer it as a tab either, but a
-      // plain "all" fetch would still include it without this guard.
-      setItems(list.filter((f) => !HIDDEN_STATUSES.includes(f.status)));
+      setItems(listed(list, filter));
       // Keep the drawer in sync while a fix is running.
       const cur = openRef.current;
       if (cur) setOpen(list.find((f) => f.id === cur.id) ?? cur);
@@ -114,7 +114,7 @@ export function FeedbackAdminPage() {
   async function setStatus(f: Feedback, status: FeedbackStatus) {
     try {
       const updated = await apiUpdateFeedbackStatus(f.id, status);
-      setItems((list) => list.map((i) => (i.id === updated.id ? updated : i)));
+      setItems((list) => listed(list.map((i) => (i.id === updated.id ? updated : i)), filter));
       if (open?.id === updated.id) setOpen(updated);
     } catch (e) {
       setError((e as Error).message);
@@ -231,6 +231,15 @@ export function FeedbackAdminPage() {
               <div className="flex items-center gap-2">
                 <span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[open.status].cls}>{statusLabel(open.status)}</span>
                 <span className="text-xs text-surface-400">{typeLabel(open.type)} · {open.userId ?? t('unknown user')} · {formatDate(open.createdAt)}</span>
+                {/* Up here, not in the footer: the floating buttons sit on the bottom-right corner of a phone. */}
+                {REJECTABLE.includes(open.status) && (
+                  <button
+                    className="ml-auto shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10"
+                    onClick={() => setRejecting(open)}
+                  >
+                    {t('Reject')}
+                  </button>
+                )}
               </div>
               <p className="whitespace-pre-wrap text-sm text-surface-700 dark:text-surface-200">{open.description}</p>
               {open.pageUrl && <p className="text-xs text-surface-400">{rich('Page: <m>{url}</m>', { m: (c) => <span className="font-mono">{c}</span>, url: open.pageUrl })}</p>}
@@ -254,7 +263,7 @@ export function FeedbackAdminPage() {
                 className="rounded-lg border border-surface-200 bg-surface-50 px-2 py-2 text-sm capitalize outline-none dark:border-surface-700 dark:bg-surface-800"
                 title={t('Set status manually')}
               >
-                {FILTERS.filter((s): s is FeedbackStatus => s !== 'all').map((s) => (
+                {statusChoices(open.status).map((s) => (
                   <option key={s} value={s}>{statusLabel(s)}</option>
                 ))}
               </select>
@@ -262,6 +271,19 @@ export function FeedbackAdminPage() {
           </div>
         </div>,
         modalHost(),
+      )}
+
+      {rejecting && (
+        <ConfirmModal
+          title={t('Reject this report?')}
+          description={t('It leaves the open list and stays under “Rejected”, where it can be reopened.')}
+          confirmLabel={t('Reject')}
+          onClose={() => setRejecting(null)}
+          onConfirm={() => {
+            setRejecting(null);
+            setStatus(rejecting, 'failed');
+          }}
+        />
       )}
     </div>
   );

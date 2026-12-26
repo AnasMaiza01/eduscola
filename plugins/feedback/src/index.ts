@@ -8,6 +8,7 @@ import {
   FEEDBACK_STATUSES,
   CreateFeedbackSchema,
   UpdateFeedbackStatusSchema,
+  canMoveFeedback,
 } from '@eduscola/contracts';
 
 /**
@@ -163,15 +164,19 @@ const feedback: PluginModule = {
       if (!parsed.success) throw new Error(`status must be one of: ${FEEDBACK_STATUSES.join(', ')}`);
       const p = parsed.data;
       await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
+        const current = await t.query<{ status: FeedbackStatus }>(`SELECT status FROM feedback__feedback WHERE id = $1 FOR UPDATE`, [id]);
+        if (!current[0]) throw new Error('feedback not found');
+        if (!canMoveFeedback(current[0].status, p.status)) {
+          throw new Error(`a ${current[0].status} report cannot be moved to ${p.status}`);
+        }
+        await t.query(
           `UPDATE feedback__feedback
               SET status = $2,
                   resolution_log = CASE WHEN $3::boolean THEN $4 ELSE resolution_log END,
                   updated_at = now()
-            WHERE id = $1 RETURNING id`,
+            WHERE id = $1`,
           [id, p.status, p.resolutionLog !== undefined, p.resolutionLog ?? null],
         );
-        if (!rows[0]) throw new Error('feedback not found');
         const event = STATUS_EVENTS[p.status];
         if (event) t.emit(event, 1, { id, status: p.status });
       });
