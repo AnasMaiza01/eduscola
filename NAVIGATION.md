@@ -482,7 +482,7 @@ from its receipts; never set it by hand once receipts exist.
 - Automatic emails on events: `NotificationsService` in `apps/core/src/mail/mail.service.ts`
 
 **Contacts (inbox of the school's public contact form)**
-- Page `ContactInboxPage.tsx`; gateway `apps/gateway/src/contact/`; plugin `plugins/contact`; model `ContactInquiry`; tests `contact.e2e.ts`
+- No dashboard page (removed, feedback #783); the form and API remain: gateway `apps/gateway/src/contact/`; plugin `plugins/contact`; model `ContactInquiry`; tests `contact.e2e.ts`
 - The platform's own marketing leads are different: `apps/gateway/src/leads/`, control-plane table `leads`
 
 **Feedback ("Report a problem" → AI Fixer)**

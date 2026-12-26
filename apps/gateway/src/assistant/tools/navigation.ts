@@ -64,7 +64,6 @@ export const PAGES = {
   documents: { path: '/dashboard/documents', label: L('Documents', 'Documents'), feature: 'documents', aka: 'demandes de documents' },
   announcements: { path: '/dashboard/announcements', label: L('Announcements', 'Annonces'), feature: 'announcements' },
   notifications: { path: '/dashboard/notifications', label: L('Notifications', 'Notifications'), feature: null },
-  contact: { path: '/dashboard/contact', label: L('Contacts', 'Contacts'), feature: 'contact', roles: ADMIN, aka: 'messages du site' },
   my_child: { path: '/dashboard/my-child', label: L('My child', 'Mon enfant'), feature: null, roles: ['Parent'] },
 
   // Steering and administration

@@ -97,7 +97,7 @@ export const RULES = [
     'utils/gradeFormula\\.ts'),
   ...r('finance', 'pages/(Payments|TeacherPayments|Finances)Page\\.tsx', 'pages/dashboard/caisse/.*'),
   ...r('communication',
-    'pages/(Messages|Documents|ContactInbox|Complaints|Internships|Stages|BlogAdmin|FeedbackAdmin)Page\\.tsx',
+    'pages/(Messages|Documents|Complaints|Internships|Stages|BlogAdmin|FeedbackAdmin)Page\\.tsx',
     'components/(PostComposerModal|FeedbackWidget|ScreenshotAreaSelector)\\.tsx', 'components/internships/.*', 'utils/html2canvas\\.ts'),
   ...r('administration',
     'pages/(Users|Roles|Settings|Subscription|AuditLogs|Import|Administration|Profile|UserProfile)Page\\.tsx',

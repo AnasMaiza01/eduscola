@@ -6042,37 +6042,6 @@ export interface ContactInquiry {
   updatedAt: string;
 }
 
-async function contactError(res: Response, fallback: TranslationKey): Promise<never> {
-  handleUnauthorized(res);
-  const body = await res.json().catch(() => ({}));
-  throw new Error(body.message ?? translate(fallback));
-}
-
-/** GET /contact/inquiries — the staff inbox (Admin). */
-export async function apiListInquiries(status?: ContactStatus): Promise<ContactInquiry[]> {
-  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-  const res = await fetch(`${BASE}/contact/inquiries${qs}`, { headers: authHeader() });
-  if (!res.ok) return contactError(res, msg('Failed to load inquiries'));
-  return (await res.json()).inquiries as ContactInquiry[];
-}
-
-/** PATCH /contact/inquiries/:id — update status and/or reply (Admin). */
-export async function apiUpdateInquiry(id: string, patch: { status?: ContactStatus; reply?: string | null }): Promise<ContactInquiry> {
-  const res = await fetch(`${BASE}/contact/inquiries/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) return contactError(res, msg('Failed to update inquiry'));
-  return (await res.json()).inquiry as ContactInquiry;
-}
-
-/** DELETE /contact/inquiries/:id — remove an inquiry (Admin). */
-export async function apiDeleteInquiry(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/contact/inquiries/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await contactError(res, msg('Failed to delete inquiry'));
-}
-
 // --- Feedback + AI Fixer (Enterprise, @Feature('ai-fixer')) ------------------
 
 export type FeedbackType = 'bug' | 'display' | 'other';

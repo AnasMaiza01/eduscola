@@ -410,7 +410,6 @@ export function AppShell() {
         // #59). Admin and Manager, the same people who could open that page.
         // Teachers do not get it back: their sidebar page was removed (#445).
         { to: '/dashboard/complaints', icon: MessageSquareWarning, label: msg('Complaints'), show: isStaffAdmin && hasFeature('complaints') },
-        { to: '/dashboard/contact', icon: Mail, label: msg('Contacts'), show: isStaffAdmin && hasFeature('contact') },
         // No feature key to gate on — Admin only (website/comms admin is
         // outside Manager's finance/HR remit).
         { to: '/dashboard/feedback', icon: MessagesSquare, label: msg('Feedback'), show: isAdmin },

@@ -175,7 +175,6 @@ const IsoPage = lazy(() => import('./pages/IsoPage').then((m) => ({ default: m.I
 const StatisticsPage = lazy(() => import('./pages/StatisticsPage').then((m) => ({ default: m.StatisticsPage })));
 const CompetenciesPage = lazy(() => import('./pages/CompetenciesPage').then((m) => ({ default: m.CompetenciesPage })));
 const BlogAdminPage = lazy(() => import('./pages/BlogAdminPage').then((m) => ({ default: m.BlogAdminPage })));
-const ContactInboxPage = lazy(() => import('./pages/ContactInboxPage').then((m) => ({ default: m.ContactInboxPage })));
 const ComplaintsPage = lazy(() => import('./pages/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
 const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m) => ({ default: m.FeedbackAdminPage })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
@@ -554,7 +553,8 @@ export default function App() {
                 <Route path="parents" element={<Navigate to="/dashboard/scolarite?tab=parents" replace />} />
                 <Route path="parents/:id" element={<StaffOnly><FeatureGate feature="parent-portal" title={msg('Parents')}><ParentDetailPage /></FeatureGate></StaffOnly>} />
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title={msg('Blog')}><BlogAdminPage /></FeatureGate></AdminOnly>} />
-                <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title={msg('Contact')}><ContactInboxPage /></FeatureGate></AdminOnly>} />
+                {/* The contact inbox was removed (feedback #783): old links land on the dashboard. */}
+                <Route path="contact" element={<Navigate to="/dashboard" replace />} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
                 {/* Users and Roles are a tab of Administration, not a module of
                     their own. Both were Admin-only with no other audience, so a

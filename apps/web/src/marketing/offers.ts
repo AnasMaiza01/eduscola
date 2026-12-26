@@ -154,7 +154,6 @@ export const MARKETING_OFFERS = [
       { label: msg('ISO 21001 quality management'), requires: ['iso'] },
       { label: msg('Competency frameworks and assessment'), requires: ['competency'] },
       { label: msg('Institution blog'), requires: ['blog'] },
-      { label: msg('Public contact inbox'), requires: ['contact'] },
     ],
     themes: 9,
     // Not a product feature — a service level, and the only bullet on any card
