@@ -552,6 +552,7 @@ const students: PluginModule = {
       { operation: 'register', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'findByEmail', version: 1 },
+      { operation: 'yearsByEmail', version: 1 },
       { operation: 'get', version: 1 },
       { operation: 'listFull', version: 1 },
       { operation: 'getPhoto', version: 1 },
@@ -1406,6 +1407,9 @@ const students: PluginModule = {
       return { students };
     });
 
+    /** The address re-enrolment gives a previous year's row (`enrollStudent`), for the address in $1. */
+    const archivedAs = `$1::text || '+prev-' || s.id || '@history.internal'`;
+
     /**
      * The ONE student row whose e-mail matches (case-insensitive) — what the
      * gateway's ScopeService needs on every Student request. It used to call
@@ -1422,7 +1426,26 @@ const students: PluginModule = {
           WHERE lower(s.email) = $1 ORDER BY ${nameOrderSql(undefined)} LIMIT 1`,
         [email],
       );
-      return { student: rows[0] ?? null };
+      if (rows[0]) return { student: rows[0] };
+      // Re-enrolling renames the previous year's address (`archivedAs`): the student browsing that year is still its owner.
+      const previous = await readDb(ctx, undefined).query(
+        `SELECT ${withEnrollment('id, name, email, class_id')} FROM students__student s ${ENROLLMENT_JOIN}
+          WHERE lower(s.email) = ${archivedAs} ORDER BY s.id DESC LIMIT 1`,
+        [email],
+      );
+      return { student: previous[0] ? { ...previous[0], email } : null };
+    });
+
+    /** The academic years this student has a record in, whichever year is being browsed (feedback #770). */
+    reg.onRequest('yearsByEmail', 1, async (payload, ctx) => {
+      const email = String((payload as { email?: unknown })?.email ?? '').trim().toLowerCase();
+      if (!email) return { yearIds: [] };
+      const rows = await ctx.db.allYears().query<{ year_id: string }>(
+        `SELECT DISTINCT s.academic_year_id::text AS year_id FROM students__student s
+          WHERE s.academic_year_id IS NOT NULL AND (lower(s.email) = $1 OR lower(s.email) = ${archivedAs})`,
+        [email],
+      );
+      return { yearIds: rows.map((r) => r.year_id) };
     });
 
     /**

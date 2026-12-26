@@ -41,10 +41,10 @@ abstract class SchedulingBase {
     protected readonly context: RequestContextService,
   ) {}
 
-  protected call(operation: string, payload: Record<string, unknown>): Promise<ResponseEnvelope> {
+  protected call(operation: string, payload: Record<string, unknown>, targetPlugin = 'scheduling'): Promise<ResponseEnvelope> {
     const ctx = this.context.get();
     return this.bus.request({
-      targetPlugin: 'scheduling',
+      targetPlugin,
       operation,
       version: 1,
       tenantId: ctx.tenantId,
@@ -584,8 +584,8 @@ export class TimetableController extends SchedulingBase {
 /**
  * Academic years are tenant-wide configuration that scopes every module (the
  * global AcademicYearSelector in the shell). READ is open to any authenticated
- * member because the selector renders for every role; only Admin/Manager may
- * create, edit or delete a year.
+ * member because the selector renders for every role; a student lists only the
+ * years they are enrolled in. Only Admin/Manager may create, edit or delete a year.
  */
 @Controller('academic-years')
 @UseGuards(AuthGuard)
@@ -598,7 +598,14 @@ export class AcademicYearsController extends SchedulingBase {
   async list() {
     const res = await this.call('listYears', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { years }
+    const { role, email } = this.context.get();
+    if (role !== 'Student') return res.payload; // { years }
+    // Feedback #770. No record found, or the students module did not answer: the active year only.
+    const mine = await this.call('yearsByEmail', { email }, 'students');
+    const enrolled = new Set(mine.ok ? ((mine.payload as { yearIds?: string[] }).yearIds ?? []) : []);
+    const years = ((res.payload as { years?: Array<{ id: unknown; isActive?: boolean }> }).years ?? []);
+    const own = years.filter((y) => enrolled.has(String(y.id)));
+    return { years: own.length ? own : years.filter((y) => y.isActive) };
   }
 
   @Get('active')
