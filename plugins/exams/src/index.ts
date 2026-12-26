@@ -50,6 +50,7 @@ interface ExamRow {
   semester: string | null;
   session: string;
   status: string;
+  exam_type: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,7 +58,7 @@ interface ExamRow {
 const COLUMNS = `id, class_id, course_id, name, date::text AS date,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
   room, room_id, invigilators, coefficient::float8 AS coefficient, description,
-  academic_year_id::text AS academic_year_id, semester, session, status, created_at, updated_at`;
+  academic_year_id::text AS academic_year_id, semester, session, status, exam_type, created_at, updated_at`;
 
 /** The tenant's active academic year, best-effort over the bus (see students). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
@@ -118,6 +119,7 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
       semester: r.semester ?? null,
       session: r.session ?? 'normal',
       status: r.status ?? 'scheduled',
+      examType: r.exam_type ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -252,6 +254,12 @@ const exams: PluginModule = {
       },
       // Affectations de groupes (feedback #505).
       GROUP_ASSIGNMENT_MIGRATION,
+      // DS or exam (feedback #773). Nullable: exams scheduled before have none.
+      {
+        id: '0006_exam_type',
+        up: `ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS exam_type TEXT;`,
+        down: `ALTER TABLE exams__exam DROP COLUMN IF EXISTS exam_type;`,
+      },
     ],
   },
 
@@ -283,7 +291,7 @@ const exams: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateExamSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('classId, name, date, startTime and endTime are required (endTime after startTime)');
+      if (!parsed.success) throw new Error('classId, name, date, startTime, endTime and examType (ds or exam) are required (endTime after startTime)');
       const e = parsed.data;
       const academicYearId = e.academicYearId != null ? String(e.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       // Denormalize the class's course id so course-scoped lists need no join.
@@ -293,8 +301,8 @@ const exams: PluginModule = {
           throw new Error('exam overlaps an existing exam for this class on this date');
         }
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO exams__exam (class_id, course_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description, academic_year_id, semester, session, status)
-           VALUES ($1,$2,$3,$4::date,$5::time,$6::time,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15) RETURNING id`,
+          `INSERT INTO exams__exam (class_id, course_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description, academic_year_id, semester, session, status, exam_type)
+           VALUES ($1,$2,$3,$4::date,$5::time,$6::time,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
           [
             e.classId,
             courseId,
@@ -311,6 +319,7 @@ const exams: PluginModule = {
             e.semester ?? null,
             e.session ?? 'normal',
             e.status ?? 'scheduled',
+            e.examType,
           ],
         );
         t.emit('exams.exam.created', 1, { id: rows[0].id, classId: e.classId, name: e.name });
@@ -363,6 +372,7 @@ const exams: PluginModule = {
                   session     = COALESCE($17, session),
                   status      = COALESCE($18, status),
                   course_id   = CASE WHEN $19::boolean THEN $20 ELSE course_id END,
+                  exam_type   = COALESCE($21, exam_type),
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -387,6 +397,7 @@ const exams: PluginModule = {
             p.status ?? null,
             p.courseId !== undefined,
             p.courseId ?? null,
+            p.examType ?? null,
           ],
         );
         if (!rows[0]) throw new Error('exam not found');

@@ -21,6 +21,10 @@ export type ExamStatus = (typeof EXAM_STATUSES)[number];
 export const EXAM_SESSIONS = ['normal', 'retake'] as const;
 export type ExamSession = (typeof EXAM_SESSIONS)[number];
 
+/** What kind of test is being sat: a devoir surveillé or an exam (feedback #773). */
+export const EXAM_TYPES = ['ds', 'exam'] as const;
+export type ExamType = (typeof EXAM_TYPES)[number];
+
 export const EXAM_SEMESTERS = ['S1', 'S2'] as const;
 export type ExamSemester = (typeof EXAM_SEMESTERS)[number];
 
@@ -43,6 +47,8 @@ export const CreateExamSchema = blankToUndefined(
     semester: z.enum(EXAM_SEMESTERS).optional(),
     session: z.enum(EXAM_SESSIONS).optional(),
     status: z.enum(EXAM_STATUSES).optional(),
+    // Said when the exam is scheduled. Exams scheduled earlier have none and are left alone.
+    examType: z.enum(EXAM_TYPES),
   })
   .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] }),
 );
@@ -64,6 +70,7 @@ export const UpdateExamSchema = z
     semester: z.enum(EXAM_SEMESTERS).nullable().optional(),
     session: z.enum(EXAM_SESSIONS).optional(),
     status: z.enum(EXAM_STATUSES).optional(),
+    examType: z.enum(EXAM_TYPES).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
   .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {

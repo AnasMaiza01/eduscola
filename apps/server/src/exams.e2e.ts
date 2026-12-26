@@ -117,6 +117,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('1. CRUD + cross-module resolution (acme)');
   const created = await send('POST', '/exams', acme, {
+    examType: 'exam',
     classId: classA.id,
     name: 'Midterm',
     date: '2026-10-01',
@@ -154,13 +155,13 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('2. Overlap prevention (same class + date)');
   const D = '2026-11-01';
-  const e1 = await send('POST', '/exams', acme, { classId: classA.id, name: 'E1', date: D, startTime: '09:00', endTime: '11:00' });
+  const e1 = await send('POST', '/exams', acme, { examType: 'exam', classId: classA.id, name: 'E1', date: D, startTime: '09:00', endTime: '11:00' });
   check('first exam 09:00-11:00 → 2xx', e1.ok);
-  const e2 = await send('POST', '/exams', acme, { classId: classA.id, name: 'E2', date: D, startTime: '10:00', endTime: '12:00' });
+  const e2 = await send('POST', '/exams', acme, { examType: 'exam', classId: classA.id, name: 'E2', date: D, startTime: '10:00', endTime: '12:00' });
   check('overlapping 10:00-12:00 same class/date → 409', e2.status === 409);
-  const e3 = await send('POST', '/exams', acme, { classId: classA.id, name: 'E3', date: D, startTime: '11:00', endTime: '12:00' });
+  const e3 = await send('POST', '/exams', acme, { examType: 'exam', classId: classA.id, name: 'E3', date: D, startTime: '11:00', endTime: '12:00' });
   check('adjacent 11:00-12:00 (touching, not overlapping) → 2xx', e3.ok);
-  const e4 = await send('POST', '/exams', acme, { classId: classB.id, name: 'E4', date: D, startTime: '10:00', endTime: '12:00' });
+  const e4 = await send('POST', '/exams', acme, { examType: 'exam', classId: classB.id, name: 'E4', date: D, startTime: '10:00', endTime: '12:00' });
   check('overlapping time but DIFFERENT class → 2xx', e4.ok);
 
   // ==========================================================================
@@ -175,7 +176,7 @@ async function main(): Promise<void> {
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'Grace', email: 'grace@globex.test' })).body.teacher;
   const gCourse = (await send('POST', '/courses', globex, { name: 'GX', code: 'G1', credits: 1 })).body.course;
   const gClass = await mkClass(globex, gCourse.id, gTeacher.id, 'GX Class');
-  await send('POST', '/exams', globex, { classId: gClass.id, name: 'GX Exam', date: D, startTime: '09:00', endTime: '10:00' });
+  await send('POST', '/exams', globex, { examType: 'exam', classId: gClass.id, name: 'GX Exam', date: D, startTime: '09:00', endTime: '10:00' });
   const acmeExams = (await send('GET', '/exams', acme)).body.exams as any[];
   const globexExams = (await send('GET', '/exams', globex)).body.exams as any[];
   check('each tenant sees only its own exams', acmeExams.length === 3 && globexExams.length === 1 && !acmeExams.some((e) => e.name === 'GX Exam'));
@@ -188,7 +189,9 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('5. Authentication (AuthGuard on every /exams route)');
   check('GET /exams without token → 401', (await send('GET', '/exams')).status === 401);
-  check('POST /exams without token → 401', (await send('POST', '/exams', undefined, { classId: classA.id, name: 'x', date: D, startTime: '08:00', endTime: '09:00' })).status === 401);
+  check('POST /exams without token → 401', (await send('POST', '/exams', undefined, { examType: 'exam', classId: classA.id, name: 'x', date: D, startTime: '08:00', endTime: '09:00' })).status === 401);
+  check('POST /exams that does not say DS or exam → 400 (feedback #773)',
+    (await send('POST', '/exams', acme, { classId: classA.id, name: 'untyped', date: D, startTime: '13:00', endTime: '14:00' })).status === 400);
   check('GET /exams/class/:id with forged token → 401', (await send('GET', `/exams/class/${classA.id}`, `${acme}TAMPER`)).status === 401);
 
   // ==========================================================================
@@ -199,6 +202,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('7. iteam fidelity — semester/session/status + list filters + soft delete');
   const richExam = (await send('POST', '/exams', acme, {
+    examType: 'exam',
     classId: classB.id,
     name: 'Final S1',
     date: '2026-12-10',

@@ -2590,6 +2590,8 @@ export interface Exam {
   semester: string | null;
   session: string;
   status: string;
+  /** 'ds' or 'exam'; null on an exam scheduled before the choice existed. */
+  examType: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2623,6 +2625,8 @@ export interface ExamInput {
   semester?: string;
   session?: string;
   status?: string;
+  /** 'ds' or 'exam'; required to schedule an exam. */
+  examType?: string;
 }
 
 async function examError(res: Response, fallback: TranslationKey): Promise<never> {

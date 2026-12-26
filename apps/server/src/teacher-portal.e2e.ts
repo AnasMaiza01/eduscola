@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   const sam = (await send('POST', '/students', setup, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, setup, { studentId: sam.id });
   await send('POST', '/grades/bulk', setup, { classId: classA.id, type: 'quiz', grades: [{ studentId: sam.id, value: 15 }] });
-  await send('POST', '/exams', setup, { classId: classA.id, name: 'Midterm', date: '2026-10-01', startTime: '09:00', endTime: '11:00' });
+  await send('POST', '/exams', setup, { examType: 'exam', classId: classA.id, name: 'Midterm', date: '2026-10-01', startTime: '09:00', endTime: '11:00' });
   await send('POST', '/timetable', setup, { classId: classA.id, dayOfWeek: 0, startTime: '08:00', endTime: '10:00' });
   await send('POST', '/attendance/sessions', setup, { classId: classA.id, date: today(), teacherId: adaT.id });
   await send('PUT', '/teacher-payments/rates', setup, { teacherId: adaT.id, ratePerHour: 50, effectiveDate: '2020-01-01' });

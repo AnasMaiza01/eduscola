@@ -38,6 +38,7 @@ test.describe('exams', () => {
     await fieldByLabel(modal, 'Date').fill(futureDate);
     // A room is required for the seating generator's capacity guard.
     await selectByText(fieldByLabel(modal, 'Exam room'), seedData.room.name);
+    await modal.getByRole('radio', { name: 'Exam', exact: true }).check();
     await modal.getByRole('button', { name: 'Schedule exam' }).click();
 
     const row = adminPage.locator('tr', { hasText: examName });

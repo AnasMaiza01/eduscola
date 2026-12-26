@@ -432,6 +432,7 @@ async function main(): Promise<void> {
 
   // --- émargement: sourced from the exam SEATING plan ------------------------
   const exam = (await send('POST', '/exams', acme, {
+    examType: 'exam',
     classId: cls.id, name: 'Examen Analyse S1', date: '2027-01-15', startTime: '09:00', endTime: '11:00', room: 'B-101', coefficient: 1,
   })).body.exam;
   const noSeating = await getPdf(`/documents/pdf/deliberation-emargement?classId=${cls.id}`, acme);

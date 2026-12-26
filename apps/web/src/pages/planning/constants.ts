@@ -35,6 +35,12 @@ export const EXAM_SESSION_LABELS: Record<string, TranslationKey> = {
   retake: msg('Retake session'),
 };
 
+/** What is being sat: a devoir surveillé or an exam. */
+export const EXAM_TYPE_LABELS: Record<string, TranslationKey> = {
+  ds: msg('exam-type::DS'),
+  exam: msg('exam-type::Exam'),
+};
+
 /** An exam's status. Unknown → shown raw. */
 export const EXAM_STATUS_LABELS: Record<string, TranslationKey> = {
   scheduled: msg('Scheduled'),

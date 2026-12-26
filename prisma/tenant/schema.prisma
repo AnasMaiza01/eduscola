@@ -510,6 +510,7 @@ model ExamsExam {
   academic_year_id String?
   group_label      String?
   deleted_at       DateTime?      @db.Timestamptz(6)
+  exam_type        String?
 
   @@index([academic_year_id], map: "idx_exams__exam_academic_year")
   @@index([course_id], map: "idx_exams__exam_course")

@@ -397,7 +397,7 @@ async function stepAcademics() {
     const room = world.rooms[i % Math.max(world.rooms.length, 1)];
     const e = await attempt('exams', () => call('POST', '/exams', {
       classId: world.classId, courseId: course.id, name: `${MARK} Examen — ${course.name}`, date, startTime, endTime, status,
-      semester: 'S1', session: 'normal', coefficient: 2, ...yr(), description: 'Épreuve fictive de démonstration.',
+      semester: 'S1', session: 'normal', examType: 'exam', coefficient: 2, ...yr(), description: 'Épreuve fictive de démonstration.',
       ...(room ? { roomId: room.id, room: room.name } : {}), invigilators: world.teachers.slice(0, 2).map((t) => t.id),
     }));
     if (!e) continue;

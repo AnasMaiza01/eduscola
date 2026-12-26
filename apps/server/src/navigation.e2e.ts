@@ -124,8 +124,8 @@ async function main(): Promise<void> {
   const parentRes = await send('POST', '/parents', admin, { name: 'Parent One', email: 'p1@navt.test', studentIds: [s1Id] });
   const p1Id = String(parentRes.body.parent?.id ?? '');
   if (p1Id) await send('POST', `/parents/${p1Id}/students`, admin, { studentId: s1Id });
-  await send('POST', '/exams', admin, { classId: k1, name: 'Midterm K1', date: '2026-06-01', startTime: '09:00', endTime: '11:00' });
-  await send('POST', '/exams', admin, { classId: k2, name: 'Midterm K2', date: '2026-06-02', startTime: '09:00', endTime: '11:00' });
+  await send('POST', '/exams', admin, { examType: 'exam', classId: k1, name: 'Midterm K1', date: '2026-06-01', startTime: '09:00', endTime: '11:00' });
+  await send('POST', '/exams', admin, { examType: 'exam', classId: k2, name: 'Midterm K2', date: '2026-06-02', startTime: '09:00', endTime: '11:00' });
   check('seed produced 2 classes, 2 students and a linked parent', !!k1 && !!k2 && !!s1Id && !!s2Id && !!p1Id);
 
   // -- 1. One route, every role ----------------------------------------------

@@ -132,6 +132,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('1. Invigilators + room link on the exam');
   const created = await send('POST', '/exams', acme, {
+    examType: 'exam',
     classId: cls.id,
     name: 'Final',
     date: '2027-01-15',

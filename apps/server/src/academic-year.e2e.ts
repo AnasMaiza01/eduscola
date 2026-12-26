@@ -224,8 +224,8 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('5. Exams');
-  const eExplicit = (await send('POST', '/exams', acme, { classId: klass.id, courseId: course.id, name: 'Final 2027', date: '2027-01-15', startTime: '09:00', endTime: '11:00', academicYearId: y2.id })).body.exam;
-  const eDefault = (await send('POST', '/exams', acme, { classId: klass.id, courseId: course.id, name: 'Midterm 2026', date: '2026-01-15', startTime: '09:00', endTime: '11:00' })).body.exam;
+  const eExplicit = (await send('POST', '/exams', acme, { examType: 'exam', classId: klass.id, courseId: course.id, name: 'Final 2027', date: '2027-01-15', startTime: '09:00', endTime: '11:00', academicYearId: y2.id })).body.exam;
+  const eDefault = (await send('POST', '/exams', acme, { examType: 'exam', classId: klass.id, courseId: course.id, name: 'Midterm 2026', date: '2026-01-15', startTime: '09:00', endTime: '11:00' })).body.exam;
   check('exam create with explicit year stores it', eExplicit?.academicYearId === y2.id);
   check('exam create without year defaults to active', eDefault?.academicYearId === y1.id);
   const y1Exams = (await send('GET', `/exams?academicYearId=${y1.id}`, acme)).body.exams as any[];

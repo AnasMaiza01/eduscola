@@ -12,7 +12,7 @@ import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 import { Overlay } from '../components/ui/Modal';
 import { useI18n } from '../i18n';
-import { EXAM_SESSION_LABELS, EXAM_STATUS_LABELS } from './planning/constants';
+import { EXAM_SESSION_LABELS, EXAM_STATUS_LABELS, EXAM_TYPE_LABELS } from './planning/constants';
 
 const PAGE_SIZE = 6;
 
@@ -210,6 +210,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
     { header: 'Invigilators', value: (r) => (r.invigilatorNames ?? []).join(', ') },
     { header: 'Coefficient', value: (r) => r.coefficient },
     { header: 'Semester', value: (r) => r.semester ?? '' },
+    { header: 'Type', value: (r) => (r.examType === 'ds' ? 'DS' : r.examType === 'exam' ? 'Exam' : '') },
     { header: 'Session', value: (r) => r.session },
     { header: 'Status', value: (r) => r.status },
   ]);
@@ -357,6 +358,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                     <th className="px-4 py-3 font-medium">{t('Time')}</th>
                     <th className="px-4 py-3 font-medium">{t('Room')}</th>
                     <th className="px-4 py-3 font-medium">{t('Sem.')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Type')}</th>
                     <th className="px-4 py-3 font-medium">{t('Exam session')}</th>
                     <th className="px-4 py-3 font-medium">{t('Status')}</th>
                     <th className="px-4 py-3 font-medium">{t('Coef')}</th>
@@ -377,6 +379,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.room ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.semester ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.examType && EXAM_TYPE_LABELS[e.examType] ? t(EXAM_TYPE_LABELS[e.examType]) : '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{EXAM_SESSION_LABELS[e.session] ? t(EXAM_SESSION_LABELS[e.session]) : e.session}</td>
                       <td className="px-4 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[e.status] ?? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`}>
@@ -500,6 +503,8 @@ function ExamModal({
     semester: exam?.semester ?? 'S1',
     session: exam?.session ?? 'normal',
     status: exam?.status ?? 'scheduled',
+    // Never preselected: whoever schedules says which it is (feedback #773).
+    examType: exam?.examType ?? '',
   });
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -563,6 +568,7 @@ function ExamModal({
       // which case its own name is left alone rather than silently renamed.
       const name = manualName ? form.name.trim() : subject && !(exam && exam.courseId === subject.id) ? subject.name : form.name.trim() || subject?.name || '';
       if (!name) throw new Error(t('Choose the subject of the exam.'));
+      if (!exam && !form.examType) throw new Error(t('Say whether this is a DS or an exam.'));
       const payload: ExamInput = {
         ...form,
         name,
@@ -572,6 +578,7 @@ function ExamModal({
         invigilators: form.invigilators ?? [],
         description: (form.description ?? '').toString().trim() || null,
         coefficient: Number(form.coefficient) || 1,
+        examType: form.examType || undefined,
       };
       if (exam) await apiUpdateExam(exam.id, payload);
       else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined, academicYearId });
@@ -623,6 +630,16 @@ function ExamModal({
                 </select>
               </>
             )}
+          </div>
+          <div className="sm:col-span-2">
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</span>
+            <div role="radiogroup" aria-label={t('Type')} className="flex gap-6 text-sm">
+              {(['ds', 'exam'] as const).map((key) => (
+                <label key={key} className="flex items-center gap-2">
+                  <input type="radio" name="exam-type" required={!exam} checked={form.examType === key} onChange={() => set('examType', key)} /> {t(EXAM_TYPE_LABELS[key])}
+                </label>
+              ))}
+            </div>
           </div>
           <div className="sm:col-span-2">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam session')}</span>

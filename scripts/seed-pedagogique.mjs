@@ -220,7 +220,7 @@ async function seed() {
         classId, name: `${MARK} DS ${k + 1} — ${k === 2 ? 'Examen final' : 'Devoir surveillé'}`,
         date: exDates[idx % exDates.length], startTime: '09:00', endTime: '11:00',
         roomId: ROOMS[idx % ROOMS.length], courseId: COURSES[idx % COURSES.length],
-        coefficient: k === 2 ? 2 : 1, academicYearId: YEAR, semester: 'S1',
+        coefficient: k === 2 ? 2 : 1, academicYearId: YEAR, semester: 'S1', examType: k === 2 ? 'exam' : 'ds',
         description: `${MARK} données de démonstration`,
       });
     }

@@ -120,7 +120,7 @@ async function main(): Promise<void> {
   await send('POST', `/classes/${cls.id}/students`, acmeAdmin, { studentId: sam.id });
   await send('POST', '/grades/bulk', acmeAdmin, { classId: cls.id, type: 'quiz', grades: [{ studentId: sam.id, value: 17 }] });
   await send('POST', '/grades/publish', acmeAdmin, { classId: cls.id, published: true });
-  await send('POST', '/exams', acmeAdmin, { classId: cls.id, name: 'Midterm', date: '2999-10-01', startTime: '09:00', endTime: '11:00' });
+  await send('POST', '/exams', acmeAdmin, { examType: 'exam', classId: cls.id, name: 'Midterm', date: '2999-10-01', startTime: '09:00', endTime: '11:00' });
   await send('POST', '/timetable', acmeAdmin, { classId: cls.id, dayOfWeek: 1, startTime: '10:00', endTime: '12:00' });
   const session = (await send('POST', '/attendance/sessions', acmeAdmin, { classId: cls.id, date: today(), teacherId: ada.id })).body.session;
   await send('POST', `/attendance/sessions/${session.id}/mark`, acmeAdmin, { presentStudentIds: [sam.id] });
