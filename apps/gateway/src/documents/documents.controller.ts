@@ -1332,9 +1332,15 @@ export class DocumentsController {
   async request(@Body() body: Record<string, unknown>) {
     const ctx = this.context.get();
     if (ctx.role !== 'Admin' && ctx.role !== 'Manager') {
-      // A student may request a document for THEMSELVES (self-service); anyone
-      // else's studentId requires staff reach.
-      this.scope.assertStudent(await this.scope.resolve(), (body as { studentId?: unknown })?.studentId);
+      // A student may request a document for THEMSELVES (self-service) and a
+      // parent for their child; the office files one for anyone. No other role
+      // asks, whatever its `documents` grant says (feedback #782): a teacher
+      // reaches a whole roster and a custom role reaches every student.
+      const scope = await this.scope.resolve();
+      if (scope.kind !== 'student' && scope.kind !== 'parent') {
+        throw new ForbiddenException('Only a student, a parent or the school office can request a document');
+      }
+      this.scope.assertStudent(scope, (body as { studentId?: unknown })?.studentId);
     }
     // `sentBySchool` is set only by staff "Generate & send", never by a caller.
     const { sentBySchool: _sentBySchool, ...input } = body ?? {};

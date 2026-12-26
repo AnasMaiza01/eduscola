@@ -706,7 +706,9 @@ function RequestsTab() {
   // POST /documents/requests passes FeatureGuard only for a role whose `write`
   // list holds `documents`; without this the button rendered and then 403'd
   // ("Your role has read-only access to this feature", feedback #601).
-  const mayRequest = canWrite('documents');
+  // Asking is the student's or parent's act (feedback #782): the office answers
+  // with "Generate & send", or files a request from the student's record.
+  const mayRequest = learner && canWrite('documents');
   const canSign = user?.role === 'Parent' && hasFeature('portal.parent.documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
