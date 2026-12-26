@@ -69,3 +69,36 @@ describe('dashboard cards (feedback #775)', () => {
     expect(screen.getByRole('button', { name: /^Archives/, pressed: true })).toBeTruthy();
   });
 });
+
+describe('class assignment (feedback #776)', () => {
+  test('students already in the chosen class are hidden, and are not left selected', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    server.use(http.post(`${GATEWAY}/students/assign-batch`, async ({ request }) => {
+      sent.push(await request.json());
+      // One is refused (class full): that student has not moved and stays listed.
+      return HttpResponse.json({ total: 2, succeeded: 1, failed: 1, results: [{ id: 's2', ok: true }, { id: 's4', ok: false, error: 'full' }] });
+    }));
+    await openApp('/dashboard/scolarite?tab=class-assignment', { role: 'Admin' });
+    const boxOf = (name: string) => within(screen.getByText(name).closest('label') as HTMLElement).getByRole('checkbox');
+    await screen.findByText('Ada LOVELACE');
+    await user.click(boxOf('Ada LOVELACE'));
+    await user.click(boxOf('Alan TURING'));
+    await user.click(boxOf('Edsger DIJKSTRA'));
+
+    const target = () => screen.getByRole('option', { name: 'Select a class' }).closest('select') as HTMLSelectElement;
+    await user.selectOptions(target(), 'c1');
+    expect(screen.queryByText('Ada LOVELACE')).toBeNull();
+    expect(screen.getByText('2 / 3 selected')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Assign selected' }));
+    await waitFor(() => expect(sent).toEqual([{ studentIds: ['s2', 's4'], classId: 'c1' }]));
+    await waitFor(() => expect(screen.queryByText('Alan TURING')).toBeNull());
+    expect(screen.getByText('Edsger DIJKSTRA')).toBeTruthy();
+
+    // Another class: the hidden students come back, the ones in it go.
+    await user.selectOptions(target(), 'c2');
+    expect(screen.getByText('Ada LOVELACE')).toBeTruthy();
+    expect(screen.queryByText('Edsger DIJKSTRA')).toBeNull();
+  });
+});

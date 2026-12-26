@@ -71,7 +71,9 @@ export function StudentClassAssignment() {
    * list is exactly the fiddliness being reported.
    */
   const searchNorm = search.trim().toLowerCase();
-  const matching = students.filter(
+  // Students already in the chosen class are not offered again (feedback #776).
+  const candidates = targetClassId ? students.filter((s) => String(s.class_id ?? '') !== targetClassId) : students;
+  const matching = candidates.filter(
     (s) => !searchNorm || (s.name ?? '').toLowerCase().includes(searchNorm) || (s.email ?? '').toLowerCase().includes(searchNorm),
   );
   const PICKER_PAGE_SIZE = 12;
@@ -81,7 +83,15 @@ export function StudentClassAssignment() {
   const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PICKER_PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * PICKER_PAGE_SIZE, matching.length);
   // Narrowing the list invalidates the current page — go back to the first.
-  useEffect(() => { setPage(1); }, [searchNorm, academicYearId]);
+  useEffect(() => { setPage(1); }, [searchNorm, academicYearId, targetClassId]);
+
+  // A hidden student must not stay selected: they would be assigned without being seen.
+  function chooseClass(classId: string) {
+    setTargetClassId(classId);
+    setResult(null);
+    const already = new Set(students.filter((s) => String(s.class_id ?? '') === classId).map((s) => String(s.id)));
+    setSelected((prev) => new Set([...prev].filter((id) => !already.has(id))));
+  }
 
   async function onAssign() {
     if (!targetClassId || selected.size === 0) return;
@@ -92,8 +102,9 @@ export function StudentClassAssignment() {
       setResult({ succeeded: res.succeeded, failed: res.failed });
       toast(t('Assigned {n} student(s)', { n: res.succeeded }), 'success');
       setSelected(new Set());
-      // Reflect the new class on the rows without a full reload.
-      setStudents((list) => list.map((s) => (res.succeeded > 0 && [...selected].includes(String(s.id)) ? { ...s, class_id: targetClassId } : s)));
+      // Reflect the new class without a full reload: only the students actually moved.
+      const moved = new Set(res.results.filter((r) => r.ok).map((r) => String(r.id)));
+      setStudents((list) => list.map((s) => (moved.has(String(s.id)) ? { ...s, class_id: targetClassId } : s)));
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -109,11 +120,11 @@ export function StudentClassAssignment() {
       */}
       <div className="card">
         <label className="mb-1.5 block text-sm font-medium">{t('Assign to class')}</label>
-        <select className="field w-full sm:max-w-md" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
+        <select className="field w-full sm:max-w-md" value={targetClassId} onChange={(e) => chooseClass(e.target.value)}>
           <option value="">{t('Select a class')}</option>
           {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
         </select>
-        <p className="mt-1.5 text-xs text-surface-400">{t('Each student’s current class is shown in the list below.')}</p>
+        <p className="mt-1.5 text-xs text-surface-400">{targetClassId ? t('Students already in this class are hidden.') : t('Each student’s current class is shown in the list below.')}</p>
       </div>
       {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{result.failed > 0 ? t('Done: {succeeded} succeeded, {failed} failed.', { succeeded: result.succeeded, failed: result.failed }) : t('Done: {succeeded} succeeded.', { succeeded: result.succeeded })}</p>}
       <div className="card overflow-hidden p-0">
@@ -163,7 +174,7 @@ export function StudentClassAssignment() {
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
             <span className="min-w-0 flex-1 truncate">{s.name} <span className="text-xs text-surface-400">{s.email}</span></span>
             {s.class_id ? (
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${String(s.class_id) === targetClassId ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`} title={t('Current class')}>
+              <span className="shrink-0 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300" title={t('Current class')}>
                 {classNameById.get(String(s.class_id)) ?? `#${s.class_id}`}
               </span>
             ) : (
@@ -176,7 +187,7 @@ export function StudentClassAssignment() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-2.5 text-sm dark:border-surface-800">
             <span className="text-surface-500">
               {searchNorm
-                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: matching.length, all: students.length })
+                ? t('{start}–{end} of {total} (filtered from {all})', { start: rangeStart, end: rangeEnd, total: matching.length, all: candidates.length })
                 : t('{start}–{end} of {total}', { start: rangeStart, end: rangeEnd, total: matching.length })}
             </span>
             <div className="flex items-center gap-2">

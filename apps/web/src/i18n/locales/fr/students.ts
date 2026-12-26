@@ -34,6 +34,7 @@ const students = {
   'Docs': 'Docs',
   'Assign to class': 'Affecter à la classe',
   'Each student’s current class is shown in the list below.': 'La classe actuelle de chaque étudiant est affichée dans la liste ci-dessous.',
+  'Students already in this class are hidden.': 'Les étudiants déjà dans cette classe sont masqués.',
   'Current class': 'Classe actuelle',
   'Assign selected': 'Affecter la sélection',
   'Assigned {n} student(s)': '{n} étudiant(s) affecté(s)',
