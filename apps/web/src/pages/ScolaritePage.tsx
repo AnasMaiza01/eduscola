@@ -136,10 +136,15 @@ export function ScolaritePage() {
   );
 }
 
+/** Where the Students tab remembers its filters, per school and per person. */
+const studentListKey = (user: { tenantId?: string; userId?: string } | null | undefined) =>
+  `eduscola.scolarite.students.${user?.tenantId ?? ''}.${user?.userId ?? ''}`;
+
 /** ============================== Overview ============================== */
 
 function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const { academicYearId } = useAcademicYear();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [teachers, setTeachers] = useState<Teacher[] | null>(null);
@@ -164,10 +169,24 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
     return byStatus;
   }, [students]);
 
+  // A student card opens the list it counts: the Students tab reads its view and status filter
+  // from the session, and dropped-out students are only listed under "Archives".
+  function openStudents(view: 'active' | 'archived', status: StudentStatus | '' = '') {
+    const key = studentListKey(user);
+    try {
+      window.sessionStorage.setItem(`${key}.view`, JSON.stringify(view));
+      window.sessionStorage.setItem(`${key}.status`, JSON.stringify(status));
+      window.sessionStorage.removeItem(`${key}.page`);
+    } catch { /* storage unavailable: the tab opens on its default list */ }
+    onNavigate('students');
+  }
+
   const cards: Array<{ label: TranslationKey; value: number | string; icon: React.ReactNode; tone: string; onClick?: () => void }> = [
-    { label: msg('Total students'), value: students?.length ?? '—', icon: <Users size={20} />, tone: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10', onClick: () => onNavigate('students') },
+    { label: msg('Total students'), value: students?.length ?? '—', icon: <Users size={20} />, tone: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10', onClick: () => openStudents('active') },
     { label: msg('Pre-enrolled'), value: counts.get('pre_enrolled') ?? 0, icon: <UserPlus size={20} />, tone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10', onClick: () => onNavigate('pre-enrollments') },
-    { label: msg('Registered'), value: counts.get('registered') ?? 0, icon: <CheckCircle2 size={20} />, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10', onClick: () => onNavigate('students') },
+    { label: msg('Registered'), value: counts.get('registered') ?? 0, icon: <CheckCircle2 size={20} />, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10', onClick: () => openStudents('active') },
+    { label: msg('Graduated'), value: counts.get('graduated') ?? 0, icon: <GraduationCap size={20} />, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-500/10', onClick: () => openStudents('active', 'graduated') },
+    { label: msg('Dropped out'), value: counts.get('dropped_out') ?? 0, icon: <Archive size={20} />, tone: 'bg-red-50 text-red-600 dark:bg-red-500/10', onClick: () => openStudents('archived') },
     { label: msg('Teachers'), value: teachers?.length ?? '—', icon: <GraduationCap size={20} />, tone: 'bg-accent-50 text-accent-600 dark:bg-accent-500/10', onClick: () => onNavigate('teachers') },
     { label: msg('Classes'), value: classes?.length ?? '—', icon: <CalendarClock size={20} />, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10', onClick: () => onNavigate('classes') },
     { label: msg('Pending requests'), value: pendingRequests?.length ?? '—', icon: <Inbox size={20} />, tone: 'bg-red-50 text-red-600 dark:bg-red-500/10', onClick: () => onNavigate('requests') },
@@ -240,7 +259,7 @@ function StudentsTab({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
 
   // The tab's filters, search, page and Active/Archives view outlive a visit to a student's record
   // (feedback #566, same as #564 on the standalone list): kept for the tab session, per school and account.
-  const listKey = `eduscola.scolarite.students.${user?.tenantId ?? ''}.${user?.userId ?? ''}`;
+  const listKey = studentListKey(user);
   const [statusRaw, setStatus] = usePersistedState<string>(`${listKey}.status`, '');
   const status = statusRaw as StudentStatus | '';
   const [programId, setProgramId] = usePersistedState<string>(`${listKey}.program`, '');
