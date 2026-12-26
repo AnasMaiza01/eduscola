@@ -6,7 +6,7 @@
  *   node scripts/seed-demo-everything.mjs                    # dry run (default)
  *   node scripts/seed-demo-everything.mjs --apply            # write
  *   node scripts/seed-demo-everything.mjs --apply --only finance,internships
- *   node scripts/seed-demo-everything.mjs --rollback         # print the undo SQL
+ *   node scripts/seed-demo-everything.mjs --rollback         # count what the undo would delete, per table
  *   node scripts/seed-demo-everything.mjs --rollback --apply # run it
  *
  * Env: GATEWAY_URL (default http://localhost:4020, the PROD stack), TENANT
@@ -703,21 +703,31 @@ async function seed() {
 
 /* --------------------------------------------------------------- rollback */
 
-function rollbackSql() {
+/** The undo as ordered statements; the dry run counts the same predicates, so what it prints is what --apply deletes. */
+function rollbackPlan() {
   const S = quoteIdentifier(SCHEMA);
   const have = new Set(psql(`SELECT table_name FROM information_schema.tables WHERE table_schema = :'tenant_schema'`, { quiet: true }).split('\n'));
   const DEMO_EMAIL = `email LIKE '%@' || :'domain'`;
-  const DS = `(SELECT id::text FROM ${S}.students__student WHERE ${DEMO_EMAIL})`;
-  const DT = `(SELECT id::text FROM ${S}.teachers__teacher WHERE ${DEMO_EMAIL})`;
+  // A demo student or teacher may already have been deleted in the app, leaving their rows behind (feedback #762).
+  // Their ids survive on the demo person / demo course; an id that is still a live row is never taken from there.
+  const goneStudents = have.has('students__person')
+    ? ` UNION SELECT p.first_student_id::text FROM ${S}.students__person p WHERE ${DEMO_EMAIL} AND p.first_student_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM ${S}.students__student s WHERE s.id::text = p.first_student_id::text)`
+    : '';
+  const DS = `(SELECT id::text FROM ${S}.students__student WHERE ${DEMO_EMAIL}${goneStudents})`;
+  const DT = `(SELECT id::text FROM ${S}.teachers__teacher WHERE ${DEMO_EMAIL}
+        UNION SELECT c.teacher_id::text FROM ${S}.courses__course c WHERE c.code LIKE :'code' || '%' AND c.teacher_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM ${S}.teachers__teacher t WHERE t.id::text = c.teacher_id::text))`;
   const DK = `(SELECT id::text FROM ${S}.courses__course WHERE code LIKE :'code' || '%')`;
   const DM = `(SELECT id::text FROM ${S}.modules__module WHERE code LIKE :'code' || '%')`;
   const DC = `(SELECT id::text FROM ${S}.classes__cohort WHERE name LIKE :'mark' || '%' UNION SELECT id::text FROM ${S}.classes__class WHERE name LIKE :'mark' || '%')`;
   const M = `:'mark' || '%'`;
   // [table, predicate] — children before parents.
   const plan = [
-    ['exams__seating', `exam_id::text IN (SELECT id::text FROM ${S}.exams__exam WHERE class_id::text IN ${DC})`],
-    ['exams__absence', `exam_id::text IN (SELECT id::text FROM ${S}.exams__exam WHERE class_id::text IN ${DC})`],
-    ['exams__exam', `class_id::text IN ${DC}`],
+    // The name marker also covers the exams scripts/seed-pedagogique.mjs put on real classes.
+    ['exams__seating', `exam_id::text IN (SELECT id::text FROM ${S}.exams__exam WHERE class_id::text IN ${DC} OR name LIKE ${M})`],
+    ['exams__absence', `exam_id::text IN (SELECT id::text FROM ${S}.exams__exam WHERE class_id::text IN ${DC} OR name LIKE ${M})`],
+    ['exams__exam', `class_id::text IN ${DC} OR name LIKE ${M}`],
     ['grades__grade', `class_id::text IN ${DC} OR student_id::text IN ${DS}`],
     ['grades__publication', `class_id::text IN ${DC}`],
     ['attendance__record', `session_id::text IN (SELECT id::text FROM ${S}.attendance__session WHERE class_id::text IN ${DC})`],
@@ -751,7 +761,8 @@ function rollbackSql() {
     ['documents__document_request', `student_id::text IN ${DS}`],
     ['documents__student_document', `student_id::text IN ${DS}`],
     ['students__student_request', `student_id::text IN ${DS}`],
-    ['complaints__complaint', `student_id::text IN ${DS}`],
+    ['complaints__complaint', `student_id::text IN ${DS} OR subject LIKE ${M}`],
+    ['notifications__notification', `user_email LIKE '%@' || :'domain'`],
     ['admissions__applicant', DEMO_EMAIL],
     ['blog__post', `title LIKE ${M}`],
     ['contact__inquiry', DEMO_EMAIL],
@@ -763,35 +774,32 @@ function rollbackSql() {
     ['parents__student_parent', `student_id::text IN ${DS}`],
     ['parents__parent', DEMO_EMAIL],
     ['students__enrollment', `student_id::text IN ${DS}`],
-  ].filter(([t]) => have.has(t));
-
-  const lines = ['BEGIN;'];
-  // Persons are shared across a student's yearly rows, so one is removed only
-  // when NO non-demo student points at it. Captured before the students go.
-  if (have.has('students__person')) lines.push(`CREATE TEMP TABLE _demo_person ON COMMIT DROP AS SELECT DISTINCT person_id FROM ${S}.students__student WHERE ${DEMO_EMAIL} AND person_id IS NOT NULL;`);
-  for (const [t, where] of plan) lines.push(`DELETE FROM ${S}.${quoteIdentifier(t)} WHERE ${where};`);
-  lines.push(`DELETE FROM ${S}.students__student WHERE ${DEMO_EMAIL};`);
-  if (have.has('students__person')) lines.push(`DELETE FROM ${S}.students__person p USING _demo_person d WHERE p.id = d.person_id AND NOT EXISTS (SELECT 1 FROM ${S}.students__student s WHERE s.person_id = p.id);`);
-  if (have.has('courses__course_teacher')) lines.push(`DELETE FROM ${S}.courses__course_teacher WHERE course_id::text IN ${DK} OR teacher_id::text IN ${DT};`);
-  if (have.has('courses__module_course')) lines.push(`DELETE FROM ${S}.courses__module_course WHERE course_id::text IN ${DK} OR module_id::text IN ${DM};`);
-  lines.push(
-    `DELETE FROM ${S}.teachers__teacher WHERE ${DEMO_EMAIL};`,
-    `DELETE FROM ${S}.classes__cohort WHERE name LIKE ${M};`,
-    `DELETE FROM ${S}.classes__class WHERE name LIKE ${M};`,
-    `DELETE FROM ${S}.courses__course WHERE code LIKE :'code' || '%';`,
-    `DELETE FROM ${S}.modules__module WHERE code LIKE :'code' || '%';`,
-    `DELETE FROM ${S}.programs__program WHERE code = :'code' || 'PROG';`,
-    // Demo logins. user_tenants cascades from users.
-    `DELETE FROM control_plane.users WHERE ${DEMO_EMAIL} AND tenant_id = :'tenant_id';`,
-    'COMMIT;',
-  );
-  return lines.join('\n');
+    // A person is shared across a student's yearly rows: gone only when no non-demo student points at it.
+    ['students__student', DEMO_EMAIL],
+    ['students__person', `${DEMO_EMAIL} AND NOT EXISTS (SELECT 1 FROM ${S}.students__student s WHERE s.person_id = students__person.id AND (s.email IS NULL OR s.email NOT LIKE '%@' || :'domain'))`],
+    ['courses__course_teacher', `course_id::text IN ${DK} OR teacher_id::text IN ${DT}`],
+    ['courses__module_course', `course_id::text IN ${DK} OR module_id::text IN ${DM}`],
+    ['teachers__teacher', DEMO_EMAIL],
+    ['classes__cohort', `name LIKE ${M}`],
+    ['classes__class', `name LIKE ${M}`],
+    ['courses__course', `code LIKE :'code' || '%'`],
+    ['modules__module', `code LIKE :'code' || '%'`],
+    ['programs__program', `code = :'code' || 'PROG'`],
+  ].filter(([t]) => have.has(t)).map(([t, where]) => [`${S}.${quoteIdentifier(t)}`, where]);
+  // Demo logins. user_tenants cascades from users.
+  return [...plan, ['control_plane.users', `${DEMO_EMAIL} AND tenant_id = :'tenant_id'`]];
 }
 
 async function rollback() {
-  const sql = rollbackSql();
-  if (!APPLY) { console.log(sql + '\n\nDry run — SQL above uses the script\'s safely supplied psql variables and was NOT executed. Re-run with --rollback --apply.'); return; }
-  console.log(psql(sql));
+  const plan = rollbackPlan();
+  if (!APPLY) {
+    const rows = psql(plan.map(([table, where]) => `SELECT '${table.replace(/"/g, '')}', count(*) FROM ${table} WHERE ${where};`).join('\n'))
+      .split('\n').map((l) => l.split('|')).filter(([, n]) => n !== '0');
+    console.log(rows.map(([t, n]) => `  ${t.padEnd(56)} ${n}`).join('\n') || '  nothing left');
+    console.log(`\nDry run: ${rows.reduce((sum, [, n]) => sum + Number(n), 0)} row(s) would be deleted. Re-run with --rollback --apply.`);
+    return;
+  }
+  console.log(psql(['BEGIN;', ...plan.map(([table, where]) => `DELETE FROM ${table} WHERE ${where};`), 'COMMIT;'].join('\n')));
   console.log('Rolled back. Every row keyed on the [DEMO] markers is gone; no real record was touched.');
 }
 
