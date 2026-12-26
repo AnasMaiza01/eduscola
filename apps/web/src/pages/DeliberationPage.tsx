@@ -35,6 +35,7 @@ import { TranscriptView } from './TranscriptsPage';
 import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { EmptyState } from '../components/ui/States';
 import { PageTabs } from '../components/ui/Tabs';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { semesterLabel, studyYearLabel } from '../utils/studyYear';
 
@@ -665,6 +666,7 @@ function JuryTab() {
 function DebtsTab() {
   const { t } = useI18n();
   const [debts, setDebts] = useState<ModuleDebt[] | null>(null);
+  const paged = usePaged(debts ?? []); // feedback #767
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     apiModuleDebts().then(setDebts).catch((e) => { setError((e as Error).message); setDebts([]); });
@@ -687,7 +689,7 @@ function DebtsTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {debts.map((d, i) => (
+              {paged.rows.map((d, i) => (
                 <tr key={i}>
                   <td className="px-4 py-3 font-medium">{d.studentName ?? d.studentId}</td>
                   <td className="px-4 py-3">{d.moduleName ?? d.moduleId}</td>
@@ -697,6 +699,7 @@ function DebtsTab() {
             </tbody>
           </table>
         )}
+        <Pager paged={paged} />
       </div>
     </div>
   );

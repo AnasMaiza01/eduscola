@@ -316,6 +316,7 @@ function PublicationTab() {
   const [pubs, setPubs] = useState<Map<string, Publication>>(new Map());
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const paged = usePaged(classes); // feedback #767: a school has well over a hundred classes
 
   useEffect(() => {
     let live = true;
@@ -366,7 +367,7 @@ function PublicationTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {classes.map((c) => {
+              {paged.rows.map((c) => {
                 const p = pubs.get(c.id);
                 return (
                   <tr key={c.id}>
@@ -398,6 +399,7 @@ function PublicationTab() {
               })}
             </tbody>
           </table>
+          <Pager paged={paged} />
         </div>
       )}
     </div>
