@@ -581,7 +581,7 @@ function ExamModal({
         examType: form.examType || undefined,
       };
       if (exam) await apiUpdateExam(exam.id, payload);
-      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined, academicYearId });
+      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined, examType: form.examType ?? '', academicYearId });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

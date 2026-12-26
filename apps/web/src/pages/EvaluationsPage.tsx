@@ -176,6 +176,7 @@ function RetakesTab() {
         room: (form.roomId ? rooms?.find((r) => r.id === form.roomId)?.name : form.room.trim()) || undefined,
         roomId: form.roomId || undefined,
         session: 'rattrapage',
+        examType: 'exam',
       });
       toast(t('Retake session created'), 'success');
       setForm({ date: '', startTime: '', endTime: '', room: '', roomId: '' });

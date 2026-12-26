@@ -2754,7 +2754,7 @@ export async function apiListExams(
 }
 
 /** POST /exams — schedule an exam. */
-export async function apiCreateExam(input: ExamInput): Promise<Exam> {
+export async function apiCreateExam(input: ExamInput & { examType: string }): Promise<Exam> {
   const res = await fetch(`${BASE}/exams`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
