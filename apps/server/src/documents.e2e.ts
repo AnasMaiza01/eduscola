@@ -132,7 +132,7 @@ async function main(): Promise<void> {
   const rpc = (operation: string, tenantId: string, payload: Record<string, unknown>) =>
     bus.request({ targetPlugin: 'documents', operation, version: 1, tenantId, source: 'documents-e2e', payload });
 
-  const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
+  const ada = (await send('POST', '/students', acme, { gender: 'F', name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
 
   // ==========================================================================
   banner('0. Tenant-wide generated PDF template catalog');
@@ -575,7 +575,7 @@ async function main(): Promise<void> {
   // A parent NOT linked to the student cannot sign.
   // A parent must now have a child, so give the stranger their OWN child —
   // linking them to Ada would defeat the check on the next lines.
-  const otherKid = (await send('POST', '/students', acme, { name: 'Unrelated Kid', email: 'unrelated@acme.test' })).body.student;
+  const otherKid = (await send('POST', '/students', acme, { gender: 'F', name: 'Unrelated Kid', email: 'unrelated@acme.test' })).body.student;
   await send('POST', '/parents', acme, { name: 'Stranger', email: 'stranger@acme.test', studentIds: [String(otherKid.id)] });
   const strangerToken = token('acme', 'stranger@acme.test');
   const unsigned = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: signType.id })).body.request;

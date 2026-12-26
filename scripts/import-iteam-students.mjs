@@ -95,6 +95,8 @@ function readRows() {
       email,
       emailPro,
       gender: GENDERS[norm(r['Civilite'])],
+      // The workbook does not always record the sex: said so, never guessed.
+      ...(GENDERS[norm(r['Civilite'])] ? {} : { genderUnknown: true }),
       nationality: clean(r['Nationalité']),
       dateOfBirth: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '',
       placeOfBirth: clean(r['Lieu de naissance']),

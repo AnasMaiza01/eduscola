@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     (await send('POST', '/classes', acme, { courseId, teacherId: teacher.id, name, startDate: '2026-09-01', endDate: '2026-12-15', room: 'R', capacity: 30 })).body.class;
   const classA = await mkClass(courseA.id, 'Algorithms Fall');
   const classB = await mkClass(courseB.id, 'Databases Fall');
-  const student = (await send('POST', '/students', acme, { name: 'Stu One', email: 's1@acme.test' })).body.student;
+  const student = (await send('POST', '/students', acme, { gender: 'F', name: 'Stu One', email: 's1@acme.test' })).body.student;
 
   // Feedback #717: an average is made of the SUBJECTS' final marks, as on the grade sheet and the PV.
   // Class A (subject coefficient 3): exam 16 + CC 10 under the default 60/40 formula → 13.6 (the mean
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('4. Tenant isolation (acme ↔ globex)');
-  const gStudent = (await send('POST', '/students', globex, { name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
+  const gStudent = (await send('POST', '/students', globex, { gender: 'F', name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
   const gGen = await send('POST', '/transcripts', globex, { studentId: gStudent.id });
   check('globex generates its own transcript from its own data', gGen.ok && gGen.body.transcript?.studentName === 'Globex Stu');
   const acmeDb = Number((await db.tenantQueryForTenant<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM transcripts__transcript'))[0]?.c);

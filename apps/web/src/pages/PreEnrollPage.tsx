@@ -136,7 +136,7 @@ export function PreEnrollPage() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Gender')}</label>
-                  <select className="field w-full" value={form.gender} onChange={(e) => set('gender', e.target.value)}>
+                  <select className="field w-full" value={form.gender} onChange={(e) => set('gender', e.target.value)} required>
                     <option value="">—</option>
                     <option value="male">{t('Male')}</option>
                     <option value="female">{t('Female')}</option>

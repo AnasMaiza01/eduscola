@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   };
 
   const mkStudent = async (tok: string, name: string, email: string) =>
-    (await send('POST', '/students', tok, { name, email })).body.student;
+    (await send('POST', '/students', tok, { gender: 'F', name, email })).body.student;
 
   const ada = await mkStudent(acme, 'Ada Lovelace', 'ada@acme.test');
   const alan = await mkStudent(acme, 'Alan Turing', 'alan@acme.test');

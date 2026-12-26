@@ -117,8 +117,8 @@ async function main(): Promise<void> {
     send('POST', '/classes', admin, { courseId, teacherId, name, startDate: '2026-01-01', endDate: '2026-12-31', room: 'A1', capacity: 30, hoursPerWeek: 3 });
   const k1 = String((await mkClass('K1', t1Id)).body.class?.id ?? '');
   const k2 = String((await mkClass('K2', t2Id)).body.class?.id ?? '');
-  const s1Id = String((await send('POST', '/students', admin, { name: 'Sami', email: 's1@navt.test' })).body.student?.id ?? '');
-  const s2Id = String((await send('POST', '/students', admin, { name: 'Lina', email: 's2@navt.test' })).body.student?.id ?? '');
+  const s1Id = String((await send('POST', '/students', admin, { gender: 'F', name: 'Sami', email: 's1@navt.test' })).body.student?.id ?? '');
+  const s2Id = String((await send('POST', '/students', admin, { gender: 'F', name: 'Lina', email: 's2@navt.test' })).body.student?.id ?? '');
   await send('POST', `/classes/${k1}/students`, admin, { studentId: s1Id });
   await send('POST', `/classes/${k2}/students`, admin, { studentId: s2Id });
   const parentRes = await send('POST', '/parents', admin, { name: 'Parent One', email: 'p1@navt.test', studentIds: [s1Id] });

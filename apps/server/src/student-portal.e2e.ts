@@ -71,7 +71,7 @@ async function main(): Promise<void> {
   const course = (await send('POST', '/courses', setup, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const classA = (await send('POST', '/classes', setup, { courseId: course.id, teacherId: teacher.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
   await send('POST', '/classes', setup, { courseId: course.id, teacherId: teacher.id, name: 'CS101 B (not enrolled)', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R2', capacity: 30 });
-  const samS = (await send('POST', '/students', setup, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const samS = (await send('POST', '/students', setup, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, setup, { studentId: samS.id });
   await send('POST', '/grades/bulk', setup, { classId: classA.id, type: 'quiz', grades: [{ studentId: samS.id, value: 17 }] });
   await send('POST', '/exams', setup, { examType: 'exam', classId: classA.id, name: 'Midterm', date: '2026-10-01', startTime: '09:00', endTime: '11:00' });
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   const gTeacher = (await send('POST', '/teachers', gsetup, { name: 'Grace', email: 'grace@globex.test' })).body.teacher;
   const gCourse = (await send('POST', '/courses', gsetup, { name: 'GX', code: 'G1', credits: 1 })).body.course;
   const gClass = (await send('POST', '/classes', gsetup, { courseId: gCourse.id, teacherId: gTeacher.id, name: 'GX Class', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R', capacity: 20 })).body.class;
-  const ginaS = (await send('POST', '/students', gsetup, { name: 'Gina', email: 'gina@globex.test' })).body.student;
+  const ginaS = (await send('POST', '/students', gsetup, { gender: 'F', name: 'Gina', email: 'gina@globex.test' })).body.student;
   await send('POST', `/classes/${gClass.id}/students`, gsetup, { studentId: ginaS.id });
 
   // ==========================================================================

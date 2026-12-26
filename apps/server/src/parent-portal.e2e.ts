@@ -70,8 +70,8 @@ async function main(): Promise<void> {
   const teacher = (await send('POST', '/teachers', setup, { name: 'Ada', email: 'ada@acme.test' })).body.teacher;
   const course = (await send('POST', '/courses', setup, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const classA = (await send('POST', '/classes', setup, { courseId: course.id, teacherId: teacher.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
-  const samS = (await send('POST', '/students', setup, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
-  const sueS = (await send('POST', '/students', setup, { name: 'Sue Other', email: 'sue@acme.test' })).body.student;
+  const samS = (await send('POST', '/students', setup, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const sueS = (await send('POST', '/students', setup, { gender: 'F', name: 'Sue Other', email: 'sue@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, setup, { studentId: samS.id });
   await send('POST', '/grades/bulk', setup, { classId: classA.id, type: 'quiz', grades: [{ studentId: samS.id, value: 18 }] });
   const session = (await send('POST', '/attendance/sessions', setup, { classId: classA.id, date: today(), teacherId: teacher.id })).body.session;
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   check('email with no parent profile → 404', (await send('GET', '/portal/parent/me', tokenFor('acme', 'nobody@acme.test'))).status === 404);
   // The globex parent needs a globex child of their own; the assertion below
   // is that they see no ACME children, not that they see nothing at all.
-  const gKid = (await send('POST', '/students', gsetup, { name: 'GX Kid', email: 'gkid@globex.test' })).body.student;
+  const gKid = (await send('POST', '/students', gsetup, { gender: 'F', name: 'GX Kid', email: 'gkid@globex.test' })).body.student;
   await send('POST', '/parents', gsetup, { name: 'GX Parent', email: 'gparent@globex.test', studentIds: [String(gKid.id)] });
   // Isolation: the globex parent sees their OWN globex child and none of acme's.
   // This used to assert an empty list, which only held because a parent could be

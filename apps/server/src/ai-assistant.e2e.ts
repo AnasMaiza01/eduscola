@@ -67,10 +67,10 @@ async function main(): Promise<void> {
   };
 
   // Fixtures
-  await send('POST', '/students', acme, { name: 'Alan Turing', email: 'alan@acme.test' });
-  await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test' });
+  await send('POST', '/students', acme, { gender: 'F', name: 'Alan Turing', email: 'alan@acme.test' });
+  await send('POST', '/students', acme, { gender: 'F', name: 'Grace Hopper', email: 'grace@acme.test' });
   await send('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test', subject: 'Math' });
-  await send('POST', '/students', globex, { name: 'Gina Globex', email: 'gina@globex.test' });
+  await send('POST', '/students', globex, { gender: 'F', name: 'Gina Globex', email: 'gina@globex.test' });
 
   banner('1. Answers a question (mock provider, offline)');
   const r1 = await send('POST', '/ai/ask', acme, { question: 'How many students do we have?', context: 'general' });

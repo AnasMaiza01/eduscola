@@ -122,6 +122,7 @@ function StaffStudentsPage() {
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [gender, setGender] = useState('');
   const [programId, setProgramId] = useState('');
   const [programs, setPrograms] = useState<Program[]>([]);
   const [saving, setSaving] = useState(false);
@@ -234,7 +235,7 @@ function StaffStudentsPage() {
     setSaving(true);
     setError(null);
     try {
-      const fields = { name: name.trim(), email: email.trim(), ...(programId ? { programId } : {}), ...(academicYearId ? { academicYearId } : {}) };
+      const fields = { name: name.trim(), email: email.trim(), gender, ...(programId ? { programId } : {}), ...(academicYearId ? { academicYearId } : {}) };
       if (emailLogin) {
         // Welcome email path: the gateway provisions the Student login (creating
         // it if needed) and emails the credentials. The student row is created
@@ -253,6 +254,7 @@ function StaffStudentsPage() {
       }
       setName('');
       setEmail('');
+      setGender('');
       setProgramId('');
       setPassword('');
       setEmailLogin(false);
@@ -312,6 +314,16 @@ function StaffStudentsPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                {t('Gender')}
+              </label>
+              <select className="field" value={gender} onChange={(e) => setGender(e.target.value)} required>
+                <option value="">—</option>
+                <option value="M">{t('Male')}</option>
+                <option value="F">{t('Female')}</option>
+              </select>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">

@@ -298,7 +298,7 @@ export async function seed(): Promise<SeedResult> {
     { name: 'Emna Karray', email: 'emna.student@e2e.com' },
     { name: 'Karim Bouzid', email: 'karim.student@e2e.com' },
   ]) {
-    const r = await api<{ student: SeededStudent }>('/students', { method: 'POST', token: admin.token, body: s });
+    const r = await api<{ student: SeededStudent }>('/students', { method: 'POST', token: admin.token, body: { gender: 'F', ...s } });
     students.push(r.student);
   }
 

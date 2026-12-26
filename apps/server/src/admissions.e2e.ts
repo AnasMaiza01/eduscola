@@ -162,7 +162,7 @@ async function main(): Promise<void> {
 
   // Feedback #468: an accepted applicant whose email already belongs to an active
   // student used to fail with the raw "students__student_email_active_key" error.
-  const existingStudent = await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@apply.test' });
+  const existingStudent = await send('POST', '/students', acme, { gender: 'F', name: 'Grace Hopper', email: 'grace@apply.test' });
   const existingId = existingStudent.body.student?.id;
   const returning = (await send('POST', '/applicants/public', undefined, { tenantId: 'acme', firstName: 'Grace', lastName: 'Hopper', email: 'grace@apply.test', programId: program.id })).body.applicant;
   await send('PATCH', `/applicants/${returning.id}`, acme, { status: 'under_review' });

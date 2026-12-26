@@ -236,7 +236,7 @@ async function main(): Promise<void> {
   check('assign room (free-text) → exam.room updated', roomUpd.ok && roomUpd.body.exams?.[0]?.room === 'A-105');
   const invig = await send('POST', `/exams/${e1.body.exam.id}/invigilators`, acme, { invigilators: [teacher.id] });
   check('assign invigilators → exam.invigilators = [teacher]', invig.ok && Array.isArray(invig.body.exam?.invigilators) && invig.body.exam.invigilators[0] === teacher.id);
-  const student = (await send('POST', '/students', acme, { name: 'Absent Stu', email: 'absent@acme.test' })).body.student;
+  const student = (await send('POST', '/students', acme, { gender: 'F', name: 'Absent Stu', email: 'absent@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, acme, { studentId: student.id });
   const absent = await send('POST', `/exams/${e1.body.exam.id}/absences`, acme, { studentId: student.id, reason: 'sick' });
   check('mark absence (with reason) → absence record', absent.ok && absent.body.absence?.studentId === student.id && absent.body.absence?.reason === 'sick');

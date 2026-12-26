@@ -100,7 +100,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('4. Student competency assessment — UPSERT + resolved names');
-  const student = (await send('POST', '/students', acme, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const student = (await send('POST', '/students', acme, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   const teacher = (await send('POST', '/teachers', acme, { name: 'Ada Assessor', email: 'ada@acme.test' })).body.teacher;
   const a1 = await send('POST', `/iso/students/${student.id}/assess`, acme, { competencyId: comp.id, level: 'beginner', assessedBy: teacher.id, notes: 'first pass' });
   check('assess → level set + assessedAt', a1.ok && a1.body.assessment.level === 'beginner' && !!a1.body.assessment.assessedAt);

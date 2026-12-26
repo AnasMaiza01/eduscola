@@ -68,7 +68,7 @@ const SECTIONS: { title: TranslationKey; fields: FieldDef[] }[] = [
     fields: [
       { key: 'first_name', label: msg('First name'), required: true },
       { key: 'last_name', label: msg('Last name'), required: true },
-      { key: 'gender', label: msg('Gender'), options: GENDERS },
+      { key: 'gender', label: msg('Gender'), options: GENDERS, required: true },
       { key: 'nationality', label: msg('Nationality'), options: 'nationalities' },
       { key: 'date_of_birth', label: msg('Date of birth'), kind: 'date' },
       { key: 'place_of_birth', label: msg('Place of birth') },
@@ -137,7 +137,7 @@ const PRE_SECTIONS: { title: TranslationKey; fields: FieldDef[] }[] = [
     fields: [
       { key: 'first_name', label: msg('First name'), required: true },
       { key: 'last_name', label: msg('Last name'), required: true },
-      { key: 'gender', label: msg('Gender'), options: GENDERS },
+      { key: 'gender', label: msg('Gender'), options: GENDERS, required: true },
       { key: 'date_of_birth', label: msg('Date of birth'), kind: 'date' },
       { key: 'place_of_birth', label: msg('Place of birth') },
       { key: 'cin', label: msg('CIN') },
@@ -320,7 +320,7 @@ export function AddStudentModal({
                         {t(f.label)} {f.required && <span className="text-red-500">*</span>}
                       </label>
                       {f.options ? (
-                        <select className="field" value={form[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
+                        <select className="field" value={form[f.key] ?? ''} required={f.required} onChange={(e) => set(f.key, e.target.value)}>
                           <option value="">—</option>
                           {f.options === 'nationalities'
                             ? nationalityOptions().map((o) => (<option key={o.value} value={o.value}>{nationalityWithFlag(o.value)}</option>))

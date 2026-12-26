@@ -178,9 +178,9 @@ async function main(): Promise<void> {
     banner('2. Where a student stands');
     const lic = (await send('POST', '/programs', adminT, { name: 'E2E Licence Stages', code: 'E2E-ST-LIC', durationYears: 3, level: 'Licence' })).body.program;
     programIds.push(String(lic?.id));
-    await send('POST', '/students', plain, { name: 'Salma Licence', email: 'salma@stages.e2e', programId: String(lic.id), year: 'L3' });
-    await send('POST', '/students', plain, { name: 'Amine Licence', email: 'amine@stages.e2e', programId: String(lic.id), year: 'L1' });
-    await send('POST', '/students', plain, { name: 'Nour Sans Niveau', email: 'nour@stages.e2e', year: '2024-2025' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Salma Licence', email: 'salma@stages.e2e', programId: String(lic.id), year: 'L3' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Amine Licence', email: 'amine@stages.e2e', programId: String(lic.id), year: 'L1' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Nour Sans Niveau', email: 'nour@stages.e2e', year: '2024-2025' });
     const supTeacher = (await send('POST', '/teachers', adminT, { name: 'Prof Encadrant', email: 'prof.sup@stages.e2e' })).body.teacher;
     await send('POST', '/teachers', adminT, { name: 'Prof Autre', email: 'prof.other@stages.e2e' });
     const salmaId = (await q<{ id: string }>(`SELECT id::text AS id FROM students__student WHERE email = 'salma@stages.e2e'`))[0]?.id;
@@ -333,9 +333,9 @@ async function main(): Promise<void> {
     check('the office may file any type for a student (no path lock for staff)', office.ok && office.body.stage?.status === 'draft');
 
     banner('11. The office notifies chosen students (in-app + e-mail)');
-    await send('POST', '/students', plain, { name: 'Annonce Un', email: 'annonce.un@stages-e2e.test', year: 'L3' });
-    await send('POST', '/students', plain, { name: 'Annonce Deux', email: 'annonce.deux@stages-e2e.test', year: 'L3' });
-    await send('POST', '/students', plain, { name: 'Annonce Trois', email: 'annonce.trois@stages-e2e.test', year: 'L3' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Annonce Un', email: 'annonce.un@stages-e2e.test', year: 'L3' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Annonce Deux', email: 'annonce.deux@stages-e2e.test', year: 'L3' });
+    await send('POST', '/students', plain, { gender: 'F', name: 'Annonce Trois', email: 'annonce.trois@stages-e2e.test', year: 'L3' });
     const annIds = await q<{ id: string; email: string }>(`SELECT id::text AS id, email FROM students__student WHERE email IN ('annonce.un@stages-e2e.test','annonce.deux@stages-e2e.test')`);
     const ann = { studentIds: [...annIds.map((r) => r.id), salmaId, '999999999'], title: 'Réunion stages PFE', message: 'Réunion d’information jeudi à 10h, amphi A.' };
     const sent = await send('POST', '/internships/announce', adminT, ann);

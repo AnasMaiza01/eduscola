@@ -274,7 +274,7 @@ async function main(): Promise<void> {
     // 409 is the cap; any other status means the cap did not fire. Asserting on
     // 409 rather than on 2xx keeps the check about the LIMIT and not about the
     // downstream plugin validation of the payload.
-    const createStudent = async () => (await send('POST', '/students', admin, { name: 'Boundary', email: `b${Date.now()}@ent.test` })).status;
+    const createStudent = async () => (await send('POST', '/students', admin, { gender: 'F', name: 'Boundary', email: `b${Date.now()}@ent.test` })).status;
     const createTeacher = async () => (await send('POST', '/teachers', admin, { name: 'Boundary', email: `bt${Date.now()}@ent.test` })).status;
     const createClass = async () => (await send('POST', '/classes', admin, {
       courseId: '1', teacherId: '1', name: 'Boundary', startDate: '2026-01-01', endDate: '2026-06-30', room: 'R', capacity: 30,

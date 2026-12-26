@@ -449,6 +449,7 @@ async function importStudents() {
       ...(clean(r['Année Bac']) ? { bacYear: clean(r['Année Bac']) } : {}),
       ...(clean(r['Type Bac']) ? { bacType: clean(r['Type Bac']) } : {}),
       ...(emailPro ? { emailPro } : {}),
+      genderUnknown: true, // this workbook has no column for it: never guessed
     };
     try {
       if (APPLY) await write('POST', '/students', body);

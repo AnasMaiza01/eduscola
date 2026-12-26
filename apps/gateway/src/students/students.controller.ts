@@ -20,7 +20,7 @@ import { randomInt } from 'node:crypto';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import {
   LevelAliasRemoveSchema, LevelAliasSchema, LevelProgressionList, MAX_STUDENT_PHOTO_BATCH, ReEnrollDto, ReEnrollPlan, ReEnrollPlanStatus, ReEnrollSchema,
-  SaveLevelProgressionsSchema, studentCreateBlocked,
+  SaveLevelProgressionsSchema, studentCreateBlocked, recordedSex,
 } from '@eduscola/contracts';
 import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
 import { AuthGuard } from '../auth/auth.guard';
@@ -164,7 +164,14 @@ export class StudentsController {
       throw new ConflictException('Upgrade your subscription to add more students');
     }
 
-    const { credentials, ...rest } = body ?? {};
+    const { credentials, genderUnknown, ...rest } = body ?? {};
+    // The sex is required, so statistics do not fill up with "not specified" (feedback #784).
+    // An import whose source does not record it says so (`genderUnknown`, Admin only):
+    // nothing is guessed.
+    const importWithoutSex = genderUnknown === true && req.user?.role === 'Admin' && !String(rest.gender ?? '').trim();
+    if (!recordedSex(rest.gender) && !importWithoutSex) {
+      throw new BadRequestException('gender is required (male or female)');
+    }
     // A photo may ride along with the create. Validated here rather than trusted:
     // `photo` is rendered as an <img src> everywhere the student appears.
     const fields: Record<string, unknown> = { ...rest, ...optionalStudentPhotoFields(rest) };
@@ -630,6 +637,15 @@ export class StudentsController {
     const ctx = this.context.get();
     // `id` comes from the path, never the body — a body id must not retarget the write.
     const { id: _ignored, ...fields } = body ?? {};
+    // A recorded sex cannot be erased or replaced by something unreadable (feedback #784).
+    // A record that never had one is left as it is and stays editable.
+    if ('gender' in fields && !recordedSex(fields.gender)) {
+      const { student } = await this.call('students', 'get', { id });
+      const stored = String((student as { gender?: unknown } | null)?.gender ?? '').trim();
+      if (stored && String(fields.gender ?? '').trim() !== stored) {
+        throw new BadRequestException('gender must be male or female');
+      }
+    }
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'update',

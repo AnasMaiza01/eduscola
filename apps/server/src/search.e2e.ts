@@ -59,11 +59,11 @@ async function main(): Promise<void> {
 
   // Fixtures (acme)
   await send('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test', subject: 'Math' });
-  await send('POST', '/students', acme, { name: 'Alan Turing', email: 'alan@acme.test' });
-  await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test' });
+  await send('POST', '/students', acme, { gender: 'F', name: 'Alan Turing', email: 'alan@acme.test' });
+  await send('POST', '/students', acme, { gender: 'F', name: 'Grace Hopper', email: 'grace@acme.test' });
   await send('POST', '/courses', acme, { name: 'Algorithms', code: 'ALG101', credits: 3 });
   // Fixtures (globex) — isolation
-  await send('POST', '/students', globex, { name: 'Ada Globex', email: 'ada@globex.test' });
+  await send('POST', '/students', globex, { gender: 'F', name: 'Ada Globex', email: 'ada@globex.test' });
 
   banner('1. Search by name / email / code + type filter + limit');
   const byName = (await send('GET', '/search?q=ada', acme)).body.results as any[];

@@ -105,7 +105,7 @@ async function main(): Promise<void> {
   const teacher = (await send('POST', '/teachers', acmeAdmin, { name: 'Ada', email: 'ada@acme.test' })).body.teacher;
   const course = (await send('POST', '/courses', acmeAdmin, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const cls = (await send('POST', '/classes', acmeAdmin, { courseId: course.id, teacherId: teacher.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
-  const sam = (await send('POST', '/students', acmeAdmin, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const sam = (await send('POST', '/students', acmeAdmin, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acmeAdmin, { studentId: sam.id });
   await send('POST', '/parents', acmeAdmin, { name: 'Pat Parent', email: 'pat@acme.test', phone: '+216 20 000 000', studentIds: [String(sam.id)] });
 

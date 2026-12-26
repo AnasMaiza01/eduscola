@@ -108,7 +108,7 @@ async function main(): Promise<void> {
   // Fixtures: this suite's own students only.
   const made: Array<{ tenant: string; id: string }> = [];
   const student = async (tok: string, tenant: string, first: string, last: string) => {
-    const r = await send('POST', '/students', tok, { name: `${first} ${last}`, firstName: first, lastName: last, email: `${first}.${last}.${Date.now()}@mcp.test`.toLowerCase(), phone1: '+21620000000', cin: '09999999' });
+    const r = await send('POST', '/students', tok, { gender: 'F', name: `${first} ${last}`, firstName: first, lastName: last, email: `${first}.${last}.${Date.now()}@mcp.test`.toLowerCase(), phone1: '+21620000000', cin: '09999999' });
     const id = String(r.body.student?.id ?? r.body.id ?? '');
     if (!id) throw new Error(`could not create fixture student: ${JSON.stringify(r.body)}`);
     made.push({ tenant, id });

@@ -116,9 +116,9 @@ async function main(): Promise<void> {
     courseId: course.id, teacherId: teacher.id, name: 'ALG101 Fall',
     startDate: '2026-09-01', endDate: '2026-12-15', room: 'A-1', capacity: 30,
   })).body.class;
-  const s1 = (await send('POST', '/students', admin, { name: 'Sami One', email: 's1@cplaint.test' })).body.student;
-  const s2 = (await send('POST', '/students', admin, { name: 'Lina Two', email: 's2@cplaint.test' })).body.student;
-  const s3 = (await send('POST', '/students', admin, { name: 'Omar Three', email: 's3@cplaint.test' })).body.student; // NOT enrolled
+  const s1 = (await send('POST', '/students', admin, { gender: 'F', name: 'Sami One', email: 's1@cplaint.test' })).body.student;
+  const s2 = (await send('POST', '/students', admin, { gender: 'F', name: 'Lina Two', email: 's2@cplaint.test' })).body.student;
+  const s3 = (await send('POST', '/students', admin, { gender: 'F', name: 'Omar Three', email: 's3@cplaint.test' })).body.student; // NOT enrolled
   await send('POST', `/classes/${klass.id}/students`, admin, { studentId: s1.id });
   await send('POST', `/classes/${klass.id}/students`, admin, { studentId: s2.id });
 
@@ -216,7 +216,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('5. Tenant isolation');
   const admin2 = mint('admin@cplaint2.test', 'Admin', TENANT2);
-  const s2t = (await send('POST', '/students', admin2, { name: 'Other Tenant Student', email: 'x@cplaint2.test' })).body.student;
+  const s2t = (await send('POST', '/students', admin2, { gender: 'F', name: 'Other Tenant Student', email: 'x@cplaint2.test' })).body.student;
   await send('POST', '/complaints', admin2, { studentId: s2t.id, type: 'other', subject: 'x', message: 'y' });
   const list1 = (await send('GET', '/complaints', admin)).body.complaints as any[];
   const list2 = (await send('GET', '/complaints', admin2)).body.complaints as any[];

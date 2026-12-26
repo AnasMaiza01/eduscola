@@ -116,7 +116,7 @@ async function main(): Promise<void> {
   const ada = (await send('POST', '/teachers', acmeAdmin, { name: 'Ada', email: 'ada@acme.test' })).body.teacher;
   const course = (await send('POST', '/courses', acmeAdmin, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const cls = (await send('POST', '/classes', acmeAdmin, { courseId: course.id, teacherId: ada.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
-  const sam = (await send('POST', '/students', acmeAdmin, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const sam = (await send('POST', '/students', acmeAdmin, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acmeAdmin, { studentId: sam.id });
   await send('POST', '/grades/bulk', acmeAdmin, { classId: cls.id, type: 'quiz', grades: [{ studentId: sam.id, value: 17 }] });
   await send('POST', '/grades/publish', acmeAdmin, { classId: cls.id, published: true });
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   const gTeacher = (await send('POST', '/teachers', globexAdmin, { name: 'Grace', email: 'grace@globex.test' })).body.teacher;
   const gCourse = (await send('POST', '/courses', globexAdmin, { name: 'Globex', code: 'G1', credits: 2 })).body.course;
   const gCls = (await send('POST', '/classes', globexAdmin, { courseId: gCourse.id, teacherId: gTeacher.id, name: 'G Class', startDate: '2026-09-01', endDate: '2026-12-15', room: 'G1', capacity: 20 })).body.class;
-  const gina = (await send('POST', '/students', globexAdmin, { name: 'Gina', email: 'gina@globex.test' })).body.student;
+  const gina = (await send('POST', '/students', globexAdmin, { gender: 'F', name: 'Gina', email: 'gina@globex.test' })).body.student;
   await send('POST', `/classes/${gCls.id}/students`, globexAdmin, { studentId: gina.id });
   await send('POST', '/payments', globexAdmin, { studentId: gina.id, amount: 999, dueDate: '2026-10-01' });
 

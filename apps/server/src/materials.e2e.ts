@@ -120,7 +120,7 @@ async function main(): Promise<void> {
   const course = (await send('POST', '/courses', acmeAdmin, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const otherCourse = (await send('POST', '/courses', acmeAdmin, { name: 'Databases', code: 'DB301', credits: 4 })).body.course;
   const cls = (await send('POST', '/classes', acmeAdmin, { courseId: course.id, teacherId: ada.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
-  const sam = (await send('POST', '/students', acmeAdmin, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const sam = (await send('POST', '/students', acmeAdmin, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acmeAdmin, { studentId: sam.id });
 
   const bytes = (n: number) => Buffer.from(new Uint8Array(n).map((_, i) => i % 251)).toString('base64');

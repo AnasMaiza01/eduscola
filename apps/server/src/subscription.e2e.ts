@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   await db.tenantQueryForTenant('acme', `INSERT INTO students__student (name, email) SELECT 'S'||g, 'e'||g||'@acme.test' FROM generate_series(1,200) g`);
   const lim = await send('GET', '/subscription/limits', acme);
   check('checkLimits reports studentCount=200, not withinLimits headroom', lim.body.studentCount === 200 && lim.body.maxStudents === 200);
-  check('creating the 201st student → 409 (upgrade)', (await send('POST', '/students', acme, { name: 'Over', email: 'over@acme.test' })).status === 409);
+  check('creating the 201st student → 409 (upgrade)', (await send('POST', '/students', acme, { gender: 'F', name: 'Over', email: 'over@acme.test' })).status === 409);
 
   // ==========================================================================
   banner('4. Admin updates tier (limits adjust, feature unlocks)');
@@ -139,7 +139,7 @@ async function main(): Promise<void> {
   const upgraded = await send('PUT', '/subscription', acme, { tier: 'professional' });
   check('admin PUT /subscription → 200, tier=professional', upgraded.ok && upgraded.body.tier === 'professional' && upgraded.body.limits.maxStudents === 1000);
   check('professional tenant CAN now access grades → 200', (await send('GET', '/grades/class/1', acme)).status === 200);
-  check('201st student now allowed after upgrade (max 1000) → 2xx', (await send('POST', '/students', acme, { name: 'Now OK', email: 'nowok@acme.test' })).ok);
+  check('201st student now allowed after upgrade (max 1000) → 2xx', (await send('POST', '/students', acme, { gender: 'F', name: 'Now OK', email: 'nowok@acme.test' })).ok);
   check('invalid tier → 400', (await send('PUT', '/subscription', acme, { tier: 'ultra' })).status === 400);
 
   // ==========================================================================

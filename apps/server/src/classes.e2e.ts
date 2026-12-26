@@ -132,9 +132,9 @@ async function main(): Promise<void> {
   // --- prerequisites in acme (via the real HTTP routes) ----------------------
   const teacher = (await send('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.teacher;
   const course = (await send('POST', '/courses', acme, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
-  const s1 = (await send('POST', '/students', acme, { name: 'Stu One', email: 's1@acme.test' })).body.student;
-  const s2 = (await send('POST', '/students', acme, { name: 'Stu Two', email: 's2@acme.test' })).body.student;
-  const s3 = (await send('POST', '/students', acme, { name: 'Stu Three', email: 's3@acme.test' })).body.student;
+  const s1 = (await send('POST', '/students', acme, { gender: 'F', name: 'Stu One', email: 's1@acme.test' })).body.student;
+  const s2 = (await send('POST', '/students', acme, { gender: 'F', name: 'Stu Two', email: 's2@acme.test' })).body.student;
+  const s3 = (await send('POST', '/students', acme, { gender: 'F', name: 'Stu Three', email: 's3@acme.test' })).body.student;
 
   // ==========================================================================
   banner('1. CRUD + cross-module course/teacher resolution (acme)');

@@ -184,7 +184,7 @@ async function main(): Promise<void> {
   const myFeat = await send('GET', '/auth/my-features', teacherToken);
   check('GET /auth/my-features → { permissions: { view, write } }', Array.isArray(myFeat.body?.permissions?.view) && Array.isArray(myFeat.body?.permissions?.write));
   check('Teacher VIEW students is allowed by role (GET not 403)', (await send('GET', '/students', teacherToken)).status !== 403);
-  check('Teacher is BLOCKED from writing students (POST /students) → 403', (await send('POST', '/students', teacherToken, { name: 'X', email: 'x@x.io' })).status === 403);
+  check('Teacher is BLOCKED from writing students (POST /students) → 403', (await send('POST', '/students', teacherToken, { gender: 'F', name: 'X', email: 'x@x.io' })).status === 403);
 
   // A custom role with an EMPTY view list is denied even the read — 403 AT the
   // role gate (students is tier-unlocked, so this is purely the role decision).

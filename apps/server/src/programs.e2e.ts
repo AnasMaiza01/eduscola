@@ -141,9 +141,9 @@ async function main(): Promise<void> {
   banner('3. Cross-module counts (studentCount / courseCount over the bus)');
   const phy = (await send('POST', '/programs', acme, { name: 'Physics Program', code: 'PHY' })).body.program;
   // Link 2 students + 3 courses to PHY; one of each NOT linked.
-  await send('POST', '/students', acme, { name: 'S1', email: 's1@acme.test', programId: phy.id });
-  await send('POST', '/students', acme, { name: 'S2', email: 's2@acme.test', programId: phy.id });
-  await send('POST', '/students', acme, { name: 'S3', email: 's3@acme.test' }); // no program
+  await send('POST', '/students', acme, { gender: 'F', name: 'S1', email: 's1@acme.test', programId: phy.id });
+  await send('POST', '/students', acme, { gender: 'F', name: 'S2', email: 's2@acme.test', programId: phy.id });
+  await send('POST', '/students', acme, { gender: 'F', name: 'S3', email: 's3@acme.test' }); // no program
   await send('POST', '/courses', acme, { name: 'C1', code: 'C1', credits: 3, programId: phy.id });
   await send('POST', '/courses', acme, { name: 'C2', code: 'C2', credits: 3, programId: phy.id });
   await send('POST', '/courses', acme, { name: 'C3', code: 'C3', credits: 3, programId: phy.id });

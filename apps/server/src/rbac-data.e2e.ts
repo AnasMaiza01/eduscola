@@ -113,8 +113,8 @@ async function main(): Promise<void> {
       send('POST', '/classes', tenantTok, { courseId, teacherId, name, startDate: '2026-01-01', endDate: '2026-12-31', room: 'R1', capacity: 30, hoursPerWeek: 3 });
     const k1 = (await mkClass('K1', course1, t1)).body.class?.id;
     const k2 = (await mkClass('K2', course2, t2)).body.class?.id;
-    const s1 = (await send('POST', '/students', tenantTok, { name: `S One${sfx}`, email: `s1${sfx}@rd.test` })).body.student?.id;
-    const s2 = (await send('POST', '/students', tenantTok, { name: `S Two${sfx}`, email: `s2${sfx}@rd.test` })).body.student?.id;
+    const s1 = (await send('POST', '/students', tenantTok, { gender: 'F', name: `S One${sfx}`, email: `s1${sfx}@rd.test` })).body.student?.id;
+    const s2 = (await send('POST', '/students', tenantTok, { gender: 'F', name: `S Two${sfx}`, email: `s2${sfx}@rd.test` })).body.student?.id;
     await send('POST', `/classes/${k1}/students`, tenantTok, { studentId: s1 });
     await send('POST', `/classes/${k2}/students`, tenantTok, { studentId: s2 });
     await send('POST', '/grades/bulk', tenantTok, { classId: k1, type: 'cc', grades: [{ studentId: s1, value: 15 }] });
@@ -203,7 +203,7 @@ async function main(): Promise<void> {
   check('Parent of two: summary sums BOTH children (100+200), not the tenant',
     Number(twoKidSummary.totalDue ?? -1) === 300);
   // An UNLINKED student's payments must reach no parent at all.
-  const orphan = (await send('POST', '/students', admin, { name: 'No Parent', email: 'orphan@rd.test' })).body.student?.id;
+  const orphan = (await send('POST', '/students', admin, { gender: 'F', name: 'No Parent', email: 'orphan@rd.test' })).body.student?.id;
   if (orphan) await send('POST', '/payments', admin, { studentId: orphan, amount: 55, dueDate: '2026-04-01' });
   check('unlinked student\'s payment is invisible to every parent',
     !(await list('/payments', parent1, 'payments')).some((x) => String(x.studentId ?? x.student_id) === String(orphan))

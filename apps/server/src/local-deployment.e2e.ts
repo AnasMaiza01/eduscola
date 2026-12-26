@@ -224,7 +224,7 @@ async function main(): Promise<void> {
 
     const anonStudents = await get('/students');
     check('students require a session', anonStudents.status === 401);
-    const student = await post('/students', { name: 'Ada Lovelace', email: STUDENT_EMAIL }, authz);
+    const student = await post('/students', { gender: 'F', name: 'Ada Lovelace', email: STUDENT_EMAIL }, authz);
     const studentBody = await student.json() as { student?: { id?: string; name?: string } };
     check('administrator can create a student', student.ok && studentBody.student?.name === 'Ada Lovelace' && !!studentBody.student?.id);
     const listed = await (await get('/students', authz)).json() as { students?: Array<{ email?: string }> };

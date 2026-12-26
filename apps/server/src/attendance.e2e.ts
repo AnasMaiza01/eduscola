@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   })).body.class;
   const stu: any[] = [];
   for (let i = 1; i <= 3; i++) {
-    const s = (await send('POST', '/students', acme, { name: `Stu ${i}`, email: `s${i}@acme.test` })).body.student;
+    const s = (await send('POST', '/students', acme, { gender: 'F', name: `Stu ${i}`, email: `s${i}@acme.test` })).body.student;
     await send('POST', `/classes/${klass.id}/students`, acme, { studentId: s.id });
     stu.push(s);
   }

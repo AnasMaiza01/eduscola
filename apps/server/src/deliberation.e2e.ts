@@ -203,8 +203,8 @@ async function main(): Promise<void> {
     startDate: '2026-09-01',
     endDate: '2027-06-30',
   })).body.class;
-  const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test', programId: program.id })).body.student;
-  const alan = (await send('POST', '/students', acme, { name: 'Alan Turing', email: 'alan@acme.test', programId: program.id })).body.student;
+  const ada = (await send('POST', '/students', acme, { gender: 'F', name: 'Ada Lovelace', email: 'ada@acme.test', programId: program.id })).body.student;
+  const alan = (await send('POST', '/students', acme, { gender: 'F', name: 'Alan Turing', email: 'alan@acme.test', programId: program.id })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: ada.id });
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: alan.id });
 
@@ -347,7 +347,7 @@ async function main(): Promise<void> {
    * 10 is ajourné and summoned to the resit, so she and Alan (7.5) are both on
    * the resit list and nobody gets the « rattrapage » decision.
    */
-  const grace = (await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test', programId: program.id })).body.student;
+  const grace = (await send('POST', '/students', acme, { gender: 'F', name: 'Grace Hopper', email: 'grace@acme.test', programId: program.id })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: grace.id });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: grace.id, value: 9, category: 'cc' });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: grace.id, value: 9, category: 'exam' });
@@ -355,7 +355,7 @@ async function main(): Promise<void> {
   const graceRes = withGrace.results.find((r: any) => String(r.studentId) === String(grace.id));
   check('Grace: 9/9 → final 9 → decision ajourné (no 8–10 band since 2026-12-02)', graceRes.finalAverage === 9 && graceRes.decision === 'ajourne' && graceRes.mention === null);
   check('no student gets the old « rattrapage » decision', withGrace.results.every((r: any) => r.decision !== 'rattrapage') && withGrace.summary.rattrapage === 0);
-  const tied = (await send('POST', '/students', acme, { name: 'Gina Turing', email: 'gina@acme.test', programId: program.id })).body.student;
+  const tied = (await send('POST', '/students', acme, { gender: 'F', name: 'Gina Turing', email: 'gina@acme.test', programId: program.id })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: tied.id });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: tied.id, value: 9, category: 'cc' });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: tied.id, value: 9, category: 'exam' });

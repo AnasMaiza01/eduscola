@@ -126,7 +126,7 @@ async function main(): Promise<void> {
   })).body.class;
   const stu: any[] = [];
   for (let i = 1; i <= 5; i++) {
-    stu.push((await send('POST', '/students', acme, { name: `Stu ${i}`, email: `s${i}@acme.test` })).body.student);
+    stu.push((await send('POST', '/students', acme, { gender: 'F', name: `Stu ${i}`, email: `s${i}@acme.test` })).body.student);
   }
 
   // ==========================================================================
@@ -229,7 +229,7 @@ async function main(): Promise<void> {
     room: 'G-1',
     capacity: 10,
   })).body.class;
-  const gStudent = (await send('POST', '/students', globex, { name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
+  const gStudent = (await send('POST', '/students', globex, { gender: 'F', name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
   // 19, not 99 — grades are 0-20 (gradeValueSchema); this check is about
   // cross-tenant isolation, not the value itself.
   await send('POST', '/grades', globex, { classId: gClass.id, studentId: gStudent.id, value: 19 });

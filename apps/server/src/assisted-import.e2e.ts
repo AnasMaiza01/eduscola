@@ -111,7 +111,7 @@ async function main(): Promise<void> {
 
     // ========================================================================
     banner('1. A chaotic spreadsheet: one AI call, rows converted in code');
-    const seedStudent = await send('POST', '/students', admin, { name: 'Already Here', email: 'already@assist.test' });
+    const seedStudent = await send('POST', '/students', admin, { gender: 'F', name: 'Already Here', email: 'already@assist.test' });
     check('seed: an existing student', seedStudent.ok);
     const lines = [
       'LISTE DES INSCRITS 2019,,,,',

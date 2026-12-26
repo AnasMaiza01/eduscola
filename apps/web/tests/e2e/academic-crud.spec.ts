@@ -35,6 +35,7 @@ test.describe('academic CRUD', () => {
     const form = adminPage.locator('form');
     await fieldByLabel(form, 'Name').fill(name);
     await fieldByLabel(form, 'Email').fill(email);
+    await selectByText(fieldByLabel(form, 'Gender'), 'Female');
     await fieldByLabel(form, 'Password').fill('ui-student-password-123');
     await adminPage.getByRole('button', { name: 'Save student' }).click();
 

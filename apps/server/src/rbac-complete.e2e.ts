@@ -123,8 +123,8 @@ async function main(): Promise<void> {
     send('POST', '/classes', admin, { courseId, teacherId, name, startDate: '2026-01-01', endDate: '2026-12-31', room: 'R', capacity: 30, hoursPerWeek: 3 });
   const k1 = (await mkClass('K1', t1)).body.class?.id;
   const k2 = (await mkClass('K2', t2)).body.class?.id;
-  const s1 = (await send('POST', '/students', admin, { name: 'S One', email: 's1@rc.test' })).body.student?.id;
-  const s2 = (await send('POST', '/students', admin, { name: 'S Two', email: 's2@rc.test' })).body.student?.id;
+  const s1 = (await send('POST', '/students', admin, { gender: 'F', name: 'S One', email: 's1@rc.test' })).body.student?.id;
+  const s2 = (await send('POST', '/students', admin, { gender: 'F', name: 'S Two', email: 's2@rc.test' })).body.student?.id;
   await send('POST', `/classes/${k1}/students`, admin, { studentId: s1 });
   await send('POST', `/classes/${k2}/students`, admin, { studentId: s2 });
   await send('POST', '/grades/bulk', admin, { classId: k1, type: 'cc', grades: [{ studentId: s1, value: 15 }] });
@@ -154,7 +154,7 @@ async function main(): Promise<void> {
 
   // -- 3. Manager CRUD on its operational modules; read-only on curriculum ---
   banner('3. Manager may manage its operational modules; curriculum stays read-only');
-  const mStudent = await send('POST', '/students', manager, { name: 'Mgr Made', email: 'mgr-made@rc.test' });
+  const mStudent = await send('POST', '/students', manager, { gender: 'F', name: 'Mgr Made', email: 'mgr-made@rc.test' });
   check('Manager CAN create a student', mStudent.ok);
   // Courses/classes are READ-ONLY for Manager now (curriculum edits stay an
   // academic-admin decision) — probe write-denial against a course Admin made.
@@ -198,7 +198,7 @@ async function main(): Promise<void> {
   check('Student /grades → own only', sGrades.length >= 1 && sGrades.every((g) => String(g.student_id) === String(s1)));
   check('Student CANNOT see the teachers directory → 403', (await status('GET', '/teachers', student)) === 403);
   check('Student CANNOT create a grade', [403, 404].includes(await status('POST', '/grades', student, { classId: k1, studentId: s1, value: 20, type: 'cc' })));
-  check('Student CANNOT create a student', [403, 404].includes(await status('POST', '/students', student, { name: 'X', email: 'x@x.io' })));
+  check('Student CANNOT create a student', [403, 404].includes(await status('POST', '/students', student, { gender: 'F', name: 'X', email: 'x@x.io' })));
   check('Student CANNOT reach admissions → 403', (await status('GET', '/applicants', student)) === 403);
 
   // -- 7. Parent -------------------------------------------------------------

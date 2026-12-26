@@ -1852,7 +1852,8 @@ function FieldInput({
     const g = normalizeGender(value);
     return (
       <select className="field" value={g || value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>
+        {/* Blank only on a record that has none: a recorded sex cannot be erased (feedback #784). */}
+        {value === '' && <option value="">—</option>}
         {!g && value !== '' && <option value={value}>{value}</option>}
         <option value="M">{t('Male')}</option>
         <option value="F">{t('Female')}</option>

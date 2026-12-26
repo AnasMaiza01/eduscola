@@ -72,7 +72,7 @@ async function main(): Promise<void> {
   const course = (await send('POST', '/courses', setup, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const classA = (await send('POST', '/classes', setup, { courseId: course.id, teacherId: adaT.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
   await send('POST', '/classes', setup, { courseId: course.id, teacherId: bobT.id, name: 'CS101 B (Bob)', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R2', capacity: 30 });
-  const sam = (await send('POST', '/students', setup, { name: 'Sam Student', email: 'sam@acme.test' })).body.student;
+  const sam = (await send('POST', '/students', setup, { gender: 'F', name: 'Sam Student', email: 'sam@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, setup, { studentId: sam.id });
   await send('POST', '/grades/bulk', setup, { classId: classA.id, type: 'quiz', grades: [{ studentId: sam.id, value: 15 }] });
   await send('POST', '/exams', setup, { examType: 'exam', classId: classA.id, name: 'Midterm', date: '2026-10-01', startTime: '09:00', endTime: '11:00' });

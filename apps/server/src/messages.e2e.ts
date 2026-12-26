@@ -236,8 +236,8 @@ async function main(): Promise<void> {
     })).body.class;
   const classA = await mkClass('Aud Class A', tA.id);
   const classB = await mkClass('Aud Class B', tB.id);
-  const stu1 = (await send('POST', '/students', adminTok, { name: 'Aud S1', email: 's.aud1@acme.test' })).body.student;
-  const stu2 = (await send('POST', '/students', adminTok, { name: 'Aud S2', email: 's.aud2@acme.test' })).body.student;
+  const stu1 = (await send('POST', '/students', adminTok, { gender: 'F', name: 'Aud S1', email: 's.aud1@acme.test' })).body.student;
+  const stu2 = (await send('POST', '/students', adminTok, { gender: 'F', name: 'Aud S2', email: 's.aud2@acme.test' })).body.student;
   await send('POST', `/classes/${classA.id}/students`, adminTok, { studentId: stu1.id });
   await send('POST', `/classes/${classA.id}/students`, adminTok, { studentId: stu2.id });
 

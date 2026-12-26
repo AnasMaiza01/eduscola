@@ -110,8 +110,8 @@ async function main(): Promise<void> {
   const createdStudents: string[] = [];
 
   try {
-    const ada = (await root('POST', '/students', admin, { name: 'Ada Health', email: adaEmail })).body.student;
-    const bob = (await root('POST', '/students', admin, { name: 'Bob Health', email: bobEmail })).body.student;
+    const ada = (await root('POST', '/students', admin, { gender: 'F', name: 'Ada Health', email: adaEmail })).body.student;
+    const bob = (await root('POST', '/students', admin, { gender: 'F', name: 'Bob Health', email: bobEmail })).body.student;
     createdStudents.push(String(ada?.id), String(bob?.id));
     check('two students created', Boolean(ada?.id && bob?.id));
 

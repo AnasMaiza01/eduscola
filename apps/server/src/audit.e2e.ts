@@ -121,7 +121,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('1. Interceptor records mutating requests (fire-and-forget)');
-  const created = await send('POST', '/students', admin, { name: 'Traced Student', email: 'traced@acme.test' });
+  const created = await send('POST', '/students', admin, { gender: 'F', name: 'Traced Student', email: 'traced@acme.test' });
   check('the traced request itself succeeds', created.ok);
   const teacher = (await send('POST', '/teachers', admin, { name: 'Traced Teacher', email: 'ttraced@acme.test' })).body.teacher;
   await send('PATCH', `/teachers/${teacher.id}`, admin, { name: 'Traced Teacher 2' });

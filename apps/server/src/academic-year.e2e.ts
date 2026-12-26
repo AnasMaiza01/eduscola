@@ -144,7 +144,7 @@ async function main(): Promise<void> {
   const klass = (await send('POST', '/classes', acme, {
     courseId: course.id, teacherId: teacher.id, name: 'CS101 Fall', startDate: '2025-09-01', endDate: '2026-06-30', room: 'R1', capacity: 30,
   })).body.class;
-  const student = (await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test' })).body.student;
+  const student = (await send('POST', '/students', acme, { gender: 'F', name: 'Grace Hopper', email: 'grace@acme.test' })).body.student;
   check('shared fixtures created (teacher/program/course/class/student)', !!teacher?.id && !!program?.id && !!course?.id && !!klass?.id && !!student?.id);
 
   // --------------------------------------------------------------------------
@@ -161,8 +161,8 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('1. Students');
   // NOTE: the students create response echoes the raw snake_case row.
-  const sExplicit = (await send('POST', '/students', acme, { name: 'Ada Year2', email: 'ada.y2@acme.test', academicYearId: y2.id })).body.student;
-  const sDefault = (await send('POST', '/students', acme, { name: 'Grace Default', email: 'grace.dflt@acme.test' })).body.student;
+  const sExplicit = (await send('POST', '/students', acme, { gender: 'F', name: 'Ada Year2', email: 'ada.y2@acme.test', academicYearId: y2.id })).body.student;
+  const sDefault = (await send('POST', '/students', acme, { gender: 'F', name: 'Grace Default', email: 'grace.dflt@acme.test' })).body.student;
   check('create with explicit year stores it', sExplicit?.academic_year_id === y2.id);
   check('create without year defaults to the ACTIVE year', sDefault?.academic_year_id === y1.id);
   const allStudents = (await send('GET', '/students', acme)).body.students as any[];
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
   const y2Students = (await send('GET', `/students?academicYearId=${y2.id}`, acme)).body.students as any[];
   check('list?academicYearId=y2 → explicit row only', inList(y2Students, sExplicit.id) && !inList(y2Students, sDefault.id));
   const fakeYear = '2099-2100';
-  const sFake = (await send('POST', '/students', acme, { name: 'Future Ada', email: 'future@acme.test', academicYearId: fakeYear })).body.student;
+  const sFake = (await send('POST', '/students', acme, { gender: 'F', name: 'Future Ada', email: 'future@acme.test', academicYearId: fakeYear })).body.student;
   check('arbitrary year string stored verbatim (no foreign-key validation)', sFake?.academic_year_id === fakeYear);
   check('list?academicYearId=2099-2100 → exactly the fake-year row', (await send('GET', `/students?academicYearId=${fakeYear}`, acme)).body.students.length === 1);
 

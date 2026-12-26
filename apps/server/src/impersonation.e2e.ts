@@ -203,7 +203,7 @@ async function main(): Promise<void> {
     // ======================================================================
     banner('5. From a RECORD whose person never had a login (feedback #434)');
     const mailBefore = mail.sentLog.length;
-    const sRec = await send('POST', '/students', admin, { name: 'No Account Student', email: NOACCT_STUDENT });
+    const sRec = await send('POST', '/students', admin, { gender: 'F', name: 'No Account Student', email: NOACCT_STUDENT });
     const sId = String(sRec.body.student?.id ?? '');
     check('fixture: a student record with no account', sRec.ok && Boolean(sId) && !(await repo.getUserByEmail(NOACCT_STUDENT)));
     const fromRec = await impersonate(admin, { record: { kind: 'student', id: sId } });

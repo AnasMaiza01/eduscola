@@ -393,8 +393,8 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('4. Tenant isolation (new org vs acme)');
-  await send('POST', '/students', newToken, { name: 'NS Student', email: 'ns@newschool.test' });
-  await send('POST', '/students', acmeToken, { name: 'Acme Student', email: 'as@acme.test' });
+  await send('POST', '/students', newToken, { gender: 'F', name: 'NS Student', email: 'ns@newschool.test' });
+  await send('POST', '/students', acmeToken, { gender: 'F', name: 'Acme Student', email: 'as@acme.test' });
   const nsStudents = ((await send('GET', '/students', newToken)).body.students as any[]).map((s) => s.name);
   const acmeStudents = ((await send('GET', '/students', acmeToken)).body.students as any[]).map((s) => s.name);
   check('new org sees only its own student', nsStudents.includes('NS Student') && !nsStudents.includes('Acme Student'));

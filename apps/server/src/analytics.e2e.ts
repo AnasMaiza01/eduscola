@@ -68,8 +68,8 @@ async function main(): Promise<void> {
   await send('POST', '/teachers', acme, { name: 'Bob', email: 'bob@acme.test' });
   const course = (await send('POST', '/courses', acme, { name: 'Algorithms', code: 'CS101', credits: 3 })).body.course;
   const cls = (await send('POST', '/classes', acme, { courseId: course.id, teacherId: t1.id, name: 'CS101 A', startDate: '2026-09-01', endDate: '2026-12-15', room: 'R1', capacity: 30 })).body.class;
-  const s1 = (await send('POST', '/students', acme, { name: 'Alan', email: 'alan@acme.test' })).body.student;
-  const s2 = (await send('POST', '/students', acme, { name: 'Grace', email: 'grace@acme.test' })).body.student;
+  const s1 = (await send('POST', '/students', acme, { gender: 'F', name: 'Alan', email: 'alan@acme.test' })).body.student;
+  const s2 = (await send('POST', '/students', acme, { gender: 'F', name: 'Grace', email: 'grace@acme.test' })).body.student;
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: s1.id });
   await send('POST', `/classes/${cls.id}/students`, acme, { studentId: s2.id });
   await send('POST', '/grades/bulk', acme, { classId: cls.id, type: 'exam', grades: [{ studentId: s1.id, value: 18 }, { studentId: s2.id, value: 6 }] }); // A + F

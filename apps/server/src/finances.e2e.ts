@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   };
 
   const mkStudent = async (tok: string, name: string, email: string) =>
-    (await send('POST', '/students', tok, { name, email })).body.student;
+    (await send('POST', '/students', tok, { gender: 'F', name, email })).body.student;
   const mkCharge = async (tok: string, studentId: string, amount: number, dueDate: string, feeType = 'tuition') =>
     (await send('POST', '/payments', tok, { studentId, amount, dueDate, feeType })).body.payment;
 

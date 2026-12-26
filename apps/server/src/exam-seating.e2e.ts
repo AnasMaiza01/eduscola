@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   })).body.class;
   const students = [] as any[];
   for (const n of ['S One', 'S Two', 'S Three']) {
-    const s = (await send('POST', '/students', acme, { name: n, email: `${n.replace(/\s/g, '').toLowerCase()}@acme.test` })).body.student;
+    const s = (await send('POST', '/students', acme, { gender: 'F', name: n, email: `${n.replace(/\s/g, '').toLowerCase()}@acme.test` })).body.student;
     students.push(s);
     await send('POST', `/classes/${cls.id}/students`, acme, { studentId: s.id });
   }

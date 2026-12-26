@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Post, Req } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
 import { EventBus } from '@eduscola/bus';
+import { recordedSex } from '@eduscola/contracts';
 import { Public } from '../auth/public.decorator';
 import { resolvePublicTenant } from '../public/public-tenant';
 import { CoreClient } from '../core-client.service';
@@ -45,6 +46,7 @@ export class PreEnrollController {
     if (!firstName || !lastName || !email) {
       throw new BadRequestException('firstName, lastName and email are required');
     }
+    if (!recordedSex(body.gender)) throw new BadRequestException('gender is required (male or female)');
 
     // An applicant's photo is the one binary this PUBLIC route accepts, and it
     // ends up rendered as an <img src> on the admissions screens — so it is
