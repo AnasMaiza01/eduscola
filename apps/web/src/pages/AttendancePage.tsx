@@ -434,7 +434,13 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
       try {
         const [r, s] = await Promise.all([apiGetClassStudents(session.classId), apiGetSession(session.id)]);
         setRoster(r);
-        setPresent(new Set(s.records.filter((rec) => rec.status === 'present').map((rec) => String(rec.studentId))));
+        // Everyone starts present, so only the absent students need a tap (feedback #780).
+        // A saved mark always wins: a student recorded absent stays absent.
+        const saved = new Map(s.records.map((rec) => [String(rec.studentId), rec.status]));
+        setPresent(new Set([
+          ...r.map((st) => String(st.id)).filter((id) => !saved.has(id)),
+          ...[...saved].filter(([, status]) => status === 'present').map(([id]) => id),
+        ]));
       } catch (e) {
         setError((e as Error).message);
       } finally {
