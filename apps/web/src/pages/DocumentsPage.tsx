@@ -863,17 +863,21 @@ function RequestsTab() {
 
   const rows = showArchived ? archived : requests;
   const needle = query.trim().toLowerCase();
-  const filtered = rows.filter((r) => {
-    if (!showArchived && filter !== 'all' && r.status !== filter) return false;
+  const matchesSearch = (r: DocumentRequest) => {
     if (!needle) return true;
     const hay = [r.studentName, r.studentId, r.typeName, documentTypeName(r.typeName), r.notes]
       .filter((part): part is string => !!part)
       .join(' ')
       .toLowerCase();
     return hay.includes(needle);
-  });
+  };
+  const filtered = rows.filter((r) => (showArchived || filter === 'all' || r.status === filter) && matchesSearch(r));
   const paged = usePaged(filtered);
-  const statusCount = (status: DocumentRequestStatus) => requests.filter((r) => r.status === status).length;
+  // Each chip counts what clicking it would list: the caller's own requests (the server
+  // scopes them) that match the search.
+  const found = requests.filter(matchesSearch);
+  const statusCount = (status: DocumentRequestStatus | 'all') => (status === 'all' ? found.length : found.filter((r) => r.status === status).length);
+  const archivedCount = archived.filter(matchesSearch).length;
   const exportCsv = () => downloadCsv('document-requests', filtered, [
     { header: 'ID', value: (r) => r.id },
     { header: 'Student', value: (r) => r.studentName ?? r.studentId },
@@ -905,7 +909,7 @@ function RequestsTab() {
               }
             >
               {t(STATUS_LABEL[s])}
-              {s !== 'all' && !showArchived && statusCount(s) > 0 && (
+              {!showArchived && statusCount(s) > 0 && (
                 <span className={'ml-1.5 rounded-full px-1.5 text-[10px] font-bold ' + (filter === s ? 'bg-white/20' : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300')}>{statusCount(s)}</span>
               )}
             </button>
@@ -919,7 +923,7 @@ function RequestsTab() {
               }
             >
               <Archive size={13} /> {t('requests::Archived')}
-              {archived.length > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[10px] font-bold text-white">{archived.length}</span>}
+              {archivedCount > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[10px] font-bold text-white">{archivedCount}</span>}
             </button>
           )}
         </div>
