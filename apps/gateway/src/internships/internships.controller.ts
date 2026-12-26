@@ -170,7 +170,9 @@ export class InternshipsController {
   @Get('me')
   async me() {
     const scope = await this.scope.resolve();
-    if (scope.kind !== 'student' || !scope.studentId) throw new ForbiddenException('this page is for students');
+    if (scope.kind !== 'student') throw new ForbiddenException('this page is for students');
+    // A student with no record in the year being browsed (not re-enrolled yet): say that, not "you are no student" (#769).
+    if (!scope.studentId) throw new ForbiddenException('no student record in this academic year');
     const [{ standing }, { types }, { stages }] = await Promise.all([
       this.call('standing', { studentId: scope.studentId }),
       this.call('types.list', {}),

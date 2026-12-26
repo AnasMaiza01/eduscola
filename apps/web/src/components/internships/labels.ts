@@ -164,6 +164,7 @@ export function explainStageError(message: string): string {
   if (/defence date is invalid/.test(m)) return translate('stage::The defence date is not valid.');
   if (/choose another company to merge/.test(m)) return translate('stage::Choose another company to merge into.');
   if (/company name is invalid/.test(m)) return translate('stage::The company name is not valid.');
+  if (/no student record in this academic year/.test(m)) return translate('stage::You are not enrolled in this academic year. Choose another year in the academic year list, or contact the administration.');
   if (/internships module is not enabled/.test(m)) return translate('stage::The internships module is not enabled for your school.');
   if (/unsupported file type — allowed: PDF$/.test(m)) return translate('stage::Send a PDF.');
   if (/unsupported file type — allowed: PDF, DOCX$/.test(m)) return translate('stage::Send a PDF or a Word document.');

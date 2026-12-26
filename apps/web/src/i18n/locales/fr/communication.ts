@@ -384,6 +384,7 @@ const communication = {
   'stage::This action is no longer possible: the internship’s status has changed. Refresh the page.': 'Cette action n’est plus possible : le statut du stage a changé. Actualisez la page.',
   'stage::This internship type is not open to requests.': 'Ce type de stage n’est pas ouvert aux demandes.',
   'stage::The link is sent once the internship is validated.': 'Le lien s’envoie une fois le stage validé.',
+  'stage::You are not enrolled in this academic year. Choose another year in the academic year list, or contact the administration.': 'Vous n’êtes pas inscrit(e) pour cette année universitaire. Choisissez une autre année dans la liste des années universitaires, ou contactez l’administration.',
   'stage::This internship has no defence.': 'Ce stage ne comporte pas de soutenance.',
   'stage::Too many uploads in a row. Try again in a minute.': 'Trop de dépôts à la suite. Réessayez dans une minute.',
   'stage::This file was refused by the antivirus.': 'Ce fichier a été refusé par l’antivirus.',

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, BadgeCheck, BookOpen, Briefcase, CalendarClock, CheckCircle2, Circle, ExternalLink, GraduationCap, Lock, Rocket, Star, Timer } from 'lucide-react';
 import { apiMyStages, type Stage, type StageStanding, type StageType } from '../../../api';
 import { useI18n } from '../../../i18n';
-import { useToast } from '../../../toast';
-import { LoadingState } from '../../ui/States';
+import { useAcademicYear } from '../../../academic-year';
+import { ErrorState, LoadingState } from '../../ui/States';
 import { StageList } from '../StageList';
 import { pathTypes } from '../StudyPathGrid';
 import { PERIOD_LABEL, durationText, explainStageError, statusText, yearText } from '../labels';
@@ -20,12 +20,21 @@ import { StarterDocs } from '../StarterDocs';
  */
 export function StudentPortal({ onOpen, onStart }: { onOpen: (s: Stage, tab?: string) => void; onStart: (type: StageType) => void }) {
   const { t } = useI18n();
-  const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [data, setData] = useState<{ standing: StageStanding; types: StageType[]; stages: Stage[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
-    apiMyStages().then(setData).catch((e) => toast(explainStageError((e as Error).message), 'error'));
-  }, [toast]);
-  useEffect(load, [load]);
+    let live = true;
+    setData(null);
+    setError(null);
+    apiMyStages()
+      .then((d) => { if (live) setData(d); })
+      .catch((e) => { if (live) setError(explainStageError((e as Error).message)); });
+    return () => { live = false; };
+  }, []);
+  // The server answers for the year being browsed, so picking another year asks again.
+  useEffect(load, [load, academicYearId]);
+  if (error) return <ErrorState description={error} action={<button type="button" className="btn-secondary" onClick={load}>{t('Try again')}</button>} />;
   if (!data) return <LoadingState />;
 
   const { standing, types, stages } = data;
