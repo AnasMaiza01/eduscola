@@ -20,6 +20,7 @@ import {
  * ENDED (actual_end stamp) — actual_hours = the clocked span, the basis for
  * hourly teacher pay (teacher-payments calls getHoursSummary over the bus).
  * start/end accept an optional explicit timestamp for manual correction.
+ * A session with planned times runs by itself: see `runDueSessions`.
  * Teacher attendance is one row per (teacher, day), upserted, with
  * present/absent/late/justified + justification. teacherId is validated over
  * the bus BEFORE any tx. Isolation is by SCHEMA: t_<tenant>.teacher_sessions__*.
@@ -265,6 +266,59 @@ const teacherSessions: PluginModule = {
       if (!res.ok || !(res.payload as { teacher?: unknown }).teacher) throw new Error('teacher not found');
     };
 
+    /**
+     * Sessions run by themselves (feedback #764): a session with planned times is in progress from
+     * its planned start and completed at its planned end, in the school's timezone. Applied when
+     * sessions or hours are read, so every reader (pay included) sees the same state and nothing has
+     * to be scheduled. A start clocked by hand is kept and still ends at the planned end, unless it
+     * was clocked after that end. A teacher marked absent or justified that day is left alone:
+     * completing the session would pay hours that were not taught.
+     */
+    const runDueSessions = async (ctx: PluginExecutionContext): Promise<void> => {
+      try {
+        const res = await ctx.request('core', 'getTenantById', 1, { id: ctx.tenantId });
+        const timezone = res.ok ? (res.payload as { tenant?: { timezone?: string } | null }).tenant?.timezone : null;
+        if (!timezone) return;
+        const present = `NOT EXISTS (
+              SELECT 1 FROM teacher_sessions__attendance a
+               WHERE a.teacher_id = s.teacher_id AND a.date = s.date AND a.status IN ('absent', 'justified'))`;
+        await ctx.tx(async (t) => {
+          const ended = await t.query<{ id: string; actual_hours: number }>(
+            `UPDATE teacher_sessions__session s
+                SET status = 'completed',
+                    actual_start = COALESCE(s.actual_start, (s.date + s.planned_start) AT TIME ZONE $1),
+                    actual_end = (s.date + s.planned_end) AT TIME ZONE $1,
+                    actual_hours = round(EXTRACT(EPOCH FROM ((s.date + s.planned_end) AT TIME ZONE $1
+                      - COALESCE(s.actual_start, (s.date + s.planned_start) AT TIME ZONE $1)))::numeric / 3600, 2),
+                    updated_at = now()
+              WHERE s.status IN ('planned', 'in-progress')
+                AND s.planned_end > s.planned_start
+                AND (s.date + s.planned_end) AT TIME ZONE $1 <= now()
+                AND (s.actual_start IS NULL OR s.actual_start < (s.date + s.planned_end) AT TIME ZONE $1)
+                AND ${present}
+            RETURNING s.id, s.actual_hours::float8 AS actual_hours`,
+            [timezone],
+          );
+          const started = await t.query<{ id: string }>(
+            `UPDATE teacher_sessions__session s
+                SET status = 'in-progress', actual_start = (s.date + s.planned_start) AT TIME ZONE $1, updated_at = now()
+              WHERE s.status = 'planned'
+                AND s.planned_end > s.planned_start
+                AND (s.date + s.planned_start) AT TIME ZONE $1 <= now()
+                AND (s.date + s.planned_end) AT TIME ZONE $1 > now()
+                AND ${present}
+            RETURNING s.id`,
+            [timezone],
+          );
+          for (const r of started) t.emit('teacher-sessions.session.started', 1, { id: r.id });
+          for (const r of ended) t.emit('teacher-sessions.session.ended', 1, { id: r.id, actualHours: r.actual_hours });
+        });
+      } catch (e) {
+        // The list must still open; the next read tries again.
+        ctx.logger.warn('due teacher sessions not run', { message: (e as Error).message });
+      }
+    };
+
     // --------------------------------------------------------- sessions ----
     reg.onRequest('createSession', 1, async (payload, ctx) => {
       const parsed = CreateTeacherSessionSchema.safeParse(payload);
@@ -287,6 +341,7 @@ const teacherSessions: PluginModule = {
 
     reg.onRequest('listSessions', 1, async (payload, ctx) => {
       const { teacherId, from, to, status } = payload as { teacherId?: string; from?: string; to?: string; status?: string };
+      await runDueSessions(ctx);
       const params: unknown[] = [];
       const conds: string[] = [];
       if (teacherId) { params.push(teacherId); conds.push(`teacher_id = $${params.length}`); }
@@ -388,6 +443,7 @@ const teacherSessions: PluginModule = {
 
     reg.onRequest('getToday', 1, async (payload, ctx) => {
       const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
+      await runDueSessions(ctx);
       const params: unknown[] = [];
       let cond = 'date = CURRENT_DATE';
       if (teacherId) { params.push(teacherId); cond += ` AND teacher_id = $1`; }
@@ -402,6 +458,7 @@ const teacherSessions: PluginModule = {
     reg.onRequest('getHoursSummary', 1, async (payload, ctx) => {
       const { teacherId, from, to } = payload as { teacherId?: string; from?: string; to?: string };
       if (!teacherId) throw new Error('teacherId is required');
+      await runDueSessions(ctx);
       const params: unknown[] = [teacherId];
       const conds = [`teacher_id = $1`, `status = 'completed'`];
       if (from) { params.push(from); conds.push(`date >= $${params.length}::date`); }

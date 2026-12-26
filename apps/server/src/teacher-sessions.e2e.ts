@@ -200,6 +200,19 @@ async function main(): Promise<void> {
   check('student: /teacher-sessions refused → 403', (await send('GET', '/teacher-sessions', token('acme', 'kid@acme.test', 'Student'))).status === 403);
 
   // ==========================================================================
+  banner('4b. Sessions with planned times run by themselves (feedback #764)');
+  const past = { teacherId: other.id, date: '2026-05-04', plannedStart: '08:30', plannedEnd: '10:00' };
+  const due = (await send('POST', '/teacher-sessions', acme, past)).body.session;
+  const absentDay = (await send('POST', '/teacher-sessions', acme, { ...past, date: '2026-05-05' })).body.session;
+  await send('POST', '/teacher-attendance', acme, { teacherId: other.id, date: '2026-05-05', status: 'absent' });
+  const future = (await send('POST', '/teacher-sessions', acme, { ...past, date: '2099-05-04' })).body.session;
+  const untimed = (await send('POST', '/teacher-sessions', acme, { teacherId: other.id, date: '2026-05-06' })).body.session;
+  const autoHours = (await send('GET', `/teacher-sessions/hours-summary?teacherId=${other.id}&from=2026-05-01&to=2026-05-31`, acme)).body;
+  check('the planned hours of a past session count, an absent day does not', autoHours.totalHours === 1.5 && autoHours.sessionCount === 1);
+  const after = new Map(((await send('GET', `/teacher-sessions?teacherId=${other.id}`, acme)).body.sessions as any[]).map((x) => [x.id, x.status]));
+  check('past → completed; absent, future and untimed sessions stay planned', after.get(due.id) === 'completed' && [absentDay, future, untimed].every((x) => after.get(x.id) === 'planned'));
+
+  // ==========================================================================
   banner('5. Tenant isolation + auth');
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'G Teacher', email: 'gt@globex.test' })).body.teacher;
   await send('POST', '/teacher-sessions', globex, { teacherId: gTeacher.id, date: '2026-07-01' });

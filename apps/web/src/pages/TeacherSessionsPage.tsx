@@ -72,8 +72,8 @@ export function TeacherSessionsPage() {
         <h1 className="text-2xl font-bold tracking-tight">{self ? t('My teaching sessions') : t('Teacher Sessions')}</h1>
         <p className="text-sm text-surface-500">
           {self
-            ? t('Start and end each session you teach — the hours recorded here are the ones used for your pay.')
-            : t('Teaching-session clock (actual hours for pay) and teacher attendance.')}
+            ? t('A session with planned times starts and ends by itself — the hours recorded here are the ones used for your pay.')
+            : t('Sessions start and end by themselves at their planned times (hours for pay), and teacher attendance.')}
         </p>
       </div>
       <section className="flex flex-col gap-3">
@@ -98,8 +98,8 @@ function SessionsSection({ self }: { self: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
-  async function reload() {
-    setLoading(true);
+  async function reload(quiet = false) {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       setSessions(await apiListTeacherSessions(teacherFilter ? { teacherId: teacherFilter } : undefined));
@@ -117,6 +117,9 @@ function SessionsSection({ self }: { self: boolean }) {
   }, [academicYearId, self]);
   useEffect(() => {
     reload();
+    // Sessions start and end by themselves at their planned times (feedback #764): keep the open page current.
+    const timer = window.setInterval(() => void reload(true), 60_000);
+    return () => window.clearInterval(timer);
   }, [teacherFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(s: TeacherSession, action: 'start' | 'end' | 'cancel') {
