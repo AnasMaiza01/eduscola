@@ -9,6 +9,9 @@ import {
   StatsScopeSchema,
   StatsMetaSchema,
   withStatsTimeout,
+  formatFirstName,
+  formatFullName,
+  formatLastName,
 } from '@eduscola/contracts';
 
 /**
@@ -297,7 +300,7 @@ const teachers: PluginModule = {
         }>(
           `INSERT INTO teachers__teacher (name, email, subject, type) VALUES ($1, $2, $3, $4)
            RETURNING id, name, email, subject, created_at, updated_at`,
-          [name.trim(), email.trim(), subject?.trim() ?? null, type ?? null],
+          [formatFullName(name), email.trim(), subject?.trim() ?? null, type ?? null],
         );
         const created = rows[0];
         if (academicYearId) {
@@ -459,7 +462,11 @@ const teachers: PluginModule = {
         const raw = body[key];
         const value = raw === '' || raw === undefined ? (REQUIRED_COLUMNS.has(key) ? undefined : null) : raw;
         if (value === undefined) continue;
-        values.push(value);
+        values.push(typeof value !== 'string' ? value
+          : key === 'first_name' ? formatFirstName(value)
+          : key === 'last_name' ? formatLastName(value)
+          : key === 'name' ? formatFullName(value, String(body.first_name ?? ''), String(body.last_name ?? ''))
+          : value);
         sets.push(`${key} = $${values.length}`);
       }
       // Message unchanged for the three original fields — existing clients that
@@ -475,7 +482,7 @@ const teachers: PluginModule = {
         );
         const f = String((body.first_name !== undefined ? body.first_name : cur[0]?.first_name) ?? '').trim();
         const l = String((body.last_name !== undefined ? body.last_name : cur[0]?.last_name) ?? '').trim();
-        const composed = [f, l].filter(Boolean).join(' ');
+        const composed = [formatFirstName(f), formatLastName(l)].filter(Boolean).join(' ');
         if (composed) {
           values.push(composed);
           sets.push(`name = $${values.length}`);

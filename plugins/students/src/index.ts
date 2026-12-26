@@ -23,6 +23,9 @@ import {
   type LevelRef,
   type LevelProgressionRow,
   type ProgressionLevel,
+  formatFirstName,
+  formatFullName,
+  formatLastName,
 } from '@eduscola/contracts';
 
 /**
@@ -1165,7 +1168,9 @@ const students: PluginModule = {
     // when present in the payload.
     reg.onRequest('create', 1, async (payload, ctx) => {
       const body = (payload ?? {}) as Record<string, unknown>;
-      const name = String(pick(body, 'name', 'name') ?? '').trim();
+      const firstName = String(pick(body, 'firstName', 'first_name') ?? '').trim();
+      const lastName = String(pick(body, 'lastName', 'last_name') ?? '').trim();
+      const name = formatFullName(String(pick(body, 'name', 'name') ?? ''), firstName, lastName);
       const email = String(pick(body, 'email', 'email') ?? '').trim();
       if (!name || !email) throw new Error('name and email are required');
       const programId = toNullable(String(pick(body, 'programId', 'program_id') ?? '').trim() || null);
@@ -1179,8 +1184,8 @@ const students: PluginModule = {
         const v = toNullable(raw);
         if (v !== null) { columns.push(col); values.push(v); }
       };
-      bind('first_name', pick(body, 'firstName', 'first_name'));
-      bind('last_name', pick(body, 'lastName', 'last_name'));
+      bind('first_name', firstName && formatFirstName(firstName));
+      bind('last_name', lastName && formatLastName(lastName));
       bind('gender', pick(body, 'gender', 'gender'));
       bind('nationality', pick(body, 'nationality', 'nationality'));
       bind('date_of_birth', pick(body, 'dateOfBirth', 'date_of_birth'));
@@ -1258,8 +1263,8 @@ const students: PluginModule = {
      */
     reg.onRequest('preEnroll', 1, async (payload, ctx) => {
       const body = (payload ?? {}) as Record<string, unknown>;
-      const firstName = String(pick(body, 'firstName', 'first_name') ?? '').trim();
-      const lastName = String(pick(body, 'lastName', 'last_name') ?? '').trim();
+      const firstName = formatFirstName(String(pick(body, 'firstName', 'first_name') ?? ''));
+      const lastName = formatLastName(String(pick(body, 'lastName', 'last_name') ?? ''));
       const email = String(pick(body, 'email', 'email') ?? '').trim();
       if (!firstName || !lastName || !email) throw new Error('firstName, lastName and email are required');
       const name = `${firstName} ${lastName}`.trim();
@@ -1598,6 +1603,7 @@ const students: PluginModule = {
       const id = String(body.id ?? '').trim();
       if (!id) throw new Error('id is required');
 
+      const sent = (camel: string, snake: string) => String(pick(body, camel, snake) ?? '');
       const sets: string[] = [];
       const values: unknown[] = [];
       for (const key of EDITABLE_COLUMNS) {
@@ -1615,7 +1621,11 @@ const students: PluginModule = {
         // '' clears an optional column; name/email are NOT NULL so they must stay set.
         const value = raw === '' || raw === undefined ? (REQUIRED_COLUMNS.has(key) ? undefined : null) : raw;
         if (value === undefined) continue;
-        values.push(value);
+        values.push(typeof value !== 'string' ? value
+          : key === 'first_name' ? formatFirstName(value)
+          : key === 'last_name' ? formatLastName(value)
+          : key === 'name' ? formatFullName(value, sent('firstName', 'first_name'), sent('lastName', 'last_name'))
+          : value);
         if (key === 'email') {
           // A previous year's row is shown without its archive suffix, and saved back that way.
           values.push(ARCHIVED_EMAIL.source);
@@ -1637,7 +1647,7 @@ const students: PluginModule = {
         );
         const f = String((first !== undefined ? first : current[0]?.first_name) ?? '').trim();
         const l = String((last !== undefined ? last : current[0]?.last_name) ?? '').trim();
-        const composed = [f, l].filter(Boolean).join(' ');
+        const composed = [formatFirstName(f), formatLastName(l)].filter(Boolean).join(' ');
         if (composed) {
           values.push(composed);
           sets.push(`name = $${values.length}`);
@@ -1683,7 +1693,9 @@ const students: PluginModule = {
     // Emits the same students.student.created event as a normal create.
     reg.onRequest('createFromApplicant', 1, async (payload, ctx) => {
       const body = (payload ?? {}) as Record<string, unknown>;
-      const name = String(pick(body, 'name', 'name') ?? '').trim();
+      const firstName = String(pick(body, 'firstName', 'first_name') ?? '').trim();
+      const lastName = String(pick(body, 'lastName', 'last_name') ?? '').trim();
+      const name = formatFullName(String(pick(body, 'name', 'name') ?? ''), firstName, lastName);
       const email = String(pick(body, 'email', 'email') ?? '').trim();
       if (!name || !email) throw new Error('name and email are required');
       const programId = toNullable(String(pick(body, 'programId', 'program_id') ?? '').trim() || null);
@@ -1698,8 +1710,8 @@ const students: PluginModule = {
         const v = toNullable(raw);
         if (v !== null) { columns.push(col); values.push(v); }
       };
-      bind('first_name', pick(body, 'firstName', 'first_name'));
-      bind('last_name', pick(body, 'lastName', 'last_name'));
+      bind('first_name', firstName && formatFirstName(firstName));
+      bind('last_name', lastName && formatLastName(lastName));
       bind('gender', pick(body, 'gender', 'gender'));
       bind('nationality', pick(body, 'nationality', 'nationality'));
       bind('date_of_birth', pick(body, 'dateOfBirth', 'date_of_birth'));

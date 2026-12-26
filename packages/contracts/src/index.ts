@@ -65,3 +65,4 @@ export * from './year-schema';
 export * from './year-copy';
 export * from './reenrollment';
 export * from './data-export';
+export * from './person-name';
