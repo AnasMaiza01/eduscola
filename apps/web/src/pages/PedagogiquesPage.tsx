@@ -7,7 +7,7 @@ import {
 import {
   apiListModules, apiListCourses, Course, Module,
   apiListClasses, ClassItem, apiListTeachers, Teacher,
-  apiListCourseTeachers,
+  apiListCourseTeachers, apiListAllCourseTeachers,
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
   apiListSeances, apiCheckSeanceConflicts, Seance, SeanceConflict, SeanceConflictKind,
   apiListCalendarEvents, CalendarEvent,
@@ -16,6 +16,7 @@ import {
 import { StaffExams } from './ExamsPage';
 import { classStudyYear, linkedCoursesFor } from './ClassesPage';
 import { matchPlanToCourses, UnmatchedModule } from '../utils/planMatch';
+import { classIdsOfTeacher, replacementIdsFor, teachingLinks, TeachingLink } from '../utils/teacherReplacement';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { msg, useI18n, type TranslationKey } from '../i18n';
 import { useToast } from '../toast';
@@ -138,6 +139,41 @@ function TeacherAbsences() {
   // Teachers are not per-year (no year column, by design); classes are.
   useEffect(() => { apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); reload(); }, [academicYearId]);
 
+  // Who teaches what this year. Once the absent teacher is picked, the class list
+  // holds only their classes and the replacement list only teachers of the same
+  // subject (feedback #772). null = not loaded (or failed): the lists stay whole
+  // so an absence can still be recorded.
+  const [links, setLinks] = useState<TeachingLink[] | null>(null);
+  useEffect(() => {
+    let stale = false;
+    setLinks(null);
+    Promise.all([apiListAllCourseTeachers(), apiListSeances({ academicYearId }), apiListCourses({ academicYearId }), apiListClasses(academicYearId)])
+      .then(([assignments, seances, courses, cls]) => { if (!stale) setLinks(teachingLinks({ assignments, seances, courses, classes: cls })); })
+      .catch(() => undefined);
+    return () => { stale = true; };
+  }, [academicYearId]);
+  const narrowed = links !== null && form.teacherId !== '';
+  const classOptions = useMemo(() => {
+    if (!narrowed || !links) return classes;
+    const own = classIdsOfTeacher(links, form.teacherId);
+    return classes.filter((c) => own.has(String(c.id)));
+  }, [narrowed, links, classes, form.teacherId]);
+  const replacementOptions = useMemo(() => {
+    const others = teachers.filter((t2) => t2.id !== form.teacherId);
+    if (!narrowed || !links) return others;
+    const able = replacementIdsFor(links, form.teacherId, form.classId || null);
+    return others.filter((t2) => able.has(String(t2.id)));
+  }, [narrowed, links, teachers, form.teacherId, form.classId]);
+  // A class or replacement picked earlier is dropped once it is no longer offered.
+  useEffect(() => {
+    if (!narrowed) return;
+    setForm((f) => {
+      const classId = classOptions.some((c) => String(c.id) === f.classId) ? f.classId : '';
+      const replacementTeacherId = replacementOptions.some((t2) => String(t2.id) === f.replacementTeacherId) ? f.replacementTeacherId : '';
+      return classId === f.classId && replacementTeacherId === f.replacementTeacherId ? f : { ...f, classId, replacementTeacherId };
+    });
+  }, [narrowed, classOptions, replacementOptions]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!form.teacherId) return;
@@ -168,12 +204,12 @@ function TeacherAbsences() {
           <option value="justified">{t('Justified')}</option>
         </select>
         <select className="field" value={form.classId} onChange={(e) => setForm((f) => ({ ...f, classId: e.target.value }))}>
-          <option value="">{t('Affected class (optional)')}</option>
-          {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+          <option value="">{narrowed && classOptions.length === 0 ? t('No class recorded for this teacher') : t('Affected class (optional)')}</option>
+          {classOptions.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
         </select>
         <select className="field" value={form.replacementTeacherId} onChange={(e) => setForm((f) => ({ ...f, replacementTeacherId: e.target.value }))}>
-          <option value="">{t('Replacement teacher (optional)')}</option>
-          {teachers.filter((t2) => t2.id !== form.teacherId).map((t2) => (<option key={t2.id} value={t2.id}>{t2.name}</option>))}
+          <option value="">{narrowed && replacementOptions.length === 0 ? t('No other teacher of the same subjects') : t('Replacement teacher (optional)')}</option>
+          {replacementOptions.map((t2) => (<option key={t2.id} value={t2.id}>{t2.name}</option>))}
         </select>
         <input className="field" placeholder={t('Reason (optional)')} value={form.justification} onChange={(e) => setForm((f) => ({ ...f, justification: e.target.value }))} />
         <button type="submit" className="btn-primary sm:col-span-3 justify-center">{t('Record')}</button>

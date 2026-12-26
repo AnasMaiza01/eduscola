@@ -263,6 +263,8 @@ const academics = {
   'Recorded': 'Enregistré',
   'Affected class (optional)': 'Classe concernée (optionnel)',
   'Replacement teacher (optional)': 'Enseignant remplaçant (optionnel)',
+  'No class recorded for this teacher': 'Aucune classe enregistrée pour cet enseignant',
+  'No other teacher of the same subjects': 'Aucun autre enseignant des mêmes matières',
   'Record': 'Enregistrer',
   'Unknown teacher': 'Enseignant inconnu',
   'No records yet.': 'Aucun enregistrement pour le moment.',

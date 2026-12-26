@@ -88,7 +88,7 @@ export const RULES = [
     'pages/(Academics|Programs|ProgramDetail|Modules|ModuleDetail|Courses|CourseDetail|Pedagogiques|Competencies|Iso|Elearning)Page\\.tsx',
     'pages/health/.*',
     'components/(ModuleModal|CourseModal|ProgramModal|CourseFilesTab|FileList|FileUploadModal|StudyPlanPrintSheet)\\.tsx',
-    'utils/(moduleRegime|studyYear|planMatch)\\.ts'),
+    'utils/(moduleRegime|studyYear|planMatch|teacherReplacement)\\.ts'),
   ...r('planning',
     'pages/(Classes|ClassDetail|ClassCourse|Timetable|Planning|Calendar|Attendance|RollCall|Exams|Rooms|DailyPlanning)Page\\.tsx',
     'pages/planning/.*', 'components/(WeekPicker|TimeField)\\.tsx', 'hooks/(useSeanceSlots|useClassNames|useClassSubjects)\\.ts', 'utils/printExamCalendar\\.ts'),
